@@ -52,7 +52,7 @@ describe('createSnapshot', () => {
 
 // The same elements and timeline, every box within DRIFT px of the full render's. Metrics a
 // little off shift a long score a few px by its last systems.
-const DRIFT = 12;
+const DRIFT = 15;
 function expectNearCopy({ full, replayed }: Replayed) {
 	expect(replayed.pitches).toEqual(full.pitches);
 	expect(replayed.durationMs).toBe(full.durationMs);

@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_vocal-hyphen-across-rests.png",
 	"width": 932,
-	"height": 420,
+	"height": 428,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 164,
-				"y": 173
+				"y": 181
 			},
 			"to": {
 				"x": 167,
-				"y": 174
+				"y": 182
 			},
 			"label": "Centred hyphen",
 			"note": "Centred hyphen",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 219,
-				"y": 173
+				"y": 181
 			},
 			"to": {
 				"x": 222,
-				"y": 174
+				"y": 182
 			},
 			"label": "Hyphen before rest",
 			"note": "Hyphen before rest",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 375,
-				"y": 173
+				"y": 181
 			},
 			"to": {
 				"x": 378,
-				"y": 174
+				"y": 182
 			},
 			"label": "Hyphen after rest",
 			"note": "Hyphen after rest",

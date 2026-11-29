@@ -18,7 +18,14 @@ import {
 } from './constants';
 import type { DurationTranslator } from './duration-translator';
 import type { ScoreReader } from './score-reader';
-import { TabBend } from './tab-bend';
+import { StaveFactory } from './stave-factory';
+import { bendLabel, TabBend } from './tab-bend';
+
+/*
+ * French lute tablature fret letters: fret 0 = a, 1 = b, ..., 8 = i, 9 = k (skipping 'j',
+ * which Renaissance tablature merges with 'i').
+ */
+const LETTER_FRETS = 'abcdefghiklmnopqrstuvwxyz';
 
 /*
  * Where a note sits on the fretboard when `<technical>` doesn't say. Some exporters give a
@@ -209,23 +216,35 @@ export class TabVoiceTranslator {
 	 * also calls this) can never hand vexflow an empty position list.
 	 */
 	private positions(chord: Chord, tuning: number[] | null) {
+		const letters =
+			StaveFactory.effectiveStaffDetails(chord.lead.measure, chord.lead.staff)
+				?.showFrets === 'letters';
+		const formatFret = (fret: number): string | number => {
+			if (!letters) {
+				return fret;
+			}
+			return fret >= 0 && fret < LETTER_FRETS.length
+				? (LETTER_FRETS[fret] ?? fret)
+				: fret;
+		};
 		const toPosition = (note: Chord['notes'][number]) => {
 			const derived =
 				tuning && note.fret == null ? this.derivePosition(note, tuning) : null;
 			const fret = note.fret ?? derived?.fret ?? 0;
+			const displayFret = formatFret(fret);
 			// A dead note (<notehead>x</notehead>) prints "X" on its string instead of a fret;
 			// a harmonic angle-brackets its fret. vexflow renders the fret string verbatim.
-			let fretText: string | number = fret;
+			let fretText: string | number = displayFret;
 			if (note.notehead?.value === 'x') {
 				// A dingbat "✕" (U+2715), not an ASCII "X": the notation font (Bravura) draws an
 				// ornate glyph for "X" and would win the CSS font fallthrough, but it lacks this
 				// dingbat, so the fret falls through to the plain text font like the fret digits do.
 				fretText = '✕';
 			} else if (note.isHarmonic) {
-				fretText = `<${fret}>`;
+				fretText = `<${displayFret}>`;
 			} else if (note.notehead?.parentheses) {
 				// A ghost/optional fret reads as "(2)". vexflow renders the fret string verbatim.
-				fretText = `(${fret})`;
+				fretText = `(${displayFret})`;
 			}
 			return {
 				str: note.string ?? derived?.str ?? 1,
@@ -281,7 +300,7 @@ export class TabVoiceTranslator {
 		if (bend) {
 			// ponytail: a release to a non-zero target would need its own label; add when a
 			// fixture wants it.
-			tabNote.addModifier(new TabBend(this.bendLabel(bend.semitones), bend), 0);
+			tabNote.addModifier(new TabBend(bendLabel(bend.semitones), bend), 0);
 		}
 		const other = lead.otherTechnical[0];
 		if (other) {
@@ -308,19 +327,6 @@ export class TabVoiceTranslator {
 		// in the notation-first stack) doesn't affect it.)
 		annotation.setXShift(noteWidth / 2);
 		return annotation;
-	}
-
-	/*
-	 * <bend-alter> in semitones -> the label drawn above the bend arrow. Guitar bends
-	 * are notated in whole steps: 2 semitones = "1", 1 = "½", 3 = "1½", 4 = "2". A bend
-	 * down (a whammy-bar dip) keeps its sign: -1 = "-½".
-	 */
-	private bendLabel(semitones: number): string {
-		const size = Math.abs(semitones);
-		const whole = Math.floor(size / 2);
-		const half = size % 2 === 1 ? '½' : '';
-		const amount = whole > 0 ? `${whole}${half}` : half || '0';
-		return semitones < 0 ? `-${amount}` : amount;
 	}
 
 	/*

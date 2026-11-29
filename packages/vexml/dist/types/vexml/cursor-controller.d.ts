@@ -8,7 +8,7 @@ import type { Note } from './note.js';
 import type { Scroller, ScrollerOptions } from './scroller.js';
 import type { Sequence } from './sequence.js';
 export declare class CursorController implements Eventful<CursorEventMap>, Resource {
-    private readonly sequence;
+    private sequence;
     private readonly host;
     private readonly scroller;
     private readonly drawing;
@@ -23,6 +23,7 @@ export declare class CursorController implements Eventful<CursorEventMap>, Resou
     constructor(sequence: Sequence, host: CursorHost, scroller: Scroller & {
         cancel(): void;
     }, drawing: DrawnThrough);
+    rebind(sequence: Sequence): void;
     next(): void;
     previous(): void;
     seekMs(timeMs: number): void;

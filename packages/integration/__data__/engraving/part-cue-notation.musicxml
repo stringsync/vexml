@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Flute</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <!-- M1: cue notes with cue rest, accidental, staccato, ledger lines -->
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <direction placement="above">
+        <direction-type><words>Vln.</words></direction-type>
+      </direction>
+      <note><cue/><rest/><duration>1</duration><voice>1</voice><type size="cue">eighth</type></note>
+      <note>
+        <cue/>
+        <pitch><step>F</step><alter>1</alter><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type size="cue">eighth</type>
+        <accidental>sharp</accidental>
+        <notations><articulations><staccato/></articulations></notations>
+      </note>
+      <note>
+        <cue/>
+        <pitch><step>A</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type size="cue">eighth</type>
+      </note>
+      <note>
+        <cue/>
+        <pitch><step>C</step><octave>6</octave></pitch>
+        <duration>1</duration><voice>1</voice><type size="cue">eighth</type>
+      </note>
+      <note>
+        <cue/>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type size="cue">quarter</type>
+      </note>
+      <note>
+        <cue/>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type size="cue">quarter</type>
+      </note>
+    </measure>
+
+    <!-- M2: identical rhythm at full size for size, stem, ledger, and spacing comparison -->
+    <measure number="2">
+      <note><rest/><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>eighth</type>
+        <accidental>sharp</accidental>
+        <notations><articulations><staccato/></articulations></notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>eighth</type>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>6</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>eighth</type>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+      </note>
+    </measure>
+
+    <!-- M3: cue voice with full-sized whole-bar rest in voice 2 -->
+    <measure number="3">
+      <direction placement="above">
+        <direction-type><words>Ob.</words></direction-type>
+      </direction>
+      <note><cue/><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type size="cue">eighth</type><beam number="1">begin</beam></note>
+      <note><cue/><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type size="cue">eighth</type><beam number="1">continue</beam></note>
+      <note><cue/><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type size="cue">eighth</type><beam number="1">continue</beam></note>
+      <note><cue/><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type size="cue">eighth</type><beam number="1">end</beam></note>
+      <note><cue/><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type size="cue">quarter</type></note>
+      <note><cue/><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type size="cue">quarter</type></note>
+      <backup><duration>8</duration></backup>
+      <note><rest measure="yes"/><duration>8</duration><voice>2</voice></note>
+    </measure>
+
+    <!-- M4: cue in same bar as player's entry -->
+    <measure number="4">
+      <note><cue/><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type size="cue">eighth</type><beam number="1">begin</beam></note>
+      <note><cue/><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type size="cue">eighth</type><accidental>flat</accidental><beam number="1">continue</beam></note>
+      <note><cue/><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type size="cue">eighth</type><beam number="1">continue</beam></note>
+      <note><cue/><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type size="cue">eighth</type><beam number="1">end</beam></note>
+      <backup><duration>4</duration></backup>
+      <note><rest/><duration>2</duration><voice>2</voice><type>quarter</type></note>
+      <note><rest/><duration>2</duration><voice>2</voice><type>quarter</type></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><voice>2</voice><type>quarter</type><accidental>natural</accidental></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>2</voice><type>quarter</type></note>
+    </measure>
+
+    <!-- System 2: cue clefs -->
+    <!-- M5: opening player treble clef + key + time, then cue bass clef after signatures -->
+    <measure number="5">
+      <print new-system="yes"/>
+      <attributes>
+        <key><fifths>1</fifths></key>
+        <time><beats>3</beats><beat-type>4</beat-type></time>
+      </attributes>
+      <attributes>
+        <clef additional="yes" size="cue" after-barline="yes"><sign>F</sign><line>4</line></clef>
+      </attributes>
+      <direction placement="above">
+        <direction-type><words>Bsn.</words></direction-type>
+      </direction>
+      <note><cue/><pitch><step>G</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type size="cue">quarter</type></note>
+      <note><cue/><pitch><step>A</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type size="cue">quarter</type></note>
+      <note><cue/><pitch><step>B</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type size="cue">quarter</type></note>
+      <backup><duration>6</duration></backup>
+      <note><rest measure="yes"/><duration>6</duration><voice>2</voice></note>
+    </measure>
+
+    <!-- M6: player clef reinstated before entry -->
+    <measure number="6">
+      <attributes>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+
+    <!-- M7: leading rest followed by mid-bar cue bass clef -->
+    <measure number="7">
+      <note><rest/><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      <attributes>
+        <clef additional="yes" size="cue"><sign>F</sign><line>4</line></clef>
+      </attributes>
+      <direction placement="above">
+        <direction-type><words>Tbn.</words></direction-type>
+      </direction>
+      <note><cue/><pitch><step>A</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type size="cue">quarter</type></note>
+      <note><cue/><pitch><step>G</step><octave>3</octave></pitch><duration>2</duration><voice>1</voice><type size="cue">quarter</type></note>
+      <barline location="right"><bar-style>light-heavy</bar-style></barline>
+    </measure>
+  </part>
+</score-partwise>

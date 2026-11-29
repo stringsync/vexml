@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_vocal-elision-undertie.png",
+	"width": 932,
+	"height": 1055,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 91,
+				"y": 970
+			},
+			"to": {
+				"x": 133,
+				"y": 980
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 142,
+				"y": 967
+			},
+			"to": {
+				"x": 190,
+				"y": 980
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 203,
+				"y": 967
+			},
+			"to": {
+				"x": 233,
+				"y": 980
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 260,
+				"y": 967
+			},
+			"to": {
+				"x": 280,
+				"y": 977
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

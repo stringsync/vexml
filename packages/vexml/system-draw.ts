@@ -7,6 +7,7 @@ import {
 	LEDGER_HEADROOM,
 	PAGE_MARGIN_BOTTOM,
 	PAGE_MARGIN_TOP,
+	PAGE_MARGIN_X,
 } from './constants';
 import { DrawPass, type DrawPassResult, type SystemMark } from './draw-pass';
 import { FontFamilies } from './font-families';
@@ -15,6 +16,7 @@ import type { RawNote } from './geometry-collector';
 import { Ink } from './ink';
 import type { LayoutPlan } from './layout-plan';
 import type { PageFrame, ScoreLayout } from './layout-planner';
+import { translateCurve } from './marking';
 import { PagePlanner } from './page-planner';
 import type { PageWalk } from './page-walk';
 import { PaintContext } from './paint-context';
@@ -88,6 +90,8 @@ export class SystemDraw {
 	private activeFloorHeight: number;
 	// How many of `systems` are settled: drawn, weighed, and placed for good.
 	private settled = 0;
+	// The page the previously settled system landed on (for suppressing dividers on page breaks).
+	private prevPage = -1;
 	// Whether the system after the settled ones is already drawn (ahead, for the spanners that
 	// wrap into it: see drawNext).
 	private drawnAhead = false;
@@ -255,7 +259,14 @@ export class SystemDraw {
 		const { page } = this.layout;
 		if (this.walk && page && this.done()) {
 			const { cropTop, pageHeights } = this.walk.result();
-			return this.paged(ops, pass, page, cropTop, pageHeights);
+			return this.paged(
+				ops,
+				pass,
+				page,
+				cropTop,
+				pageHeights,
+				this.walk.pageNumbers(),
+			);
 		}
 		const { pageTop, pageBottom } = pass;
 		const { width } = this.layout;
@@ -370,17 +381,21 @@ export class SystemDraw {
 			this.drawing.extentOf(system, next === undefined),
 			lines && document ? { lines, system: document } : undefined,
 		);
+		const page = this.walk?.placedPage() ?? 0;
+		const opensNewPage =
+			system > 0 && this.walk !== undefined && page !== this.prevPage;
+		if (opensNewPage) {
+			this.drawing.markPageBreak(system);
+		}
 		// An even page's systems sit where its own margins put them.
 		const shift =
-			this.walk && this.walk.placedPage() % 2 === 1
-				? (this.layout.page?.evenShift ?? 0)
-				: 0;
+			this.walk && page % 2 === 1 ? (this.layout.page?.evenShift ?? 0) : 0;
 		const shifted = shift !== (this.shifts.get(system) ?? 0);
 		if (shifted) {
 			this.shifts.set(system, shift);
 			this.drawing.shiftSystem(system, shift);
 		}
-		if (push || shifted) {
+		if (push || shifted || opensNewPage) {
 			this.topOverflow.set(
 				system,
 				(this.topOverflow.get(system) ?? 0) + (push ?? 0),
@@ -392,6 +407,7 @@ export class SystemDraw {
 			this.drawnAhead = false;
 			yield;
 		}
+		this.prevPage = page;
 		this.settled++;
 		if (this.settled === 1) {
 			this.drawHeader();
@@ -514,6 +530,9 @@ export class SystemDraw {
 			rawChordDiagrams: pass.rawChordDiagrams.filter((d) =>
 				settled(this.systemOfMeasure(d.measureIndex)),
 			),
+			rawMarkings: pass.rawMarkings.filter((mk) =>
+				settled(this.systemOfMeasure(mk.measureIndex)),
+			),
 		};
 	}
 
@@ -580,6 +599,16 @@ export class SystemDraw {
 				...d,
 				rect: toScore(d.rect, this.systemOfMeasure(d.measureIndex)),
 			})),
+			markings: pass.rawMarkings.map((mk) => {
+				const system = this.systemOfMeasure(mk.measureIndex);
+				const dxOf = dx + shiftOf(system);
+				return {
+					...mk,
+					rect: toScore(mk.rect, system),
+					curve: mk.curve ? translateCurve(mk.curve, dxOf, -cropTop) : null,
+					glyph: toScoreGlyph(mk.glyph ?? null, system),
+				};
+			}),
 		};
 	}
 
@@ -594,9 +623,35 @@ export class SystemDraw {
 		page: PageFrame,
 		cropTop: number,
 		pageHeights: readonly number[],
+		pageNumbers: readonly (string | null)[],
 	): DrawResult {
 		const { width: pageWidth, offsetX: dx } = page;
 		const height = pageHeights.reduce((sum, h) => sum + h, 0);
+		const pages = pageHeights.map((pageHeight, index) => {
+			const top = pageHeights.slice(0, index).reduce((sum, h) => sum + h, 0);
+			return new Rect(0, top, pageWidth, pageHeight);
+		});
+		const at = this.list.ops.length;
+		pages.forEach((rect, index) => {
+			const label = pageNumbers[index];
+			if (!label) {
+				return;
+			}
+			const isOdd = index % 2 === 0;
+			const scoreX = isOdd
+				? pageWidth - (page.marginRight ?? PAGE_MARGIN_X)
+				: (page.marginLeft ?? PAGE_MARGIN_X) + page.evenShift;
+			const scoreY =
+				rect.y +
+				Math.max(18, Math.min(page.marginTop - 8, page.marginTop * 0.6));
+			this.drawing.drawPageNumber(
+				label,
+				scoreX - dx,
+				scoreY + cropTop,
+				isOdd ? 'right' : 'left',
+			);
+		});
+		const pageNumberOps = this.list.ops.splice(at);
 		return {
 			geometry: this.toScore(
 				pass,
@@ -605,17 +660,15 @@ export class SystemDraw {
 				cropTop,
 			),
 			engraving: {
-				ops,
+				ops: pageNumberOps.length > 0 ? [...ops, ...pageNumberOps] : ops,
 				width: pageWidth,
 				height,
 				origin: { x: dx, y: -cropTop },
 				scale: 1,
 			},
 			fold: null,
-			pages: pageHeights.map((pageHeight, index) => {
-				const top = pageHeights.slice(0, index).reduce((sum, h) => sum + h, 0);
-				return new Rect(0, top, pageWidth, pageHeight);
-			}),
+			pages,
+			pageNumbers: [...pageNumbers],
 		};
 	}
 }

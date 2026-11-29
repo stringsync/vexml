@@ -1,3 +1,4 @@
+import type { NoteExpression, PedalEvent } from './playback-expression';
 import type { GapInfo } from './score';
 import type { TempoMap } from './tempo-map';
 
@@ -8,10 +9,11 @@ export interface TimelineBar {
 	readonly endMs: number;
 }
 
-/** A pitched note a step strikes or holds: its vexflow key ("E/4") and its MusicXML part id. */
+/** A pitched note a step strikes or holds: its vexflow key ("E/4"), part id, and playback expression. */
 export interface TimelineNote {
 	readonly pitch: string;
 	readonly partId: string;
+	readonly expression: NoteExpression;
 }
 
 /** One stretch of playback with the same notes sounding (see {@link Timeline.getSteps}). */
@@ -36,6 +38,7 @@ export class Timeline {
 		private readonly bars: readonly TimelineBar[],
 		private readonly gaps: readonly GapInfo[],
 		private readonly steps: readonly TimelineStep[],
+		private readonly pedals: readonly PedalEvent[] = [],
 	) {}
 
 	/** The whole playback in ms, repeats unrolled (Score.getDurationMs). */
@@ -69,5 +72,10 @@ export class Timeline {
 	 * sustains (Sequence.getSteps with Sequence.classify). */
 	getSteps(): readonly TimelineStep[] {
 		return this.steps;
+	}
+
+	/** Every sustain, soft, or sostenuto pedal state change in playback order, repeats unrolled. */
+	getPedalEvents(): readonly PedalEvent[] {
+		return this.pedals;
 	}
 }

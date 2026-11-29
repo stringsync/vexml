@@ -3,10 +3,12 @@ import { type Clef as ClefGlyph } from 'vexflow/core';
 import { Appearance } from './appearance.js';
 import type { CustomKeyAccidental } from './custom-key-signature.js';
 import type { ExtendedTimeSpec } from './extended-time-signature.js';
+import type { MidKeySpec } from './mid-key-note.js';
+import type { MidTimeSpec } from './mid-time-note.js';
 export declare class SignatureTranslator {
     private appearance;
     useAppearance(appearance: Appearance): void;
-    vexflowKeySpec(key: Key): string;
+    vexflowKeySpec(key: Key | null): string | null;
     timeSignatureSpec(time: Time | null): string | null;
     extendedTimeSpec(time: Time | null): ExtendedTimeSpec | null;
     private timeSeparator;
@@ -22,6 +24,14 @@ export declare class SignatureTranslator {
         beat: number;
         clef: Clef;
     }[]): MidClefSpec[];
+    midKeySpecs(changes: readonly {
+        beat: number;
+        key: Key;
+    }[], opts: MidKeySpecsOptions): MidKeySpec[];
+    midTimeSpecs(changes: readonly {
+        beat: number;
+        time: Time;
+    }[]): MidTimeSpec[];
     clefGlyph(name: string, annotation: string | undefined): string | null;
     vexflowClefAnnotation(octaveChange: number | null): string | undefined;
     private keySignatureLine;
@@ -47,4 +57,15 @@ export type MidClefSpec = {
     size: ClefSize;
     /** The document's glyph for it, or null for vexflow's own (see clefGlyph). */
     glyph: string | null;
+    /** True for an additional/cue clef (`additional="yes"` or `size="cue"`/`"grace-cue"`). */
+    cue?: boolean;
+    /** Underlying mdom `<clef>` element. */
+    source?: Clef;
 };
+/** Context for resolving a measure's mid-measure `<key>` changes (see SignatureTranslator.midKeySpecs). */
+export interface MidKeySpecsOptions {
+    initialKey: Key | null;
+    initialClef: string;
+    midClefs: readonly MidClefSpec[];
+    keyIdentity: (key: Key | null) => string | null;
+}

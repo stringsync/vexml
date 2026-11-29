@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { MemoryLogger } from 'core/log';
 import { view } from 'core/ship';
 import { FakeFs, FakePs } from 'core/system/testing';
 import { MIRROR_OMIT, vexmlShip } from './ship';
+import { dockerfileCopySources } from './test';
 import { vex } from './vex';
 
 test('vexml ships to npm through its mirror after mdom, at the bump asked for', () => {
@@ -188,4 +189,59 @@ test('no file shipped to the public mirror names the private external viewer', (
 	}
 
 	expect(hits).toEqual([]);
+});
+
+test('Dockerfile and mirror/Dockerfile stay in sync as dependency-only images with slim contexts', () => {
+	const vexmlRoot = path.join(import.meta.dir, '../..');
+	const dockerfile = readFileSync(path.join(vexmlRoot, 'Dockerfile'), 'utf8');
+	const ignore = readFileSync(
+		path.join(vexmlRoot, 'Dockerfile.dockerignore'),
+		'utf8',
+	);
+
+	// Neither Dockerfile bakes source trees into the image; source is mounted at run time.
+	expect(dockerfile).not.toMatch(/^COPY\s+.*\b(?:vexml\s+vexml|\.\s+\.)\b/m);
+	expect(dockerfile).not.toMatch(/^COPY\s+core\/packages\/core\s+/m);
+	expect(dockerfile).not.toMatch(/^COPY\s+mdom\/packages\/mdom\s+/m);
+	expect(dockerfile).not.toMatch(/^COPY\s+packages\/core\s+/m);
+
+	// Allowlist ignore keeps sibling projects and heavy baseline/review directories out.
+	expect(ignore).toMatch(/^\*$/m);
+
+	const mirrorDir = path.join(vexmlRoot, 'mirror');
+	if (!existsSync(mirrorDir)) {
+		return;
+	}
+
+	const mirrorDockerfile = readFileSync(
+		path.join(mirrorDir, 'Dockerfile'),
+		'utf8',
+	);
+	const mirrorIgnore = readFileSync(
+		path.join(mirrorDir, 'Dockerfile.dockerignore'),
+		'utf8',
+	);
+
+	const baseImage = (content: string) => content.match(/^FROM\s+(\S+)/m)?.[1];
+	expect(baseImage(mirrorDockerfile)).toBe(baseImage(dockerfile));
+
+	// Mirror Dockerfile uses mirror-root paths, omits private packages, and copies no source trees.
+	const mirrorSources = dockerfileCopySources(mirrorDockerfile);
+	expect(mirrorSources.every((src) => !src.startsWith('vexml/'))).toBe(true);
+	expect(mirrorSources.every((src) => !src.startsWith('core/'))).toBe(true);
+	expect(mirrorSources.every((src) => !src.startsWith('mdom/'))).toBe(true);
+	expect(mirrorSources.every((src) => !src.startsWith('vet/'))).toBe(true);
+	expect(mirrorSources).not.toContain('bun.lock');
+	expect(mirrorSources).not.toContain('packages/book/package.json');
+	expect(mirrorSources).toContain('packages/core/package.json');
+	expect(mirrorSources).toContain('packages/vexml/package.json');
+	expect(mirrorSources).toContain('packages/vex/fonts/SourceSans3-Regular.ttf');
+	expect(mirrorDockerfile).not.toMatch(/^COPY\s+packages\/core\s+/m);
+	expect(mirrorDockerfile).not.toMatch(/^COPY\s+\.\s+\./m);
+
+	expect(mirrorIgnore).toMatch(/^\*$/m);
+	expect(mirrorIgnore).not.toContain('vexml/');
+	expect(mirrorIgnore).not.toContain('bun.lock');
+	expect(mirrorIgnore).toContain('!packages/*/package.json');
+	expect(mirrorIgnore).toContain('!packages/vex/fonts/*.ttf');
 });

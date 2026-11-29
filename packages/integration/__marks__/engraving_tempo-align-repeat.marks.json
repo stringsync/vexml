@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_tempo-align-repeat.png",
 	"width": 932,
-	"height": 607,
+	"height": 641,
 	"marks": [
 		{
 			"kind": "box",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 105,
-				"y": 272
+				"y": 277
 			},
 			"to": {
 				"x": 198,
-				"y": 287
+				"y": 292
 			},
 			"label": "Animando",
 			"note": "Animando",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 105,
-				"y": 301
+				"y": 306
 			},
 			"to": {
 				"x": 115,
-				"y": 342
+				"y": 347
 			},
 			"label": "Repeat sign",
 			"note": "Repeat sign",

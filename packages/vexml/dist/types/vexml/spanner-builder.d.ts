@@ -1,14 +1,15 @@
 import type { BeamRun, Chord, Note } from '@stringsync/mdom';
-import type { Beam, PedalMarking, StaveNote, StaveTie, StemmableNote, TabNote, Tuplet, VibratoBracket } from 'vexflow/core';
+import type { Beam, StaveNote, StaveTie, StemmableNote, TabNote, Tuplet, VibratoBracket } from 'vexflow/core';
 import { Appearance } from './appearance.js';
 import { type BeamOptions } from './beam-builder.js';
 import type { BowedTremolo } from './bowed-tremolo.js';
 import type { Hairpin } from './hairpin.js';
 import type { NotationSlide } from './notation-slide.js';
-import { type PedalOptions } from './pedal-builder.js';
+import { type BuiltPedal, type PedalOptions } from './pedal-builder.js';
 import type { PedalMark, ScoreReader, WedgeMark } from './score-reader.js';
 import type { SingleSlide } from './single-slide.js';
 import { type SlideOptions } from './slide-builder.js';
+import { type SlurOptions } from './slur-builder.js';
 import type { SlurCurve } from './slur-curve.js';
 import { type SpanScope } from './span-scope.js';
 import type { TabCurve } from './tab-curve.js';
@@ -33,10 +34,7 @@ export declare class SpannerBuilder {
     buildGlissandos(chords: Chord[], byLead: Map<Note, StaveNote>, scope?: SpanScope): Array<NotationSlide | SingleSlide>;
     buildWedges(markers: WedgeMark[], byLead: Map<Note, StaveNote>, opts?: WedgeOptions): Hairpin[];
     buildWavyLines(chords: Chord[], byLead: Map<Note, StaveNote>, scope?: SpanScope): VibratoBracket[];
-    buildPedals(markers: PedalMark[], byLead: Map<Note, StaveNote>, chords: Chord[], opts?: PedalOptions): {
-        marking: PedalMarking;
-        notes: StaveNote[];
-    }[];
-    buildSlurs(chords: Chord[], byLead: ReadonlyMap<Note, StaveNote>, scope?: SpanScope): SlurCurve[];
+    buildPedals(markers: PedalMark[], byLead: Map<Note, StaveNote>, chords: Chord[], opts?: PedalOptions): BuiltPedal[];
+    buildSlurs(chords: Chord[], byLead: ReadonlyMap<Note, StaveNote>, opts?: SlurOptions): SlurCurve[];
     reach(note: Note): number;
 }

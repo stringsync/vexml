@@ -13,6 +13,9 @@ import type {
 	TimeFace,
 	TimeSeparator,
 } from './extended-time-signature';
+import type { MidKeySpec } from './mid-key-note';
+import type { MidTimeSpec } from './mid-time-note';
+import { theoreticalKeySpec } from './theoretical-key';
 
 /*
  * Translates an mdom clef, key and time to the specs vexflow draws a stave's signature from.
@@ -28,10 +31,18 @@ export class SignatureTranslator {
 		this.appearance = appearance;
 	}
 
-	// VexFlow keys the tonic note for major but wants an 'm' suffix for minor
-	// ('Am', 'G#m'); the bare minor tonic ('G#') is rejected as a bad key spec.
-	vexflowKeySpec(key: Key): string {
-		return key.mode === 'minor' ? `${key.rootNote}m` : `${key.rootNote}`;
+	/*
+	 * The vexflow spec a <key> draws from, or null when it has no <fifths> to draw (a
+	 * non-traditional key, or none). VexFlow keys the tonic note for major but wants an 'm'
+	 * suffix for minor ('Am', 'G#m'); the bare minor tonic ('G#') is rejected as a bad key spec.
+	 * A theoretical key past ±7 has no tonic spec, so it goes by its count ('flats_8').
+	 */
+	// vet-ignore noop-objects-over-null: a key with no <fifths> draws no traditional signature; absence is score data
+	vexflowKeySpec(key: Key | null): string | null {
+		if (key?.rootNote) {
+			return key.mode === 'minor' ? `${key.rootNote}m` : key.rootNote;
+		}
+		return theoreticalKeySpec(key?.fifths ?? null);
 	}
 
 	/*
@@ -134,7 +145,8 @@ export class SignatureTranslator {
 		cautionary = false,
 	): KeyCancel | null {
 		const cancel = key?.child('cancel');
-		const spec = FIFTHS_KEYS[Number(cancel?.text?.trim()) + 7];
+		const cancelled = Number(cancel?.text?.trim());
+		const spec = FIFTHS_KEYS[cancelled + 7] ?? theoreticalKeySpec(cancelled);
 		if (cancel && spec) {
 			const location = cancel.getAttribute('location');
 			return {
@@ -145,13 +157,14 @@ export class SignatureTranslator {
 						: 'left',
 			};
 		}
-		if (!prevKey?.rootNote) {
+		const prevSpec = this.vexflowKeySpec(prevKey);
+		if (!prevSpec) {
 			return null;
 		}
 		if (!cautionary && (key?.fifths ?? 0) !== 0) {
 			return null;
 		}
-		return { spec: this.vexflowKeySpec(prevKey), location: 'left' };
+		return { spec: prevSpec, location: 'left' };
 	}
 
 	// A dotted-note denominator is the beat of a compound meter: 6/8 reads as 2 over a dotted
@@ -222,20 +235,14 @@ export class SignatureTranslator {
 			}
 			return alters;
 		}
-		const fifths = key.fifths ?? 0;
-		if (fifths > 0) {
-			for (let i = 0; i < Math.min(fifths, SHARP_STEPS.length); i++) {
-				const step = SHARP_STEPS[i];
-				if (step) {
-					alters.set(step, 1);
-				}
-			}
-		} else if (fifths < 0) {
-			for (let i = 0; i < Math.min(-fifths, FLAT_STEPS.length); i++) {
-				const step = FLAT_STEPS[i];
-				if (step) {
-					alters.set(step, -1);
-				}
+		// A theoretical key past ±7 doubles the first steps of the order, up to all seven.
+		const fifths = Math.max(-14, Math.min(14, key.fifths ?? 0));
+		const steps = fifths > 0 ? SHARP_STEPS : FLAT_STEPS;
+		const sign = Math.sign(fifths);
+		const count = Math.abs(fifths);
+		for (const [i, step] of steps.entries()) {
+			if (i < count) {
+				alters.set(step, sign * (i + 7 < count ? 2 : 1));
 			}
 		}
 		return alters;
@@ -309,16 +316,101 @@ export class SignatureTranslator {
 	midClefSpecs(
 		changes: readonly { beat: number; clef: Clef }[],
 	): MidClefSpec[] {
-		return changes.map(({ beat, clef }) => ({
-			beat,
-			clef: this.clefName(clef),
-			annotation: this.vexflowClefAnnotation(clef.octaveChange),
-			size: this.clefSize(clef, true),
-			glyph: this.clefGlyph(
-				this.clefName(clef),
-				this.vexflowClefAnnotation(clef.octaveChange),
-			),
-		}));
+		return changes.map(({ beat, clef }) => {
+			const sizeAttr = clef.getAttribute('size');
+			return {
+				beat,
+				clef: this.clefName(clef),
+				annotation: this.vexflowClefAnnotation(clef.octaveChange),
+				size: this.clefSize(clef, true),
+				glyph: this.clefGlyph(
+					this.clefName(clef),
+					this.vexflowClefAnnotation(clef.octaveChange),
+				),
+				cue:
+					clef.getAttribute('additional') === 'yes' ||
+					sizeAttr === 'cue' ||
+					sizeAttr === 'grace-cue',
+				source: clef,
+			};
+		});
+	}
+
+	/*
+	 * ScoreReader.midKeysOf output resolved to what MidKeyNote draws inline, tracking the
+	 * active clef and previous key across changes in the same measure so cancellation
+	 * naturals and accidental lines match what is in effect at each beat.
+	 */
+	midKeySpecs(
+		changes: readonly { beat: number; key: Key }[],
+		opts: MidKeySpecsOptions,
+	): MidKeySpec[] {
+		const specs: MidKeySpec[] = [];
+		let prevKey = opts.initialKey;
+		let activeClef = opts.initialClef;
+		let clefIndex = 0;
+		for (const { beat, key } of changes) {
+			while (
+				clefIndex < opts.midClefs.length &&
+				(opts.midClefs[clefIndex]?.beat ?? Infinity) <= beat + 1e-6
+			) {
+				activeClef = opts.midClefs[clefIndex]?.clef ?? activeClef;
+				clefIndex++;
+			}
+			const custom = this.customKeyAccidentals(key, activeClef);
+			const sameFifths =
+				custom.length === 0 &&
+				(prevKey?.alterations.length ?? 0) === 0 &&
+				key.fifths !== null &&
+				key.fifths === prevKey?.fifths &&
+				!key.child('cancel');
+			const changed =
+				!sameFifths && opts.keyIdentity(key) !== opts.keyIdentity(prevKey);
+			const cancel =
+				custom.length === 0 && !sameFifths
+					? this.keyCancel(key, prevKey)
+					: null;
+			if (!changed && !cancel) {
+				prevKey = key;
+				continue;
+			}
+			const keySpec = this.vexflowKeySpec(key);
+			if (custom.length > 0 || keySpec) {
+				specs.push({
+					beat,
+					keySpec: keySpec ?? 'C',
+					cancelSpec: cancel?.spec,
+					naturalsAfter: cancel?.location === 'right',
+					clef: activeClef,
+					custom,
+					source: key,
+				});
+			}
+			prevKey = key;
+		}
+		return specs;
+	}
+
+	/*
+	 * ScoreReader.midTimesOf output resolved to what MidTimeNote draws inline.
+	 */
+	midTimeSpecs(
+		changes: readonly { beat: number; time: Time }[],
+	): MidTimeSpec[] {
+		const specs: MidTimeSpec[] = [];
+		for (const { beat, time } of changes) {
+			const spec = this.timeSignatureSpec(time);
+			if (!spec) {
+				continue;
+			}
+			specs.push({
+				beat,
+				spec,
+				extended: this.extendedTimeSpec(time),
+				source: time,
+			});
+		}
+		return specs;
 	}
 
 	/*
@@ -406,9 +498,13 @@ export class SignatureTranslator {
 // customKeyAccidentals); this is the fallback every exporter can be counted on to imply.
 const KEY_ALTER_CODES: Record<string, string> = {
 	'-2': 'bb',
+	'-1.5': 'db', // three-quarters-flat
 	'-1': 'b',
+	'-0.5': 'd', // quarter-flat
 	'0': 'n',
+	'0.5': '+', // quarter-sharp
 	'1': '#',
+	'1.5': '++', // three-quarters-sharp
 	'2': '##',
 };
 
@@ -477,4 +573,16 @@ export type MidClefSpec = {
 	size: ClefSize;
 	/** The document's glyph for it, or null for vexflow's own (see clefGlyph). */
 	glyph: string | null;
+	/** True for an additional/cue clef (`additional="yes"` or `size="cue"`/`"grace-cue"`). */
+	cue?: boolean;
+	/** Underlying mdom `<clef>` element. */
+	source?: Clef;
 };
+
+/** Context for resolving a measure's mid-measure `<key>` changes (see SignatureTranslator.midKeySpecs). */
+export interface MidKeySpecsOptions {
+	initialKey: Key | null;
+	initialClef: string;
+	midClefs: readonly MidClefSpec[];
+	keyIdentity: (key: Key | null) => string | null;
+}

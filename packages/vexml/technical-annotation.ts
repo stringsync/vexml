@@ -65,6 +65,22 @@ export abstract class TechnicalAnnotation
 		const start = note.getModifierStartXY(Modifier.Position.ABOVE, this.index);
 		this.x = start.x - this.getWidth() / 2;
 		this.y = this.textBaselineY();
-		this.renderText(ctx, 0, 0);
+		const style = this.getStyle();
+		if (style?.fillStyle || style?.strokeStyle) {
+			ctx.save();
+			if (style.fillStyle) {
+				ctx.setFillStyle(style.fillStyle);
+			}
+			if (style.strokeStyle) {
+				ctx.setStrokeStyle(style.strokeStyle);
+			}
+			try {
+				this.renderText(ctx, 0, 0);
+			} finally {
+				ctx.restore();
+			}
+		} else {
+			this.renderText(ctx, 0, 0);
+		}
 	}
 }

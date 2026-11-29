@@ -1,11 +1,18 @@
 import type { RenderContext } from 'vexflow/core';
-import { LYRIC_PADDING } from './constants';
+import { DEFAULT_HYPHEN_DISTANCE, LYRIC_PADDING } from './constants';
+import type { PinnedMeasure } from './lyric-melismas';
 import type { PinnedSyllable } from './lyric-placer';
+import { RecordingCanvasContext } from './recording-canvas-context';
 
 /* One rest's horizontal position and duration (in VexFlow ticks), for hyphen-across-rest placement. */
 export interface RestSpan {
 	readonly x: number;
 	readonly ticks: number;
+}
+
+interface NoteheadSpan {
+	readonly beginX: number;
+	readonly endX: number;
 }
 
 // Half rest in VexFlow ticks (RESOLUTION / 2 = 8192): rests summing to at least this
@@ -16,10 +23,16 @@ const EXTENDED_REST_TICKS = 8192;
 // Offset (px) of a hyphen placed beside a syllable next to an extended rest or system edge.
 const HYPHEN_EDGE_OFFSET = 12;
 
+// Horizontal clearance (px) kept between a hyphen's centre and a notehead's edges so a
+// hyphen never sits directly beneath a notehead where it could read as a tenuto line
+// (Behind Bars pp. 448–449).
+const HYPHEN_NOTEHEAD_CLEARANCE = 4;
+
 export interface SystemHyphenInput {
 	readonly system: number;
 	readonly pinned: readonly PinnedSyllable[];
 	readonly restsByRow: ReadonlyMap<number, readonly RestSpan[]> | undefined;
+	readonly measuresByRow?: ReadonlyMap<number, readonly PinnedMeasure[]>;
 	readonly hyphenDistance: number | null;
 	readonly notationColor: string;
 	readonly context: RenderContext;
@@ -27,11 +40,12 @@ export interface SystemHyphenInput {
 
 /*
  * Draw hyphens across all verses of `system` once every measure in the system has been
- * pinned (Behind Bars p. 449).
+ * pinned (Behind Bars pp. 448–449).
  *
  * - Between two syllables on the same system with no extended rest in between (including
- *   across a short rest like an eighth or quarter rest): centre one hyphen (or evenly
- *   spaced hyphens when `<distance type="hyphen">` is set) in the gap.
+ *   across a short rest like an eighth or quarter rest): distribute evenly spaced hyphens
+ *   at `<distance type="hyphen">` (or `DEFAULT_HYPHEN_DISTANCE` when unset), nudging any
+ *   hyphen that would land directly beneath a notehead to the nearer clear side.
  * - Across an extended rest passage (total rest duration >= half rest): place one hyphen
  *   after the preceding syllable and one before the following syllable, leaving the rest
  *   passage clear of hyphens.
@@ -39,8 +53,15 @@ export interface SystemHyphenInput {
  *   system, and a leading hyphen before the continuing syllable on the incoming system.
  */
 export function drawSystemHyphens(input: SystemHyphenInput): void {
-	const { system, pinned, restsByRow, hyphenDistance, notationColor, context } =
-		input;
+	const {
+		system,
+		pinned,
+		restsByRow,
+		measuresByRow,
+		hyphenDistance,
+		notationColor,
+		context,
+	} = input;
 	const groups = new Map<string, PinnedSyllable[]>();
 	for (const p of pinned) {
 		if (p.system !== system) {
@@ -73,12 +94,18 @@ export function drawSystemHyphens(input: SystemHyphenInput): void {
 				typeof first.stave.getX === 'function'
 					? first.stave.getX() + 4
 					: to - HYPHEN_EDGE_OFFSET;
-			first.lyric.drawHyphen(
-				context,
-				Math.max(to - HYPHEN_EDGE_OFFSET, staveLeft),
-			);
+			RecordingCanvasContext.withVoice(context, first.voice ?? null, () => {
+				first.lyric.drawHyphen(
+					context,
+					Math.max(to - HYPHEN_EDGE_OFFSET, staveLeft),
+				);
+			});
 		}
 		const rowRests = (first ? restsByRow?.get(first.row) : undefined) ?? [];
+		const rowNoteheads = first
+			? collectRowNoteheads(measuresByRow?.get(first.row))
+			: [];
+		const stepDistance = hyphenDistance ?? DEFAULT_HYPHEN_DISTANCE;
 		for (let i = 0; i < list.length; i++) {
 			const cur = list[i];
 			if (!cur?.lyric.hyphenated) {
@@ -98,7 +125,9 @@ export function drawSystemHyphens(input: SystemHyphenInput): void {
 				const x =
 					from +
 					Math.min(HYPHEN_EDGE_OFFSET, Math.max(4, (staveRight - from) / 2));
-				cur.lyric.drawHyphen(context, x);
+				RecordingCanvasContext.withVoice(context, cur.voice ?? null, () => {
+					cur.lyric.drawHyphen(context, x);
+				});
 				continue;
 			}
 			const to = next.left + LYRIC_PADDING;
@@ -123,26 +152,146 @@ export function drawSystemHyphens(input: SystemHyphenInput): void {
 					typeof next.stave.getX === 'function'
 						? next.stave.getX() + 4
 						: to - HYPHEN_EDGE_OFFSET;
-				cur.lyric.drawHyphen(
-					context,
-					Math.min(from + HYPHEN_EDGE_OFFSET, curStaveRight),
-				);
-				next.lyric.drawHyphen(
-					context,
-					Math.max(to - HYPHEN_EDGE_OFFSET, nextStaveLeft),
-				);
+				RecordingCanvasContext.withVoice(context, cur.voice ?? null, () => {
+					cur.lyric.drawHyphen(
+						context,
+						Math.min(from + HYPHEN_EDGE_OFFSET, curStaveRight),
+					);
+				});
+				RecordingCanvasContext.withVoice(context, next.voice ?? null, () => {
+					next.lyric.drawHyphen(
+						context,
+						Math.max(to - HYPHEN_EDGE_OFFSET, nextStaveLeft),
+					);
+				});
 				continue;
 			}
-			const count =
-				hyphenDistance !== null
-					? Math.max(1, Math.floor(gap / hyphenDistance))
-					: 1;
-			for (let k = 1; k <= count; k++) {
-				cur.lyric.drawHyphen(context, from + (gap * k) / (count + 1));
-			}
+			RecordingCanvasContext.withVoice(context, cur.voice ?? null, () => {
+				for (const x of hyphenPositions(from, to, stepDistance, rowNoteheads)) {
+					cur.lyric.drawHyphen(context, x);
+				}
+			});
 		}
 	}
 	context.restore();
+}
+
+function collectRowNoteheads(
+	measures: readonly PinnedMeasure[] | undefined,
+): NoteheadSpan[] {
+	if (!measures) {
+		return [];
+	}
+	const spans: NoteheadSpan[] = [];
+	for (const measure of measures) {
+		for (const note of measure.notes) {
+			if (typeof note.isRest === 'function' && note.isRest()) {
+				continue;
+			}
+			const beginX = note.getNoteHeadBeginX();
+			const endX = note.getNoteHeadEndX();
+			if (endX > beginX) {
+				spans.push({ beginX, endX });
+			}
+		}
+	}
+	spans.sort((a, b) => a.beginX - b.beginX);
+	return spans;
+}
+
+/*
+ * Evenly spaced hyphen x positions across `(from, to)` at `distance` intervals, shifting
+ * any hyphen that would sit directly beneath an intervening notehead to the nearer clear
+ * side so it cannot be mistaken for a tenuto line.
+ */
+function hyphenPositions(
+	from: number,
+	to: number,
+	distance: number,
+	rowNoteheads: readonly NoteheadSpan[],
+): number[] {
+	const gap = to - from;
+	const count = Math.max(1, Math.floor(gap / distance));
+	const intervening = rowNoteheads.filter((nh) => {
+		const mid = (nh.beginX + nh.endX) / 2;
+		return mid > from && mid < to;
+	});
+	const positions: number[] = [];
+	const minEdge = from + HYPHEN_NOTEHEAD_CLEARANCE;
+	const maxEdge = to - HYPHEN_NOTEHEAD_CLEARANCE;
+	for (let k = 1; k <= count; k++) {
+		const ideal = from + (gap * k) / (count + 1);
+		if (count === 1 || intervening.length === 0 || minEdge >= maxEdge) {
+			positions.push(ideal);
+			continue;
+		}
+		const prevLimit =
+			positions.length > 0
+				? (positions[positions.length - 1] ?? minEdge) +
+					2 * HYPHEN_NOTEHEAD_CLEARANCE
+				: minEdge;
+		const low = Math.max(minEdge, prevLimit);
+		const high = maxEdge;
+		positions.push(avoidNoteheads(ideal, low, high, intervening));
+	}
+	return positions;
+}
+
+function hitsNotehead(x: number, noteheads: readonly NoteheadSpan[]): number {
+	return noteheads.findIndex(
+		(nh) =>
+			x > nh.beginX - HYPHEN_NOTEHEAD_CLEARANCE &&
+			x < nh.endX + HYPHEN_NOTEHEAD_CLEARANCE,
+	);
+}
+
+function avoidNoteheads(
+	ideal: number,
+	low: number,
+	high: number,
+	noteheads: readonly NoteheadSpan[],
+): number {
+	const hit = hitsNotehead(ideal, noteheads);
+	if (hit === -1) {
+		return ideal;
+	}
+	// Walk left and right from the blocking notehead to the nearest clear gap within [low, high].
+	let leftCandidate: number | null = null;
+	for (let i = hit; i >= 0; i--) {
+		const nh = noteheads[i];
+		if (!nh) {
+			break;
+		}
+		const x = nh.beginX - HYPHEN_NOTEHEAD_CLEARANCE;
+		if (x < low) {
+			break;
+		}
+		if (hitsNotehead(x, noteheads) === -1) {
+			leftCandidate = x;
+			break;
+		}
+	}
+	let rightCandidate: number | null = null;
+	for (let i = hit; i < noteheads.length; i++) {
+		const nh = noteheads[i];
+		if (!nh) {
+			break;
+		}
+		const x = nh.endX + HYPHEN_NOTEHEAD_CLEARANCE;
+		if (x > high) {
+			break;
+		}
+		if (hitsNotehead(x, noteheads) === -1) {
+			rightCandidate = x;
+			break;
+		}
+	}
+	if (leftCandidate !== null && rightCandidate !== null) {
+		return Math.abs(ideal - leftCandidate) <= Math.abs(rightCandidate - ideal)
+			? leftCandidate
+			: rightCandidate;
+	}
+	return leftCandidate ?? rightCandidate ?? ideal;
 }
 
 /* Whether the last syllable of `(system, row, verseIndex)` opened or continued a word. */

@@ -61,16 +61,17 @@ export class HeadlessFonts {
 			this.registry?.register(toBuffer(data), font.family);
 			this.loaded.push({ family: font.family, data });
 		}
-		// The same font stack DefaultFontLoader sets: music glyphs from the notation font, and
-		// what vexflow types from the next family that has the letter.
+		// The same font stacks DefaultFontLoader sets: music glyphs lead with the notation font,
+		// and text leads with the text font so word spaces use its advance instead of Bravura's
+		// narrow U+0020 while SMuFL glyphs still fall through to the notation font.
 		VexFlow.setFonts(
 			`'${families.notation}'`,
 			`'${families.text}'`,
 			'sans-serif',
 		);
 		VexFlow.setTextFonts(
-			`'${families.notation}'`,
 			`'${families.text}'`,
+			`'${families.notation}'`,
 			'sans-serif',
 		);
 		return families;

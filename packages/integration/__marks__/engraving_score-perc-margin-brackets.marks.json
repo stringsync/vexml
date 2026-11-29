@@ -1,0 +1,52 @@
+{
+	"screenshot": "engraving_score-perc-margin-brackets.png",
+	"width": 932,
+	"height": 502,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 45,
+				"y": 96
+			},
+			"to": {
+				"x": 46,
+				"y": 397
+			},
+			"label": "Systemic barline",
+			"note": "Systemic barline",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 23,
+				"y": 159
+			},
+			"to": {
+				"x": 42,
+				"y": 415
+			},
+			"label": "Percussion bracket",
+			"note": "Percussion bracket",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 176
+			},
+			"to": {
+				"x": 43,
+				"y": 317
+			},
+			"label": "Marimba brace",
+			"note": "Marimba brace",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

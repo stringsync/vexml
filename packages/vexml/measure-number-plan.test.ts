@@ -129,6 +129,29 @@ describe('MeasureNumberPlan', () => {
 		expect(plan.numbers(0, '1', 0, true)).toBe(false);
 		expect(plan.numbers(0, '1', 1, false)).toBe(true);
 	});
+
+	it('never numbers an implicit measure under configured modes or document fallback', async () => {
+		const modes = [
+			'document',
+			'system',
+			'every',
+			'every-2',
+			'every-3',
+		] as const;
+		const results = await Promise.all(
+			modes.map(async (mode) =>
+				(await planOf(mode, [part('P1', 2, { pickup: true })])).numbers(
+					0,
+					'1',
+					0,
+					true,
+				),
+			),
+		);
+		expect(results).toEqual([false, false, false, false, false]);
+		const every = await planOf('every', [part('P1', 2, { pickup: true })]);
+		expect(every.numbers(0, '1', 1, false)).toBe(true);
+	});
 });
 
 /* A part of `count` measures, `prints` holding the <print> content by measure index; with

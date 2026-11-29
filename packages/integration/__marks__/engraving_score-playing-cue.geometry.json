@@ -1,0 +1,25 @@
+{
+	"screenshot": "engraving_score-playing-cue.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 31, "w": 577.2 },
+		{ "index": 1, "system": 0, "x": 608.2, "w": 292.8 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [135.33, 145.33, 155.33, 165.33, 175.33],
+			"x": 31,
+			"w": 577.2
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [135.33, 145.33, 155.33, 165.33, 175.33],
+			"x": 608.2,
+			"w": 292.8
+		}
+	]
+}

@@ -14,17 +14,20 @@ import { editingCaretRect } from './editing-caret';
 import type { EditingNavigator } from './editing-navigator';
 import type {
 	EditingBarline,
+	EditingMarking,
 	EditingSession,
 	EditingStructuralTarget,
 	EditingVoice,
 } from './editing-session';
 import type { EditingPresentation, EditingView } from './editing-view';
-import type { Element } from './element';
+import { type Element, type Highlightable, isHighlightable } from './element';
 import type { ElementIndex } from './element-index';
-import type { PointerTargetEvent, ScoreEventMap } from './events';
+import type { HoverEvent, PointerTargetEvent, ScoreEventMap } from './events';
+import { Marking } from './marking';
 import { Measure } from './measure';
 import type { Scroller, ScrollerOptions } from './scroller';
 import type { SelectionOverlayOptions } from './selection-overlay';
+import type { VoiceFocus } from './voice-focus';
 
 export interface EditingControllerOptions {
 	bindings?: EditingBindings;
@@ -38,8 +41,16 @@ export interface EditingControllerOptions {
 	allowDeselect?: boolean;
 	/** Follow focus changes, never manual viewport scrolling. Defaults to true. */
 	follow?: boolean;
+	/** Dim non-active voices on the rendered score as the session's active voice changes.
+	 * Defaults to false so opening an editor does not dim until enabled. */
+	dimInactiveVoices?: boolean;
+	/** Dimmed ink strength in (0, 1] when `dimInactiveVoices` is true. */
+	dimOpacity?: number;
 	/** Default overlay appearance, or false for no built-in view. */
 	selection?: SelectionOverlayOptions | false;
+	/** Desktop pointer hover halo over clickable notes, tab frets, and markings. Defaults to true;
+	 * pass false to disable or `{ color }` to customize. Touch pointers never hover. */
+	hover?: boolean | { readonly color?: string };
 	/** A custom view, owned and disposed by the controller. */
 	// vet-ignore noop-objects-over-null: the caller may omit a custom view; Score resolves that to the built-in overlay or a NoopEditingView before the controller sees it
 	view?: EditingView;
@@ -52,6 +63,8 @@ export interface EditingControllerDeps {
 	dom: EventTarget;
 	scroller: Scroller;
 	view: EditingView;
+	/** Paint-time voice dimming callback wired by Score when `dimInactiveVoices` is enabled. */
+	setVoiceFocus?: (focus: VoiceFocus | null) => void;
 }
 
 export type EditingControllerEvents = {
@@ -59,6 +72,9 @@ export type EditingControllerEvents = {
 	command: { command: EditingCommand; moved: boolean };
 	dispose: undefined;
 };
+
+/* Default hover halo color: soft translucent blue matching SelectionOverlay's accent. */
+const DEFAULT_HOVER_HALO = 'rgba(21, 93, 252, 0.14)';
 
 /** One render's interaction and presentation. Disposing it never disposes the editing session. */
 export class EditingController
@@ -68,9 +84,13 @@ export class EditingController
 	readonly events = this.dispatcher.events;
 	private readonly disposer = new Disposer();
 	private readonly bindings: EditingBindings;
+	private readonly hoverColor: string | null;
 	private disposed = false;
 	private enabled: boolean;
+	private dimInactiveVoices: boolean;
+	private ownsVoiceFocus = false;
 	private presentation: EditingPresentation;
+	private hovered: (Element & Highlightable) | null = null;
 	private drag: {
 		pointerId: number;
 		start: { x: number; y: number };
@@ -84,17 +104,23 @@ export class EditingController
 
 	constructor(
 		readonly editor: EditingSession,
-		private readonly deps: EditingControllerDeps,
+		// Its elements are replaced by rebind when a live score swaps renders.
+		private deps: EditingControllerDeps,
 		private readonly opts: EditingControllerOptions = {},
 	) {
 		this.enabled = opts.enabled ?? true;
+		this.dimInactiveVoices = opts.dimInactiveVoices ?? false;
 		this.bindings = opts.bindings ?? new DefaultEditingBindings();
+		this.hoverColor = resolveHoverColor(opts);
 		this.presentation = this.resolve();
 		this.disposer.use(deps.view);
 		this.disposer.defer(
 			editor.events.on('selectionchange', () => this.refresh()),
 		);
 		this.disposer.defer(editor.events.on('caretchange', () => this.refresh()));
+		this.disposer.defer(
+			editor.events.on('voicechange', () => this.syncVoiceFocus()),
+		);
 		this.disposer.defer(
 			editor.events.on('documentchange', () => this.refresh()),
 		);
@@ -134,6 +160,11 @@ export class EditingController
 			this.disposer.defer(
 				deps.events.on('click', (event) => this.click(event)),
 			);
+			if (this.hoverColor !== null) {
+				this.disposer.defer(
+					deps.events.on('hover', (event) => this.handleHover(event)),
+				);
+			}
 		}
 		if (opts.keyboard !== false) {
 			const keydown = (event: Event) => {
@@ -167,6 +198,7 @@ export class EditingController
 			}
 		}
 		this.renderView();
+		this.syncVoiceFocus();
 	}
 
 	/** Switching interaction never changes selection, scroll position or the rendered score. */
@@ -175,8 +207,46 @@ export class EditingController
 			return;
 		}
 		this.endDrag();
+		if (!enabled) {
+			this.clearHover();
+		}
 		this.enabled = enabled;
 		this.renderView();
+		this.syncVoiceFocus();
+	}
+
+	/** Toggle paint-time dimming of inactive voices synced to the session's active voice. */
+	setDimInactiveVoices(enabled: boolean): void {
+		if (this.disposed || this.dimInactiveVoices === enabled) {
+			return;
+		}
+		this.dimInactiveVoices = enabled;
+		this.syncVoiceFocus();
+	}
+
+	private syncVoiceFocus(): void {
+		const setVoiceFocus = this.deps.setVoiceFocus;
+		if (!setVoiceFocus) {
+			return;
+		}
+		if (!this.disposed && this.enabled && this.dimInactiveVoices) {
+			const active = this.editor.getActiveVoice();
+			this.ownsVoiceFocus = true;
+			setVoiceFocus(
+				active
+					? {
+							partId: active.part.id,
+							voiceId: active.voice,
+							...(this.opts.dimOpacity !== undefined
+								? { opacity: this.opts.dimOpacity }
+								: {}),
+						}
+					: null,
+			);
+		} else if (this.ownsVoiceFocus) {
+			this.ownsVoiceFocus = false;
+			setVoiceFocus(null);
+		}
 	}
 
 	private renderView(): void {
@@ -190,6 +260,8 @@ export class EditingController
 						measures: [],
 						barline: null,
 						structuralFocus: null,
+						markings: [],
+						marking: null,
 						position: null,
 					},
 		);
@@ -264,7 +336,8 @@ export class EditingController
 				moved =
 					this.editor.getSelection().length > 0 ||
 					this.editor.getCaret() !== null ||
-					this.editor.getStructuralFocus() !== null;
+					this.editor.getStructuralFocus() !== null ||
+					this.editor.getSelectedMarking() !== null;
 				this.editor.clearSelection();
 				break;
 		}
@@ -274,6 +347,19 @@ export class EditingController
 
 	selectVoice(voice: EditingVoice): boolean {
 		return !this.disposed && this.enabled && this.navigator.selectVoice(voice);
+	}
+
+	/* Follow a live score onto another render of its document (Score calls this on a swap). The
+	 * session's selection and caret are document nodes, so they carry over; the presentation is
+	 * resolved again against the new elements, scrolling only if the focus moved. A marquee drag
+	 * still in flight is cancelled: its rectangle was hit-tested against the old render. */
+	rebind(elements: ElementIndex): void {
+		if (this.disposed) {
+			return;
+		}
+		this.deps = { ...this.deps, elements };
+		this.releaseDrag();
+		this.refresh();
 	}
 
 	scrollIntoView(opts?: ScrollerOptions): void {
@@ -286,8 +372,10 @@ export class EditingController
 		if (this.disposed) {
 			return;
 		}
+		this.clearHover();
 		this.endDrag();
 		this.disposed = true;
+		this.syncVoiceFocus();
 		this.disposer.dispose();
 		this.dispatcher.dispatch('dispose');
 		this.dispatcher.dispose();
@@ -341,6 +429,7 @@ export class EditingController
 			Math.abs(event.point.x - drag.start.x),
 			Math.abs(event.point.y - drag.start.y),
 		);
+		this.clearHover();
 		const hits = new Set(
 			this.deps.elements
 				.within(drag.rect)
@@ -383,18 +472,26 @@ export class EditingController
 	}
 
 	private endDrag(): void {
+		if (!this.releaseDrag()) {
+			return;
+		}
+		this.presentation = this.resolve();
+		this.renderView();
+		this.dispatcher.dispatch('change', this.presentation);
+	}
+
+	// Drop a drag in flight and its pointer capture, presenting nothing; whether there was one.
+	private releaseDrag(): boolean {
 		const drag = this.drag;
 		if (!drag) {
-			return;
+			return false;
 		}
 		this.drag = null;
 		const dom = this.domElement();
 		if (dom?.hasPointerCapture(drag.pointerId)) {
 			dom.releasePointerCapture(drag.pointerId);
 		}
-		this.presentation = this.resolve();
-		this.renderView();
-		this.dispatcher.dispatch('change', this.presentation);
+		return true;
 	}
 
 	private domElement(): HTMLElement | null {
@@ -415,10 +512,16 @@ export class EditingController
 		const note = event.target
 			?.getSources()
 			.find((source): source is MNote => source instanceof MNote);
-		const structural = note ? null : this.structuralTarget(event.target);
+		const marking = note ? null : this.markingTarget(event.target);
+		const structural =
+			note || marking ? null : this.structuralTarget(event.target);
 		const key = event.native;
 		const selection = this.editor.getSelection();
-		if (structural) {
+		if (marking) {
+			if (!key.ctrlKey && !key.metaKey) {
+				this.clickMarking(marking);
+			}
+		} else if (structural) {
 			if (!key.ctrlKey && !key.metaKey) {
 				this.clickStructural(structural, key.shiftKey);
 			}
@@ -462,6 +565,64 @@ export class EditingController
 			this.deps.dom instanceof HTMLElement
 		) {
 			this.deps.dom.focus({ preventScroll: true });
+		}
+	}
+
+	/** The non-note marking a pointer target stands for; null for a snapshot's, which has no document. */
+	private markingTarget(target: Element | null): EditingMarking | null {
+		if (!(target instanceof Marking)) {
+			return null;
+		}
+		const measure = target.getMeasure().getSources()[0];
+		const source = target.getSources()[0];
+		return measure && source
+			? {
+					kind: target.getKind(),
+					measure,
+					staff: target.getStaff(),
+					source,
+				}
+			: null;
+	}
+
+	private clickMarking(target: EditingMarking): void {
+		const current = this.editor.getSelectedMarking();
+		if (
+			this.opts.allowDeselect !== false &&
+			this.opts.toggleOnClick &&
+			current &&
+			current.kind === target.kind &&
+			current.measure === target.measure &&
+			current.staff === target.staff &&
+			current.source === target.source
+		) {
+			this.editor.clearSelection();
+			return;
+		}
+		this.editor.selectMarking(target);
+	}
+
+	private handleHover(event: HoverEvent): void {
+		if (!this.enabled || this.drag || this.hoverColor === null) {
+			this.clearHover();
+			return;
+		}
+		const next =
+			event.target && isHighlightable(event.target) ? event.target : null;
+		if (next === this.hovered) {
+			return;
+		}
+		this.clearHover();
+		if (next) {
+			next.halo.on(this.hoverColor);
+			this.hovered = next;
+		}
+	}
+
+	private clearHover(): void {
+		if (this.hovered) {
+			this.hovered.halo.off();
+			this.hovered = null;
 		}
 	}
 
@@ -543,6 +704,7 @@ export class EditingController
 		const previous = this.presentation.position;
 		this.presentation = this.resolve();
 		this.renderView();
+		this.syncVoiceFocus();
 		const position = this.presentation.position;
 		if (
 			this.enabled &&
@@ -569,6 +731,7 @@ export class EditingController
 		const target = this.drag?.rect ? null : this.editor.getCaret();
 		const caret = target ? editingCaretRect(this.deps.elements, target) : null;
 		const structural = this.drag?.rect ? null : this.resolveStructural();
+		const resolvedMarking = this.drag?.rect ? null : this.resolveMarking();
 		return {
 			selected: this.drag?.rect
 				? this.drag.notes.flatMap((note) => {
@@ -582,13 +745,60 @@ export class EditingController
 			measures: structural?.measures ?? [],
 			barline: structural?.barline ?? null,
 			structuralFocus: structural?.focus ?? null,
+			markings: resolvedMarking?.markings ?? [],
+			marking: resolvedMarking?.focus ?? null,
 			position:
 				caret ??
 				focus?.rect ??
 				fallback?.rect ??
 				structural?.focus?.rect ??
 				structural?.measure?.rect ??
+				resolvedMarking?.focus?.rect ??
+				resolvedMarking?.measure?.rect ??
 				null,
+		};
+	}
+
+	/** The current render's element(s) for the session's selected marking. A slur spanning a
+	 * system break resolves every drawn segment sharing its mdom Slur source. */
+	private resolveMarking(): {
+		markings: Marking[];
+		focus: Marking | null;
+		// vet-ignore noop-objects-over-null: a selected marking's measure may not be rendered; absence is selection data
+		measure: Measure | null;
+	} | null {
+		const selected = this.editor.getSelectedMarking();
+		if (!selected) {
+			return null;
+		}
+		const markings = this.deps.elements.markings().filter((element) => {
+			if (
+				element.getKind() !== selected.kind ||
+				element.getSources()[0] !== selected.source
+			) {
+				return false;
+			}
+			// A system-wrapped slur shares one mdom Slur across segments on different measures;
+			// every other marking stays scoped to its clicked measure and staff so selecting a
+			// system-start clef or key signature doesn't highlight reminders on later systems.
+			if (selected.kind === 'slur') {
+				return true;
+			}
+			return (
+				element.getMeasure().getSources()[0] === selected.measure &&
+				element.getStaff() === selected.staff
+			);
+		});
+		const measure =
+			this.deps.elements
+				.measures()
+				.find((candidate) =>
+					candidate.getSources().includes(selected.measure),
+				) ?? null;
+		return {
+			markings,
+			focus: markings[0] ?? null,
+			measure,
 		};
 	}
 
@@ -634,4 +844,14 @@ export class EditingController
 			measure,
 		};
 	}
+}
+
+function resolveHoverColor(opts: EditingControllerOptions): string | null {
+	if (opts.pointer === false || opts.hover === false) {
+		return null;
+	}
+	if (typeof opts.hover === 'object') {
+		return opts.hover.color ?? DEFAULT_HOVER_HALO;
+	}
+	return DEFAULT_HOVER_HALO;
 }

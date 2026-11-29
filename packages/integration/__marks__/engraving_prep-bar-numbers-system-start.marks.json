@@ -1,0 +1,22 @@
+{
+	"screenshot": "engraving_prep-bar-numbers-system-start.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 29,
+				"y": 242
+			},
+			"to": {
+				"x": 33,
+				"y": 249
+			},
+			"label": "bar number",
+			"note": "bar number",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -48,13 +48,36 @@ export class WedgeBuilder {
 			open.delete(marker.number);
 			const firstNote = from && byLead.get(from.lead);
 			const lastNote = byLead.get(marker.lead);
+			const subBeatX = (note: StaveNote, subBeat: WedgeMark['subBeat']) => {
+				if (!subBeat) {
+					return undefined;
+				}
+				const stave = note.getStave();
+				if (!stave) {
+					return undefined;
+				}
+				const next = subBeat.nextLead
+					? byLead.get(subBeat.nextLead)
+					: undefined;
+				const start = note.getAbsoluteX();
+				const end = next ? next.getAbsoluteX() : stave.getNoteEndX();
+				return start + subBeat.fraction * (end - start);
+			};
+			const startX = firstNote ? subBeatX(firstNote, from.subBeat) : undefined;
+			const endX = lastNote ? subBeatX(lastNote, marker.subBeat) : undefined;
+			const sameNoteSubBeat =
+				firstNote !== undefined &&
+				firstNote === lastNote &&
+				!marker.trailing &&
+				(endX ?? firstNote.getAbsoluteX()) >
+					(startX ?? firstNote.getAbsoluteX());
 			// A stop with no open start, or either endpoint off a hidden staff, has nothing
-			// to span. Same for a zero-width span (both ends on one note).
+			// to span. Same for a zero-width span (both ends on one note with no sub-beat span).
 			if (
 				!from ||
 				!firstNote ||
 				!lastNote ||
-				(firstNote === lastNote && !marker.trailing) ||
+				(firstNote === lastNote && !marker.trailing && !sameNoteSubBeat) ||
 				!scope.owns(firstNote, lastNote)
 			) {
 				continue;
@@ -70,6 +93,8 @@ export class WedgeBuilder {
 				dash: from.dash ?? marker.dash,
 				niente: from.niente || marker.niente,
 				spread: spreads.length > 0 ? Math.max(...spreads) : null,
+				voice: from.voice,
+				color: from.color ?? marker.color ?? null,
 			};
 			// A half runs to the system's edge, not just its own measure's: the system's
 			// staves are every one at that height.
@@ -87,12 +112,13 @@ export class WedgeBuilder {
 				...rowStaves(lastNote).map((s) => s.getNoteStartX()),
 			);
 			// A stop trailing its opening note ends at that measure, not the system edge.
-			const trailing = firstNote === lastNote;
+			const trailing = firstNote === lastNote && !sameNoteSubBeat;
 			const wrapped = trailing || wraps(firstNote, lastNote);
 			const halves = wrapped
 				? [
 						new Hairpin(firstNote, firstNote, {
 							...opts,
+							startX,
 							runsOff: 'right',
 							openPoint: !trailing && !opts.crescendo,
 							edgeX: trailing
@@ -104,6 +130,7 @@ export class WedgeBuilder {
 							: [
 									new Hairpin(lastNote, lastNote, {
 										...opts,
+										endX,
 										runsOff: 'left',
 										openPoint: opts.crescendo,
 										edgeX: rowStart,
@@ -113,6 +140,8 @@ export class WedgeBuilder {
 				: [
 						new Hairpin(firstNote, lastNote, {
 							...opts,
+							startX,
+							endX,
 							stopOnDownbeat: marker.downbeat ?? false,
 							stopPositioned: marker.positioned ?? false,
 						}),

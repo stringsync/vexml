@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_score-system-dividers.png",
+	"width": 932,
+	"height": 562,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 21,
+				"y": 266
+			},
+			"to": {
+				"x": 41,
+				"y": 286
+			},
+			"label": "Left system divider",
+			"note": "Left system divider",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 891,
+				"y": 266
+			},
+			"to": {
+				"x": 911,
+				"y": 286
+			},
+			"label": "Right system divider",
+			"note": "Right system divider",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -1,5 +1,6 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: minimal DOM mocks for unit testing
 import { afterEach, describe, expect, it } from 'bun:test';
+import { VexFlow } from 'vexflow/core';
 import { DEFAULT_CONFIG } from './config';
 import { DefaultFontLoader } from './default-font-loader';
 
@@ -46,6 +47,16 @@ describe('DefaultFontLoader', () => {
 		expect(head.filter((n) => n.tag === 'style').length).toBe(2);
 		expect(vars['--vexml-font-notation']).toBe("'Bravura', serif");
 		expect(vars['--vexml-font-text']).toBe("'Source Sans 3', sans-serif");
+		expect(VexFlow.getFonts()).toEqual([
+			"'Bravura'",
+			"'Source Sans 3'",
+			'sans-serif',
+		]);
+		expect(VexFlow.getTextFonts()).toEqual([
+			"'Source Sans 3'",
+			"'Bravura'",
+			'sans-serif',
+		]);
 	});
 
 	it('loads google fonts under the default config', async () => {

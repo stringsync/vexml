@@ -27,7 +27,7 @@ export type {
 } from './config';
 export { CursorController } from './cursor-controller';
 export type { CursorView } from './cursor-view';
-export type { Bounded } from './decoration';
+export type { Bounded, HaloShape } from './decoration';
 export { DefaultEditingBindings } from './default-editing-bindings';
 export type {
 	EditingBindings,
@@ -46,6 +46,7 @@ export { type EditingNavigation, EditingNavigator } from './editing-navigator';
 export type {
 	BarlineLocation,
 	EditingBarline,
+	EditingMarking,
 	EditingSessionEvents,
 	EditingStructuralTarget,
 	EditingVoice,
@@ -69,15 +70,25 @@ export type {
 	CursorEventMap,
 	CursorVisibilityEvent,
 	HoverEvent,
+	MouseTargetEvent,
 	PointerTargetEvent,
 	ScoreEventMap,
+	ScoreRenderEvent,
 	ScoreResizeEvent,
 	ScoreScrollEvent,
 } from './events';
 export { insertGaps } from './insert-gaps';
 export type { Layer, LayerKind } from './layer';
+export { LIVE_RENDER_CAPACITY } from './live-renders';
 export type { Loupe, LoupeOptions } from './loupe';
 export type { Marker, MarkerOptions, MarkerRect } from './marker';
+export {
+	Marking,
+	type MarkingCurve,
+	type MarkingKind,
+	type MarkingOptions,
+	type MarkingPoint,
+} from './marking';
 export { Measure } from './measure';
 export { MeasureBox } from './measure-box';
 export { Note } from './note';
@@ -85,11 +96,21 @@ export { Page } from './page';
 export { Part } from './part';
 export type { PitchInput } from './pitch-edit';
 export {
+	type AttackStyle,
+	DEFAULT_NOTE_EXPRESSION,
+	type NoteExpression,
+	type PedalEvent,
+	type PedalKind,
+	type PitchPoint,
+	type PlaybackTechnique,
+	type VibratoSpec,
+} from './playback-expression';
+export {
 	Playhead,
 	type PlayheadOptions,
 } from './playhead';
 export { readTimeline } from './read-timeline';
-export { render } from './render';
+export { render, renderLive } from './render';
 export { type GapInfo, Score } from './score';
 export { ScoreEditingLayout } from './score-editing-layout';
 export {
@@ -118,3 +139,4 @@ export {
 } from './timeline';
 export type { Toggle } from './toggle';
 export { Voice } from './voice';
+export { DEFAULT_VOICE_DIM_OPACITY, type VoiceFocus } from './voice-focus';

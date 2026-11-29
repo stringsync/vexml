@@ -20,7 +20,7 @@
 | grace-on-beat-joined | 129 | When grace notes are joined to a measured note’s stem to show on-beat performance, point the grace stems away from the measured notes. | out of scope: MusicXML does not beam grace notes to measured notes on opposing stems |  |
 | grace-slur-below | 129 | Curve a single-voice grace-note slur below the grace note, from notehead to notehead. | pass | [grace-notes](../engraving-grace-notes.test.ts) |
 | grace-slur-two-voices | 129 | When two parts share a stave, curve grace-note slurs away from the stave (above for the upper voice, below for the lower voice), sitting close to noteheads to avoid beams. | pass | [grace-notes](../engraving-grace-notes.test.ts) |
-| grace-slur-clear-ledger | 129 | Keep a grace-note slur from obscuring a ledger line, placing it above the notes where needed to avoid collision. | fails | [grace-notes](../engraving-grace-notes.test.ts) |
+| grace-slur-clear-ledger | 129 | Keep a grace-note slur from obscuring a ledger line, placing it above the notes where needed to avoid collision. | pass | [grace-notes](../engraving-grace-notes.test.ts) |
 | grace-slur-clear-accidental | 130 | Place a grace-note slur above the notes when curving below would collide with an accidental on the measured note. | pass | [grace-notes](../engraving-grace-notes.test.ts) |
 | grace-slur-chord-top | 130 | Place a grace-note slur above the notes when slurring to the uppermost note of a chord so the slur leads to the resolving pitch. | pass | [grace-notes](../engraving-grace-notes.test.ts) |
 | grace-slur-independent | 130 | Within a longer phrase slur, each grace-note group usually takes an independent slur, though omitting it is also acceptable. | out of scope: composer choice; the score’s `<slur>` elements decide whether a grace group has its own slur |  |
@@ -58,9 +58,9 @@
 | gliss-line-straight-thin | 140 | Draw a glissando as a thin straight diagonal line. | pass | [glissandos](../engraving-glissandos.test.ts) |
 | gliss-line-between-heads | 141 | Follow the pitches exactly: angle the glissando line from the first notehead to the second, not starting above the first pitch nor going beyond the last. | pass | [glissandos](../engraving-glissandos.test.ts) |
 | gliss-short-between-pitches | 141 | Shorten a glissando line only when the glissando is intentionally shorter than the interval between its pitches. | out of scope: the score has no element for a shortened glissando |  |
-| gliss-line-clear-of-accidental | 141 | Do not run a glissando line through an accidental: stop short of it or angle the line to its left. | fails → #4513 | [glissandos](../engraving-glissandos.test.ts) |
+| gliss-line-clear-of-accidental | 141 | Do not run a glissando line through an accidental: stop short of it or angle the line to its left. | pass | [glissandos](../engraving-glissandos.test.ts) |
 | gliss-system-break | 142 | Over a system break, reflect the correct interval in the gradient of both line pieces. | out of scope: needs a multi-system fixture; deferred |  |
-| gliss-same-letter-direction | 142 | Between notes with the same letter name, angle the line toward the raised or lowered pitch. | fails → #4513 | [glissandos](../engraving-glissandos.test.ts) |
+| gliss-same-letter-direction | 142 | Between notes with the same letter name, angle the line toward the raised or lowered pitch. | pass | [glissandos](../engraving-glissandos.test.ts) |
 | gliss-clef-change | 142 | Avoid changing clef during a glissando, and never let a clef change reverse the angle of the line. | out of scope: composer notation advice |  |
 | gliss-unspecified-pitch | 142 | Reflect the intended pitch range of a glissando to or from an unspecified pitch in the line’s gradient, using a triangular notehead for an unspecified end. | out of scope: MusicXML has no unspecified-pitch glissando |  |
 | gliss-parallel-lines | 143 | Draw parallel lines for parallel glissandos, one per note, with a single instruction. | pass | [glissandos](../engraving-glissandos.test.ts) |

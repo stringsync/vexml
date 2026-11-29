@@ -18,7 +18,7 @@ export declare class DurationTranslator {
     /**
      * Fill a timing gap (in quarter-note beats) with invisible GhostNotes: tickables
      * that reserve the gap's time but draw nothing, so a voice that starts late or has
-     * an internal hole stays aligned with its sibling voices. Exact down to a 128th.
+     * an internal hole stays aligned with its sibling voices. Exact down to a 1024th.
      */
     ghostNotes(beats: number): GhostNote[];
 }

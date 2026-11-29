@@ -22,5 +22,5 @@ Behind Bars states this as an optional exception ("may be best placed on the not
 ### Checks
 
 1. In measure 3, is the triplet bracket placed cleanly on the notehead side (above) or stem side (below) of the high ledger-line notes?
-   Crop: measure 3, 6 above, 3 below
+   Crop: measure 3, 7.5 above, 3 below
    Book: p. 198, 0.37 0.17 0.26 0.08

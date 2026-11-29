@@ -1,11 +1,11 @@
-import type { Harmony, Barline as MBarline, Measure as MMeasure, Note as MNote, Part as MPart } from '@stringsync/mdom';
+import type { Harmony, Barline as MBarline, MElement, Measure as MMeasure, Note as MNote, Part as MPart } from '@stringsync/mdom';
 import type { Rect } from '../core/geometry/index.js';
-import type { Decoratable } from './decoration.js';
+import type { Decoratable, HaloShape } from './decoration.js';
 import type { NoteGlyph } from './geometry-collector.js';
 import type { Toggle } from './toggle.js';
 import type { Viewport } from './viewport.js';
 /** The mdom nodes a vexml Element can be built from. */
-export type MSource = MNote | MMeasure | MPart | Harmony | MBarline;
+export type MSource = MNote | MMeasure | MPart | Harmony | MBarline | MElement;
 export interface Highlightable {
     readonly color: Toggle;
     readonly halo: Toggle;
@@ -26,6 +26,12 @@ export declare abstract class Element implements Decoratable {
     get rect(): Rect;
     relocate(rect: Rect): void;
     abstract getSources(): readonly MSource[];
+    containsPoint(_point: {
+        x: number;
+        y: number;
+    }): boolean;
+    hitRect(): Rect;
+    getHaloShape(): HaloShape;
     drawColor(ctx: CanvasRenderingContext2D, color: string): void;
     getBoundingClientRect(): DOMRect;
     protected stampGlyph(ctx: CanvasRenderingContext2D, glyph: NoteGlyph, color: string): void;

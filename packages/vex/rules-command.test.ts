@@ -10,6 +10,7 @@ import {
 } from './rule-verdicts';
 import {
 	rulesApprove,
+	rulesCheck,
 	rulesSettle,
 	rulesStatus,
 	rulesSync,
@@ -77,14 +78,14 @@ describe('rules CLI commands', () => {
 				'- Behind Bars: agrees',
 				'- MuseScore: differs, straight stem',
 				'- Verovio: differs, straight stem',
-				'- OSMD: agrees',
+				'- OSMD: differs, curved stem',
 			].join('\n'),
 		);
 
 		await rulesStatus({ fs, log });
 		const statusOut = log.entries.map((e) => String(e.message)).join('\n');
 		expect(statusOut).toContain(
-			'renderers disagree: MuseScore differs (straight stem); Verovio differs (straight stem)',
+			'renderers disagree: MuseScore differs (straight stem); Verovio differs (straight stem); OSMD differs (curved stem)',
 		);
 		expect(statusOut).toContain('no renderer agreement');
 
@@ -94,12 +95,51 @@ describe('rules CLI commands', () => {
 			.map((e) => String(e.message))
 			.join('\n');
 		expect(settleOut).toContain(
-			'stem-length: renderers disagree: MuseScore differs (straight stem); Verovio differs (straight stem)',
+			'stem-length: renderers disagree: MuseScore differs (straight stem); Verovio differs (straight stem); OSMD differs (curved stem)',
 		);
 		expect(settleOut).toContain(
 			'clef-indent: no renderer agreement recorded under ### Renderers',
 		);
 		expect(settleOut).toContain('would settle 0 rule(s); 2 left for the user');
+	});
+
+	it('names only open checks when a multi-check rule has already-agreed sub-checks', async () => {
+		const { fs, log } = await setup();
+		await fs.write(
+			`${RULE_NOTES_DIR}/stem-length.md`,
+			[
+				'### The rule',
+				'',
+				'Stems are 3½ spaces.',
+				'',
+				'### Renderers',
+				'',
+				'- Behind Bars: agrees',
+				'- MuseScore: differs, straight stem',
+				'- Verovio: differs, straight stem',
+				'- OSMD: differs, straight stem',
+				'',
+				'### Checks',
+				'',
+				'1. Are ordinary stems 3½ spaces?',
+				'   Crop: measure 1, 5 spaces',
+				'   Agreement: unanimous',
+				'2. Are ledger-line stems extended?',
+				'   Crop: measure 2, 5 spaces',
+				'   Agreement: disagree',
+			].join('\n'),
+		);
+
+		await rulesStatus({ fs, log });
+		const statusOut = log.entries.map((e) => String(e.message)).join('\n');
+		expect(statusOut).toContain('[checks 2]');
+
+		const settleLog = new MemoryLogger();
+		await rulesSettle({ check: true, fs, log: settleLog });
+		const settleOut = settleLog.entries
+			.map((e) => String(e.message))
+			.join('\n');
+		expect(settleOut).toContain('[checks 2]');
 	});
 
 	it('approves rules at their current fingerprint, carrying forward treatment and task', async () => {
@@ -194,6 +234,117 @@ describe('rules CLI commands', () => {
 		expect(stem?.task).toBe(4401);
 		expect(clef?.verdict).toBe('approved');
 		expect(clef?.by).toBe('user');
+	});
+
+	it('passes rulesCheck and rulesStatus --check when all rules are approved and ledger is synced', async () => {
+		const { fs, log, verdicts } = await setup();
+		await approveRule(verdicts, 'stem-length');
+		await approveRule(verdicts, 'clef-indent');
+		await rulesSync({ fs, log: new MemoryLogger() });
+
+		await rulesCheck({ fs, log });
+		const checkOut = log.entries.map((e) => String(e.message)).join('\n');
+		expect(checkOut).toContain(
+			'3 rules: 0 new, 0 changed, 0 rejected, 0 needs-decision, 2 approved, 1 out-of-scope; engraving ledger is up to date',
+		);
+
+		const statusLog = new MemoryLogger();
+		await rulesStatus({ check: true, fs, log: statusLog });
+		const statusOut = statusLog.entries
+			.map((e) => String(e.message))
+			.join('\n');
+		expect(statusOut).toContain('2 approved');
+	});
+
+	it('fails rulesCheck when an approved screenshot drifts', async () => {
+		const { fs, log, verdicts } = await setup();
+		await approveRule(verdicts, 'stem-length');
+		await approveRule(verdicts, 'clef-indent');
+		await rulesSync({ fs, log: new MemoryLogger() });
+
+		await fs.writeBytes(
+			`${SCREENSHOTS_DIR}/engraving_stem-length.png`,
+			new Uint8Array([9, 9, 9]),
+		);
+
+		await expect(rulesCheck({ fs, log })).rejects.toThrow(
+			/1 Behind Bars rule\(s\) failed verdict check: stem-length \(changed: screenshot\)/,
+		);
+		const output = log.entries.map((e) => String(e.message)).join('\n');
+		expect(output).toContain('stem-length');
+		expect(output).toContain('(screenshot)');
+	});
+
+	it('fails rulesCheck when approved measurements drift', async () => {
+		const { fs, log, verdicts } = await setup();
+		await approveRule(verdicts, 'stem-length');
+		await approveRule(verdicts, 'clef-indent');
+		await rulesSync({ fs, log: new MemoryLogger() });
+
+		await fs.write(
+			`${INTEGRATION_DIR}/engraving-stem-length.test.ts`,
+			`describe('stem-length', () => { it('checks', () => { expect(2).toBe(2); }); });`,
+		);
+
+		await expect(rulesCheck({ fs, log })).rejects.toThrow(
+			/stem-length \(changed: measurements\)/,
+		);
+	});
+
+	it('fails rulesCheck on rejected, needs-decision, and new rules', async () => {
+		const { fs, log, verdicts } = await setup();
+		const stem = (await verdicts.statuses()).find(
+			(e) => e.id === 'stem-length',
+		);
+		if (!stem) {
+			throw new Error('missing stem-length');
+		}
+		await verdicts.writeVerdict({
+			id: 'stem-length',
+			fingerprint: stem.fingerprint,
+			verdict: 'rejected',
+			date: '2026-11-29',
+			note: 'Regression.',
+		});
+		await rulesSync({ fs, log: new MemoryLogger() });
+
+		await expect(rulesCheck({ fs, log })).rejects.toThrow(
+			/2 Behind Bars rule\(s\) failed verdict check: stem-length \(rejected\), clef-indent \(new\)/,
+		);
+
+		await verdicts.writeVerdict({
+			id: 'stem-length',
+			fingerprint: stem.fingerprint,
+			verdict: 'needs-decision',
+			date: '2026-11-29',
+			note: 'Open call.',
+		});
+		await rulesSync({ fs, log: new MemoryLogger() });
+
+		const log2 = new MemoryLogger();
+		await expect(rulesCheck({ fs, log: log2 })).rejects.toThrow(
+			/stem-length \(needs-decision\), clef-indent \(new\)/,
+		);
+	});
+
+	it('fails rulesCheck and rulesStatus --check when the engraving ledger is out of sync', async () => {
+		const { fs, log, verdicts } = await setup();
+		await approveRule(verdicts, 'stem-length');
+		await approveRule(verdicts, 'clef-indent');
+		// LEDGER still has clef-indent as `pending` instead of `pass`.
+
+		await expect(rulesCheck({ fs, log })).rejects.toThrow(
+			'1 row(s) out of step in the engraving ledger: run `vex rules sync`',
+		);
+		const output = log.entries.map((e) => String(e.message)).join('\n');
+		expect(output).toContain('clef-indent: pending -> pass');
+
+		const jsonLog = new MemoryLogger();
+		await expect(
+			rulesStatus({ json: true, check: true, fs, log: jsonLog }),
+		).rejects.toThrow('1 row(s) out of step in the engraving ledger');
+		expect(jsonLog.entries).toHaveLength(1);
+		expect(() => JSON.parse(String(jsonLog.entries[0]?.message))).not.toThrow();
 	});
 });
 

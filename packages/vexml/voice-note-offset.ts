@@ -8,6 +8,7 @@ import {
 } from 'vexflow/core';
 import { ChordDot } from './chord-dot';
 import { LowerVoiceDot } from './lower-voice-dot';
+import { offsetThreeVoices } from './three-voice-offset';
 import { offsetAlteredUnison } from './voice-altered-unison';
 
 /** Space between crossed chord parts, so neither stem reads as the other's. */
@@ -37,7 +38,14 @@ export function offsetAdjacentVoices(
 function offsetPair(tickable: Tickable, ties?: VoiceTieEnds): void {
 	const context = tickable.getModifierContext();
 	const members = context?.getMembers(StaveNote.CATEGORY);
-	if (!context || members?.length !== 2 || members[0] !== tickable) {
+	if (!context || !members || members[0] !== tickable) {
+		return;
+	}
+	if (members.length === 3) {
+		offsetThreeVoices(context, members);
+		return;
+	}
+	if (members.length !== 2) {
 		return;
 	}
 	const [first, second] = members;

@@ -7,13 +7,21 @@ import {
 	Modifier,
 	NoteHead,
 	Ornament,
+	Parenthesis,
 	Registry,
 	Stave,
 	StaveNote,
 	Stem,
+	VexFlow,
 } from 'vexflow/core';
+import { Appearance } from './appearance';
 import { BarlineTranslator } from './barline-translator';
 import { ChordTranslator } from './chord-translator';
+import {
+	CUE_HEAD_SCALE,
+	GRACE_CUE_HEAD_SCALE,
+	LARGE_HEAD_SCALE,
+} from './cue-note';
 import { DurationTranslator } from './duration-translator';
 import { DynamicGlyphs } from './dynamic-glyphs';
 import { NotationTranslator } from './notation-translator';
@@ -311,6 +319,27 @@ describe('ChordTranslator', () => {
 			'\uE4E4', // restHalf
 			'\uE4E2', // restDoubleWhole
 		]);
+
+		// On a three-line stave, a whole rest hangs from the middle line (line 3) instead of line 4.
+		const wholeNote = restMeasure.notes[0];
+		if (!wholeNote) {
+			throw new Error('expected whole rest');
+		}
+		const wholeChord = {
+			lead: wholeNote,
+			notes: [wholeNote],
+			measureBeat: null,
+		};
+		expect(
+			chords
+				.staveNote(wholeChord, 'percussion', { staffLines: 3 })
+				.getKeyLine(0),
+		).toBe(3);
+		expect(
+			chords
+				.staveNote(wholeChord, 'percussion', { staffLines: 2 })
+				.getKeyLine(0),
+		).toBe(4);
 	});
 
 	it('draws cue-sized rests smaller than full-sized rests', () => {
@@ -606,6 +635,373 @@ describe('ChordTranslator', () => {
 				n instanceof VexmlStaveNote ? [...n.hiddenNoteHeads] : null,
 			),
 		).toEqual([[0], [0], [1]]);
+	});
+
+	it('keeps touched-pitch harmonic diamond noteheads hollow across all durations while leaving plain natural harmonics duration-filled', () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const measure = parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Violin</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notehead>diamond</notehead><notations><technical><harmonic><natural/><touching-pitch/></harmonic></technical></notations></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><notations><technical><harmonic><natural/><touching-pitch/></harmonic></technical></notations></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><notations><technical><harmonic><natural/><touching-pitch/></harmonic></technical></notations></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><technical><harmonic><natural/><touching-pitch/></harmonic></technical></notations></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><notations><technical><harmonic><natural/><touching-pitch/></harmonic></technical></notations></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><technical><harmonic><artificial/><base-pitch/></harmonic></technical></notations></note>
+      <note><chord/><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><technical><harmonic><artificial/><touching-pitch/></harmonic></technical></notations></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><technical><harmonic><natural/></harmonic></technical></notations></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><technical><harmonic><natural/></harmonic></technical></notations></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notehead>diamond</notehead></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const built = measure.chords.map((c) => chords.staveNote(c, 'treble', {}));
+		const glyphs = built.map((sn) => sn.noteHeads.map((nh) => nh.getText()));
+		const {
+			noteheadBlack,
+			noteheadDiamondBlack,
+			noteheadDiamondHalf,
+			noteheadDiamondWhole,
+		} = VexFlow.Glyphs;
+		expect(glyphs).toEqual([
+			[noteheadDiamondHalf], // quarter natural touching-pitch
+			[noteheadDiamondHalf], // eighth natural touching-pitch
+			[noteheadDiamondHalf], // 16th natural touching-pitch
+			[noteheadDiamondHalf], // half natural touching-pitch
+			[noteheadDiamondWhole], // whole natural touching-pitch
+			[noteheadBlack, noteheadDiamondHalf], // quarter artificial chord
+			[noteheadDiamondBlack], // quarter plain <natural/>
+			[noteheadDiamondHalf], // half plain <natural/>
+			[noteheadDiamondBlack], // quarter non-harmonic <notehead>diamond</notehead>
+		]);
+		expect(built.every((sn) => sn.getModifiers().length === 0)).toBe(true);
+	});
+
+	it('maps <notehead>circled</notehead> to duration-appropriate circled notehead glyphs', () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const measure = parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Snare</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>2</duration><voice>1</voice><type>quarter</type><notehead>circled</notehead></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>4</duration><voice>1</voice><type>half</type><notehead>circled</notehead></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>8</duration><voice>1</voice><type>whole</type><notehead>circled</notehead></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>16</duration><voice>1</voice><type>breve</type><notehead>circled</notehead></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const glyphs = measure.notes.map((n) => {
+			const sn = chords.staveNote(
+				{ lead: n, notes: [n], measureBeat: null },
+				'percussion',
+				{},
+			);
+			return sn.noteHeads[0]?.getText();
+		});
+		expect(glyphs).toEqual([
+			'\uE0E4', // quarter -> noteheadCircledBlack
+			'\uE0E5', // half -> noteheadCircledHalf
+			'\uE0E6', // whole -> noteheadCircledWhole
+			'\uE0E7', // breve -> noteheadCircledDoubleWhole
+		]);
+	});
+
+	it('aligns bottom-line unpitched display positions on a single-line stave while preserving middle-line positions', () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const measure = parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Narrator</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>percussion</sign></clef>
+        <staff-details><staff-lines>1</staff-lines></staff-details>
+      </attributes>
+      <note><unpitched><display-step>D</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note><unpitched><display-step>E</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note><unpitched><display-step>F</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note><unpitched><display-step>A</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type></note>
+      <note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const singleLineKeys = measure.notes.map((n) => {
+			const sn = chords.staveNote(
+				{ lead: n, notes: [n], measureBeat: null },
+				'percussion',
+				{ staffLines: 1 },
+			);
+			return sn.keys[0];
+		});
+		expect(singleLineKeys).toEqual(['a/4', 'b/4', 'c/5', 'a/4', 'b/4', 'c/5']);
+
+		const fiveLineKeys = measure.notes.map((n) => {
+			const sn = chords.staveNote(
+				{ lead: n, notes: [n], measureBeat: null },
+				'percussion',
+				{ staffLines: 5 },
+			);
+			return sn.keys[0];
+		});
+		expect(fiveLineKeys).toEqual(['d/4', 'e/4', 'f/4', 'a/4', 'b/4', 'c/5']);
+	});
+
+	it('scales cue-sized chord members and their modifiers while keeping full-sized heads and stem', () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const measure = parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Bass</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>
+      <!-- Down-stem mixed chord: main C4 + cue parenthesized E3 with accidental -->
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>half</type></note>
+      <note><cue/><chord/><pitch><step>E</step><alter>-1</alter><octave>3</octave></pitch><duration>4</duration><type size="cue">half</type><accidental>flat</accidental><notehead parentheses="yes">normal</notehead></note>
+      <!-- Up-stem mixed chord: main A2 + cue parenthesized F2 -->
+      <note><pitch><step>A</step><octave>2</octave></pitch><duration>4</duration><type>half</type></note>
+      <note><cue/><chord/><pitch><step>F</step><octave>2</octave></pitch><duration>4</duration><type size="cue">half</type><notehead parentheses="yes">normal</notehead></note>
+      <!-- Cue-first mixed chord: cue E3 lead + full C4 member -->
+      <note><cue/><pitch><step>E</step><octave>3</octave></pitch><duration>4</duration><type size="cue">half</type></note>
+      <note><chord/><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>half</type></note>
+      <!-- All-cue chord stays a GraceNote -->
+      <note><cue/><pitch><step>E</step><octave>3</octave></pitch><duration>4</duration><type size="cue">half</type></note>
+      <note><cue/><chord/><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><type size="cue">half</type></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const [downMixed, upMixed, cueFirst, allCue] = measure.chords.map((c) =>
+			chords.staveNote(c, 'bass', {}),
+		);
+		if (!downMixed || !upMixed || !cueFirst || !allCue) {
+			throw new Error('expected four chords');
+		}
+
+		// Down-stem mixed chord
+		expect(downMixed).toBeInstanceOf(VexmlStaveNote);
+		expect(downMixed.getStemDirection()).toBe(Stem.DOWN);
+		const downMain = downMixed.noteHeads[0];
+		const downCue = downMixed.noteHeads[1];
+		expect(downCue?.fontSizeInPoints).toBeCloseTo(
+			(downMain?.fontSizeInPoints ?? 0) * CUE_HEAD_SCALE,
+			5,
+		);
+		expect(downCue?.getXShift()).toBe(0);
+		const downParens = downMixed
+			.getModifiers()
+			.filter((m): m is Parenthesis => m instanceof Parenthesis);
+		const expectedCuePts = downMixed.fontSizeInPoints * CUE_HEAD_SCALE;
+		expect(downParens.map((p) => p.fontSizeInPoints)).toEqual([
+			expectedCuePts,
+			expectedCuePts,
+		]);
+		const downAcc = downMixed
+			.getModifiers()
+			.find((m): m is Accidental => m instanceof Accidental);
+		expect(downAcc?.fontSizeInPoints).toBeCloseTo(expectedCuePts, 5);
+
+		// Up-stem mixed chord
+		expect(upMixed).toBeInstanceOf(VexmlStaveNote);
+		expect(upMixed.getStemDirection()).toBe(Stem.UP);
+		expect(upMixed.noteHeads[1]?.fontSizeInPoints).toBeCloseTo(
+			(upMixed.noteHeads[0]?.fontSizeInPoints ?? 0) * CUE_HEAD_SCALE,
+			5,
+		);
+		// With non-zero head widths, up-stem shifts the cue head right to meet the stem
+		// and down-stem tucks the right parenthesis inward to hug the cue head.
+		downMain?.setWidth(12);
+		downCue?.setWidth(8);
+		expect(downMixed.getRightParenthesisPx(1)).toBe(-4);
+		upMixed.noteHeads[0]?.setWidth(12);
+		upMixed.noteHeads[1]?.setWidth(8);
+		expect(upMixed.getLeftParenthesisPx(1)).toBe(-4);
+		expect(upMixed.getRightParenthesisPx(1)).toBe(0);
+
+		// Cue-first mixed chord still builds a full-sized VexmlStaveNote
+		expect(cueFirst).toBeInstanceOf(VexmlStaveNote);
+		expect(cueFirst.noteHeads[0]?.fontSizeInPoints).toBeLessThan(
+			cueFirst.noteHeads[1]?.fontSizeInPoints ?? 0,
+		);
+		cueFirst.noteHeads[0]?.setWidth(8);
+		cueFirst.noteHeads[1]?.setWidth(12);
+		expect(cueFirst.getGlyphWidth()).toBe(12);
+
+		// All-cue chord keeps the GraceNote path (not VexmlStaveNote)
+		expect(allCue).not.toBeInstanceOf(VexmlStaveNote);
+	});
+
+	it('centers an explicit <rest measure="yes"/> as an undotted whole rest even with <type> and <dot/>', () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const translator = new VoiceTranslator(
+			chords,
+			durations,
+			new BarlineTranslator(),
+			reader,
+		);
+		const measure = parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><rest measure="yes"/><duration>6</duration><voice>1</voice><type>half</type><dot/></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const tickables = translator.tickables(measure.chords, 'treble', {});
+		const rest = tickables[0];
+		expect(rest).toBeInstanceOf(StaveNote);
+		const sn = rest as StaveNote;
+		expect(sn.getDuration()).toBe('w');
+		expect(sn.isRest()).toBe(true);
+		expect(sn.shouldIgnoreTicks()).toBe(false);
+		expect(sn.isCenterAligned()).toBe(true);
+		expect(sn.getModifiersByType('Dot')).toHaveLength(0);
+	});
+
+	it('scales <type size="large"> noteheads, stems, default accidentals, and rests', () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const measure = parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><type size="large">quarter</type><accidental>sharp</accidental></note>
+      <note><rest/><duration>1</duration><type size="large">quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const [largeChord, restChord] = measure.chords;
+		if (!largeChord || !restChord) {
+			throw new Error('missing chords');
+		}
+		const largeNote = chords.staveNote(largeChord, 'treble', {});
+		const largeRest = chords.staveNote(restChord, 'treble', {});
+		const expectedPt = largeNote.fontSizeInPoints * LARGE_HEAD_SCALE;
+		expect(largeNote.noteHeads[0]?.fontSizeInPoints).toBeCloseTo(expectedPt, 3);
+		const acc = largeNote.getModifiersByType('Accidental')[0];
+		expect(acc?.fontSizeInPoints).toBeCloseTo(expectedPt, 3);
+		expect(largeNote.getStemLength()).toBeCloseTo(
+			Stem.HEIGHT * LARGE_HEAD_SCALE,
+			3,
+		);
+		expect(largeRest.noteHeads[0]?.fontSizeInPoints).toBeCloseTo(
+			largeRest.fontSizeInPoints * LARGE_HEAD_SCALE,
+			3,
+		);
+	});
+
+	it('honors <accidental size> and <appearance><note-size> overrides', () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const measure = parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><type>quarter</type><accidental size="cue">sharp</accidental></note>
+      <note><pitch><step>G</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><type>quarter</type><accidental size="grace-cue">sharp</accidental></note>
+      <note><pitch><step>A</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><type>quarter</type><accidental size="large">sharp</accidental></note>
+      <note><cue/><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>1</duration><type>quarter</type><accidental size="full">flat</accidental></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const [cueChord, graceCueChord, largeChord, fullOnCueChord] =
+			measure.chords;
+		if (!cueChord || !graceCueChord || !largeChord || !fullOnCueChord) {
+			throw new Error('missing chords');
+		}
+		const cueAccNote = chords.staveNote(cueChord, 'treble', {});
+		const graceCueAccNote = chords.staveNote(graceCueChord, 'treble', {});
+		const largeAccNote = chords.staveNote(largeChord, 'treble', {});
+		const fullOnCueNote = chords.staveNote(fullOnCueChord, 'treble', {});
+		const basePt = cueAccNote.fontSizeInPoints;
+		expect(
+			cueAccNote.getModifiersByType('Accidental')[0]?.fontSizeInPoints,
+		).toBeCloseTo(basePt * CUE_HEAD_SCALE, 3);
+		expect(
+			graceCueAccNote.getModifiersByType('Accidental')[0]?.fontSizeInPoints,
+		).toBeCloseTo(basePt * GRACE_CUE_HEAD_SCALE, 3);
+		expect(
+			largeAccNote.getModifiersByType('Accidental')[0]?.fontSizeInPoints,
+		).toBeCloseTo(basePt * LARGE_HEAD_SCALE, 3);
+		expect(
+			fullOnCueNote.getModifiersByType('Accidental')[0]?.fontSizeInPoints,
+		).toBeCloseTo(basePt, 3);
+
+		// With document <appearance><note-size> percentages:
+		chords.useAppearance(
+			new Appearance(
+				new Map(),
+				new Map(),
+				new Map(),
+				new Map([
+					['cue', 55],
+					['grace-cue', 40],
+					['large', 135],
+				]),
+			),
+		);
+		const customCue = chords.staveNote(fullOnCueChord, 'treble', {});
+		expect(customCue.noteHeads[0]?.fontSizeInPoints).toBeCloseTo(
+			basePt * 0.55,
+			3,
+		);
+		expect(customCue.getStemLength()).toBeCloseTo(Stem.HEIGHT * 0.55, 3);
+		const customLargeAcc = chords.staveNote(largeChord, 'treble', {});
+		expect(
+			customLargeAcc.getModifiersByType('Accidental')[0]?.fontSizeInPoints,
+		).toBeCloseTo(basePt * 1.35, 3);
 	});
 });
 

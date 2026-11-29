@@ -67,14 +67,15 @@ export class CollisionResolver {
 	 * See {@link ClearOptions} for how to narrow which obstacles count.
 	 */
 	liftClear(rect: Rect, gap: number, opts: ClearOptions): Rect {
-		const { kinds, band, xMargin = 0 } = opts;
-		// A tall, thin probe down the rect's x-column, ending at the rect's bottom: catches
-		// every obstacle in the column whose top is at/above where the rect currently sits.
+		const { kinds, band, xMargin = 0, yMargin = 0 } = opts;
+		// A tall, thin probe down the rect's x-column, ending at the rect's bottom (plus
+		// yMargin): catches every obstacle in the column whose top is at/above where the rect
+		// currently sits.
 		const probe = new Rect(
 			rect.x - xMargin,
 			-FAR,
 			rect.w + 2 * xMargin,
-			FAR + rect.bottom,
+			FAR + rect.bottom + yMargin,
 		);
 		let topMost = Infinity;
 		for (const c of this.query(probe)) {
@@ -220,6 +221,8 @@ export type CollisionKind =
 	| 'stem'
 	| 'tie'
 	| 'annotation'
+	| 'tempo'
+	| 'volta'
 	| 'lyric'
 	| 'diagram'
 	| 'hairpin';
@@ -253,4 +256,8 @@ export interface ClearOptions {
 	 * the rect still counts. 0 when absent: ordinary text may sit edge to edge with its
 	 * neighbor. */
 	xMargin?: number;
+	/* liftClear only: reaches the probe this far below the rect's bottom, so an obstacle that
+	 * sits just short of it still counts and the lift keeps the full gap. 0 when absent: an
+	 * obstacle the rect doesn't reach leaves it where it is. */
+	yMargin?: number;
 }

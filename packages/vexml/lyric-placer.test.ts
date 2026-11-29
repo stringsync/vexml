@@ -3,6 +3,7 @@ import { Rect } from 'core/geometry';
 import type { RenderContext, Stave, StaveNote } from 'vexflow/core';
 import { CollisionResolver } from './collision-resolver';
 import { LYRIC_FONT_SIZE, LYRIC_LINE_HEIGHT } from './constants';
+import { FakeLyricExtendMark } from './fake-lyric-extend-mark';
 import { FakeLyricMark } from './fake-lyric-mark';
 import { LyricPlacer, type LyricPlacerOptions } from './lyric-placer';
 import type { VoiceTranslator } from './voice-translator';
@@ -61,6 +62,7 @@ describe('LyricPlacer', () => {
 		});
 		const next = new FakeLyricMark(0, {});
 		placer.pin([note(100, [first]), note(150, []), note(200, [next])], 0, 160);
+		placer.drawSystemMelismas(0);
 		expect(first.baselineY).toBe(175);
 		expect(next.baselineY).toBe(180);
 		expect(placer.pinnedSyllables()[0]?.left).toBe(106);
@@ -294,6 +296,32 @@ describe('LyricPlacer', () => {
 		expect(ter.hyphens).toEqual([]);
 	});
 
+	it('spaces hyphens at regular default intervals across wide melismas and avoids intervening noteheads', () => {
+		const { placer } = makePlacer();
+		const re = new FakeLyricMark(0, { hyphenated: true });
+		const joice = new FakeLyricMark(0, { continues: true });
+		// Gap from 113 to 699 (586px) gets 5 hyphens (~98px step); place an intervening notehead
+		// squarely on the ideal position of the second hyphen (~308) to verify it nudges clear.
+		const intervening = [
+			note(200, []),
+			note(302, []),
+			note(420, []),
+			note(540, []),
+		];
+		placer.pin([note(100, [re]), ...intervening, note(700, [joice])], 0, 50);
+		placer.drawSystemHyphens(0);
+		expect(re.hyphens.length).toBe(5);
+		const overlapping = re.hyphens.filter((x) =>
+			intervening.some(
+				(nh) => x > nh.getNoteHeadBeginX() - 4 && x < nh.getNoteHeadEndX() + 4,
+			),
+		);
+		expect(overlapping).toEqual([]);
+		// Hyphens remain strictly increasing across the gap.
+		expect(re.hyphens).toEqual([...re.hyphens].sort((a, b) => a - b));
+		expect(new Set(re.hyphens).size).toBe(re.hyphens.length);
+	});
+
 	it('places hyphens before and after extended rests without filling the rest passage', () => {
 		const { placer } = makePlacer();
 		const ter = new FakeLyricMark(0, { hyphenated: true });
@@ -329,6 +357,7 @@ describe('LyricPlacer', () => {
 		});
 		const er = new FakeLyricMark(0, { continues: true });
 		placer.pin([note(100, [ov]), note(150, []), note(220, [er])], 0, 50);
+		placer.drawSystemMelismas(0);
 		placer.drawSystemHyphens(0);
 		// Melisma ends at 156 (150 + 6); er starts at 219 (216 + 3); midpoint is 187.5.
 		expect(ov.hyphens.map(Math.round)).toEqual([188]);
@@ -342,6 +371,7 @@ describe('LyricPlacer', () => {
 			note(180, [new FakeLyricMark(0, {})]),
 		];
 		placer.pin(notes, 0, 50);
+		placer.drawSystemMelismas(0);
 		// From the end of the syllable's ink to half a notehead past the held
 		// note (the one before the next syllable), on the verse's own crisped row.
 		expect(lines).toEqual([{ x1: 118, x2: 146, y: 50.5 }]);
@@ -354,12 +384,99 @@ describe('LyricPlacer', () => {
 			note(180, []),
 		];
 		placer.pin(notes, 0, 50);
+		placer.drawSystemMelismas(0);
 		expect(lines).toEqual([{ x1: 118, x2: 186, y: 50.5 }]);
 	});
 
 	it('skips a melisma whose syllable already sits on the held note', () => {
 		const { placer, lines } = makePlacer();
 		placer.pin([note(100, [new FakeLyricMark(0, { extend: true })])], 0, 50);
+		placer.drawSystemMelismas(0);
 		expect(lines).toHaveLength(0);
+	});
+
+	it('continues an explicit melisma extender across a barline to its stop notehead', () => {
+		const { placer, lines } = makePlacer();
+		const call = new FakeLyricMark(0, {
+			extend: true,
+			extendType: 'start',
+			width: 30,
+		});
+		const stop = new FakeLyricExtendMark(0, 'stop');
+		placer.pin([note(200, [call])], 0, 50, { system: 0 });
+		placer.pin([note(320, [stop]), rest(420, 8192)], 0, 50, { system: 0 });
+		placer.drawSystemMelismas(0, { isLastSystem: true });
+		// Starts at call's right ink (200 + 6 + 15 - 3 = 218), stops at stop notehead (320 + 6 = 326).
+		expect(lines).toEqual([{ x1: 218, x2: 326, y: 50.5 }]);
+	});
+
+	it('stops an explicit extender at the system-end barline before cautionary signatures and resumes on the next system', () => {
+		const { placer, lines } = makePlacer();
+		const sys0Stave = {
+			getYForLine: () => 100,
+			getBottomLineY: () => 140,
+			getX: () => 30,
+			getWidth: () => 500,
+			getTieEndX: () => 460,
+		} as unknown as Stave;
+		const sys1Stave = {
+			getYForLine: () => 260,
+			getBottomLineY: () => 300,
+			getX: () => 30,
+			getWidth: () => 300,
+			getTieStartX: () => 95,
+		} as unknown as Stave;
+		const noteOn = (s: Stave, x: number, modifiers: unknown[]) =>
+			({
+				getAbsoluteX: () => x,
+				getNoteHeadBeginX: () => x,
+				getNoteHeadEndX: () => x + 12,
+				getModifiers: () => modifiers,
+				checkStave: () => s,
+			}) as unknown as StaveNote;
+
+		const ward = new FakeLyricMark(0, {
+			extend: true,
+			extendType: 'start',
+			width: 30,
+		});
+		const stop = new FakeLyricExtendMark(0, 'stop');
+		const now = new FakeLyricMark(0, {});
+
+		placer.pin([noteOn(sys0Stave, 380, [ward])], 0, 170, { system: 0 });
+		placer.drawSystemMelismas(0, { isLastSystem: false });
+
+		placer.pin(
+			[
+				noteOn(sys1Stave, 110, []),
+				noteOn(sys1Stave, 160, [stop]),
+				noteOn(sys1Stave, 210, [now]),
+			],
+			0,
+			330,
+			{ system: 1 },
+		);
+		placer.drawSystemMelismas(1, { isLastSystem: true });
+
+		expect(lines).toEqual([
+			{ x1: 398, x2: 460, y: 170.5 },
+			{ x1: 95, x2: 166, y: 330.5 },
+		]);
+
+		// Redrawing system 1 after forgetSystem still resumes the extender from system 0.
+		lines.length = 0;
+		placer.forgetSystem(1);
+		placer.pin(
+			[
+				noteOn(sys1Stave, 110, []),
+				noteOn(sys1Stave, 160, [stop]),
+				noteOn(sys1Stave, 210, [now]),
+			],
+			0,
+			335,
+			{ system: 1 },
+		);
+		placer.drawSystemMelismas(1, { isLastSystem: true });
+		expect(lines).toEqual([{ x1: 95, x2: 166, y: 335.5 }]);
 	});
 });

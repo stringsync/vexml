@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Guitar</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <!-- M1: TAB slides with dashed, dotted, and solid line-types.
+         M2: Multi-note chord slides (both strings sliding, then non-lead chord member only). -->
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <staves>1</staves>
+        <clef><sign>TAB</sign><line>5</line></clef>
+        <staff-details><staff-lines>6</staff-lines></staff-details>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>5</fret></technical>
+          <slide number="1" type="start" line-type="dashed"/>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>7</fret></technical>
+          <slide number="1" type="stop"/>
+          <slide number="2" type="start" line-type="dotted"/>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>9</fret></technical>
+          <slide number="2" type="stop"/>
+          <slide number="3" type="start" line-type="solid"/>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>5</fret></technical>
+          <slide number="3" type="stop"/>
+        </notations>
+      </note>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>5</fret></technical>
+          <slide number="1" type="start"/>
+        </notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>2</string><fret>5</fret></technical>
+          <slide number="2" type="start" line-type="dashed"/>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>7</fret></technical>
+          <slide number="1" type="stop"/>
+        </notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>2</string><fret>7</fret></technical>
+          <slide number="2" type="stop"/>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>3</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>4</string><fret>5</fret></technical>
+        </notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>2</string><fret>5</fret></technical>
+          <slide number="3" type="start"/>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>3</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>4</string><fret>5</fret></technical>
+        </notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>2</string><fret>8</fret></technical>
+          <slide number="3" type="stop"/>
+        </notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

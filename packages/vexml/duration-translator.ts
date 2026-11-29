@@ -14,6 +14,9 @@ const DURATION_CODES: Record<string, string> = {
 	'32nd': '32',
 	'64th': '64',
 	'128th': '128',
+	'256th': '256',
+	'512th': '512',
+	'1024th': '1024',
 };
 
 // Quarter-note beats -> vexflow duration code, for a note that omits <type> (see code()).
@@ -27,6 +30,9 @@ const BEAT_CODES: [beats: number, code: string][] = [
 	[0.125, '32'],
 	[0.0625, '64'],
 	[0.03125, '128'],
+	[0.015625, '256'],
+	[0.0078125, '512'],
+	[0.00390625, '1024'],
 ];
 
 // Largest first, because ghostNotes fills a gap greedily.
@@ -39,6 +45,9 @@ const GHOST_DURATIONS: [code: string, beats: number][] = [
 	['32', 0.125],
 	['64', 0.0625],
 	['128', 0.03125],
+	['256', 0.015625],
+	['512', 0.0078125],
+	['1024', 0.00390625],
 ];
 
 /*
@@ -60,6 +69,14 @@ export class DurationTranslator {
 	 * 'q'.
 	 */
 	code(lead: Note): string {
+		if (lead.isMeasureRest) {
+			const meter = this.reader.meterBeats(lead.time);
+			const beats =
+				meter > 0
+					? meter
+					: (this.reader.beatsOf(lead) ?? (lead.type === 'breve' ? 8 : 0));
+			return beats >= 8 - EPSILON ? '1/2' : 'w';
+		}
 		if (lead.type) {
 			return DURATION_CODES[lead.type] ?? 'q';
 		}
@@ -81,12 +98,12 @@ export class DurationTranslator {
 	/**
 	 * Fill a timing gap (in quarter-note beats) with invisible GhostNotes: tickables
 	 * that reserve the gap's time but draw nothing, so a voice that starts late or has
-	 * an internal hole stays aligned with its sibling voices. Exact down to a 128th.
+	 * an internal hole stays aligned with its sibling voices. Exact down to a 1024th.
 	 */
 	ghostNotes(beats: number): GhostNote[] {
-		// Greedy largest-first: MusicXML gaps are dyadic, so this lands exactly down to a 128th
+		// Greedy largest-first: MusicXML gaps are dyadic, so this lands exactly down to a 1024th
 		// (the epsilon guards float drift). ponytail: a non-dyadic gap (e.g. a lone tuplet-sized
-		// hole) drops a sub-128th remainder; add tuplet ghosts if that ever shows up.
+		// hole) drops a sub-1024th remainder; add tuplet ghosts if that ever shows up.
 		const ghosts: GhostNote[] = [];
 		let remaining = beats;
 		for (const [duration, value] of GHOST_DURATIONS) {

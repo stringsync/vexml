@@ -1,0 +1,157 @@
+{
+	"screenshot": "engraving_prep-vertical-alignment-chords.png",
+	"width": 932,
+	"height": 424,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 117.6,
+				"y": 121
+			},
+			"to": {
+				"x": 129.6,
+				"y": 131
+			},
+			"label": "G/4",
+			"note": "G/4",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 129,
+				"y": 116
+			},
+			"to": {
+				"x": 141,
+				"y": 126
+			},
+			"label": "A/4",
+			"note": "A/4",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 129,
+				"y": 208
+			},
+			"to": {
+				"x": 141,
+				"y": 218
+			},
+			"label": "E/3",
+			"note": "E/3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 140.4,
+				"y": 203
+			},
+			"to": {
+				"x": 152.4,
+				"y": 213
+			},
+			"label": "F/3",
+			"note": "F/3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 129,
+				"y": 298
+			},
+			"to": {
+				"x": 141,
+				"y": 308
+			},
+			"label": "C/3",
+			"note": "C/3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 539.5,
+				"y": 101
+			},
+			"to": {
+				"x": 556.5,
+				"y": 111
+			},
+			"label": "D/5",
+			"note": "D/5",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 555.9,
+				"y": 96
+			},
+			"to": {
+				"x": 572.9,
+				"y": 106
+			},
+			"label": "E/5",
+			"note": "E/5",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 539.5,
+				"y": 198
+			},
+			"to": {
+				"x": 556.5,
+				"y": 208
+			},
+			"label": "G/3",
+			"note": "G/3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 555.9,
+				"y": 193
+			},
+			"to": {
+				"x": 572.9,
+				"y": 203
+			},
+			"label": "A/3",
+			"note": "A/3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 555.9,
+				"y": 298
+			},
+			"to": {
+				"x": 572.9,
+				"y": 308
+			},
+			"label": "C/3",
+			"note": "C/3",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -6,7 +6,10 @@ export declare class VexmlGraceNote extends GraceNote implements VexmlNoteOverri
     hiddenNoteHeads: ReadonlySet<number>;
     keyAlters: readonly (number | undefined)[];
     formatterRightShiftOverlap: number;
+    customScale: number | null;
     constructor(noteStruct: GraceNoteStruct);
+    getFontScale(): number;
+    applyCustomScale(scale: number): void;
     getFirstDotPx(): number;
     getMetrics(): import("vexflow/core").NoteMetrics;
     drawLedgerLines(): void;

@@ -1,0 +1,22 @@
+{
+	"screenshot": "engraving_free-senza-misura-x.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 416,
+				"y": 96
+			},
+			"to": {
+				"x": 433,
+				"y": 136
+			},
+			"label": "M3 time 1",
+			"note": "M3 time 1",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

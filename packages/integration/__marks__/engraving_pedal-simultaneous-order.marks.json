@@ -7,14 +7,14 @@
 			"kind": "box",
 			"from": {
 				"x": 286,
-				"y": 252
+				"y": 254
 			},
 			"to": {
 				"x": 399,
 				"y": 277
 			},
-			"label": "Pedal",
-			"note": "Pedal",
+			"label": "Ped.",
+			"note": "Ped.",
 			"role": "measure",
 			"pass": true
 		},
@@ -22,16 +22,16 @@
 			"kind": "box",
 			"from": {
 				"x": 286,
-				"y": 254
+				"y": 290
 			},
 			"to": {
 				"x": 399,
-				"y": 277
+				"y": 315
 			},
-			"label": "Pedal",
-			"note": "Pedal",
+			"label": "Sost. Ped.",
+			"note": "Sost. Ped.",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		}
 	]
 }

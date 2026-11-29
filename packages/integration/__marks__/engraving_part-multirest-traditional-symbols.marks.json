@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_part-multirest-traditional-symbols.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 339,
+				"y": 70
+			},
+			"to": {
+				"x": 355,
+				"y": 116
+			},
+			"label": "2-bar symbols",
+			"note": "2-bar symbols",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 474,
+				"y": 71
+			},
+			"to": {
+				"x": 491,
+				"y": 126
+			},
+			"label": "4-bar symbols",
+			"note": "4-bar symbols",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 629,
+				"y": 71
+			},
+			"to": {
+				"x": 647,
+				"y": 126
+			},
+			"label": "6-bar symbols",
+			"note": "6-bar symbols",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 758,
+				"y": 70
+			},
+			"to": {
+				"x": 866,
+				"y": 127
+			},
+			"label": "10-bar H-bar",
+			"note": "10-bar H-bar",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

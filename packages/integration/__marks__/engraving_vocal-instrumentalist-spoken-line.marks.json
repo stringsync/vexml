@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_vocal-instrumentalist-spoken-line.png",
 	"width": 932,
-	"height": 344,
+	"height": 349,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 131.8,
-				"y": 133
+				"y": 117.4
 			},
 			"to": {
 				"x": 143.8,
-				"y": 143
+				"y": 127.4
 			},
 			"label": "Spoken note + lyric",
 			"note": "Spoken note + lyric",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 202.9,
-				"y": 133
+				"y": 117.4
 			},
 			"to": {
 				"x": 214.9,
-				"y": 143
+				"y": 127.4
 			},
 			"label": "Spoken note + lyric",
 			"note": "Spoken note + lyric",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 274,
-				"y": 133
+				"y": 117.4
 			},
 			"to": {
 				"x": 286,
-				"y": 143
+				"y": 127.4
 			},
 			"label": "Spoken note + lyric",
 			"note": "Spoken note + lyric",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 368.7,
-				"y": 112
+				"y": 116.4
 			},
 			"to": {
 				"x": 379.7,
-				"y": 118
+				"y": 122.4
 			},
 			"label": "Spoken note + lyric",
 			"note": "Spoken note + lyric",
@@ -67,11 +67,11 @@
 			"kind": "box",
 			"from": {
 				"x": 123,
-				"y": 277
+				"y": 281
 			},
 			"to": {
 				"x": 150,
-				"y": 291
+				"y": 295
 			},
 			"label": "Played dynamic",
 			"note": "Played dynamic",
@@ -82,11 +82,11 @@
 			"kind": "box",
 			"from": {
 				"x": 433,
-				"y": 272
+				"y": 276
 			},
 			"to": {
 				"x": 459,
-				"y": 291
+				"y": 295
 			},
 			"label": "Played dynamic",
 			"note": "Played dynamic",

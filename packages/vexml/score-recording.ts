@@ -6,6 +6,7 @@ import { PaintContext } from './paint-context';
 import { PaintEncoder } from './paint-encoder';
 import { PaintList } from './paint-list';
 import type { PaintProbe } from './paint-probe';
+import { isDefaultExpression } from './playback-expression';
 import type { GapInfo } from './score';
 import type { Engraving } from './score-drawer';
 import {
@@ -140,12 +141,16 @@ export class ScoreRecording implements SnapshotSource {
 						facts.beats,
 						(facts.grace ? 1 : 0) |
 							(facts.swingExempt ? 2 : 0) |
-							(facts.chordMember ? 4 : 0),
+							(facts.chordMember ? 4 : 0) |
+							(facts.rest ? 8 : 0),
 						note.chord.length === 1 && note.chord[0] === i
 							? null
 							: [...note.chord],
 						facts.graces.flatMap((key) => noteIndex.get(key) ?? []),
 						[...facts.articulations],
+						isDefaultExpression(facts.expression)
+							? null
+							: structuredClone(facts.expression),
 					];
 				}),
 				tabs: elements.tabs.map((tab) => ({
@@ -166,6 +171,15 @@ export class ScoreRecording implements SnapshotSource {
 					part: barline.part,
 					measure: barline.measure,
 				})),
+				markings: elements.markings.map((marking) => ({
+					kind: marking.kind,
+					rect: rect(marking.rect),
+					part: marking.part,
+					measure: marking.measure,
+					staff: marking.staff,
+					curve: marking.curve && structuredClone(marking.curve),
+					glyph: marking.glyph && { ...marking.glyph },
+				})),
 				targets: [...elements.targets],
 			},
 			sequence: {
@@ -182,6 +196,7 @@ export class ScoreRecording implements SnapshotSource {
 				durationBeats: model.durationBeats,
 				measureCount: model.measureCount,
 				ties: model.ties,
+				pedals: model.pedals.map((pedal) => ({ ...pedal })),
 			},
 			gaps: gaps.map((gap) => ({ ...gap })),
 			outlines: null,

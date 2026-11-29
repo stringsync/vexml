@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_ea-barlines-coordination.png",
+	"width": 932,
+	"height": 324,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 386.8,
+				"y": 166
+			},
+			"to": {
+				"x": 394.8,
+				"y": 190
+			},
+			"label": "No barline 1",
+			"note": "No barline 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 642.5,
+				"y": 166
+			},
+			"to": {
+				"x": 650.5,
+				"y": 190
+			},
+			"label": "No barline 2",
+			"note": "No barline 2",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

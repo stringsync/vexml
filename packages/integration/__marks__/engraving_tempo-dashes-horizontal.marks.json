@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_tempo-dashes-horizontal.png",
 	"width": 932,
-	"height": 607,
+	"height": 641,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 568,
-				"y": 283
+				"y": 288
 			},
 			"to": {
 				"x": 803,
-				"y": 284
+				"y": 289
 			},
 			"label": "Dashes",
 			"note": "Dashes",

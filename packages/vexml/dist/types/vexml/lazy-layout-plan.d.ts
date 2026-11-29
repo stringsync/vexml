@@ -31,6 +31,7 @@ export interface LayoutRules {
     indentOf(systemIndex: number, first: number): number;
     rightIndentOf(first: number): number;
     usableOf(systemIndex: number, first: number): number;
+    measureDistanceOf?(m: number): number;
 }
 export declare class LazyLayoutPlan implements LayoutPlan {
     private readonly rules;

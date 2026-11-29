@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_vocal-extender-baseline-and-end.png",
+	"width": 932,
+	"height": 722,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 129,
+				"y": 166
+			},
+			"to": {
+				"x": 157,
+				"y": 178
+			},
+			"label": "wait,",
+			"note": "wait,",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 410,
+				"y": 166
+			},
+			"to": {
+				"x": 434,
+				"y": 176
+			},
+			"label": "call!",
+			"note": "call!",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 161,
+				"y": 176
+			},
+			"to": {
+				"x": 222,
+				"y": 177
+			},
+			"label": "wait extender",
+			"note": "wait extender",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 438,
+				"y": 176
+			},
+			"to": {
+				"x": 668,
+				"y": 177
+			},
+			"label": "call cross-barline extender",
+			"note": "call cross-barline extender",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

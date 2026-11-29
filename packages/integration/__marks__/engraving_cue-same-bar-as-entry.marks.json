@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_cue-same-bar-as-entry.png",
+	"width": 932,
+	"height": 424,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 711,
+				"y": 138.2
+			},
+			"to": {
+				"x": 719,
+				"y": 148.2
+			},
+			"label": "Cue head",
+			"note": "Cue head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 787.6,
+				"y": 128.2
+			},
+			"to": {
+				"x": 799.6,
+				"y": 138.2
+			},
+			"label": "Entry head",
+			"note": "Entry head",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

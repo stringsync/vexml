@@ -1,5 +1,6 @@
 import { Rect } from 'core/geometry';
 import type { Note, NoteKey } from './note';
+import type { PedalEvent } from './playback-expression';
 import type { RawGeometry } from './score-drawer';
 import {
 	type MeasureInfo,
@@ -36,6 +37,7 @@ export interface SequenceSkeleton {
 	totalBeats: number;
 	measures: readonly MeasureInfo[];
 	tiedFrom: ReadonlyMap<Note, Note>;
+	pedals: readonly PedalEvent[];
 }
 
 /*
@@ -89,6 +91,7 @@ export class SequencePlacer {
 			totalBeats,
 			measures,
 			tiedFrom,
+			pedals,
 		} = this.skeleton;
 		const rect = (s: StepSkeleton) => geometry.systemRectOf(s.measureIndex);
 		// Each step's x: a seed's is null until it is placed between its neighbours below.
@@ -186,6 +189,7 @@ export class SequencePlacer {
 			tiedFrom,
 			firstStepOfNote,
 			firstStepOfMeasure,
+			pedals,
 		);
 	}
 }

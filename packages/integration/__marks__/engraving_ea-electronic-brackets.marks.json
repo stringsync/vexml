@@ -1,0 +1,52 @@
+{
+	"screenshot": "engraving_ea-electronic-brackets.png",
+	"width": 932,
+	"height": 562,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 33,
+				"y": 159
+			},
+			"to": {
+				"x": 52,
+				"y": 235
+			},
+			"label": "Single-stave bracket",
+			"note": "Single-stave bracket",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 23,
+				"y": 239
+			},
+			"to": {
+				"x": 42,
+				"y": 475
+			},
+			"label": "Outer electronic bracket",
+			"note": "Outer electronic bracket",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 32,
+				"y": 336
+			},
+			"to": {
+				"x": 38,
+				"y": 458
+			},
+			"label": "Sub-bracket",
+			"note": "Sub-bracket",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

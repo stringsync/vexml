@@ -1,0 +1,57 @@
+{
+	"screenshot": "engraving_score-secondary-square-bracket.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 20, "w": 506.81 },
+		{ "index": 1, "system": 0, "x": 526.81, "w": 374.19 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 41,
+			"w": 485.81
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 526.81,
+			"w": 374.19
+		},
+		{
+			"part": 1,
+			"measure": 0,
+			"staff": 1,
+			"lines": [176, 186, 196, 206, 216],
+			"x": 41,
+			"w": 485.81
+		},
+		{
+			"part": 1,
+			"measure": 1,
+			"staff": 1,
+			"lines": [176, 186, 196, 206, 216],
+			"x": 526.81,
+			"w": 374.19
+		},
+		{
+			"part": 2,
+			"measure": 0,
+			"staff": 1,
+			"lines": [256, 266, 276, 286, 296],
+			"x": 41,
+			"w": 485.81
+		},
+		{
+			"part": 2,
+			"measure": 1,
+			"staff": 1,
+			"lines": [256, 266, 276, 286, 296],
+			"x": 526.81,
+			"w": 374.19
+		}
+	]
+}

@@ -5,6 +5,8 @@ import {
   Barline2,
   ChordDiagram2,
   Dispatcher,
+  Marking2,
+  curveBounds,
   Stave2,
   Measure2,
   DynamicGlyphs,
@@ -13,6 +15,7 @@ import {
   MeasureBox2,
   Note2,
   Part2,
+  DEFAULT_NOTE_EXPRESSION2,
   DefaultScoreParser,
   Gaps,
   Sequence2,
@@ -30,7 +33,7 @@ import {
   snapshotConfig,
   ScoreEngraver,
   CanvasPaintProbe
-} from "./index-rj506x4q.js";
+} from "./index-keeebe21.js";
 import {
   disposables,
   Disposer,
@@ -38,7 +41,7 @@ import {
   SnapshotMismatchError2,
   ScoreBox,
   TiledSurface
-} from "./index-7wmwsqep.js";
+} from "./index-rnkrrym6.js";
 import {
   Rect2,
   MAX_CANVAS_AREA,
@@ -52,6 +55,10 @@ import {
   SCROLL_SIDE_PADDING_PX,
   RESIZE_SETTLE_MS,
   HALO_MARGIN,
+  PILL_HALO_PAD_X,
+  PILL_HALO_PAD_Y,
+  PILL_HALO_RADIUS,
+  SLUR_HALO_WIDTH,
   CURSOR_COLOR,
   CURSOR_WIDTH_PX,
   LOUPE_OPTIONS,
@@ -60,12 +67,13 @@ import {
   LOUPE_MIN_SCALE,
   UNICODE_RANGE,
   Ink,
+  DEFAULT_VOICE_DIM_OPACITY2,
   Affine,
   SNAPSHOT_VERSION2,
   SNAPSHOT_FORMAT,
   PaintDecoder,
   PaintReplayer
-} from "./index-z3hf2qfa.js";
+} from "./index-7b954e05.js";
 // bravura-url.ts
 var BRAVURA_URL = new URL("./assets/fonts/Bravura.woff2", import.meta.url).href;
 var BRAVURA_COMMON_URL = new URL("./assets/fonts/BravuraCommon.woff2", import.meta.url).href;
@@ -122,6 +130,16 @@ class CursorController {
     this.lastVisible = this.isFullyVisible();
     this.subscriptions.defer(this.host.events.on("viewportchange", () => this.checkVisibility()));
     this.subscriptions.use(this.host);
+  }
+  rebind(sequence) {
+    if (this.disposed) {
+      return;
+    }
+    this.sequence = sequence;
+    this.ms = Math.min(this.ms, sequence.getDurationMs());
+    this.index = sequence.getStepIndexAtMs(this.ms) ?? 0;
+    this.dispatcher.dispatch("change", this.snapshot(null));
+    this.checkVisibility();
   }
   next() {
     if (this.disposed || this.index >= this.sequence.length - 1) {
@@ -346,6 +364,8 @@ function editingCaretRect(index, target) {
 }
 
 // editing-controller.ts
+var DEFAULT_HOVER_HALO = "rgba(21, 93, 252, 0.14)";
+
 class EditingController {
   editor;
   deps;
@@ -354,9 +374,13 @@ class EditingController {
   events = this.dispatcher.events;
   disposer = new Disposer;
   bindings;
+  hoverColor;
   disposed = false;
   enabled;
+  dimInactiveVoices;
+  ownsVoiceFocus = false;
   presentation;
+  hovered = null;
   drag = null;
   suppressedClick = null;
   constructor(editor, deps, opts = {}) {
@@ -364,11 +388,14 @@ class EditingController {
     this.deps = deps;
     this.opts = opts;
     this.enabled = opts.enabled ?? true;
+    this.dimInactiveVoices = opts.dimInactiveVoices ?? false;
     this.bindings = opts.bindings ?? new DefaultEditingBindings;
+    this.hoverColor = resolveHoverColor(opts);
     this.presentation = this.resolve();
     this.disposer.use(deps.view);
     this.disposer.defer(editor.events.on("selectionchange", () => this.refresh()));
     this.disposer.defer(editor.events.on("caretchange", () => this.refresh()));
+    this.disposer.defer(editor.events.on("voicechange", () => this.syncVoiceFocus()));
     this.disposer.defer(editor.events.on("documentchange", () => this.refresh()));
     if (opts.pointer !== false) {
       this.disposer.defer(deps.events.on("pointerdown", (event) => this.pointerDown(event)));
@@ -390,6 +417,9 @@ class EditingController {
         this.disposer.defer(() => deps.dom.removeEventListener(type, captureEnd));
       }
       this.disposer.defer(deps.events.on("click", (event) => this.click(event)));
+      if (this.hoverColor !== null) {
+        this.disposer.defer(deps.events.on("hover", (event) => this.handleHover(event)));
+      }
     }
     if (opts.keyboard !== false) {
       const keydown = (event) => {
@@ -417,14 +447,44 @@ class EditingController {
       }
     }
     this.renderView();
+    this.syncVoiceFocus();
   }
   setEnabled(enabled) {
     if (this.disposed || this.enabled === enabled) {
       return;
     }
     this.endDrag();
+    if (!enabled) {
+      this.clearHover();
+    }
     this.enabled = enabled;
     this.renderView();
+    this.syncVoiceFocus();
+  }
+  setDimInactiveVoices(enabled) {
+    if (this.disposed || this.dimInactiveVoices === enabled) {
+      return;
+    }
+    this.dimInactiveVoices = enabled;
+    this.syncVoiceFocus();
+  }
+  syncVoiceFocus() {
+    const setVoiceFocus = this.deps.setVoiceFocus;
+    if (!setVoiceFocus) {
+      return;
+    }
+    if (!this.disposed && this.enabled && this.dimInactiveVoices) {
+      const active = this.editor.getActiveVoice();
+      this.ownsVoiceFocus = true;
+      setVoiceFocus(active ? {
+        partId: active.part.id,
+        voiceId: active.voice,
+        ...this.opts.dimOpacity !== undefined ? { opacity: this.opts.dimOpacity } : {}
+      } : null);
+    } else if (this.ownsVoiceFocus) {
+      this.ownsVoiceFocus = false;
+      setVoiceFocus(null);
+    }
   }
   renderView() {
     this.deps.view.render(this.enabled ? this.presentation : {
@@ -434,6 +494,8 @@ class EditingController {
       measures: [],
       barline: null,
       structuralFocus: null,
+      markings: [],
+      marking: null,
       position: null
     });
   }
@@ -494,7 +556,7 @@ class EditingController {
           }
           break;
         }
-        moved = this.editor.getSelection().length > 0 || this.editor.getCaret() !== null || this.editor.getStructuralFocus() !== null;
+        moved = this.editor.getSelection().length > 0 || this.editor.getCaret() !== null || this.editor.getStructuralFocus() !== null || this.editor.getSelectedMarking() !== null;
         this.editor.clearSelection();
         break;
     }
@@ -503,6 +565,14 @@ class EditingController {
   }
   selectVoice(voice) {
     return !this.disposed && this.enabled && this.navigator.selectVoice(voice);
+  }
+  rebind(elements) {
+    if (this.disposed) {
+      return;
+    }
+    this.deps = { ...this.deps, elements };
+    this.releaseDrag();
+    this.refresh();
   }
   scrollIntoView(opts) {
     if (!this.disposed && this.presentation.position) {
@@ -513,8 +583,10 @@ class EditingController {
     if (this.disposed) {
       return;
     }
+    this.clearHover();
     this.endDrag();
     this.disposed = true;
+    this.syncVoiceFocus();
     this.disposer.dispose();
     this.dispatcher.dispatch("dispose");
     this.dispatcher.dispose();
@@ -548,6 +620,7 @@ class EditingController {
       return;
     }
     drag.rect = new Rect2(Math.min(drag.start.x, event.point.x), Math.min(drag.start.y, event.point.y), Math.abs(event.point.x - drag.start.x), Math.abs(event.point.y - drag.start.y));
+    this.clearHover();
     const hits = new Set(this.deps.elements.within(drag.rect).flatMap((element) => element.getSources().filter((source) => source instanceof MNote)));
     const notes = this.editor.document.score.parts.flatMap((part) => part.measures.flatMap((measure) => measure.notes.filter((note) => hits.has(note))));
     drag.notes = [
@@ -575,18 +648,24 @@ class EditingController {
     this.endDrag();
   }
   endDrag() {
+    if (!this.releaseDrag()) {
+      return;
+    }
+    this.presentation = this.resolve();
+    this.renderView();
+    this.dispatcher.dispatch("change", this.presentation);
+  }
+  releaseDrag() {
     const drag = this.drag;
     if (!drag) {
-      return;
+      return false;
     }
     this.drag = null;
     const dom = this.domElement();
     if (dom?.hasPointerCapture(drag.pointerId)) {
       dom.releasePointerCapture(drag.pointerId);
     }
-    this.presentation = this.resolve();
-    this.renderView();
-    this.dispatcher.dispatch("change", this.presentation);
+    return true;
   }
   domElement() {
     return typeof HTMLElement !== "undefined" && this.deps.dom instanceof HTMLElement ? this.deps.dom : null;
@@ -600,10 +679,15 @@ class EditingController {
       return;
     }
     const note = event.target?.getSources().find((source) => source instanceof MNote);
-    const structural = note ? null : this.structuralTarget(event.target);
+    const marking = note ? null : this.markingTarget(event.target);
+    const structural = note || marking ? null : this.structuralTarget(event.target);
     const key = event.native;
     const selection = this.editor.getSelection();
-    if (structural) {
+    if (marking) {
+      if (!key.ctrlKey && !key.metaKey) {
+        this.clickMarking(marking);
+      }
+    } else if (structural) {
       if (!key.ctrlKey && !key.metaKey) {
         this.clickStructural(structural, key.shiftKey);
       }
@@ -628,6 +712,48 @@ class EditingController {
     }
     if (typeof HTMLElement !== "undefined" && this.deps.dom instanceof HTMLElement) {
       this.deps.dom.focus({ preventScroll: true });
+    }
+  }
+  markingTarget(target) {
+    if (!(target instanceof Marking2)) {
+      return null;
+    }
+    const measure = target.getMeasure().getSources()[0];
+    const source = target.getSources()[0];
+    return measure && source ? {
+      kind: target.getKind(),
+      measure,
+      staff: target.getStaff(),
+      source
+    } : null;
+  }
+  clickMarking(target) {
+    const current = this.editor.getSelectedMarking();
+    if (this.opts.allowDeselect !== false && this.opts.toggleOnClick && current && current.kind === target.kind && current.measure === target.measure && current.staff === target.staff && current.source === target.source) {
+      this.editor.clearSelection();
+      return;
+    }
+    this.editor.selectMarking(target);
+  }
+  handleHover(event) {
+    if (!this.enabled || this.drag || this.hoverColor === null) {
+      this.clearHover();
+      return;
+    }
+    const next = event.target && isHighlightable2(event.target) ? event.target : null;
+    if (next === this.hovered) {
+      return;
+    }
+    this.clearHover();
+    if (next) {
+      next.halo.on(this.hoverColor);
+      this.hovered = next;
+    }
+  }
+  clearHover() {
+    if (this.hovered) {
+      this.hovered.halo.off();
+      this.hovered = null;
     }
   }
   structuralTarget(target) {
@@ -680,6 +806,7 @@ class EditingController {
     const previous = this.presentation.position;
     this.presentation = this.resolve();
     this.renderView();
+    this.syncVoiceFocus();
     const position = this.presentation.position;
     if (this.enabled && !this.drag && this.opts.follow !== false && position !== previous && (!position || !previous || !position.isEqual(previous))) {
       this.scrollIntoView({ behavior: "smooth" });
@@ -693,6 +820,7 @@ class EditingController {
     const target = this.drag?.rect ? null : this.editor.getCaret();
     const caret = target ? editingCaretRect(this.deps.elements, target) : null;
     const structural = this.drag?.rect ? null : this.resolveStructural();
+    const resolvedMarking = this.drag?.rect ? null : this.resolveMarking();
     return {
       selected: this.drag?.rect ? this.drag.notes.flatMap((note) => {
         const element = this.deps.elements.noteLookup.get(note);
@@ -704,7 +832,30 @@ class EditingController {
       measures: structural?.measures ?? [],
       barline: structural?.barline ?? null,
       structuralFocus: structural?.focus ?? null,
-      position: caret ?? focus?.rect ?? fallback?.rect ?? structural?.focus?.rect ?? structural?.measure?.rect ?? null
+      markings: resolvedMarking?.markings ?? [],
+      marking: resolvedMarking?.focus ?? null,
+      position: caret ?? focus?.rect ?? fallback?.rect ?? structural?.focus?.rect ?? structural?.measure?.rect ?? resolvedMarking?.focus?.rect ?? resolvedMarking?.measure?.rect ?? null
+    };
+  }
+  resolveMarking() {
+    const selected = this.editor.getSelectedMarking();
+    if (!selected) {
+      return null;
+    }
+    const markings = this.deps.elements.markings().filter((element) => {
+      if (element.getKind() !== selected.kind || element.getSources()[0] !== selected.source) {
+        return false;
+      }
+      if (selected.kind === "slur") {
+        return true;
+      }
+      return element.getMeasure().getSources()[0] === selected.measure && element.getStaff() === selected.staff;
+    });
+    const measure = this.deps.elements.measures().find((candidate) => candidate.getSources().includes(selected.measure)) ?? null;
+    return {
+      markings,
+      focus: markings[0] ?? null,
+      measure
     };
   }
   resolveStructural() {
@@ -729,6 +880,15 @@ class EditingController {
       measure
     };
   }
+}
+function resolveHoverColor(opts) {
+  if (opts.pointer === false || opts.hover === false) {
+    return null;
+  }
+  if (typeof opts.hover === "object") {
+    return opts.hover.color ?? DEFAULT_HOVER_HALO;
+  }
+  return DEFAULT_HOVER_HALO;
 }
 // editing-navigator.ts
 class EditingNavigator {
@@ -1061,6 +1221,7 @@ class EditingSession {
   structuralAnchor = null;
   selectedMeasures = [];
   selectedBarline = null;
+  selectedMarking = null;
   caret = null;
   constructor(document2) {
     this.document = document2;
@@ -1102,9 +1263,10 @@ class EditingSession {
   }
   setCaret(caret) {
     this.requireCaret(caret);
-    const hadSelection = Boolean(this.focus || this.anchor || this.selected.length || this.structuralFocus || this.structuralAnchor || this.selectedMeasures.length || this.selectedBarline);
+    const hadSelection = Boolean(this.focus || this.anchor || this.selected.length || this.structuralFocus || this.structuralAnchor || this.selectedMeasures.length || this.selectedBarline || this.selectedMarking);
     this.clearNoteSelection();
     this.clearStructuralSelection();
+    this.selectedMarking = null;
     this.caret = { ...caret };
     if (hadSelection) {
       this.selectionChanged();
@@ -1154,6 +1316,24 @@ class EditingSession {
   getSelectedBarline() {
     return this.selectedBarline && this.containsStructuralTarget(this.selectedBarline) ? this.selectedBarline : null;
   }
+  getSelectedMarking() {
+    return this.selectedMarking && this.contains(this.selectedMarking.measure) && this.contains(this.selectedMarking.source) ? this.selectedMarking : null;
+  }
+  selectMarking(target) {
+    this.requireElement(target.measure);
+    this.requireElement(target.source);
+    const selected = Object.freeze({
+      kind: target.kind,
+      measure: target.measure,
+      staff: target.staff,
+      source: target.source
+    });
+    this.clearNoteSelection();
+    this.clearStructuralSelection();
+    this.clearCaret();
+    this.selectedMarking = selected;
+    this.selectionChanged();
+  }
   selectMeasure(measure, opts = {}) {
     this.requireElement(measure);
     const anchor = this.getStructuralAnchor();
@@ -1171,6 +1351,7 @@ class EditingSession {
     }
     this.clearNoteSelection();
     this.clearCaret();
+    this.selectedMarking = null;
     this.selectedBarline = null;
     this.structuralFocus = measure;
     this.selectionChanged();
@@ -1191,6 +1372,7 @@ class EditingSession {
     });
     this.clearNoteSelection();
     this.clearCaret();
+    this.selectedMarking = null;
     this.structuralFocus = selected;
     this.structuralAnchor = selected;
     this.selectedMeasures = [];
@@ -1213,6 +1395,7 @@ class EditingSession {
       this.selected = [note];
     }
     this.clearStructuralSelection();
+    this.selectedMarking = null;
     this.focus = note;
     this.clearCaret();
     this.selectionChanged();
@@ -1222,6 +1405,7 @@ class EditingSession {
       this.requireNote(note);
     }
     this.clearStructuralSelection();
+    this.selectedMarking = null;
     this.selected = [...new Set(notes)];
     this.focus = this.selected.at(-1) ?? null;
     this.anchor = this.focus;
@@ -1314,20 +1498,91 @@ class EditingSession {
 function insertGaps(document2, positions) {
   return new GapInserter(new ScoreReader(new DynamicGlyphs)).insert(document2, positions);
 }
+// live-renders.ts
+var LIVE_RENDER_CAPACITY = 8;
+
+class LiveRenders {
+  deps;
+  capacity;
+  disposer = new Disposer;
+  dispatcher = this.disposer.use(new Dispatcher);
+  events = this.dispatcher.events;
+  cache = new Map;
+  shown;
+  constructor(deps, first, capacity = LIVE_RENDER_CAPACITY) {
+    this.deps = deps;
+    this.capacity = capacity;
+    if (!(capacity >= 1)) {
+      throw new RangeError("vexml: a live render keeps at least one render");
+    }
+    this.shown = first;
+    this.remember(deps.history.stepId, first);
+    this.disposer.defer(deps.history.events.on("change", (change) => this.follow(change)));
+  }
+  get current() {
+    return this.shown;
+  }
+  steps() {
+    return [...this.cache.keys()];
+  }
+  dispose() {
+    this.cache.clear();
+    this.disposer.dispose();
+  }
+  follow(change) {
+    const kept = this.cache.get(change.stepId);
+    const render = kept ?? this.deps.engrave();
+    this.remember(change.stepId, render);
+    if (render === this.shown) {
+      return;
+    }
+    this.shown = render;
+    this.deps.clearDecorations();
+    if (render.engraving) {
+      this.deps.stage.engrave(render.engraving);
+    }
+    if (render.fold) {
+      this.deps.stage.setFold(render.fold);
+    } else {
+      this.deps.stage.clearFold();
+    }
+    this.dispatcher.dispatch("render", {
+      render,
+      stepId: change.stepId,
+      cached: kept !== undefined
+    });
+  }
+  remember(stepId, render) {
+    this.cache.delete(stepId);
+    this.cache.set(stepId, render);
+    while (this.cache.size > this.capacity) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest === undefined) {
+        return;
+      }
+      this.cache.delete(oldest);
+    }
+  }
+}
 // page.ts
 class Page {
   index;
   rect;
   systems;
   painter;
-  constructor(index, rect, systems, painter) {
+  pageNumber;
+  constructor(index, rect, systems, painter, pageNumber = null) {
     this.index = index;
     this.rect = rect;
     this.systems = systems;
     this.painter = painter;
+    this.pageNumber = pageNumber;
   }
   getIndex() {
     return this.index;
+  }
+  getPageNumber() {
+    return this.pageNumber;
   }
   getSystems() {
     return [...this.systems];
@@ -1458,7 +1713,7 @@ class DefaultFontLoader {
     this.injectTextFont(config?.text);
     this.applyFontVariables(container, families);
     VexFlow.setFonts(`'${notation}'`, `'${text}'`, "sans-serif");
-    VexFlow.setTextFonts(`'${notation}'`, `'${text}'`, "sans-serif");
+    VexFlow.setTextFonts(`'${text}'`, `'${notation}'`, "sans-serif");
     await this.settle(notation, text);
     return { notation, text };
   }
@@ -1636,6 +1891,9 @@ class DefaultDecoration {
   has(target) {
     return this.active.has(target);
   }
+  clear() {
+    this.dispose();
+  }
   dispose() {
     this.layer?.dispose();
     this.layer = null;
@@ -1667,31 +1925,91 @@ class DefaultDecoration {
 class HaloStyle {
   placement = "background";
   draw(ctx, target, color) {
+    const shape = this.shapeOf(target);
     const b = this.bounds(target);
-    const radius = b.w / 2;
     ctx.save();
+    if (shape.kind === "curve") {
+      this.strokeCurve(ctx, shape.curve, color, SLUR_HALO_WIDTH);
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(b.x + radius, b.y + radius, radius, 0, 2 * Math.PI);
+    if (shape.kind === "pill") {
+      const radius = Math.min(shape.radius ?? PILL_HALO_RADIUS, b.w / 2, b.h / 2);
+      traceRoundedRect(ctx, b.x, b.y, b.w, b.h, radius);
+    } else {
+      const radius = b.w / 2;
+      ctx.arc(b.x + radius, b.y + radius, radius, 0, 2 * Math.PI);
+    }
     ctx.fill();
     ctx.restore();
   }
   drawOutline(ctx, target, color) {
+    const shape = this.shapeOf(target);
     const b = this.bounds(target);
-    const radius = b.w / 2;
     ctx.save();
+    if (shape.kind === "curve") {
+      this.strokeCurve(ctx, shape.curve, color, 2);
+      ctx.restore();
+      return;
+    }
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(b.x + radius, b.y + radius, radius - 1, 0, 2 * Math.PI);
+    if (shape.kind === "pill") {
+      const radius = Math.min(shape.radius ?? PILL_HALO_RADIUS, b.w / 2, b.h / 2);
+      traceRoundedRect(ctx, b.x + 1, b.y + 1, Math.max(0, b.w - 2), Math.max(0, b.h - 2), Math.max(0, radius - 1));
+    } else {
+      const radius = b.w / 2;
+      ctx.arc(b.x + radius, b.y + radius, Math.max(0, radius - 1), 0, 2 * Math.PI);
+    }
     ctx.stroke();
     ctx.restore();
   }
   bounds(target) {
+    const shape = this.shapeOf(target);
+    if (shape.kind === "curve") {
+      return curveBounds(shape.curve, SLUR_HALO_WIDTH / 2 + 1);
+    }
     const r = target.rect;
-    const radius = Math.max(r.w, r.h) / 2 + HALO_MARGIN;
+    if (shape.kind === "pill") {
+      const padX = shape.padX ?? PILL_HALO_PAD_X;
+      const padY = shape.padY ?? PILL_HALO_PAD_Y;
+      return new Rect2(r.x - padX, r.y - padY, r.w + 2 * padX, r.h + 2 * padY);
+    }
+    const margin = shape.margin ?? HALO_MARGIN;
+    const radius = Math.max(r.w, r.h) / 2 + margin;
     return new Rect2(r.x + r.w / 2 - radius, r.y + r.h / 2 - radius, 2 * radius, 2 * radius);
   }
+  shapeOf(target) {
+    return target.getHaloShape?.() ?? { kind: "circle" };
+  }
+  strokeCurve(ctx, curve, color, width) {
+    const { p0, cp1, cp2, p1 } = curve;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.bezierCurveTo(cp1.x, cp1.y, cp2.x, cp2.y, p1.x, p1.y);
+    ctx.stroke();
+  }
+}
+function traceRoundedRect(ctx, x, y, w, h, r) {
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(x, y, w, h, r);
+    return;
+  }
+  const right = x + w;
+  const bottom = y + h;
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(right, y, right, bottom, r);
+  ctx.arcTo(right, bottom, x, bottom, r);
+  ctx.arcTo(x, bottom, x, y, r);
+  ctx.arcTo(x, y, right, y, r);
+  ctx.closePath();
 }
 
 // default-decorations.ts
@@ -1702,6 +2020,10 @@ class DefaultDecorations {
   constructor(host) {
     this.color = this.disposer.use(new DefaultDecoration(host, new ColorStyle));
     this.halo = this.disposer.use(new DefaultDecoration(host, new HaloStyle));
+  }
+  clear() {
+    this.color.clear();
+    this.halo.clear();
   }
   dispose() {
     this.disposer.dispose();
@@ -1897,7 +2219,7 @@ class SelectionOverlay {
     this.focusLayer = focusLayer;
   }
   render(state) {
-    if (this.previous.length === 0 && this.previousFocus.length === 0 && !this.previousCaret && !state.marquee && !state.focus && !state.caret && state.selected.length === 0 && state.measures.length === 0 && !state.barline && !state.structuralFocus) {
+    if (this.previous.length === 0 && this.previousFocus.length === 0 && !this.previousCaret && !state.marquee && !state.focus && !state.caret && state.selected.length === 0 && state.measures.length === 0 && !state.barline && !state.structuralFocus && !state.marking && state.markings.length === 0) {
       return;
     }
     const caretWidth = this.opts.caretWidth ?? 2;
@@ -1969,6 +2291,18 @@ class SelectionOverlay {
       foreground.fillStyle = this.opts.focusColor ?? color;
       this.outline(foreground, rect, 2);
       this.previousFocus.push(rect);
+    }
+    for (const marking of state.markings) {
+      ctx.globalAlpha = 0.24;
+      this.halo.draw(ctx, marking, color);
+      this.previous.push(this.halo.bounds(marking));
+      foreground.globalAlpha = 1;
+      if (marking.hasInkStamp()) {
+        this.color.draw(foreground, marking, color);
+        this.previousFocus.push(this.color.bounds(marking));
+      }
+      this.halo.drawOutline(foreground, marking, this.opts.focusColor ?? color);
+      this.previousFocus.push(this.halo.bounds(marking));
     }
     foreground.restore();
     ctx.globalAlpha = 1;
@@ -2095,6 +2429,11 @@ class Score {
       }
       this.editors.clear();
     });
+    const renders = opts.renders;
+    if (renders) {
+      this.disposer.use(renders);
+      this.disposer.defer(renders.events.on("render", (change) => this.swap(change)));
+    }
   }
   addLayer(kind, zIndex) {
     if (zIndex !== undefined && !Number.isInteger(zIndex)) {
@@ -2114,6 +2453,12 @@ class Score {
   setMaxHeight(px) {
     this.host.setMaxHeight(px);
   }
+  setVoiceFocus(focus) {
+    this.host.setVoiceFocus(focus);
+  }
+  getVoiceFocus() {
+    return this.host.getVoiceFocus();
+  }
   createCursor() {
     const cursor = new CursorController(this.sequence, new CursorHostAdapter(this.host), this.scroller, this.drawing);
     cursor.events.on("dispose", () => this.cursors.delete(cursor));
@@ -2131,7 +2476,8 @@ class Score {
       events: this.events,
       dom: this.host.dom,
       scroller: this.scroller,
-      view
+      view,
+      setVoiceFocus: (focus) => this.setVoiceFocus(focus)
     }, opts);
     controller.events.on("dispose", () => this.editors.delete(controller));
     this.editors.add(controller);
@@ -2223,6 +2569,29 @@ class Score {
   dispose() {
     this.disposer.dispose();
   }
+  swap(change) {
+    const { render } = change;
+    this.elements = render.elements;
+    this.sequence = render.sequence;
+    this.gaps = render.gaps;
+    this.pages = render.pages;
+    this.snapshots = render.snapshots;
+    this.dispatcher.dispatch("render", {
+      stepId: change.stepId,
+      cached: change.cached
+    });
+    for (const cursor of this.cursors) {
+      cursor.rebind(render.sequence);
+    }
+    for (const editor of this.editors) {
+      editor.rebind(render.elements);
+    }
+    if (this.listening.get("hover")) {
+      this.recomputeHover();
+    } else {
+      this.hovered = null;
+    }
+  }
   unbindAll() {
     for (const handlers of this.bound.values()) {
       for (const [domType, handler] of handlers) {
@@ -2257,6 +2626,7 @@ class Score {
       case "resize":
       case "draw":
       case "complete":
+      case "render":
         return;
       case "scroll": {
         this.listen(type, "scroll", (native) => {
@@ -2284,6 +2654,19 @@ class Score {
         this.unlistenScroll = this.host.events.on("scroll", () => this.recomputeHover());
         return;
       }
+      case "dblclick":
+      case "contextmenu": {
+        this.listen(type, type, (native) => {
+          const mouse = native;
+          const point = this.host.toScoreSpace(mouse.clientX, mouse.clientY);
+          this.dispatcher.dispatch(type, {
+            target: this.targetAt(mouse.clientX, mouse.clientY, point),
+            point,
+            native: mouse
+          });
+        });
+        return;
+      }
       default: {
         this.listen(type, type, (native) => {
           const pointer = native;
@@ -2298,7 +2681,7 @@ class Score {
     }
   }
   unbind(type) {
-    if (type === "resize" || type === "draw" || type === "complete") {
+    if (type === "resize" || type === "draw" || type === "complete" || type === "render") {
       return;
     }
     const handlers = this.bound.get(type);
@@ -2445,9 +2828,11 @@ class SnapshotReader {
               pitch,
               beats,
               articulations: note[13],
+              expression: note[14] ?? DEFAULT_NOTE_EXPRESSION2,
               grace: (flags & 1) !== 0,
               swingExempt: (flags & 2) !== 0,
               chordMember: (flags & 4) !== 0,
+              rest: (flags & 8) !== 0,
               graces: note[12].flatMap((g) => keys[g] ?? [])
             },
             rect: box,
@@ -2479,6 +2864,12 @@ class SnapshotReader {
           rect: rect(barline.rect),
           source: null
         })),
+        markings: (elements.markings ?? []).map((marking) => ({
+          ...marking,
+          rect: rect(marking.rect),
+          source: null,
+          glyph: marking.glyph && outlined(marking.glyph)
+        })),
         targets: elements.targets
       },
       sequence: {
@@ -2486,7 +2877,8 @@ class SnapshotReader {
         steps: sequence.steps.map((step) => ({
           ...step,
           systemRect: rect(step.systemRect)
-        }))
+        })),
+        pedals: sequence.pedals ?? []
       }
     };
   }
@@ -2549,6 +2941,37 @@ class ScoreRenderer {
     this.stage.probe.forget();
     return (await this.engrave(input, this.stage.probe))();
   }
+  async renderLive(document2, engravers) {
+    this.engraver.check();
+    await this.fontLoader.load(this.stage.container, this.config.fonts);
+    const decorations = new DefaultDecorations(this.stage);
+    const collector = new GlyphCollector(this.stage.probe);
+    let first = this.liveRender(engravers(), document2, collector, decorations);
+    if (await this.fontLoader.ensure(collector.samples())) {
+      this.stage.probe.forget();
+      first = this.liveRender(engravers(), document2, this.stage.probe, decorations);
+    }
+    this.show(first.engraving, first.fold);
+    const renders = new LiveRenders({
+      history: document2.history,
+      stage: this.stage,
+      engrave: () => this.liveRender(engravers(), document2, this.stage.probe, decorations),
+      clearDecorations: () => decorations.clear()
+    }, first);
+    return new Score(this.stage, first.elements, decorations, first.sequence, this.stage.scroller, first.gaps, { pages: first.pages, snapshots: first.snapshots, renders });
+  }
+  liveRender(engraver, document2, probe, decorations) {
+    const engraved = engraver.engrave(document2, probe, this.stage, decorations);
+    return {
+      elements: engraved.elements,
+      sequence: engraved.sequence,
+      gaps: engraved.gaps,
+      pages: this.pagesOf(engraved.elements, engraved.drawn.pages, engraved.drawn.pageNumbers),
+      snapshots: engraved.recording,
+      engraving: engraved.drawn.engraving,
+      fold: engraved.drawn.fold
+    };
+  }
   async engrave(input, probe) {
     const document2 = await this.parser.parse(input);
     const decorations = new DefaultDecorations(this.stage);
@@ -2564,7 +2987,7 @@ class ScoreRenderer {
     const engraved = this.engraver.engrave(document2, probe, this.stage, decorations);
     return () => {
       this.show(engraved.drawn.engraving, engraved.drawn.fold);
-      return this.score(engraved.elements, decorations, engraved.sequence, engraved.gaps, engraved.drawn.pages, engraved.recording);
+      return this.score(engraved.elements, decorations, engraved.sequence, engraved.gaps, engraved.drawn.pages, engraved.recording, undefined, engraved.drawn.pageNumbers);
     };
   }
   restore(snapshot, read) {
@@ -2591,9 +3014,12 @@ class ScoreRenderer {
       this.stage.setFold(fold);
     }
   }
-  score(elements, decorations, sequence, gaps, pageRects, snapshots, drawing) {
+  pagesOf(elements, pageRects, pageNumbers) {
     const systems = elements.systems();
-    const pages = pageRects.map((rect, index) => new Page(index, rect, systems.filter((system) => system.rect.y >= rect.y && system.rect.y < rect.y + rect.h), this.stage));
+    return pageRects.map((rect, index) => new Page(index, rect, systems.filter((system) => system.rect.y >= rect.y && system.rect.y < rect.y + rect.h), this.stage, pageNumbers?.[index] ?? null));
+  }
+  score(elements, decorations, sequence, gaps, pageRects, snapshots, drawing, pageNumbers) {
+    const pages = this.pagesOf(elements, pageRects, pageNumbers);
     return new Score(this.stage, elements, decorations, sequence, this.stage.scroller, gaps, { pages, snapshots, drawing });
   }
 }
@@ -3252,7 +3678,8 @@ class Stage {
     this.probe = new CanvasPaintProbe(scratchContext());
     this.engraving = new TiledSurface(this.base, {
       ...surfaceOptions(this.pixelRatio),
-      ink: this.ink
+      ink: this.ink,
+      paperColor: () => this.paperColor()
     });
     this.disposer.use(this.engraving);
     this.disposer.defer(() => this.clearFold());
@@ -3308,6 +3735,12 @@ class Stage {
     if (px != null) {
       this.box.setStyle("overflow-y", "auto");
     }
+  }
+  setVoiceFocus(focus) {
+    this.engraving.setVoiceFocus(focus);
+  }
+  getVoiceFocus() {
+    return this.engraving.getVoiceFocus();
   }
   clientRectOf(rect) {
     const { left, top, sx, sy } = this.frame();
@@ -3803,6 +4236,22 @@ function render(input, container, config) {
   } else {
     gaps.check(input);
   }
+  return renderer(resolved, reader, gaps, container).render(input);
+}
+function renderLive(document2, container, config) {
+  const resolved = resolveConfig(config);
+  const pipeline = () => {
+    const reader = new ScoreReader(new DynamicGlyphs);
+    return { reader, gaps: new Gaps(resolved.gaps, new GapInserter(reader)) };
+  };
+  const { reader, gaps } = pipeline();
+  gaps.check(document2);
+  return renderer(resolved, reader, gaps, container).renderLive(document2, () => {
+    const fresh = pipeline();
+    return ScoreEngraver.create(resolved, fresh.reader, fresh.gaps, new ElementFactory, new SequenceFactory(fresh.reader, fresh.gaps));
+  });
+}
+function renderer(resolved, reader, gaps, container) {
   const fit = resolved.layout.type !== "panoramic" && resolved.width == null && resolved.maxWidth == null;
   const stage = new Stage(container, {
     height: resolved.height,
@@ -3820,7 +4269,7 @@ function render(input, container, config) {
   return new ScoreRenderer(resolved, stage, new DefaultFontLoader([
     { url: BRAVURA_COMMON_URL, unicodeRange: BRAVURA_COMMON_RANGE },
     { url: BRAVURA_URL, unicodeRange: BRAVURA_REST_RANGE }
-  ]), new DefaultScoreParser, ScoreEngraver.create(resolved, reader, gaps, elements, sequences), elements, sequences, new BrowserIdleScheduler).render(input);
+  ]), new DefaultScoreParser, ScoreEngraver.create(resolved, reader, gaps, elements, sequences), elements, sequences, new BrowserIdleScheduler);
 }
 export {
   BRAVURA_COMMON_RANGE,
@@ -3829,11 +4278,15 @@ export {
   ChordDiagram2 as ChordDiagram,
   ChordNoteOrder,
   CursorController,
+  DEFAULT_NOTE_EXPRESSION2 as DEFAULT_NOTE_EXPRESSION,
+  DEFAULT_VOICE_DIM_OPACITY2 as DEFAULT_VOICE_DIM_OPACITY,
   DefaultEditingBindings,
   EditingController,
   EditingNavigator,
   EditingSession,
   Element2 as Element,
+  LIVE_RENDER_CAPACITY,
+  Marking2 as Marking,
   Measure2 as Measure,
   MeasureBox2 as MeasureBox,
   Note2 as Note,
@@ -3856,5 +4309,6 @@ export {
   isHighlightable2 as isHighlightable,
   isPlayable2 as isPlayable,
   readTimeline,
-  render
+  render,
+  renderLive
 };

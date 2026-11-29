@@ -1,0 +1,97 @@
+{
+	"screenshot": "engraving_approx-three-line-grid.png",
+	"width": 932,
+	"height": 455,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 334
+			},
+			"to": {
+				"x": 129,
+				"y": 344
+			},
+			"label": "head 1",
+			"note": "head 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 229,
+				"y": 324
+			},
+			"to": {
+				"x": 241,
+				"y": 334
+			},
+			"label": "head 2",
+			"note": "head 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 342,
+				"y": 334
+			},
+			"to": {
+				"x": 354,
+				"y": 344
+			},
+			"label": "head 3",
+			"note": "head 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 342,
+				"y": 324
+			},
+			"to": {
+				"x": 354,
+				"y": 334
+			},
+			"label": "head 4",
+			"note": "head 4",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 342,
+				"y": 314
+			},
+			"to": {
+				"x": 354,
+				"y": 324
+			},
+			"label": "head 5",
+			"note": "head 5",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 567,
+				"y": 314
+			},
+			"to": {
+				"x": 579,
+				"y": 324
+			},
+			"label": "head 6",
+			"note": "head 6",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -42,15 +42,6 @@ export class GlissandoBuilder {
 		}
 
 		const lines: Array<NotationSlide | SingleSlide> = [];
-		const open = new Map<
-			string,
-			{
-				staveNote: StaveNote;
-				index: number;
-				note: Note;
-				dash: number[] | null;
-			}
-		>();
 		for (const chord of chords) {
 			for (const note of chord.notes) {
 				const at = placement.get(note);
@@ -59,52 +50,70 @@ export class GlissandoBuilder {
 				}
 				const markers = [
 					...note.slides.map((s) => ({
-						number: s.number,
 						type: s.slideType,
+						partner: s.partner,
 						dash: lineDashOf(s),
 					})),
 					...note.glissandos.map((g) => ({
-						number: g.number,
 						type: g.glissandoType,
+						partner: g.partner,
 						dash: lineDashOf(g),
 					})),
 				];
 				for (const marker of markers) {
 					if (marker.type === 'start') {
-						open.set(marker.number, { ...at, note, dash: marker.dash });
-					} else if (marker.type === 'stop') {
-						const from = open.get(marker.number);
-						open.delete(marker.number);
-						if (!from) {
-							// Stop with no start: a slide *into* this note (a "/" tick left of
-							// the head), the notation counterpart of the tab slide-in.
-							if (scope.owns(at.staveNote, at.staveNote)) {
-								lines.push(new SingleSlide(at.staveNote, at.index, 'in', 0));
+						if (!marker.partner) {
+							// A start left unclosed is a slide *out* of that note: a "/" tick right of the head.
+							if (scope.ownsOpen(note)) {
+								lines.push(
+									new SingleSlide(
+										at.staveNote,
+										at.index,
+										'out',
+										SINGLE_SLIDE_GAP,
+									),
+								);
 							}
 							continue;
 						}
-						if (!scope.owns(from.staveNote, at.staveNote)) {
+						const to = placement.get(marker.partner.note);
+						if (!to || !scope.owns(at.staveNote, to.staveNote)) {
 							continue;
 						}
 						lines.push(
-							new NotationSlide(from.staveNote, at.staveNote, {
-								fromIndex: from.index,
-								toIndex: at.index,
-								dash: from.dash ?? marker.dash,
+							new NotationSlide(at.staveNote, to.staveNote, {
+								fromIndex: at.index,
+								toIndex: to.index,
+								dash: marker.dash ?? lineDashOf(marker.partner),
+								direction: sameLetterDirection(note, marker.partner.note),
 							}),
 						);
+					} else if (marker.type === 'stop' && !marker.partner) {
+						// Stop with no start: a slide *into* this note (a "/" tick left of
+						// the head), the notation counterpart of the tab slide-in.
+						if (scope.owns(at.staveNote, at.staveNote)) {
+							lines.push(new SingleSlide(at.staveNote, at.index, 'in', 0));
+						}
 					}
 				}
 			}
 		}
-		// A start left unclosed is a slide *out* of that note: a "/" tick right of the head.
-		for (const at of open.values()) {
-			if (scope.ownsOpen(at.note)) {
-				lines.push(
-					new SingleSlide(at.staveNote, at.index, 'out', SINGLE_SLIDE_GAP),
-				);
-			}
-		}
 		return lines;
 	}
+}
+
+/** Pitch direction when two notes share a letter name and octave (e.g. F4 to F#4 rises). */
+function sameLetterDirection(from: Note, to: Note): 'up' | 'down' | undefined {
+	const a = from.pitch;
+	const b = to.pitch;
+	if (!a || !b || a.step !== b.step || a.octave !== b.octave) {
+		return undefined;
+	}
+	if (b.alter > a.alter) {
+		return 'up';
+	}
+	if (b.alter < a.alter) {
+		return 'down';
+	}
+	return undefined;
 }

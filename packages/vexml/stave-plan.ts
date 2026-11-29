@@ -3,8 +3,10 @@ import {
 	BRACE_LEFT_OVERHANG,
 	BRACKET_GLYPH_OVERHANG,
 	BRACKET_X_SHIFT,
+	PART_GROUP_STEP,
+	SQUARE_BRACKET_ARM,
 } from './constants';
-import type { PartGroup } from './score-reader';
+import { type PartGroup, partGroupInnerDepth } from './score-reader';
 
 /* Which kinds of stave the caller asked to see. See Config.showTabs/showNotation. */
 export interface StaveVisibility {
@@ -49,6 +51,21 @@ export class StavePlan {
 		return memo(this.tunings, part, staffNumber, () =>
 			this.readTuning(part, staffNumber),
 		);
+	}
+
+	/** Open-string MIDI pitches in effect at `measure` for `staffNumber`, honoring mid-score
+	 * `<staff-details><staff-tuning>` changes and falling back to the part's opening tuning. */
+	tuningAt(part: Part, measure: Measure, staffNumber: string): number[] | null {
+		const tunings = measure.getStaffTunings(staffNumber);
+		if (tunings.length === 0) {
+			return this.tuningOf(part, staffNumber);
+		}
+		const lineCount = Math.max(...tunings.map((t) => t.line));
+		const midis: number[] = [];
+		for (const tuning of tunings) {
+			midis[lineCount - tuning.line] = tuning.midi;
+		}
+		return midis;
 	}
 
 	private readTuning(part: Part, staffNumber: string): number[] | null {
@@ -205,18 +222,16 @@ export class StavePlan {
 	}
 
 	/* The symbol opening a system's left edge: a bracket (a notation+tab pair split across
-	 * parts, or any part's own bracket) outranks a brace (a multi-stave part's brace, or a
-	 * single-part `<part-group>` brace); null when no symbol joins staves. */
+	 * parts, any part's own bracket, or a `<part-group>` bracket/square) outranks a brace (a
+	 * multi-stave part's brace, or a `<part-group>` brace); null when no symbol joins staves. */
 	systemSymbol(
 		parts: Part[],
 		partGroups: readonly PartGroup[] = [],
 	): 'brace' | 'bracket' | null {
 		let bracket = this.partsPairTabWithNotation(parts);
 		let brace = false;
-		let totalStaves = 0;
 		for (const part of parts) {
 			const count = this.visibleNumbers(part).length;
-			totalStaves += count;
 			if (count <= 1) {
 				continue;
 			}
@@ -224,10 +239,9 @@ export class StavePlan {
 			bracket ||= symbol === 'bracket';
 			brace ||= symbol === 'brace';
 		}
-		if (totalStaves > 1) {
-			for (const group of partGroups) {
-				brace ||= group.symbol === 'brace' && group.fromPart === group.toPart;
-			}
+		for (const group of partGroups) {
+			bracket ||= group.symbol === 'bracket' || group.symbol === 'square';
+			brace ||= group.symbol === 'brace';
 		}
 		if (bracket) {
 			return 'bracket';
@@ -235,18 +249,79 @@ export class StavePlan {
 		return brace ? 'brace' : null;
 	}
 
-	/* How far left of a system's first stave its opening symbol reaches (0 with none).
-	 * Layout reserves it in front of the system when a gap sits there; draw measures the
-	 * system's left furniture with it. */
-	systemOverhang(parts: Part[], partGroups: readonly PartGroup[] = []): number {
-		switch (this.systemSymbol(parts, partGroups)) {
-			case 'bracket':
-				return BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG;
-			case 'brace':
-				return BRACE_LEFT_OVERHANG;
-			case null:
-				return 0;
+	/*
+	 * Extra horizontal offset (px) that a `<part-group>` connector steps left of the
+	 * default bracket/brace column to clear nested `<part-group>`s and any multi-stave
+	 * member part's own `<part-symbol>` (such as a marimba curly brace inside a
+	 * percussion section bracket; Behind Bars pp. 533–534).
+	 */
+	partGroupOffset(
+		group: PartGroup,
+		parts: readonly Part[],
+		partGroups: readonly PartGroup[],
+	): number {
+		let innerSymbol = 0;
+		for (let i = group.fromPart; i <= group.toPart; i++) {
+			const part = parts[i];
+			if (!part || this.visibleNumbers(part).length <= 1) {
+				continue;
+			}
+			const symbol = this.symbolOf(part);
+			if (symbol === 'brace') {
+				innerSymbol = Math.max(innerSymbol, BRACE_LEFT_OVERHANG);
+			} else if (symbol === 'bracket') {
+				innerSymbol = Math.max(innerSymbol, PART_GROUP_STEP);
+			}
 		}
+		return (
+			PART_GROUP_STEP * partGroupInnerDepth(group, partGroups) + innerSymbol
+		);
+	}
+
+	/* How far left of a system's first stave its opening symbol(s) reach (0 with none).
+	 * Layout reserves it in front of the system when a gap sits there or when nested brackets
+	 * outgrow the default left page margin; draw measures the system's left furniture with it. */
+	systemOverhang(parts: Part[], partGroups: readonly PartGroup[] = []): number {
+		let overhang = 0;
+		switch (this.systemSymbol(parts, [])) {
+			case 'bracket':
+				overhang = BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG;
+				break;
+			case 'brace':
+				overhang = BRACE_LEFT_OVERHANG;
+				break;
+		}
+		for (const group of partGroups) {
+			// Skip a duplicate single-part braced <part-group> on a multi-stave part:
+			// ConnectorDrawer skips it because drawPartSymbol already drew the brace.
+			const singlePart =
+				group.fromPart === group.toPart ? parts[group.fromPart] : undefined;
+			if (
+				singlePart &&
+				group.symbol === 'brace' &&
+				this.visibleNumbers(singlePart).length > 1
+			) {
+				continue;
+			}
+			const step = this.partGroupOffset(group, parts, partGroups);
+			let reach = 0;
+			switch (group.symbol) {
+				case 'bracket':
+					reach = BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG + step;
+					break;
+				case 'square':
+					reach = BRACKET_X_SHIFT + SQUARE_BRACKET_ARM + step;
+					break;
+				case 'brace':
+					reach = BRACE_LEFT_OVERHANG + step;
+					break;
+				case 'line':
+					reach = BRACKET_X_SHIFT + 1 + step;
+					break;
+			}
+			overhang = Math.max(overhang, reach);
+		}
+		return overhang;
 	}
 
 	private readSymbol(part: Part): 'brace' | 'bracket' | null {

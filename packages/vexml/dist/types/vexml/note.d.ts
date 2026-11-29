@@ -1,9 +1,10 @@
 import type { Note as MNote } from '@stringsync/mdom';
 import type { Rect } from '../core/geometry/index.js';
-import type { Decorations } from './decoration.js';
+import type { Decorations, HaloShape } from './decoration.js';
 import { Element, type Highlightable, type Playable } from './element.js';
 import type { NoteGlyph } from './geometry-collector.js';
 import type { Measure } from './measure.js';
+import type { NoteExpression } from './playback-expression.js';
 import type { TabPosition } from './tab-position.js';
 import { Toggle } from './toggle.js';
 import type { Viewport } from './viewport.js';
@@ -46,7 +47,12 @@ export declare class Note extends Element implements Highlightable, Playable {
     getPitch(): string | null;
     getDurationBeats(): number;
     getArticulations(): string[];
+    /** Synth-agnostic playback expression instructions (velocity, gate, pitch curve, attack, techniques). */
+    getExpression(): NoteExpression;
     isGrace(): boolean;
+    /** Whether this note is a rest rather than a pitched or unpitched notehead. */
+    isRest(): boolean;
+    getHaloShape(): HaloShape;
     /**
      * Whether swing leaves this note alone. MusicXML exempts notes with no `<type>`, grace notes,
      * and (the one that matters in practice) notes whose sounding duration isn't the nominal one
@@ -76,7 +82,9 @@ export interface NoteFacts {
     readonly pitch: string | null;
     readonly beats: number;
     readonly articulations: readonly string[];
+    readonly expression: NoteExpression;
     readonly grace: boolean;
+    readonly rest?: boolean;
     readonly swingExempt: boolean;
     readonly chordMember: boolean;
     readonly graces: readonly NoteKey[];

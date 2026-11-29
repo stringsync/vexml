@@ -25,6 +25,7 @@ export interface RenderStage extends Host, PagePainter, ProgressiveSink, Progres
         suspendForResize(): void;
     };
     setFold(fold: Fold): void;
+    clearFold(): void;
 }
 export declare class ScoreRenderer {
     private readonly config;
@@ -37,9 +38,12 @@ export declare class ScoreRenderer {
     private readonly scheduler;
     constructor(config: Config, stage: RenderStage, fontLoader: FontLoader, parser: ScoreParser, engraver: ScoreEngraver, elementFactory: ElementFactory, sequenceFactory: SequenceFactory, scheduler: IdleScheduler);
     render(input: string | Blob | MDocument | ScoreSnapshot): Promise<Score>;
+    renderLive(document: MDocument, engravers: () => ScoreEngraver): Promise<Score>;
+    private liveRender;
     private engrave;
     private restore;
     private textOf;
     private show;
+    private pagesOf;
     private score;
 }

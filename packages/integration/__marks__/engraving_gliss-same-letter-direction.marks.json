@@ -2,5 +2,36 @@
 	"screenshot": "engraving_gliss-same-letter-direction.png",
 	"width": 932,
 	"height": 242,
-	"marks": []
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 542,
+				"y": 125
+			},
+			"to": {
+				"x": 576,
+				"y": 131
+			},
+			"label": "Rising",
+			"note": "Rising",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 668,
+				"y": 116
+			},
+			"to": {
+				"x": 703,
+				"y": 122
+			},
+			"label": "Falling",
+			"note": "Falling",
+			"role": "measure",
+			"pass": true
+		}
+	]
 }

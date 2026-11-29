@@ -13,10 +13,10 @@
 				"x": 342,
 				"y": 341
 			},
-			"label": "Long slur",
-			"note": "Long slur",
+			"label": "Long syllabic slur",
+			"note": "Long syllabic slur",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		}
 	]
 }

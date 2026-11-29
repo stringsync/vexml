@@ -1,0 +1,41 @@
+{
+	"screenshot": "engraving_free-winged-repeat.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 17, "w": 506.17 },
+		{ "index": 1, "system": 0, "x": 523.17, "w": 377.83 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 31,
+			"w": 492.17
+		},
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 2,
+			"lines": [196, 206, 216, 226, 236],
+			"x": 31,
+			"w": 492.17
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 523.17,
+			"w": 377.83
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 2,
+			"lines": [196, 206, 216, 226, 236],
+			"x": 523.17,
+			"w": 377.83
+		}
+	]
+}

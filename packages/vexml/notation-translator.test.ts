@@ -13,6 +13,7 @@ import { DynamicGlyphs } from './dynamic-glyphs';
 import { FakePaintProbe } from './fake-paint-probe';
 import { FingeringAnnotation } from './fingering-annotation';
 import { isDiamondHarmonic } from './harmonic-kind';
+import { LyricAnnotation } from './lyric-annotation';
 import { NotationTranslator } from './notation-translator';
 import { NoteheadArticulation } from './notehead-articulation';
 import { PaintContext } from './paint-context';
@@ -22,7 +23,11 @@ import { ScoreReader } from './score-reader';
 import { StaveArticulation } from './stave-articulation';
 import { StaveOrnament } from './stave-ornament';
 import { StringNumberAnnotation } from './string-number-annotation';
+import { TabBend } from './tab-bend';
+import { TechnicalArrow } from './technical-arrow';
+import { UnbrokenArpeggio } from './unbroken-arpeggio';
 import { VexmlGraceNote } from './vexml-grace-note';
+import { WoodwindHole } from './woodwind-hole';
 
 describe('NotationTranslator articulations', () => {
 	it('places strong accents above the stave regardless of stem direction unless placement="below"', () => {
@@ -610,6 +615,268 @@ describe('NotationTranslator articulations', () => {
 			throw new Error('expected violin chord');
 		}
 		expect(stringBelow('d/4', violinChord)).toBe(false);
+	});
+
+	it('left-aligns melisma and tied-note syllables by default while keeping single-note, phrasing-slur, and explicit justify', () => {
+		const chords = parseChords(`
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>Plain</text></lyric></note>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><slur type="start" number="1"/></notations><lyric number="1"><syllabic>single</syllabic><text>Stay</text></lyric></note>
+			<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><slur type="stop" number="1"/></notations></note>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><tie type="start"/><notations><tied type="start"/></notations><lyric number="1"><syllabic>single</syllabic><text>true</text></lyric></note>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><tie type="stop"/><notations><tied type="stop"/></notations></note>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>hold</text><extend/></lyric></note>
+			<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><slur type="start" number="2"/></notations><lyric number="1"><syllabic>begin</syllabic><text>phras</text></lyric></note>
+			<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><slur type="stop" number="2"/></notations><lyric number="1"><syllabic>end</syllabic><text>ing</text></lyric></note>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><lyric number="1" justify="center"><syllabic>single</syllabic><text>mid</text><extend/></lyric></note>
+			<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+		`);
+		const translator = new NotationTranslator(
+			new ScoreReader(new DynamicGlyphs()),
+		);
+		const justifyOf = (index: number) => {
+			const chord = chords[index];
+			if (!chord) {
+				throw new Error(`expected chord ${index}`);
+			}
+			const note = makeNote('g/4', Stem.UP);
+			translator.attach(note, chord);
+			const lyric = note
+				.getModifiers()
+				.find((m): m is LyricAnnotation => m instanceof LyricAnnotation);
+			if (!lyric) {
+				throw new Error(`expected lyric on chord ${index}`);
+			}
+			return lyric.justify;
+		};
+		expect(justifyOf(0)).toBe('center'); // plain single-note syllable
+		expect(justifyOf(1)).toBe('left'); // slurred melisma
+		expect(justifyOf(3)).toBe('left'); // tied note
+		expect(justifyOf(5)).toBe('left'); // <extend/>
+		expect(justifyOf(7)).toBe('center'); // phrasing slur with syllable on next note
+		expect(justifyOf(9)).toBe('center'); // explicit justify="center" wins over <extend/>
+	});
+
+	it('renders empty <elision/> as an undertie while keeping explicit text and smufl glyphs', () => {
+		const [twoElided, threeElided, explicitText, smuflElision] = parseChords(`
+			<note>
+				<pitch><step>G</step><octave>4</octave></pitch>
+				<duration>4</duration><type>quarter</type>
+				<lyric number="1"><syllabic>single</syllabic><text>ma</text><elision/><syllabic>single</syllabic><text>un</text></lyric>
+			</note>
+			<note>
+				<pitch><step>A</step><octave>4</octave></pitch>
+				<duration>4</duration><type>quarter</type>
+				<lyric number="1"><syllabic>single</syllabic><text>tra</text><elision/><syllabic>single</syllabic><text>o</text><elision/><syllabic>single</syllabic><text>il</text></lyric>
+			</note>
+			<note>
+				<pitch><step>B</step><octave>4</octave></pitch>
+				<duration>4</duration><type>quarter</type>
+				<lyric number="1"><syllabic>single</syllabic><text>di</text><elision>_</elision><syllabic>single</syllabic><text>al</text></lyric>
+			</note>
+			<note>
+				<pitch><step>A</step><octave>4</octave></pitch>
+				<duration>4</duration><type>quarter</type>
+				<lyric number="1"><syllabic>single</syllabic><text>e</text><elision smufl="lyricsElision"/><syllabic>single</syllabic><text>il</text></lyric>
+			</note>
+		`);
+		if (!twoElided || !threeElided || !explicitText || !smuflElision) {
+			throw new Error('expected four lyric chords');
+		}
+		const translator = new NotationTranslator(
+			new ScoreReader(new DynamicGlyphs()),
+		);
+		const lyricTextOf = (chord: Chord) => {
+			const note = makeNote('g/4', Stem.UP);
+			translator.attach(note, chord);
+			const lyric = note.getModifiers()[0] as LyricAnnotation;
+			expect(lyric).toBeInstanceOf(LyricAnnotation);
+			return lyric.getText();
+		};
+		expect(lyricTextOf(twoElided)).toBe('ma\u203Fun');
+		expect(lyricTextOf(threeElided)).toBe('tra\u203Fo\u203Fil');
+		expect(lyricTextOf(explicitText)).toBe('di_al');
+		expect(lyricTextOf(smuflElision)).toBe('e\uE551il');
+	});
+
+	it('attaches bowing marks after open-string/harmonic circles and fermatas', () => {
+		const [chord] = parseChords(`
+			<note>
+				<pitch><step>A</step><octave>4</octave></pitch>
+				<duration>4</duration><type>quarter</type>
+				<notations>
+					<articulations><accent/></articulations>
+					<technical><up-bow/><harmonic/></technical>
+					<fermata>normal</fermata>
+				</notations>
+			</note>
+		`);
+		if (!chord) {
+			throw new Error('expected chord');
+		}
+		const translator = new NotationTranslator(
+			new ScoreReader(new DynamicGlyphs()),
+		);
+		const note = makeNote('a/4', Stem.UP);
+		translator.attach(note, chord);
+		const above = note
+			.getModifiers()
+			.filter(
+				(m): m is StaveArticulation =>
+					m instanceof StaveArticulation &&
+					m.getPosition() === Modifier.Position.ABOVE,
+			);
+		expect(above).toHaveLength(3);
+		expect(above[0]?.fermata).toBe(false);
+		expect(above[0]?.bowing).toBe(false);
+		expect(above[1]?.fermata).toBe(true);
+		expect(above[2]?.bowing).toBe(true);
+	});
+
+	it('honours explicit placement on regular articulations and strong-accent type="down"', () => {
+		const [staccatoAbove, accentBelow, marcatoDown, marcatoDownAbove] =
+			parseChords(`
+				<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><notations><articulations><staccato placement="above"/></articulations></notations></note>
+				<note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type><notations><articulations><accent placement="below"/></articulations></notations></note>
+				<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><notations><articulations><strong-accent type="down"/></articulations></notations></note>
+				<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><notations><articulations><strong-accent type="down" placement="above"/></articulations></notations></note>
+			`);
+		if (!staccatoAbove || !accentBelow || !marcatoDown || !marcatoDownAbove) {
+			throw new Error('expected four chords');
+		}
+		const translator = new NotationTranslator(
+			new ScoreReader(new DynamicGlyphs()),
+		);
+
+		const n1 = makeNote('g/4', Stem.UP);
+		translator.attach(n1, staccatoAbove);
+		const m1 = n1.getModifiers()[0];
+		expect(m1).toBeInstanceOf(StaveArticulation);
+		expect(m1).not.toBeInstanceOf(NoteheadArticulation);
+		expect(m1?.getPosition()).toBe(Modifier.Position.ABOVE);
+
+		const n2 = makeNote('d/5', Stem.DOWN);
+		translator.attach(n2, accentBelow);
+		const m2 = n2.getModifiers()[0];
+		expect(m2).toBeInstanceOf(StaveArticulation);
+		expect(m2).not.toBeInstanceOf(NoteheadArticulation);
+		expect(m2?.getPosition()).toBe(Modifier.Position.BELOW);
+
+		const n3 = makeNote('g/4', Stem.UP);
+		translator.attach(n3, marcatoDown);
+		const m3 = n3.getModifiers()[0] as StaveArticulation;
+		expect(m3.getPosition()).toBe(Modifier.Position.BELOW);
+		expect(m3.getText()).toBe('\uE4AD');
+
+		const n4 = makeNote('g/4', Stem.UP);
+		translator.attach(n4, marcatoDownAbove);
+		const m4 = n4.getModifiers()[0] as StaveArticulation;
+		expect(m4.getPosition()).toBe(Modifier.Position.ABOVE);
+		expect(m4.getText()).toBe('\uE4AD');
+	});
+
+	it('attaches notation bends, other-technical, woodwind holes, extended arrows, and numbered arpeggios', () => {
+		const [bendChord, holeArrowChord, arpChord] = parseChords(`
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><notations><technical><bend><bend-alter>2</bend-alter></bend><other-technical>P.M.</other-technical></technical></notations></note>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><notations><technical><hole><hole-type>thumb</hole-type><hole-closed location="top">half</hole-closed><hole-shape>square</hole-shape></hole><arrow><circular-arrow>clockwise</circular-arrow></arrow></technical></notations></note>
+			<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><notations><arpeggiate number="1" direction="up"/></notations></note>
+			<note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><notations><arpeggiate number="1" direction="up"/></notations></note>
+			<note><chord/><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type><notations><arpeggiate number="2" direction="down"/></notations></note>
+			<note><chord/><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type><notations><arpeggiate number="2" direction="down"/></notations></note>
+		`);
+		if (!bendChord || !holeArrowChord || !arpChord) {
+			throw new Error('expected three chords');
+		}
+		const translator = new NotationTranslator(
+			new ScoreReader(new DynamicGlyphs()),
+		);
+
+		const n1 = makeNote('g/4', Stem.UP);
+		translator.attach(n1, bendChord);
+		expect(n1.getModifiers().some((m) => m instanceof TabBend)).toBe(true);
+		expect(
+			n1.getModifiers().some((m) => m instanceof FingeringAnnotation),
+		).toBe(true);
+
+		const n2 = makeNote('g/4', Stem.UP);
+		translator.attach(n2, holeArrowChord);
+		expect(n2.getModifiers().some((m) => m instanceof WoodwindHole)).toBe(true);
+		expect(n2.getModifiers().some((m) => m instanceof TechnicalArrow)).toBe(
+			true,
+		);
+
+		const n3 = new StaveNote({
+			keys: ['c/4', 'e/4', 'c/5', 'e/5'],
+			duration: 'q',
+		});
+		n3.setStave(new Stave(0, 0, 200));
+		translator.attach(n3, arpChord);
+		const arps = n3
+			.getModifiers()
+			.filter((m): m is UnbrokenArpeggio => m instanceof UnbrokenArpeggio);
+		expect(arps.map((a) => a.number)).toEqual([1, 2]);
+	});
+
+	it('applies lyric@time-only prefixes, per-verse lyric-font sizing, lyric font-style/weight, and notations footnote/level', () => {
+		const doc = new MDOMParser().parseFromString(`
+			<score-partwise version="4.0">
+				<defaults>
+					<lyric-font number="1" font-size="10"/>
+					<lyric-font number="2" font-size="15" font-style="italic"/>
+				</defaults>
+				<part-list><score-part id="P1"><part-name/></score-part></part-list>
+				<part id="P1">
+					<measure number="1">
+						<attributes><divisions>4</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+						<note>
+							<pitch><step>C</step><octave>5</octave></pitch>
+							<duration>4</duration><voice>1</voice><type>quarter</type>
+							<notations>
+								<footnote>ed.</footnote>
+								<level parentheses="yes">var.</level>
+							</notations>
+							<lyric number="1" time-only="1"><text font-weight="bold">One</text></lyric>
+							<lyric number="2" time-only="2"><text>Two</text></lyric>
+						</note>
+						<note>
+							<pitch><step>D</step><octave>5</octave></pitch>
+							<duration>4</duration><voice>1</voice><type>quarter</type>
+							<lyric number="1" time-only="1"><text>more</text></lyric>
+							<lyric number="2" time-only="2"><text>next</text></lyric>
+						</note>
+					</measure>
+				</part>
+			</score-partwise>
+		`);
+		const chords = doc.score?.parts[0]?.measures[0]?.chords ?? [];
+		const translator = new NotationTranslator(
+			new ScoreReader(new DynamicGlyphs()),
+		);
+		const first = makeNote('c/5', Stem.DOWN);
+		const second = makeNote('d/5', Stem.DOWN);
+		const c0 = chords[0];
+		const c1 = chords[1];
+		if (!c0 || !c1) {
+			throw new Error('expected two chords');
+		}
+		translator.attach(first, c0);
+		translator.attach(second, c1);
+
+		const firstLyrics = first
+			.getModifiers()
+			.filter((m): m is LyricAnnotation => m instanceof LyricAnnotation);
+		expect(firstLyrics.map((l) => l.getText())).toEqual(['1. One', '2. Two']);
+		expect(firstLyrics[1]?.textSize).toBeCloseTo(
+			(firstLyrics[0]?.textSize ?? 0) * 1.5,
+			2,
+		);
+		expect(firstLyrics[0]?.fontInfo.weight).toBe('bold');
+		expect(firstLyrics[1]?.fontInfo.style).toBe('italic');
+
+		const secondLyrics = second
+			.getModifiers()
+			.filter((m): m is LyricAnnotation => m instanceof LyricAnnotation);
+		expect(secondLyrics.map((l) => l.getText())).toEqual(['more', 'next']);
 	});
 });
 

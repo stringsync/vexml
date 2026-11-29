@@ -10,28 +10,88 @@
 				"y": 126
 			},
 			"to": {
-				"x": 463,
+				"x": 450,
 				"y": 146
 			},
 			"label": "Glissando",
 			"note": "Glissando",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 453,
+				"x": 453.3,
 				"y": 112
 			},
 			"to": {
-				"x": 478,
+				"x": 478.3,
 				"y": 140
 			},
-			"label": "Accidental",
-			"note": "Accidental",
+			"label": "Target note + accidental",
+			"note": "Target note + accidental",
 			"role": "measure",
-			"pass": false
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 542,
+				"y": 125
+			},
+			"to": {
+				"x": 576,
+				"y": 131
+			},
+			"label": "Glissando",
+			"note": "Glissando",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 579.1,
+				"y": 117
+			},
+			"to": {
+				"x": 604.1,
+				"y": 145
+			},
+			"label": "Target note + accidental",
+			"note": "Target note + accidental",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 668,
+				"y": 116
+			},
+			"to": {
+				"x": 703,
+				"y": 122
+			},
+			"label": "Glissando",
+			"note": "Glissando",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 706,
+				"y": 98
+			},
+			"to": {
+				"x": 730,
+				"y": 124
+			},
+			"label": "Target note + accidental",
+			"note": "Target note + accidental",
+			"role": "measure",
+			"pass": true
 		}
 	]
 }

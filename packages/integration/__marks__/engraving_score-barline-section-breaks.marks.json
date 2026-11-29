@@ -1,0 +1,82 @@
+{
+	"screenshot": "engraving_score-barline-section-breaks.png",
+	"width": 932,
+	"height": 662,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 96
+			},
+			"to": {
+				"x": 32,
+				"y": 557
+			},
+			"label": "Systemic barline",
+			"note": "Systemic barline",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 517.9,
+				"y": 136
+			},
+			"to": {
+				"x": 525.9,
+				"y": 176
+			},
+			"label": "Woodwind barline",
+			"note": "Woodwind barline",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 517.9,
+				"y": 216
+			},
+			"to": {
+				"x": 525.9,
+				"y": 256
+			},
+			"label": "Woodwind-Piano break",
+			"note": "Woodwind-Piano break",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 517.9,
+				"y": 396
+			},
+			"to": {
+				"x": 525.9,
+				"y": 436
+			},
+			"label": "Piano-Strings break",
+			"note": "Piano-Strings break",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 517.9,
+				"y": 476
+			},
+			"to": {
+				"x": 525.9,
+				"y": 516
+			},
+			"label": "Strings barline",
+			"note": "Strings barline",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

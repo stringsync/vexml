@@ -2,7 +2,16 @@ import { resolve } from 'node:path';
 import { renderers } from '@vexml/renderer';
 import { bundle, FILE_ORIGIN } from '@vexml/renderer/bundle';
 import { VexmlRenderer } from '@vexml/renderer/vexml-renderer';
+import {
+	buildDirectTelemetry,
+	EXCLUSIVE_ACTIVE_ENV,
+	formatExclusiveReport,
+	isInsideExclusive,
+	runExclusive,
+	writeReportWithTelemetry,
+} from '@vexml/vex/perf-exclusive';
 import { cli } from 'core/cmd';
+import type { Logger } from 'core/log';
 import { NodeFs, NodePs } from 'core/system';
 import { chromium } from 'playwright';
 import { z } from 'zod';
@@ -30,13 +39,42 @@ type Options = {
 	score: string;
 	path: string;
 	output: string;
+	direct: boolean;
+	dev: string;
 };
 
-async function coldFirstPaint(
-	log: { info(message: string): void },
-	opts: Options,
-): Promise<void> {
-	await fs.mkdir(opts.output);
+async function coldFirstPaint(log: Logger, opts: Options): Promise<void> {
+	const outputDir = resolve(opts.output);
+	const resultsPath = resolve(outputDir, 'results.json');
+	if (!opts.direct && !(await isInsideExclusive(ps))) {
+		const innerArgv = [
+			...ps.self,
+			'run',
+			'--samples',
+			String(opts.samples),
+			'--score',
+			opts.score,
+			'--path',
+			opts.path,
+			'--output',
+			outputDir,
+			'--direct',
+		];
+		const outcome = await runExclusive(innerArgv, {
+			label: `vexml cold-first-paint (${opts.score}/${opts.path})`,
+			dev: opts.dev || undefined,
+			ps,
+			log,
+		});
+		await writeReportWithTelemetry(resultsPath, outcome.telemetry, fs);
+		log.info(`\n${formatExclusiveReport(outcome.telemetry)}`);
+		if (outcome.exitCode !== 0) {
+			ps.exit(outcome.exitCode);
+		}
+		return;
+	}
+	const started = Date.now();
+	await fs.mkdir(outputDir);
 	const entries: { id: string; file: string }[] = JSON.parse(
 		await fs.read(resolve(import.meta.dir, 'manifest.json')),
 	);
@@ -128,10 +166,7 @@ async function coldFirstPaint(
 					medianFirstPaintMs: median(firstPaint),
 				};
 				results.push(row);
-				await fs.write(
-					resolve(opts.output, 'results.json'),
-					JSON.stringify(results, null, 2),
-				);
+				await fs.write(resultsPath, JSON.stringify(results, null, 2));
 				log.info(
 					`${entry.id} ${path}: first paint median ${Math.round(row.medianFirstPaintMs)}ms (range ${Math.round(Math.min(...firstPaint))}-${Math.round(Math.max(...firstPaint))}), ${Math.round(input.length / 1024)} KiB input, fetched at ${Math.round(median(fetched))}ms`,
 				);
@@ -141,6 +176,11 @@ async function coldFirstPaint(
 		await browser.close();
 		await renderers.disposeAsync();
 	}
+	if (opts.direct && ps.env(EXCLUSIVE_ACTIVE_ENV) !== '1') {
+		const telemetry = buildDirectTelemetry(Date.now() - started, 0);
+		await writeReportWithTelemetry(resultsPath, telemetry, fs);
+		log.info(`\n${formatExclusiveReport(telemetry)}`);
+	}
 }
 
 app
@@ -149,6 +189,8 @@ app
 	.option('score', z.string(), { default: 'all' })
 	.option('path', z.enum(['all', ...paths]), { default: 'all' })
 	.option('output', z.string(), { default: '/tmp/vexml-cold-first-paint' })
+	.option('direct', z.boolean(), { default: false })
+	.option('dev', z.string(), { default: '' })
 	.action((opts, { log }) => coldFirstPaint(log, opts));
 
 await app.run({ ps });

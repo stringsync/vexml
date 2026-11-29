@@ -51,6 +51,9 @@ export class MeasureNumberPlan {
 		m: number,
 		isSystemStart: boolean,
 	): boolean {
+		if (this.parts[partIndex]?.measures[m]?.isImplicit) {
+			return false;
+		}
 		if (!this.followsDocument) {
 			const top = this.topStave(m);
 			return (

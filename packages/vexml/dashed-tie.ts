@@ -135,10 +135,32 @@ export class DashedTie extends StaveTie {
 				const middle = (firstY + lastY) / 2 + cp * params.direction;
 				const start = this.bezier.start;
 				const end = this.bezier.end;
+				const resolveX = (
+					point: { x: number | null; offsetFraction?: number | null },
+					note: StaveNote | undefined,
+				): number | null => {
+					if (point.x !== null) {
+						return point.x;
+					}
+					const frac = point.offsetFraction;
+					if (frac === null || frac === undefined) {
+						return null;
+					}
+					const stave = note?.getStave();
+					const width = stave ? stave.getNoteEndX() - stave.getNoteStartX() : 0;
+					return width > 0 ? frac * width : null;
+				};
+				const startX = resolveX(
+					start,
+					notes.firstNote instanceof StaveNote ? notes.firstNote : undefined,
+				);
+				const endX = resolveX(
+					end,
+					notes.lastNote instanceof StaveNote ? notes.lastNote : undefined,
+				);
 				const x0 =
-					start.x === null ? firstX + (lastX - firstX) / 3 : firstX + start.x;
-				const x1 =
-					end.x === null ? lastX - (lastX - firstX) / 3 : lastX + end.x;
+					startX === null ? firstX + (lastX - firstX) / 3 : firstX + startX;
+				const x1 = endX === null ? lastX - (lastX - firstX) / 3 : lastX + endX;
 				const y0 =
 					start.y === null
 						? firstY + (2 * (middle - firstY)) / 3

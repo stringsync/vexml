@@ -9,8 +9,16 @@ export interface PaintElement {
     readonly parent?: number;
     readonly ancestors?: readonly number[];
 }
+/** Musical voice that emitted an op. Absent for shared structural ink (staves, clefs, signatures,
+ * barlines, connectors) so paint-time voice dimming leaves the shared frame crisp. */
+export interface PaintVoice {
+    readonly partId: string;
+    readonly staff: number;
+    readonly voiceId: string;
+}
 export interface PaintOp {
     readonly element?: PaintElement;
+    readonly voice?: PaintVoice;
     readonly state: PaintState;
     readonly path: readonly PathSegment[] | null;
     readonly call: PaintCall;

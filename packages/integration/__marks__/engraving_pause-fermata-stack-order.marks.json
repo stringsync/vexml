@@ -1,0 +1,112 @@
+{
+	"screenshot": "engraving_pause-fermata-stack-order.png",
+	"width": 932,
+	"height": 412,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 223,
+				"y": 258
+			},
+			"to": {
+				"x": 226,
+				"y": 261
+			},
+			"label": "Staccato",
+			"note": "Staccato",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 217,
+				"y": 246
+			},
+			"to": {
+				"x": 230,
+				"y": 256
+			},
+			"label": "Accent",
+			"note": "Accent",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 212,
+				"y": 227
+			},
+			"to": {
+				"x": 236,
+				"y": 240
+			},
+			"label": "F1",
+			"note": "F1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 248,
+				"y": 235
+			},
+			"to": {
+				"x": 269,
+				"y": 251
+			},
+			"label": "tr",
+			"note": "tr",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 247,
+				"y": 217
+			},
+			"to": {
+				"x": 271,
+				"y": 230
+			},
+			"label": "F2",
+			"note": "F2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 281,
+				"y": 247
+			},
+			"to": {
+				"x": 305,
+				"y": 260
+			},
+			"label": "F3",
+			"note": "F3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 285,
+				"y": 232
+			},
+			"to": {
+				"x": 317,
+				"y": 246
+			},
+			"label": "8va",
+			"note": "8va",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

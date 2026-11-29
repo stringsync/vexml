@@ -18,5 +18,5 @@ On a stave with two voices, place upper-voice fingering above the stave and lowe
 ### Checks
 
 1. Are voice 1’s fingerings (4, 5) placed above the treble stave and voice 2’s fingerings (1, 2) placed below voice 2’s notes or stem ends?
-   Crop: measure 3, staff 1, 6 above, 4 below
+   Crop: measure 3, staff 1, 6 above, 6 below
    Book: p. 309, 0.58 0.40 0.21 0.17

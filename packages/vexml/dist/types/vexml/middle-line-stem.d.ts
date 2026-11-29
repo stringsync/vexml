@@ -1,5 +1,6 @@
 export type StemDirection = 'up' | 'down';
-export declare function stemFromKeyLines(lines: readonly number[]): StemDirection;
+export declare function staffMiddleLine(staffLines?: number): number;
+export declare function stemFromKeyLines(lines: readonly number[], middleLine?: number): StemDirection;
 export interface StemEntry<T> {
     readonly key: T;
     readonly onset: number;

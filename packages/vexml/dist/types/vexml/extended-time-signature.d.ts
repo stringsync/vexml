@@ -25,8 +25,11 @@ export declare class ExtendedTimeSignature extends TimeSignature {
     private readonly spec;
     private readonly pieces;
     private readonly rules;
-    private readonly lineOffset;
+    private lineOffset;
+    private scaleRatio;
     constructor(spec: ExtendedTimeSpec);
+    applyScale(ratio: number): void;
+    private buildLayout;
     setTimeSig(timeSpec: string): this;
     drawAt(ctx: RenderContext, stave: Stave, x: number): void;
     private lineOf;

@@ -345,4 +345,100 @@ describe('MeasureSequenceIterator', () => {
 			]),
 		).toEqual([0, 1, 2]);
 	});
+
+	it('iterator: replays a backward repeat after D.C. when afterJump is true', () => {
+		expect(
+			order([
+				m([{ type: 'repeatstart' }], 0),
+				m([{ type: 'repeatend', times: 1, afterJump: true }], 1),
+				m([{ type: 'dacapo' }], 2),
+			]),
+		).toEqual([0, 1, 0, 1, 2, 0, 1, 0, 1, 2]);
+	});
+
+	it('iterator: replays a volta after D.C. when its ending carries afterJump', () => {
+		expect(
+			order([
+				m([{ type: 'repeatstart' }], 0),
+				m(
+					[
+						{
+							type: 'repeatending',
+							times: 1,
+							last: true,
+							number: 1,
+							afterJump: true,
+						},
+					],
+					1,
+				),
+				m(
+					[
+						{ type: 'repeatending', times: 1, last: true, number: 2 },
+						{ type: 'fine' },
+					],
+					2,
+				),
+				m([{ type: 'dacapo' }], 3),
+			]),
+		).toEqual([0, 1, 0, 2, 3, 0, 1, 0, 2]);
+	});
+
+	it('iterator: honors time-only passes on tocoda, fine, and dacapo', () => {
+		// M1 repeats twice before D.S. (visits 1 and 2); tocoda has passes: [3] so it waits
+		// until the post-D.S. pass instead of firing on visit 2.
+		expect(
+			order([
+				m([{ type: 'segno', id: 's' }, { type: 'repeatstart' }], 0),
+				m(
+					[
+						{ type: 'repeatend', times: 1 },
+						{ type: 'tocoda', id: 'c', passes: [3] },
+					],
+					1,
+				),
+				m([{ type: 'dalsegno', id: 's' }], 2),
+				m([{ type: 'coda', id: 'c' }], 3),
+			]),
+		).toEqual([0, 1, 0, 1, 2, 0, 1, 3]);
+
+		// fine with passes: [2] stops on the second visit even without a D.C./D.S. jump.
+		expect(
+			order([
+				m([{ type: 'repeatstart' }], 0),
+				m(
+					[
+						{ type: 'repeatend', times: 1 },
+						{ type: 'fine', passes: [2] },
+					],
+					1,
+				),
+				m([], 2),
+			]),
+		).toEqual([0, 1, 0, 1]);
+
+		// dacapo with passes: [2] jumps on the second visit through the measure.
+		expect(
+			order([
+				m([{ type: 'repeatstart' }], 0),
+				m([{ type: 'repeatend', times: 1 }], 1),
+				m([{ type: 'dacapo', passes: [2] }], 2),
+			]),
+		).toEqual([0, 1, 0, 1, 2]);
+	});
+
+	it('iterator: attaches fineEndBeat only to the stopping pass in passes()', () => {
+		const passes = new MeasureSequenceIterator([
+			m([], 0),
+			m([{ type: 'fine', endBeat: 2 }], 1),
+			m([{ type: 'dacapo' }], 2),
+		]).passes();
+		expect(passes).toEqual([
+			{ index: 0, visit: 1 },
+			{ index: 1, visit: 1 },
+			{ index: 2, visit: 1 },
+			{ index: 0, visit: 2 },
+			{ index: 1, visit: 2, fineEndBeat: 2 },
+		]);
+	});
 });

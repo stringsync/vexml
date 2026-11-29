@@ -3,6 +3,7 @@ import type { Barline } from './barline';
 import type { ChordDiagram } from './chord-diagram';
 import type { Element } from './element';
 import type { HitTester } from './hit-tester';
+import type { Marking } from './marking';
 import type { Measure } from './measure';
 import type { MeasureBox } from './measure-box';
 import type { Note, NoteKey } from './note';
@@ -27,12 +28,14 @@ export class ElementIndex {
 		private readonly partList: readonly Part[],
 		// Live: a progressive render's forecast adds and drops systems until it is complete.
 		private readonly systemByIndex: ReadonlyMap<number, System>,
+		private readonly markingList: readonly Marking[] = [],
 	) {}
 
 	all(): Element[] {
 		return [
 			...this.notes(),
 			...this.barlines(),
+			...this.markings(),
 			...this.measures(),
 			...this.measureBoxes(),
 			...this.tabPositions(),
@@ -55,6 +58,10 @@ export class ElementIndex {
 
 	barlines(): Barline[] {
 		return [...this.barlineList];
+	}
+
+	markings(): Marking[] {
+		return [...this.markingList];
 	}
 
 	tabPositions(): TabPosition[] {

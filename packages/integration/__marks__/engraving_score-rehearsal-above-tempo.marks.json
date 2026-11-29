@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_score-rehearsal-above-tempo.png",
+	"width": 932,
+	"height": 261,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 57
+			},
+			"to": {
+				"x": 54,
+				"y": 80
+			},
+			"label": "Rehearsal A",
+			"note": "Rehearsal A",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 88
+			},
+			"to": {
+				"x": 169,
+				"y": 104
+			},
+			"label": "Allegro",
+			"note": "Allegro",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 389,
+				"y": 56
+			},
+			"to": {
+				"x": 646,
+				"y": 71
+			},
+			"label": "1st ending volta",
+			"note": "1st ending volta",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 407,
+				"y": 88
+			},
+			"to": {
+				"x": 482,
+				"y": 101
+			},
+			"label": "Più mosso",
+			"note": "Più mosso",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

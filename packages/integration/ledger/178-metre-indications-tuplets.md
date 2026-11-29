@@ -36,7 +36,7 @@
 | pause-fermata-centre | 188 | Centre a fermata arc horizontally on its notehead (on the main-side head of an adjacent second), rest or barline regardless of stem direction. | pass | [pauses](../engraving-pauses.test.ts) |
 | pause-fermata-above | 188 | Always place a fermata upright above the stave in single-stemmed writing regardless of stem direction. | pass | [pauses](../engraving-pauses.test.ts) |
 | pause-fermata-tremolo | 188 | Centre a fermata outside the beams of a two-note tremolo. | pass | [pauses](../engraving-pauses.test.ts) |
-| pause-fermata-stack-order | 188–189 | Place a fermata further from the stave than other notehead markings (articulations and trills), except inside an octave sign. | fails → #4503 | [pauses](../engraving-pauses.test.ts) |
+| pause-fermata-stack-order | 188–189 | Place a fermata further from the stave than other notehead markings (articulations and trills), except inside an octave sign. | pass | [pauses](../engraving-pauses.test.ts) |
 | pause-fermata-inside-slur | 189 | Position a mid-phrase fermata inside its slur without colliding with the slur arc. | pass | [pauses](../engraving-pauses.test.ts) |
 | pause-fermata-double-stem | 189 | In double-stemmed writing, give the upper part an upright fermata above the stave and the lower part an inverted fermata below it. | pass | [pauses](../engraving-pauses.test.ts) |
 | pause-fermata-braced-staves | 189 | On a braced two-stave part, place a default single fermata on the lower stave upright above that stave. | pass | [pauses-braced](../engraving-pauses.test.ts) |
@@ -55,7 +55,7 @@
 | tuplet-bracket-angle-unbeamed | 196–197 | For unbeamed tuplets, slant brackets gently in the direction of the outer pitches (matching beam slant) or keep them horizontal. | pass | [tuplets-bracket](../engraving-tuplets.test.ts) |
 | tuplet-bracket-angle-beamed | 197 | Make a tuplet bracket over a beamed group parallel to its beam, keeping it horizontal when beams slope in different directions or when a sloped bracket would collide with the stave. | pass | [tuplets-bracket](../engraving-tuplets.test.ts) |
 | tuplet-side-stem | 197 | Normally place a tuplet indication on the stem side of the notes so the notehead side stays clear for articulations and slurs. | pass | [tuplets-placement](../engraving-tuplets.test.ts) |
-| tuplet-side-ledger-lines | 198 | In passages requiring many ledger lines, the tuplet indication may be placed on the notehead side to avoid a large distance to the stem ends. | pending | [tuplets-placement](../engraving-tuplets.test.ts) |
+| tuplet-side-ledger-lines | 198 | In passages requiring many ledger lines, the tuplet indication may be placed on the notehead side to avoid a large distance to the stem ends. | pass | [tuplets-placement](../engraving-tuplets.test.ts) |
 | tuplet-side-mixed-stems | 198 | For a tuplet with mixed stem directions, place the indication on either side (often above the stave), clear of slurs, articulations and hairpins. | pass | [tuplets-placement](../engraving-tuplets.test.ts) |
 | tuplet-alternating-passages-above | 198 | Place all brackets above the stave throughout a passage where alternating above and below would distract the reader. | out of scope: passage-wide editorial choice; MusicXML `placement` controls it |  |
 | tuplet-bracket-slur-nesting | 198 | Place a tuplet bracket outside a shorter slur and inside a longer slur, moving the bracket outside if they would otherwise intersect. | pass | [tuplets-placement](../engraving-tuplets.test.ts) |

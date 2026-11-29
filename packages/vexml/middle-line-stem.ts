@@ -4,15 +4,34 @@ export type StemDirection = 'up' | 'down';
 
 const MIDDLE_LINE = 3;
 
+/*
+ * Center line in VexFlow key-line coordinates (1 = bottom line of the 5-line frame,
+ * 5 = top line) for a notation stave displaying `staffLines` visible lines centered in
+ * the 5-line frame (matching StaveFactory.create's `hiddenAbove`).
+ * - 5 lines (1..5): 3
+ * - 4 lines (2..5): 3.5
+ * - 3 lines (2..4): 3
+ * - 2 lines (3..4): 3.5
+ * - 1 line  (3):    3
+ */
+export function staffMiddleLine(staffLines = 5): number {
+	const lines = Math.min(5, Math.max(1, staffLines));
+	const hiddenAbove = Math.floor((5 - lines) / 2);
+	return 5 - hiddenAbove - (lines - 1) / 2;
+}
+
 /* Behind Bars p. 48: the outermost head decides first. With equally distant
  * extremes, count the heads on each side, leaving middle-line heads neutral. */
-export function stemFromKeyLines(lines: readonly number[]): StemDirection {
+export function stemFromKeyLines(
+	lines: readonly number[],
+	middleLine = MIDDLE_LINE,
+): StemDirection {
 	const center = (Math.min(...lines) + Math.max(...lines)) / 2;
-	if (center !== MIDDLE_LINE) {
-		return center < MIDDLE_LINE ? 'up' : 'down';
+	if (center !== middleLine) {
+		return center < middleLine ? 'up' : 'down';
 	}
 	const balance = lines.reduce(
-		(total, line) => total + Math.sign(line - MIDDLE_LINE),
+		(total, line) => total + Math.sign(line - middleLine),
 		0,
 	);
 	return balance < 0 ? 'up' : 'down';

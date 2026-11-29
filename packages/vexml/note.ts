@@ -1,9 +1,15 @@
 import type { Note as MNote } from '@stringsync/mdom';
 import type { Rect } from 'core/geometry';
-import type { Decorations } from './decoration';
+import {
+	PILL_HALO_PAD_X,
+	PILL_HALO_PAD_Y,
+	REST_HALO_RADIUS,
+} from './constants';
+import type { Decorations, HaloShape } from './decoration';
 import { Element, type Highlightable, type Playable } from './element';
 import type { NoteGlyph } from './geometry-collector';
 import type { Measure } from './measure';
+import type { NoteExpression } from './playback-expression';
 import type { TabPosition } from './tab-position';
 import { Toggle } from './toggle';
 import type { Viewport } from './viewport';
@@ -100,8 +106,30 @@ export class Note extends Element implements Highlightable, Playable {
 		return [...this.deps.facts.articulations];
 	}
 
+	/** Synth-agnostic playback expression instructions (velocity, gate, pitch curve, attack, techniques). */
+	getExpression(): NoteExpression {
+		return this.deps.facts.expression;
+	}
+
 	isGrace(): boolean {
 		return this.deps.facts.grace;
+	}
+
+	/** Whether this note is a rest rather than a pitched or unpitched notehead. */
+	isRest(): boolean {
+		return this.deps.facts.rest ?? this.deps.facts.pitch === null;
+	}
+
+	override getHaloShape(): HaloShape {
+		if (this.isRest()) {
+			return {
+				kind: 'pill',
+				padX: PILL_HALO_PAD_X,
+				padY: PILL_HALO_PAD_Y,
+				radius: REST_HALO_RADIUS,
+			};
+		}
+		return { kind: 'circle' };
 	}
 
 	/**
@@ -178,7 +206,9 @@ export interface NoteFacts {
 	readonly pitch: string | null;
 	readonly beats: number;
 	readonly articulations: readonly string[];
+	readonly expression: NoteExpression;
 	readonly grace: boolean;
+	readonly rest?: boolean;
 	readonly swingExempt: boolean;
 	/* Whether its chord has two or more notes, engraved or not. */
 	readonly chordMember: boolean;

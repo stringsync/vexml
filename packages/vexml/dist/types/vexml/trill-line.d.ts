@@ -7,7 +7,7 @@ export type TrillLineEnd = {
     stave: Stave;
 };
 export declare class TrillLine extends VibratoBracket {
-    private readonly startNote;
+    readonly startNote: StaveNote;
     readonly end: TrillLineEnd;
     private vibratoCode;
     constructor(startNote: StaveNote, stopNote: StaveNote, end: TrillLineEnd);

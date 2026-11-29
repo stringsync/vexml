@@ -5,6 +5,7 @@ import type { LoupeHost } from './loupe.js';
 import type { MarkerHost } from './marker.js';
 import type { Scroller } from './scroller.js';
 import type { Viewport } from './viewport.js';
+import type { VoiceFocus } from './voice-focus.js';
 export type HostEventMap = {
     resize: {
         width: number;
@@ -24,4 +25,6 @@ export interface Host extends LayerHost, MarkerHost, LoupeHost, Viewport, Eventf
     readonly scroller: Scroller;
     relayoutLayers(): void;
     setMaxHeight(px: number | null): void;
+    setVoiceFocus(focus: VoiceFocus | null): void;
+    getVoiceFocus(): VoiceFocus | null;
 }

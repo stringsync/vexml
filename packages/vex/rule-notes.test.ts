@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { FakeFs } from 'core/system/testing';
 import { isOutOfScopeStatus, readLedger } from './rule-ledger';
 import {
+	hasBookPlusDigitalAgreement,
 	LEDGER_FILE,
 	parseRendererAgreement,
 	RULE_NOTES_DIR,
@@ -162,18 +163,89 @@ describe('rule notes', () => {
 			].join('\n'),
 		);
 		expect(singleAvailable).toMatchObject({
-			status: 'disagree',
+			status: 'book-only',
 			highVariability: false,
 			summary: 'only Behind Bars available',
 		});
+
+		const omittedByDigital = parseRendererAgreement(
+			[
+				'### Renderers',
+				'',
+				'- Behind Bars: agrees, draws damp-all symbol',
+				'- MuseScore: omits `<damp-all/>`',
+				'- Verovio: unsupported, drops `<damp-all/>`',
+				'- OSMD: unimplemented',
+			].join('\n'),
+		);
+		expect(omittedByDigital).toMatchObject({
+			status: 'book-only',
+			highVariability: false,
+			summary: 'only Behind Bars available',
+		});
+		expect(
+			omittedByDigital?.observations.map((o) => [o.renderer, o.stance]),
+		).toEqual([
+			['behind-bars', 'agrees'],
+			['musescore', 'unavailable'],
+			['verovio', 'unavailable'],
+			['osmd', 'unavailable'],
+		]);
+
+		const digitalConsensus = parseRendererAgreement(
+			[
+				'### Renderers',
+				'',
+				'- Behind Bars: agrees, shifts long syllables rightward',
+				'- MuseScore: differs, centres long syllables under notehead',
+				'- Verovio: differs, centres long syllables under notehead',
+				'- OSMD: differs, centres long syllables under notehead',
+				'- Digital consensus: centres long syllables under notehead',
+			].join('\n'),
+		);
+		expect(digitalConsensus).toMatchObject({
+			status: 'digital-consensus',
+			highVariability: false,
+			summary: 'digital consensus (centres long syllables under notehead)',
+		});
+
+		const bookPlusVerovio = parseRendererAgreement(
+			[
+				'### Renderers',
+				'',
+				'- Behind Bars: agrees',
+				'- MuseScore: differs, omits extender',
+				'- Verovio: agrees',
+				'- OSMD: differs, omits extender',
+			].join('\n'),
+		);
+		expect(bookPlusVerovio?.status).toBe('disagree');
+		expect(
+			bookPlusVerovio !== null && hasBookPlusDigitalAgreement(bookPlusVerovio),
+		).toBe(true);
+		expect(disagreed !== null && hasBookPlusDigitalAgreement(disagreed)).toBe(
+			false,
+		);
 	});
 
-	it('rejects unknown renderers and malformed entries under ### Renderers', () => {
+	it('rejects unknown renderers, invalid digital consensus, and malformed entries under ### Renderers', () => {
 		expect(() =>
 			parseRendererAgreement('### Renderers\n\n- LilyPond: agrees\n'),
 		).toThrow('unknown renderer');
 		expect(() =>
 			parseRendererAgreement('### Renderers\n\n- MuseScore: maybe\n'),
 		).toThrow('cannot read stance');
+		expect(() =>
+			parseRendererAgreement(
+				[
+					'### Renderers',
+					'- Behind Bars: agrees',
+					'- MuseScore: agrees',
+					'- Verovio: differs, lower',
+					'- OSMD: differs, lower',
+					'- Digital consensus: lower',
+				].join('\n'),
+			),
+		).toThrow('Digital consensus requires');
 	});
 });

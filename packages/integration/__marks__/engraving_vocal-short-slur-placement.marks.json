@@ -6,62 +6,62 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 129,
+				"x": 126,
 				"y": 137
 			},
 			"to": {
-				"x": 187,
+				"x": 185,
 				"y": 151
 			},
 			"label": "M1 slur 1",
 			"note": "M1 slur 1",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 244,
+				"x": 242,
 				"y": 132
 			},
 			"to": {
-				"x": 302,
+				"x": 301,
 				"y": 146
 			},
 			"label": "M1 slur 2",
 			"note": "M1 slur 2",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 547,
+				"x": 544,
 				"y": 162
 			},
 			"to": {
-				"x": 600,
+				"x": 598,
 				"y": 175
 			},
 			"label": "M2 slur 1",
 			"note": "M2 slur 1",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 651,
+				"x": 649,
 				"y": 157
 			},
 			"to": {
-				"x": 704,
+				"x": 702,
 				"y": 170
 			},
 			"label": "M2 slur 2",
 			"note": "M2 slur 2",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		}
 	]
 }

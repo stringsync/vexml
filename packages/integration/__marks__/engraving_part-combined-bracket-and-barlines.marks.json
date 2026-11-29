@@ -1,0 +1,97 @@
+{
+	"screenshot": "engraving_part-combined-bracket-and-barlines.png",
+	"width": 932,
+	"height": 386,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 113
+			},
+			"to": {
+				"x": 32,
+				"y": 281
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 23,
+				"y": 96
+			},
+			"to": {
+				"x": 42,
+				"y": 299
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 291,
+				"y": 113
+			},
+			"to": {
+				"x": 293,
+				"y": 280
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 502,
+				"y": 113
+			},
+			"to": {
+				"x": 504,
+				"y": 280
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 681,
+				"y": 113
+			},
+			"to": {
+				"x": 683,
+				"y": 280
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 890,
+				"y": 113
+			},
+			"to": {
+				"x": 902,
+				"y": 280
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

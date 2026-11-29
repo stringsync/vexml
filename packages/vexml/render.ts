@@ -6,7 +6,7 @@ import {
 	BRAVURA_URL,
 } from './bravura-url';
 import { BrowserIdleScheduler } from './browser-idle-scheduler';
-import { type ConfigInput, resolveConfig } from './config';
+import { type Config, type ConfigInput, resolveConfig } from './config';
 import { DefaultFontLoader } from './default-font-loader';
 import { DefaultScoreParser } from './default-score-parser';
 import { DynamicGlyphs } from './dynamic-glyphs';
@@ -33,7 +33,7 @@ import { Stage } from './stage';
  * managed canvas. The caller never sees the canvas: only the returned Score, which owns the DOM
  * and is the handle for events/decorations/layers (and dispose).
  *
- * This is the composition root: it merges the caller's partial config over the defaults and wires
+ * This and renderLive are the composition root: it merges the caller's partial config over the defaults and wires
  * the production classes into a ScoreRenderer. No logic lives here, so a change to how the score
  * is built belongs in one of those classes rather than in this function.
  */
@@ -52,6 +52,55 @@ export function render(
 	} else {
 		gaps.check(input);
 	}
+	return renderer(resolved, reader, gaps, container).render(input);
+}
+
+/*
+ * Render an editor-owned MDocument that stays on screen while it is edited: the returned Score
+ * is the one handle for the document's life. Each edit, undo or redo (through
+ * `document.history`) shows the document's new render on the same stage, in the same
+ * notification, with no DOM torn down, so the scroll position holds and nothing flashes. A
+ * render is kept for each history step it showed (the last LIVE_RENDER_CAPACITY of them), so
+ * undo and redo back to one show it again with no layout or engraving. Cursors and editing
+ * controllers made on the Score follow each swap; elements, the timeline and pages read before
+ * a `render` event belong to the render it replaced. Engraved whole: config.progressive is
+ * ignored. The document must change only through its history, which renderLive follows.
+ */
+export function renderLive(
+	document: MDocument,
+	container: HTMLDivElement,
+	config?: ConfigInput,
+): Promise<Score> {
+	const resolved = resolveConfig(config);
+	const pipeline = () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		return { reader, gaps: new Gaps(resolved.gaps, new GapInserter(reader)) };
+	};
+	const { reader, gaps } = pipeline();
+	gaps.check(document);
+	// Each engraving of the edited document reads it afresh: a reader caches what it read.
+	return renderer(resolved, reader, gaps, container).renderLive(
+		document,
+		() => {
+			const fresh = pipeline();
+			return ScoreEngraver.create(
+				resolved,
+				fresh.reader,
+				fresh.gaps,
+				new ElementFactory(),
+				new SequenceFactory(fresh.reader, fresh.gaps),
+			);
+		},
+	);
+}
+
+/* The production ScoreRenderer for a container, its stage built inside it. */
+function renderer(
+	resolved: Config,
+	reader: ScoreReader,
+	gaps: Gaps,
+	container: HTMLDivElement,
+): ScoreRenderer {
 	// Scale-to-fit + center by default for a system-stacked layout that isn't a horizontal scroll
 	// box: the score is engraved once at its reference width, then shrunk to fit a narrower container
 	// (never blown up past that width) and centered. A panoramic layout, or one the caller capped into
@@ -88,5 +137,5 @@ export function render(
 		elements,
 		sequences,
 		new BrowserIdleScheduler(),
-	).render(input);
+	);
 }

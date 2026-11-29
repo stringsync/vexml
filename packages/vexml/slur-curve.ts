@@ -1,3 +1,4 @@
+import type { Slur } from '@stringsync/mdom';
 import type { Curve, CurveOptions, Stave, StaveNote } from 'vexflow/core';
 import type { Appearance } from './appearance';
 import {
@@ -19,6 +20,8 @@ import type { SlurShape } from './slur-shape';
  */
 export type SlurCurve = {
 	curve: Curve;
+	/* One of the slur's endpoint notes, for voice attribution at paint time. */
+	anchor?: StaveNote;
 	/* The stave the bow is drawn over; absent only if an endpoint lost its stave. */
 	stave: Stave | undefined;
 	top: number;
@@ -32,6 +35,8 @@ export type SlurCurve = {
 	crossStave: boolean;
 	/* Whether the slur bows above its notes (true) or below them (false). */
 	bulgeUp: boolean;
+	/* Underlying mdom <slur> element when this arc came from a <slur> rather than a tab technique. */
+	source?: Slur;
 };
 
 /* The ends one curve of a slur is drawn between, and the shape solved for it. */
@@ -185,14 +190,20 @@ export class SlurCurveFactory {
 		// second (thickness) pass when the element carries a lineDash. The
 		// draw pass calls drawWithStyle, which puts the dash on the context.
 		// vexflow's ElementStyle spells a dash array space-separated.
-		if (slur.dash) {
-			curve.setStyle({ lineDash: slur.dash.join(' ') });
+		if (slur.dash || slur.color) {
+			curve.setStyle({
+				...(slur.dash ? { lineDash: slur.dash.join(' ') } : {}),
+				...(slur.color
+					? { fillStyle: slur.color, strokeStyle: slur.color }
+					: {}),
+			});
 		}
 		// A half-curve (one end wrapped onto another system) bows out to the edge of
 		// the stave it does have.
 		const curveStave = (curveFrom ?? curveTo)?.getStave();
 		return {
 			curve,
+			anchor: only,
 			stave: curveStave,
 			top: Math.min(endTop, apex, ...controlYs.map((y) => y - thickness)),
 			bottom: Math.max(endBottom, apex, ...controlYs.map((y) => y + thickness)),
@@ -206,6 +217,7 @@ export class SlurCurveFactory {
 			),
 			crossStave: bow.crossStave && !bow.ghost,
 			bulgeUp: bow.bulgeUp,
+			...(slur.source ? { source: slur.source } : {}),
 		};
 	}
 }

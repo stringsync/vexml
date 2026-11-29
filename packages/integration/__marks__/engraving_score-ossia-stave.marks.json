@@ -1,0 +1,127 @@
+{
+	"screenshot": "engraving_score-ossia-stave.png",
+	"width": 932,
+	"height": 342,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 577.8,
+				"y": 106
+			},
+			"to": {
+				"x": 588.8,
+				"y": 112
+			},
+			"label": "m2 rest",
+			"note": "m2 rest",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 110,
+				"y": 170
+			},
+			"to": {
+				"x": 136,
+				"y": 189
+			},
+			"label": "mark",
+			"note": "mark",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 119,
+				"y": 70
+			},
+			"to": {
+				"x": 154,
+				"y": 82
+			},
+			"label": "mark",
+			"note": "mark",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 110,
+				"y": 170
+			},
+			"to": {
+				"x": 136,
+				"y": 189
+			},
+			"label": "mark",
+			"note": "mark",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 110,
+				"y": 270
+			},
+			"to": {
+				"x": 136,
+				"y": 289
+			},
+			"label": "mark",
+			"note": "mark",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 698,
+				"y": 175
+			},
+			"to": {
+				"x": 713,
+				"y": 189
+			},
+			"label": "mark",
+			"note": "mark",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 698,
+				"y": 175
+			},
+			"to": {
+				"x": 713,
+				"y": 189
+			},
+			"label": "mark",
+			"note": "mark",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 698,
+				"y": 275
+			},
+			"to": {
+				"x": 713,
+				"y": 289
+			},
+			"label": "mark",
+			"note": "mark",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

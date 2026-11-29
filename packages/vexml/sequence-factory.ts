@@ -3,20 +3,25 @@ import type { Note as MNote, Part } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import { DEFAULT_TEMPO_BPM } from './constants';
 import { isCueNote } from './cue-note';
+import { type MeasurePedalMark, readPartPedals } from './direction-expression';
+import { ExpressionResolver } from './expression-resolver';
 import type { Gaps } from './gaps';
 import type { RawNote } from './geometry-collector';
 import { MeasureSequenceIterator } from './measure-sequence-iterator';
 import { MNoteFacts } from './mnote-facts';
 import type { Note, NoteKey } from './note';
+import type { PedalEvent } from './playback-expression';
 import type { RawGeometry } from './score-drawer';
 import type { ScoreReader, Swing } from './score-reader';
 import {
+	type Jump,
 	type MeasureInfo,
 	Sequence,
 	type SequenceInput,
 	type SequenceModel,
 	type SequenceNote,
 	type Step,
+	type TempoChange,
 } from './sequence';
 import {
 	SequencePlacer,
@@ -29,19 +34,8 @@ import { SwingWarp } from './swing-warp';
 import { TempoMap, type TempoSegment } from './tempo-map';
 import { Timeline, type TimelineNote, type TimelineStep } from './timeline';
 
-// MusicXML <beat-unit> (a note type) -> quarter notes, so a metronome mark normalizes to quarter BPM.
-const QUARTERS_PER_UNIT: Record<string, number> = {
-	whole: 4,
-	half: 2,
-	quarter: 1,
-	eighth: 0.5,
-	'16th': 0.25,
-	'32nd': 0.125,
-	'64th': 0.0625,
-	'128th': 0.03125,
-};
 const BEAT_EPSILON = 1e-6;
-// How long every grace note sounds: a fixed flick, whatever the tempo (MuseScore's acciaccatura).
+// Fallback grace duration when make-time and steal-time-* are all absent (MuseScore's acciaccatura).
 const GRACE_MS = 65;
 
 type Span = { onset: number; end: number };
@@ -124,6 +118,13 @@ export class SequenceFactory {
 				tiedFrom.set(note, prior);
 			}
 		}
+		const pedals: PedalEvent[] = (model.pedals ?? []).map((p) => ({
+			partId: p.partId,
+			beat: p.beat,
+			timeMs: tempo.msAt(p.beat),
+			pedal: p.pedal,
+			depth: p.depth,
+		}));
 		return new Sequence(
 			steps,
 			tempo,
@@ -132,6 +133,7 @@ export class SequenceFactory {
 			tiedFrom,
 			firstStepOfNote,
 			firstStepOfMeasure,
+			pedals,
 		);
 	}
 
@@ -183,11 +185,26 @@ export class SequenceFactory {
 		const intervals: Interval[] = [];
 		const onsets = new Map<number, Onset>();
 		const ends: Array<{ beat: number; measureIndex: number }> = [];
+		const pedalsByMeasure = new Map<number, MeasurePedalMark[]>();
+		for (const mark of input.pedals ?? []) {
+			const list = pedalsByMeasure.get(mark.measureIndex) ?? [];
+			list.push(mark);
+			pedalsByMeasure.set(mark.measureIndex, list);
+		}
+		const pedalBeats: Array<{
+			partId: string;
+			beat: number;
+			pedal: PedalEvent['pedal'];
+			depth: number;
+		}> = [];
 		const { passes, segments, totalBeats } = this.unroll(input.measures);
 		// Where each gap ends, so its step ends there even when the measure after it opens with
 		// nothing drawn (a tab stave's rest): the gap plays exactly gapMs.
 		const gapEnds: Array<{ beat: number; measureIndex: number }> = [];
-		for (const [p, { measure, startBeat: measureStart }] of passes.entries()) {
+		for (const [
+			p,
+			{ measure, startBeat: measureStart, playedBeats, fineEndBeat },
+		] of passes.entries()) {
 			// A gap has no notes to seed a step, so its step is synthesized here, spanning the
 			// measure with nothing active: the cursor glides across its box and everything
 			// sounding before it stops.
@@ -206,14 +223,45 @@ export class SequenceFactory {
 				}
 				continue;
 			}
+			for (const mark of pedalsByMeasure.get(measure.index) ?? []) {
+				if (
+					fineEndBeat !== undefined &&
+					mark.measureBeat >= playedBeats - BEAT_EPSILON
+				) {
+					continue;
+				}
+				pedalBeats.push({
+					partId: mark.partId,
+					beat: measureStart + mark.measureBeat,
+					pedal: mark.pedal,
+					depth: mark.depth,
+				});
+			}
 			for (const sn of notesByMeasure.get(measure.index) ?? []) {
+				let noteBeats = sn.beats;
+				if (fineEndBeat !== undefined) {
+					if (sn.measureBeat >= playedBeats - BEAT_EPSILON) {
+						continue;
+					}
+					if (
+						fineEndBeat > measure.beats + BEAT_EPSILON &&
+						sn.measureBeat + sn.beats >= measure.beats - BEAT_EPSILON
+					) {
+						noteBeats = playedBeats - sn.measureBeat;
+					} else {
+						noteBeats = Math.min(sn.beats, playedBeats - sn.measureBeat);
+					}
+					if (noteBeats <= BEAT_EPSILON) {
+						continue;
+					}
+				}
 				const startBeat = measureStart + sn.measureBeat;
 				intervals.push({
 					note: sn.note,
 					startBeat,
-					endBeat: startBeat + sn.beats,
+					endBeat: startBeat + noteBeats,
 				});
-				ends.push({ beat: startBeat + sn.beats, measureIndex: measure.index });
+				ends.push({ beat: startBeat + noteBeats, measureIndex: measure.index });
 				const existing = onsets.get(startBeat);
 				if (existing) {
 					existing.notes.push(sn.note);
@@ -309,7 +357,18 @@ export class SequenceFactory {
 				active,
 			});
 		}
-		return { steps, tempo, totalBeats, measures: input.measures, tiedFrom };
+		const pedals: PedalEvent[] = pedalBeats.map((p) => ({
+			...p,
+			timeMs: tempo.msAt(p.beat),
+		}));
+		return {
+			steps,
+			tempo,
+			totalBeats,
+			measures: input.measures,
+			tiedFrom,
+			pedals,
+		};
 	}
 
 	/* Build the timeline's timing alone, with no geometry or note elements: every mdom note
@@ -345,11 +404,13 @@ export class SequenceFactory {
 				});
 			}
 		}
+		const expressions = new ExpressionResolver(parts);
 		const input = this.buildInput(
 			parts,
 			{ ...EMPTY_GEOMETRY, notes: rawNotes },
 			notesByMnote,
 			(mnote) => new MNoteFacts(mnote, []).swingExempt,
+			expressions,
 		);
 		const { measures } = input;
 		const { passes, segments, totalBeats } = this.unroll(measures);
@@ -369,11 +430,19 @@ export class SequenceFactory {
 				endMs: bar?.endMs ?? 0,
 			};
 		});
-		const { steps: skeleton, tiedFrom } = this.skeletonOf(input);
+		const { steps: skeleton, tiedFrom, pedals } = this.skeletonOf(input);
 		const noteOf = (stand: Note): TimelineNote[] => {
 			const mnote = sources.get(stand);
 			const pitch = mnote ? new MNoteFacts(mnote, []).pitch : null;
-			return mnote && pitch !== null ? [{ pitch, partId: mnote.part.id }] : [];
+			return mnote && pitch !== null
+				? [
+						{
+							pitch,
+							partId: mnote.part.id,
+							expression: expressions.of(mnote),
+						},
+					]
+				: [];
 		};
 		// Each step as the rendered sequence's classify(previous step, this step) sees it.
 		const steps = skeleton.map((step, i): TimelineStep => {
@@ -389,19 +458,26 @@ export class SequenceFactory {
 				sustained: sustained.flatMap(noteOf),
 			};
 		});
-		return new Timeline(tempo, totalBeats, bars, gaps, steps);
+		return new Timeline(tempo, totalBeats, bars, gaps, steps, pedals);
 	}
 
 	/*
 	 * Walk the measures in playback order (repeats and voltas expanded), one pass per time a
 	 * measure plays, accumulating each pass's start beat and the tempo segments. A measure's
-	 * mark sets the rate from there on, and null carries the previous; measures before the first
-	 * mark play at the default 120, and a back-jump re-applies marks as written. A gap plays for
-	 * exactly gapMs: its segment gets the bpm that maps its nominal beats to that time, without
-	 * touching the carried tempo (the next measure resumes at the rate in effect before the gap).
+	 * tempo changes (at beat 0 or mid-measure, optionally filtered by `time-only`) split the
+	 * pass into contiguous rate segments; null/empty carries the previous rate (default 120),
+	 * and a back-jump re-applies marks as written. A gap plays for exactly gapMs: its segment
+	 * gets the bpm that maps its nominal beats to that time, without touching the carried tempo
+	 * (the next measure resumes at the rate in effect before the gap).
 	 */
 	private unroll(measures: readonly MeasureInfo[]): {
-		passes: { measure: MeasureInfo; startBeat: number; endBeat: number }[];
+		passes: {
+			measure: MeasureInfo;
+			startBeat: number;
+			endBeat: number;
+			playedBeats: number;
+			fineEndBeat?: number;
+		}[];
 		segments: TempoSegment[];
 		totalBeats: number;
 	} {
@@ -409,31 +485,79 @@ export class SequenceFactory {
 			measure: MeasureInfo;
 			startBeat: number;
 			endBeat: number;
+			playedBeats: number;
+			fineEndBeat?: number;
 		}[] = [];
 		const segments: TempoSegment[] = [];
 		let totalBeats = 0;
 		let bpm = DEFAULT_TEMPO_BPM;
-		for (const measureIndex of new MeasureSequenceIterator(measures)) {
-			const measure = measures[measureIndex];
+		for (const pass of new MeasureSequenceIterator(measures).passes()) {
+			const measure = measures[pass.index];
 			if (!measure) {
 				continue;
 			}
-			if (measure.tempoBpm !== null) {
-				bpm = measure.tempoBpm;
+			const playedBeats =
+				measure.gapMs === undefined
+					? (pass.fineEndBeat ?? measure.beats)
+					: measure.beats;
+			const endBeat = totalBeats + playedBeats;
+			if (measure.gapMs !== undefined) {
+				segments.push({
+					startBeat: totalBeats,
+					endBeat,
+					bpm: (playedBeats * 60000) / measure.gapMs,
+				});
+			} else {
+				const changes = this.applicableTempoChanges(measure, pass.visit);
+				let cursor = 0;
+				for (const change of changes) {
+					const at = Math.max(0, Math.min(playedBeats, change.beat));
+					if (at > cursor + BEAT_EPSILON) {
+						segments.push({
+							startBeat: totalBeats + cursor,
+							endBeat: totalBeats + at,
+							bpm,
+						});
+						cursor = at;
+					}
+					bpm = change.bpm;
+				}
+				if (playedBeats > cursor + BEAT_EPSILON || cursor === 0) {
+					segments.push({
+						startBeat: totalBeats + cursor,
+						endBeat,
+						bpm,
+					});
+				}
 			}
-			const endBeat = totalBeats + measure.beats;
-			segments.push({
+			passes.push({
+				measure,
 				startBeat: totalBeats,
 				endBeat,
-				bpm:
-					measure.gapMs === undefined
-						? bpm
-						: (measure.beats * 60000) / measure.gapMs,
+				playedBeats,
+				...(pass.fineEndBeat !== undefined
+					? { fineEndBeat: pass.fineEndBeat }
+					: {}),
 			});
-			passes.push({ measure, startBeat: totalBeats, endBeat });
 			totalBeats = endBeat;
 		}
 		return { passes, segments, totalBeats };
+	}
+
+	/* Applicable tempo changes for a measure on a given 1-based visit, ordered by beat. */
+	private applicableTempoChanges(
+		measure: MeasureInfo,
+		visit: number,
+	): TempoChange[] {
+		if (measure.tempoChanges !== undefined) {
+			return measure.tempoChanges
+				.filter((c) => !c.passes || c.passes.includes(visit))
+				.sort((a, b) => a.beat - b.beat);
+		}
+		if (measure.tempoBpm !== null) {
+			return [{ beat: 0, bpm: measure.tempoBpm }];
+		}
+		return [];
 	}
 
 	private buildInput(
@@ -442,6 +566,7 @@ export class SequenceFactory {
 		notesByMnote: ReadonlyMap<NoteKey, Note>,
 		// A note's swing exemption, or null when it doesn't sound (has no rendered note).
 		swingExemptOf: (mnote: MNote) => boolean | null,
+		expressions?: ExpressionResolver,
 	): SequenceInput {
 		const systemRectByIndex = new Map<number, Rect>();
 		for (const measure of geometry.measures) {
@@ -456,15 +581,25 @@ export class SequenceFactory {
 		const swings = this.swingWarps(parts);
 		const swung = (index: number, beat: number): number =>
 			swings[index]?.at(beat) ?? beat;
-		// The quarter BPM each measure's tempo mark sets (null carries the previous; a gap sets none),
-		// and the BPM in effect there in document order, to turn a grace's fixed time into beats.
-		const tempoBpms =
-			parts[0]?.measures.map((m0, i) =>
-				gaps.get(i) ? null : this.quarterBpm(m0),
-			) ?? [];
+		// Tempo changes across all parts per measure (gaps set none), and the BPM in effect at
+		// each measure's start in document order to turn a grace's fixed time into beats.
+		const rawTempoChanges: TempoChange[][] = Array.from(
+			{ length: measureCount },
+			(_, i) => (gaps.get(i) ? [] : this.tempoChangesAt(parts, i)),
+		);
 		const bpms: number[] = [];
-		for (const tempoBpm of tempoBpms) {
-			bpms.push(tempoBpm ?? bpms.at(-1) ?? DEFAULT_TEMPO_BPM);
+		let runningBpm = DEFAULT_TEMPO_BPM;
+		for (const changes of rawTempoChanges) {
+			const startChange = changes.find(
+				(c) => !c.passes && c.beat <= BEAT_EPSILON,
+			);
+			const measureStartBpm = startChange?.bpm ?? runningBpm;
+			bpms.push(measureStartBpm);
+			for (const c of changes) {
+				if (!c.passes) {
+					runningBpm = c.bpm;
+				}
+			}
 		}
 
 		// Each note -> its chord's members, so a chord tie can re-resolve to the matching pitch. A
@@ -568,52 +703,63 @@ export class SequenceFactory {
 						continue;
 					}
 					const previousSpan = previous ? span(previous, measureIndex) : null;
-					const makeTime = graces[0]?.graceMakeTime != null;
-					// Ahead of the beat, out of the previous note, only when asked and there is one.
-					const ahead =
-						!makeTime &&
-						previousSpan !== null &&
-						graces[0]?.graceStealTimePrevious != null;
-					const victim = ahead && previousSpan ? previousSpan : anchorSpan;
-					const run = this.placeGraces(
+					const placed = this.placeGraces(
 						graces,
-						victim,
-						ahead ? 'end' : 'start',
+						anchorSpan,
+						previousSpan,
 						bpm,
-						makeTime,
 					);
-					for (const [grace, graceSpan] of run) {
+					for (const [grace, graceSpan] of placed.spans) {
 						graceSpans.set(grace, graceSpan);
 					}
-					const runStart = run.get(graces[0] as MNote)?.onset ?? victim.onset;
-					const runEnd = run.get(graces.at(-1) as MNote)?.end ?? victim.onset;
-					if (makeTime) {
+					if (placed.madeBeats > 0) {
 						const inMeasure =
 							made.get(measureIndex) ?? new Map<number, number>();
 						const at = anchorSpan.onset;
-						inMeasure.set(at, Math.max(inMeasure.get(at) ?? 0, runEnd - at));
+						inMeasure.set(
+							at,
+							Math.max(inMeasure.get(at) ?? 0, placed.madeBeats),
+						);
 						made.set(measureIndex, inMeasure);
-						for (const [grace, graceSpan] of run) {
-							madeGraces.set(grace, { at, offset: graceSpan.onset - at });
+						for (const [grace, offset] of placed.madeOffsets) {
+							madeGraces.set(grace, { at, offset });
 						}
-					} else if (ahead && previous) {
-						ends.set(previous, runStart);
-					} else {
-						starts.set(n, runEnd);
+					}
+					if (placed.previousEnd !== null && previous) {
+						ends.set(previous, placed.previousEnd);
+					}
+					if (placed.anchorStart !== null) {
+						starts.set(n, placed.anchorStart);
 					}
 				}
-				// After-graces close out the note they follow, stealing the end of its time.
+				// After-graces close out the note they follow, stealing the end of its time (or
+				// making time at its end when `make-time` is set).
 				for (const [voice, graces] of pendingByVoice) {
 					const host = previousByVoice.get(voice);
 					const hostSpan = host ? span(host, measureIndex) : null;
 					if (!host || !hostSpan) {
 						continue;
 					}
-					const run = this.placeGraces(graces, hostSpan, 'end', bpm, false);
-					for (const [grace, graceSpan] of run) {
+					const placed = this.placeAfterGraces(graces, hostSpan, bpm);
+					for (const [grace, graceSpan] of placed.spans) {
 						graceSpans.set(grace, graceSpan);
 					}
-					ends.set(host, run.get(graces[0] as MNote)?.onset ?? hostSpan.end);
+					if (placed.madeBeats > 0) {
+						const inMeasure =
+							made.get(measureIndex) ?? new Map<number, number>();
+						const at = hostSpan.end;
+						inMeasure.set(
+							at,
+							Math.max(inMeasure.get(at) ?? 0, placed.madeBeats),
+						);
+						made.set(measureIndex, inMeasure);
+						for (const [grace, offset] of placed.madeOffsets) {
+							madeGraces.set(grace, { at, offset });
+						}
+					}
+					if (placed.hostEnd !== null) {
+						ends.set(host, placed.hostEnd);
+					}
 				}
 			}
 		}
@@ -641,6 +787,18 @@ export class SequenceFactory {
 		const measures: MeasureInfo[] = [];
 		for (let i = 0; i < measureCount; i++) {
 			const gap = gaps.get(i);
+			const changes = (rawTempoChanges[i] ?? []).map((c) => ({
+				...c,
+				beat: swung(i, c.beat) + madeBefore(i, c.beat, false),
+			}));
+			const startTempo =
+				changes.find((c) => !c.passes && c.beat <= BEAT_EPSILON)?.bpm ?? null;
+			const measureJumps = this.resolveFineJumps(
+				jumps[i] ?? [],
+				parts,
+				i,
+				(beat) => swung(i, beat) + madeBefore(i, beat, false),
+			);
 			// A gap's beats are nominal (1): createFromInput maps them to gapMs through the
 			// gap's own tempo segment, so its musical length never depends on the meter the
 			// empty measure inherits.
@@ -650,8 +808,9 @@ export class SequenceFactory {
 					? 1
 					: swung(i, this.measureBeats(parts, i)) +
 						madeBefore(i, Number.POSITIVE_INFINITY, false),
-				tempoBpm: tempoBpms[i] ?? null,
-				jumps: jumps[i] ?? [],
+				tempoBpm: startTempo,
+				...(changes.length > 0 ? { tempoChanges: changes } : {}),
+				jumps: measureJumps,
 				systemRect: systemRectByIndex.get(i) ?? new Rect(0, 0, 0, 0),
 				...(gap ? { gapMs: gap.durationMs } : {}),
 			});
@@ -703,43 +862,265 @@ export class SequenceFactory {
 			});
 		}
 
-		return { measures, notes };
+		const rawPedals = expressions
+			? Array.from({ length: measureCount }, (_, i) =>
+					expressions.pedalsOf(i),
+				).flat()
+			: readPartPedals(parts);
+		const pedals: MeasurePedalMark[] = [];
+		for (const mark of rawPedals) {
+			if (gaps.has(mark.measureIndex)) {
+				continue;
+			}
+			pedals.push({
+				...mark,
+				measureBeat:
+					swung(mark.measureIndex, mark.measureBeat) +
+					madeBefore(mark.measureIndex, mark.measureBeat, true),
+			});
+		}
+
+		return { measures, notes, pedals };
+	}
+
+	/* Group consecutive grace notes into simultaneous chord flicks (only chord leads carry timing). */
+	private groupGraceChords(graces: readonly MNote[]): MNote[][] {
+		const groups: MNote[][] = [];
+		for (const grace of graces) {
+			if (groups.length > 0 && this.reader.isChordMember(grace)) {
+				groups.at(-1)?.push(grace);
+			} else {
+				groups.push([grace]);
+			}
+		}
+		return groups;
 	}
 
 	/*
-	 * Where a run of graces plays: every grace is a fast flick of GRACE_MS, whatever its written
-	 * value or steal-time percent, so it reads as an ornament rather than a note; a grace chord
-	 * shares one flick. The run takes its
-	 * time from `victim`: from its `start` (on the beat, the usual case), or from its `end` (ahead
-	 * of the next beat: steal-time-previous, and after-graces closing out their note), squeezed to
-	 * at most half of it so the victim still sounds. A make-time run steals nothing: it starts at
-	 * the victim's start and the caller inserts its time for every part.
+	 * Place a run of grace notes preceding `anchorSpan` (with optional `previousSpan`):
+	 * - `make-time` adds its own beats at `anchorSpan.onset` (inserted for every part by the caller).
+	 * - `steal-time-previous` steals that clamped percentage (`0..100`) from `previousSpan`'s end.
+	 * - `steal-time-following` steals that clamped percentage (`0..100`) from `anchorSpan`'s start.
+	 * - Graces carrying none of the three fall back to a `GRACE_MS` flick at `anchorSpan`'s start,
+	 *   squeezed to at most half of the remaining anchor duration so the principal note still sounds.
 	 */
 	private placeGraces(
 		graces: readonly MNote[],
-		victim: Span,
-		from: 'start' | 'end',
+		anchorSpan: Span,
+		previousSpan: Span | null,
 		bpm: number,
-		makeTime: boolean,
-	): Map<MNote, Span> {
-		// A <chord/> grace sounds with the grace before it, so only chord leads take a flick each.
-		const flicks = graces.filter(
-			(grace, i) => i === 0 || !this.reader.isChordMember(grace),
-		).length;
-		const flick = (GRACE_MS * bpm) / 60000;
-		const room = (victim.end - victim.onset) / 2;
-		const beats = makeTime
-			? flick
-			: Math.min(flick, room / Math.max(1, flicks));
-		let at = from === 'start' ? victim.onset : victim.end - beats * flicks;
-		const placed = new Map<MNote, Span>();
-		for (const [i, grace] of graces.entries()) {
-			if (i > 0 && !this.reader.isChordMember(grace)) {
+	): {
+		spans: Map<MNote, Span>;
+		madeBeats: number;
+		madeOffsets: Map<MNote, number>;
+		previousEnd: number | null;
+		anchorStart: number | null;
+	} {
+		const groups = this.groupGraceChords(graces);
+		const defaultFlick = (GRACE_MS * bpm) / 60000;
+		const prevDuration = previousSpan
+			? Math.max(0, previousSpan.end - previousSpan.onset)
+			: 0;
+		const anchorDuration = Math.max(0, anchorSpan.end - anchorSpan.onset);
+
+		const prevFlicks: { group: MNote[]; beats: number }[] = [];
+		const makeFlicks: { group: MNote[]; beats: number }[] = [];
+		const followFlicks: {
+			group: MNote[];
+			explicitBeats: number | null;
+		}[] = [];
+
+		for (const group of groups) {
+			const lead = group[0] as MNote;
+			const makeTime = lead.graceMakeTime;
+			const stealPrev = lead.graceStealTimePrevious;
+			const stealFollow = lead.graceStealTimeFollowing;
+			if (makeTime != null) {
+				makeFlicks.push({ group, beats: Math.max(0, makeTime) });
+			} else if (stealPrev != null && previousSpan !== null) {
+				prevFlicks.push({
+					group,
+					beats: (clampPercent(stealPrev) / 100) * prevDuration,
+				});
+			} else if (stealFollow != null) {
+				followFlicks.push({
+					group,
+					explicitBeats: (clampPercent(stealFollow) / 100) * anchorDuration,
+				});
+			} else {
+				followFlicks.push({ group, explicitBeats: null });
+			}
+		}
+
+		const spans = new Map<MNote, Span>();
+		const madeOffsets = new Map<MNote, number>();
+		let previousEnd: number | null = null;
+		let anchorStart: number | null = null;
+		let madeBeats = 0;
+
+		if (prevFlicks.length > 0 && previousSpan !== null) {
+			const rawTotal = prevFlicks.reduce((sum, f) => sum + f.beats, 0);
+			const scale =
+				rawTotal > prevDuration && rawTotal > 0 ? prevDuration / rawTotal : 1;
+			const total = rawTotal * scale;
+			let at = previousSpan.end - total;
+			previousEnd = at;
+			for (const flick of prevFlicks) {
+				const beats = flick.beats * scale;
+				for (const grace of flick.group) {
+					spans.set(grace, { onset: at, end: at + beats });
+				}
 				at += beats;
 			}
-			placed.set(grace, { onset: at, end: at + beats });
 		}
-		return placed;
+
+		if (makeFlicks.length > 0) {
+			let offset = 0;
+			for (const flick of makeFlicks) {
+				for (const grace of flick.group) {
+					spans.set(grace, {
+						onset: anchorSpan.onset + offset,
+						end: anchorSpan.onset + offset + flick.beats,
+					});
+					madeOffsets.set(grace, offset);
+				}
+				offset += flick.beats;
+			}
+			madeBeats = offset;
+		}
+
+		if (followFlicks.length > 0) {
+			const rawExplicit = followFlicks.reduce(
+				(sum, f) => sum + (f.explicitBeats ?? 0),
+				0,
+			);
+			const explicitScale =
+				rawExplicit > anchorDuration && rawExplicit > 0
+					? anchorDuration / rawExplicit
+					: 1;
+			const scaledExplicit = rawExplicit * explicitScale;
+			const defaultCount = followFlicks.filter(
+				(f) => f.explicitBeats === null,
+			).length;
+			const remainingRoom = Math.max(0, anchorDuration - scaledExplicit) / 2;
+			const fallbackBeats =
+				defaultCount > 0
+					? Math.min(defaultFlick, remainingRoom / defaultCount)
+					: 0;
+
+			let at = anchorSpan.onset;
+			for (const flick of followFlicks) {
+				const beats =
+					flick.explicitBeats !== null
+						? flick.explicitBeats * explicitScale
+						: fallbackBeats;
+				for (const grace of flick.group) {
+					spans.set(grace, { onset: at, end: at + beats });
+				}
+				at += beats;
+			}
+			anchorStart = at;
+		}
+
+		return { spans, madeBeats, madeOffsets, previousEnd, anchorStart };
+	}
+
+	/* Place trailing after-graces at the end of `hostSpan` (stealing from its end, or making time
+	 * at its end when `make-time` is set). */
+	private placeAfterGraces(
+		graces: readonly MNote[],
+		hostSpan: Span,
+		bpm: number,
+	): {
+		spans: Map<MNote, Span>;
+		madeBeats: number;
+		madeOffsets: Map<MNote, number>;
+		hostEnd: number | null;
+	} {
+		const groups = this.groupGraceChords(graces);
+		const defaultFlick = (GRACE_MS * bpm) / 60000;
+		const hostDuration = Math.max(0, hostSpan.end - hostSpan.onset);
+
+		const makeFlicks: { group: MNote[]; beats: number }[] = [];
+		const stealFlicks: {
+			group: MNote[];
+			explicitBeats: number | null;
+		}[] = [];
+
+		for (const group of groups) {
+			const lead = group[0] as MNote;
+			const makeTime = lead.graceMakeTime;
+			const stealPrev = lead.graceStealTimePrevious;
+			if (makeTime != null) {
+				makeFlicks.push({ group, beats: Math.max(0, makeTime) });
+			} else if (stealPrev != null) {
+				stealFlicks.push({
+					group,
+					explicitBeats: (clampPercent(stealPrev) / 100) * hostDuration,
+				});
+			} else {
+				stealFlicks.push({ group, explicitBeats: null });
+			}
+		}
+
+		const spans = new Map<MNote, Span>();
+		const madeOffsets = new Map<MNote, number>();
+		let hostEnd: number | null = null;
+		let madeBeats = 0;
+
+		if (stealFlicks.length > 0) {
+			const rawExplicit = stealFlicks.reduce(
+				(sum, f) => sum + (f.explicitBeats ?? 0),
+				0,
+			);
+			const explicitScale =
+				rawExplicit > hostDuration && rawExplicit > 0
+					? hostDuration / rawExplicit
+					: 1;
+			const scaledExplicit = rawExplicit * explicitScale;
+			const defaultCount = stealFlicks.filter(
+				(f) => f.explicitBeats === null,
+			).length;
+			const remainingRoom = Math.max(0, hostDuration - scaledExplicit) / 2;
+			const fallbackBeats =
+				defaultCount > 0
+					? Math.min(defaultFlick, remainingRoom / defaultCount)
+					: 0;
+
+			const resolved = stealFlicks.map((f) => ({
+				group: f.group,
+				beats:
+					f.explicitBeats !== null
+						? f.explicitBeats * explicitScale
+						: fallbackBeats,
+			}));
+			const total = resolved.reduce((sum, f) => sum + f.beats, 0);
+			let at = hostSpan.end - total;
+			hostEnd = at;
+			for (const flick of resolved) {
+				for (const grace of flick.group) {
+					spans.set(grace, { onset: at, end: at + flick.beats });
+				}
+				at += flick.beats;
+			}
+		}
+
+		if (makeFlicks.length > 0) {
+			let offset = 0;
+			for (const flick of makeFlicks) {
+				for (const grace of flick.group) {
+					spans.set(grace, {
+						onset: hostSpan.end + offset,
+						end: hostSpan.end + offset + flick.beats,
+					});
+					madeOffsets.set(grace, offset);
+				}
+				offset += flick.beats;
+			}
+			madeBeats = offset;
+		}
+
+		return { spans, madeBeats, madeOffsets, hostEnd };
 	}
 
 	/* Per measure index, the beat-axis warp swing puts on that measure: identity where none is
@@ -755,19 +1136,104 @@ export class SequenceFactory {
 			warps.push(
 				new SwingWarp(swing, {
 					playedBeats: this.measureBeats(parts, index),
-					meterBeats: this.reader.meterBeats(measure.getTime()),
+					meterBeats: this.measureMeterBeats(parts, index),
 				}),
 			);
 		}
 		return warps;
 	}
 
-	private quarterBpm(measure: Part['measures'][number]): number | null {
-		const tempo = this.reader.playbackTempoOf(measure);
-		if (!tempo) {
-			return null;
+	/* Longest declared meter across every part and staff at measure `index`, in quarter-note
+	 * beats (0 when no staff declares a time signature). Honors per-staff `<time number="...">`
+	 * polymeters instead of reading only staff 1 of part 0. */
+	private measureMeterBeats(parts: Part[], index: number): number {
+		let maxBeats = 0;
+		for (const part of parts) {
+			const measure = part.measures[index];
+			if (!measure) {
+				continue;
+			}
+			const staves = Math.max(1, measure.staveCount);
+			for (let staff = 1; staff <= staves; staff++) {
+				maxBeats = Math.max(
+					maxBeats,
+					this.reader.meterBeats(measure.getTime(String(staff))),
+				);
+			}
 		}
-		return tempo.bpm * (QUARTERS_PER_UNIT[tempo.duration] ?? 1);
+		return maxBeats;
+	}
+
+	/* Collect playback tempo changes at measure `index` across all parts, ordered by beat.
+	 * Within a single part, a later mark at the same beat and pass filter overrides an earlier
+	 * one; across parts, earlier parts (starting with parts[0]) take priority on exact ties. */
+	private tempoChangesAt(parts: Part[], index: number): TempoChange[] {
+		const byKey = new Map<string, TempoChange>();
+		const keyOf = (c: TempoChange) =>
+			`${Math.round(c.beat / BEAT_EPSILON)}:${c.passes ? c.passes.join(',') : '*'}`;
+		for (const part of parts) {
+			const measure = part.measures[index];
+			if (!measure) {
+				continue;
+			}
+			const partByKey = new Map<string, TempoChange>();
+			for (const change of this.reader.playbackTempoChangesOf(measure)) {
+				partByKey.set(keyOf(change), change);
+			}
+			for (const [key, change] of partByKey) {
+				if (!byKey.has(key)) {
+					byKey.set(key, change);
+				}
+			}
+		}
+		return [...byKey.values()].sort((a, b) => a.beat - b.beat);
+	}
+
+	/* Resolve numeric `<sound fine="..."/>` jumps to their measure-local `endBeat`: the onset of
+	 * the final note/rest before the `<sound fine>` (or the measure's last note when placed at
+	 * beat 0) plus `durationBeats`. */
+	private resolveFineJumps(
+		jumps: Jump[],
+		parts: Part[],
+		measureIndex: number,
+		mapBeat: (beat: number) => number,
+	): Jump[] {
+		if (
+			!jumps.some((j) => j.type === 'fine' && j.durationBeats !== undefined)
+		) {
+			return jumps;
+		}
+		const onsets: number[] = [];
+		for (const part of parts) {
+			const measure = part.measures[measureIndex];
+			if (!measure) {
+				continue;
+			}
+			for (const note of this.reader.notesOf(measure)) {
+				const onset = this.reader.measureBeatOf(note);
+				if (onset !== null) {
+					onsets.push(onset);
+				}
+			}
+		}
+		return jumps.map((jump) => {
+			if (jump.type !== 'fine' || jump.durationBeats === undefined) {
+				return jump;
+			}
+			let anchor = 0;
+			if (onsets.length > 0) {
+				const cutoff =
+					jump.beat !== undefined && jump.beat > BEAT_EPSILON
+						? jump.beat - BEAT_EPSILON
+						: Number.POSITIVE_INFINITY;
+				const prior = onsets.filter((o) => o < cutoff);
+				anchor = prior.length > 0 ? Math.max(...prior) : Math.max(...onsets);
+			}
+			return {
+				...jump,
+				endBeat: mapBeat(anchor) + jump.durationBeats,
+			};
+		});
 	}
 
 	/* A measure's played length in quarter-note beats: the latest note end across all parts (so
@@ -790,7 +1256,7 @@ export class SequenceFactory {
 		if (maxEnd > 0) {
 			return maxEnd;
 		}
-		return this.reader.meterBeats(parts[0]?.measures[index]?.getTime() ?? null);
+		return this.measureMeterBeats(parts, index);
 	}
 
 	/* Pitch alone picks a tie's other end out of a chord, since a tie's two ends always match. */
@@ -833,3 +1299,6 @@ export class SequenceFactory {
 		return null;
 	}
 }
+
+const clampPercent = (value: number): number =>
+	Math.min(100, Math.max(0, value));

@@ -1,10 +1,20 @@
 import { color, type Logger } from 'core/log';
 import type { Fs } from 'core/system';
 import type { RuleReviewStatus, RuleTreatment } from './rule-ledger';
-import { type RuleStatusEntry, RuleVerdicts } from './rule-verdicts';
+import {
+	type LedgerSyncResult,
+	type RuleStatusEntry,
+	RuleVerdicts,
+} from './rule-verdicts';
 
 export interface RulesStatusOptions {
 	json?: boolean;
+	check?: boolean;
+	fs: Fs;
+	log: Logger;
+}
+
+export interface RulesCheckOptions {
 	fs: Fs;
 	log: Logger;
 }
@@ -17,29 +27,48 @@ export interface RulesSyncOptions {
 
 /** Lists every Behind Bars rule as new, changed, rejected, needs-decision, approved, or out of scope. */
 export async function rulesStatus(opts: RulesStatusOptions): Promise<void> {
-	const entries = await new RuleVerdicts(opts.fs).statuses();
+	const verdicts = new RuleVerdicts(opts.fs);
+	const entries = await verdicts.statuses();
 	if (opts.json) {
 		opts.log.info(JSON.stringify(entries, null, 2));
-		return;
+	} else {
+		const ordered = orderByPriority(entries);
+
+		if (ordered.length === 0) {
+			opts.log.info('no rules in the engraving ledger');
+		} else {
+			const idWidth = Math.max(...ordered.map((entry) => entry.id.length));
+			for (const entry of ordered) {
+				opts.log.info(formatEntryLine(entry, idWidth));
+			}
+			opts.log.info(formatSummary(ordered));
+		}
 	}
 
-	const ordered = [...entries].sort(
-		(a, b) =>
-			STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
-			a.pageNumber - b.pageNumber ||
-			a.id.localeCompare(b.id),
-	);
-
-	if (ordered.length === 0) {
-		opts.log.info('no rules in the engraving ledger');
-		return;
+	if (opts.check) {
+		const sync = await verdicts.syncLedger({ check: true, entries });
+		assertRulesClean(entries, sync, {
+			log: opts.log,
+			logFailing: false,
+			logLedgerDrift: !opts.json,
+		});
 	}
+}
 
-	const idWidth = Math.max(...ordered.map((entry) => entry.id.length));
-	for (const entry of ordered) {
-		opts.log.info(formatEntryLine(entry, idWidth));
-	}
-	opts.log.info(formatSummary(ordered));
+/**
+ * Verifies every Behind Bars rule is approved (or out of scope) at its recorded
+ * fingerprint and that the engraving ledger is in sync, throwing otherwise.
+ */
+export async function rulesCheck(opts: RulesCheckOptions): Promise<void> {
+	const verdicts = new RuleVerdicts(opts.fs);
+	const entries = await verdicts.statuses();
+	const sync = await verdicts.syncLedger({ check: true, entries });
+	assertRulesClean(entries, sync, {
+		log: opts.log,
+		logFailing: true,
+		logLedgerDrift: true,
+	});
+	opts.log.info(`${formatSummary(entries)}; engraving ledger is up to date`);
 }
 
 /** Updates the ledger's Status cells and the index's Rules counts from verdicts and check results. */
@@ -86,8 +115,12 @@ export async function rulesSettle(opts: RulesSettleOptions): Promise<void> {
 		opts.log.info(`${badge}${rule.id}${task}`);
 	}
 	for (const rule of left) {
+		const checks =
+			rule.openChecks && rule.openChecks.length > 0
+				? ` [checks ${rule.openChecks.join(', ')}]`
+				: '';
 		opts.log.info(
-			`${color.blue('for user'.padEnd(10))}${rule.id}: ${rule.reason}`,
+			`${color.blue('for user'.padEnd(10))}${rule.id}: ${rule.reason}${checks}`,
 		);
 	}
 	const verb = opts.check ? 'would settle' : 'settled';
@@ -193,19 +226,114 @@ function formatDetail(entry: RuleStatusEntry): string {
 		return parts.join(' ');
 	}
 	if (entry.status === 'new') {
+		const checksSuffix =
+			entry.checkCount > 1 &&
+			entry.openChecks.length > 0 &&
+			entry.openChecks.length < entry.checkCount
+				? ` [checks ${entry.openChecks.join(', ')}]`
+				: '';
+		if (entry.standingDecision !== null) {
+			return `standing decision (${entry.standingDecision.topic})`;
+		}
+		if (
+			entry.rendererAgreement?.status === 'book-only' &&
+			entry.checkState !== 'active'
+		) {
+			return `${entry.rendererAgreement.summary ?? 'only Behind Bars available'}${checksSuffix}`;
+		}
+		if (
+			entry.rendererAgreement?.status === 'digital-consensus' &&
+			entry.checkState !== 'active'
+		) {
+			return `${entry.rendererAgreement.summary ?? 'digital consensus'}${checksSuffix}`;
+		}
 		if (entry.rendererAgreement?.status === 'disagree') {
-			return entry.rendererAgreement.summary
+			const base = entry.rendererAgreement.summary
 				? `renderers disagree: ${entry.rendererAgreement.summary}`
 				: 'renderers disagree';
+			return `${base}${checksSuffix}`;
 		}
 		if (entry.subjective !== null) {
-			return 'subjective';
+			return `subjective${checksSuffix}`;
 		}
 		if (entry.rendererAgreement === null) {
-			return 'no renderer agreement';
+			return `no renderer agreement${checksSuffix}`;
 		}
 	}
 	return '';
+}
+
+const MAX_ERROR_RULES = 25;
+
+function orderByPriority(
+	entries: readonly RuleStatusEntry[],
+): RuleStatusEntry[] {
+	return [...entries].sort(
+		(a, b) =>
+			STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
+			a.pageNumber - b.pageNumber ||
+			a.id.localeCompare(b.id),
+	);
+}
+
+interface AssertRulesCleanOptions {
+	log: Logger;
+	logFailing: boolean;
+	logLedgerDrift: boolean;
+}
+
+function assertRulesClean(
+	entries: readonly RuleStatusEntry[],
+	sync: LedgerSyncResult,
+	opts: AssertRulesCleanOptions,
+): void {
+	const failing = orderByPriority(
+		entries.filter(
+			(entry) => entry.status !== 'approved' && entry.status !== 'out-of-scope',
+		),
+	);
+	const drift = sync.changed.length + sync.counts.length;
+	if (failing.length === 0 && drift === 0) {
+		return;
+	}
+
+	if (opts.logFailing && failing.length > 0) {
+		const idWidth = Math.max(...failing.map((entry) => entry.id.length));
+		for (const entry of failing) {
+			opts.log.info(formatEntryLine(entry, idWidth));
+		}
+	}
+	if (opts.logLedgerDrift) {
+		for (const diff of sync.changed) {
+			opts.log.info(`${diff.id}: ${diff.from} -> ${diff.to}`);
+		}
+		for (const diff of sync.counts) {
+			opts.log.info(`${diff.file}: ${diff.from ?? '?'} -> ${diff.to} rules`);
+		}
+	}
+
+	const messages: string[] = [];
+	if (failing.length > 0) {
+		const listed = failing.slice(0, MAX_ERROR_RULES).map((entry) => {
+			if (entry.status === 'changed') {
+				return `${entry.id} (changed: ${entry.changedParts.join(', ')})`;
+			}
+			return `${entry.id} (${entry.status})`;
+		});
+		const extra =
+			failing.length > MAX_ERROR_RULES
+				? `, and ${failing.length - MAX_ERROR_RULES} more`
+				: '';
+		messages.push(
+			`${failing.length} Behind Bars rule(s) failed verdict check: ${listed.join(', ')}${extra}. Fix the regression or re-approve with \`vex rules approve <id...>\``,
+		);
+	}
+	if (drift > 0) {
+		messages.push(
+			`${drift} row(s) out of step in the engraving ledger: run \`vex rules sync\``,
+		);
+	}
+	throw new Error(messages.join('; '));
 }
 
 function formatSummary(entries: readonly RuleStatusEntry[]): string {

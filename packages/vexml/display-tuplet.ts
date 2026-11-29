@@ -11,6 +11,7 @@ import {
 	Tuplet,
 	type TupletOptions,
 } from 'vexflow/core';
+import { noteValueGlyph } from './metronome-glyph';
 
 /* A note value as <tuplet-type>/<normal-type> name it, with its dot count. */
 export type TupletNoteValue = { type: string; dots: number };
@@ -32,18 +33,7 @@ export type DisplayTupletOptions = TupletOptions & {
 	rescale?: boolean;
 };
 
-/* SMuFL metNote*Up glyphs, as metronome-glyph.ts draws them, and metAugmentationDot. */
-const NOTE_GLYPHS: Record<string, string> = {
-	breve: '\uECA0',
-	whole: '\uECA2',
-	half: '\uECA3',
-	quarter: '\uECA5',
-	eighth: '\uECA7',
-	'16th': '\uECA9',
-	'32nd': '\uECAB',
-	'64th': '\uECAD',
-	'128th': '\uECAF',
-};
+/* SMuFL metAugmentationDot, drawn after a metNote*Up glyph. */
 const DOT_GLYPH = '\uECB7';
 const COLON_GLYPH = '\uE88A';
 const DIGIT_BASE = 0xe880;
@@ -357,6 +347,7 @@ export class DisplayTuplet extends Tuplet {
 			for (const mark of annotations) {
 				if (
 					!(mark instanceof Annotation) ||
+					mark.phraseManaged ||
 					mark.getVerticalJustification() !== side ||
 					mark.checkAttachedNote().getStave() !== note.getStave()
 				) {
@@ -495,7 +486,7 @@ function digits(n: number): string {
 }
 
 function glyphs(value: TupletNoteValue): string {
-	const note = NOTE_GLYPHS[value.type];
+	const note = noteValueGlyph(value.type);
 	return note ? note + DOT_GLYPH.repeat(value.dots) : '';
 }
 

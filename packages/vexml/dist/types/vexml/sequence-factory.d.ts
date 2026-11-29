@@ -17,10 +17,15 @@ export declare class SequenceFactory {
     private skeletonOf;
     timeline(parts: Part[]): Timeline;
     private unroll;
+    private applicableTempoChanges;
     private buildInput;
+    private groupGraceChords;
     private placeGraces;
+    private placeAfterGraces;
     private swingWarps;
-    private quarterBpm;
+    private measureMeterBeats;
+    private tempoChangesAt;
+    private resolveFineJumps;
     private measureBeats;
     private samePitch;
     private tiedFromOf;

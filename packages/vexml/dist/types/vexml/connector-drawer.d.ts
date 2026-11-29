@@ -8,10 +8,17 @@ export interface ConnectorColumn {
     measureX: number;
     systemIndex: number;
     isSystemStart: boolean;
+    /** True when `<print><measure-layout><measure-distance>` separated this measure from the previous one. */
+    hasLeadingGap?: boolean;
     /** Whether this is the last measure DRAWN (it closes with the thin-thick end line). */
     isLastMeasure: boolean;
     /** The measure's right <bar-style>, or null when it declares none. */
     barStyle: string | null;
+    /** Explicit MusicXML `@color` on the right barline or its `<bar-style>`, or null. */
+    barColor?: string | null;
+    /** Each part's right <bar-style> for this measure, or null when it declares none.
+     * A part with 'none' omits its right barline even on a multi-stave system. */
+    partBarStyles?: ReadonlyArray<string | null>;
     /** Whether the measure closes with a backward repeat. */
     repeatEnd: boolean;
     /** Whether that repeat butts against the next measure's forward repeat on the same
@@ -30,6 +37,8 @@ export interface ConnectorColumn {
         top: Stave;
         bottom: Stave;
     } | undefined>;
+    /** All staves per part index in top-to-bottom order, for Mensurstrich inter-stave barlines. */
+    partAllStaves?: ReadonlyArray<readonly Stave[] | undefined>;
     /** The column's large `<group-time>` signatures by span index. */
     groupTimes?: ReadonlyMap<number, GroupTimeSignature>;
 }
@@ -40,6 +49,8 @@ export declare class ConnectorDrawer {
     private readonly parts;
     private readonly partGroups;
     private readonly groupTimeSpans;
+    private readonly mensurstrichSpans;
+    private readonly mensurstrichParts;
     private readonly barlineBreaks;
     private readonly totalStaves;
     private readonly labelIndent;
@@ -51,25 +62,31 @@ export declare class ConnectorDrawer {
     private readonly textColor;
     constructor(context: RenderContext, _reader: ScoreReader, staves: StavePlan, opts: ConnectorDrawerOptions);
     drawConnectors(column: ConnectorColumn): void;
+    private drawMensurstrichBarlines;
     private drawGroupTimes;
     drawSystemStart(column: ConnectorColumn): void;
     drawPartSymbol(part: Part, top: Stave, bottom: Stave, measureX: number): void;
     alignBarlines(column: ConnectorColumn, staves: readonly Stave[]): void;
-    barlineRuns(column: ConnectorColumn): Array<{
+    barlineRuns(column: ConnectorColumn, skipParts?: ReadonlySet<number>): Array<{
         top: Stave;
         bottom: Stave;
     }>;
     drawCustomBarline(stave: Stave, column: ConnectorColumn): void;
-    paintBarStyle(stave: Stave, x: number, barStyle: string): void;
+    paintBarStyle(stave: Stave, x: number, barStyle: string, color?: string | null): void;
+    private paintCustomBarConnector;
+    private paintCustomBars;
     connectorExtent(column: ConnectorColumn): {
         left: number;
         top: number;
         bottom: number;
     } | null;
     private drawPartGroupConnectors;
+    private drawSquareBracket;
     private drawPartGroupNames;
+    drawSystemDivider(centerX: number, centerY: number): void;
     private drawRepeatConnector;
 }
+export declare const SYSTEM_DIVIDER_HALF_WIDTH = 10;
 export interface ConnectorDrawerOptions {
     /** The score's parts, in render order. */
     parts: Part[];
@@ -77,6 +94,11 @@ export interface ConnectorDrawerOptions {
     partGroups: PartGroup[];
     /** The part runs whose time signature draws once across them (`<group-time/>`). */
     groupTimeSpans?: ReadonlyArray<{
+        fromPart: number;
+        toPart: number;
+    }>;
+    /** The part runs whose ordinary barlines draw only in the gaps between staves (`<group-barline>Mensurstrich</group-barline>`). */
+    mensurstrichSpans?: ReadonlyArray<{
         fromPart: number;
         toPart: number;
     }>;

@@ -7,7 +7,7 @@ import {
 	type RenderContext,
 	type Stave,
 	StaveModifierPosition,
-	type StaveNote,
+	StaveNote,
 	TabNote,
 	TickContext,
 	TimeSignature,
@@ -245,6 +245,7 @@ describe('DirectionPlacer', () => {
 		);
 		return {
 			placer,
+			context,
 			texts,
 			fonts,
 			segments,
@@ -289,6 +290,14 @@ describe('DirectionPlacer', () => {
 		const { placer } = makePlacer();
 		expect(placer.suppressesDynamic('0:1', 'mp', 0)).toBe(false);
 		expect(placer.suppressesDynamic('0:2', 'mp', 0)).toBe(false);
+	});
+
+	it('tracks above- and below-stave dynamics independently at the same onset', () => {
+		const { placer } = makePlacer();
+		expect(placer.suppressesDynamic('0:1:above', 'pp', 0)).toBe(false);
+		expect(placer.suppressesDynamic('0:1:below', 'pp', 0)).toBe(false);
+		expect(placer.suppressesDynamic('0:1:above', 'pp', 1)).toBe(true);
+		expect(placer.suppressesDynamic('0:1:below', 'pp', 1)).toBe(true);
 	});
 
 	it('left-anchors an above-stave directive at its note and reports the rise', () => {
@@ -565,7 +574,7 @@ describe('DirectionPlacer', () => {
 		expect(
 			strict.resolver
 				.query(new Rect(200, 65, 1, 1))
-				.filter((c) => c.other.kind === 'annotation').length,
+				.filter((c) => c.other.kind === 'tempo').length,
 		).toBe(1);
 	});
 
@@ -638,7 +647,14 @@ describe('DirectionPlacer', () => {
 		placer.placeColumn(
 			column({
 				figuredBasses: [
-					{ stave: stave(), figures: ['6', '4'], anchor: note(200, stave()) },
+					{
+						stave: stave(),
+						figures: [
+							{ text: '6', extend: null },
+							{ text: '4', extend: null },
+						],
+						anchor: note(200, stave()),
+					},
 				],
 			}),
 		);
@@ -648,6 +664,143 @@ describe('DirectionPlacer', () => {
 			167 + WORDS_NOTE_CLEARANCE + 13,
 		]);
 		expect(texts.map((t) => t.x)).toEqual([195, 195]);
+	});
+
+	it('stacks figured-bass rows top-to-bottom when placed above the stave', () => {
+		const { placer, texts, pageTops } = makePlacer();
+		const s = stave();
+		placer.placeColumn(
+			column({
+				figuredBasses: [
+					{
+						stave: s,
+						placement: 'above',
+						figures: [
+							{ text: '6', extend: null },
+							{ text: '4', extend: null },
+						],
+						anchor: note(200, s),
+					},
+				],
+			}),
+		);
+		// Row 1 ('4') sits closest to the stave; row 0 ('6') lifts above it.
+		const six = texts.find((t) => t.text === '6');
+		const four = texts.find((t) => t.text === '4');
+		expect(six).toBeDefined();
+		expect(four).toBeDefined();
+		expect(six?.y).toBeLessThan(four?.y ?? Number.NEGATIVE_INFINITY);
+		expect(pageTops.length).toBeGreaterThan(0);
+	});
+
+	it('draws figured-bass start/stop extender lines and keeps sibling rows aligned', () => {
+		const { placer, texts, segments } = makePlacer();
+		const s = stave();
+		const n1 = note(140, s);
+		const n2 = note(240, s);
+		placer.placeColumn(
+			column({
+				figuredBasses: [
+					{
+						stave: s,
+						staffKey: '0:1',
+						figures: [
+							{ text: '6', extend: 'start' },
+							{ text: '4', extend: null },
+						],
+						anchor: n1,
+					},
+					{
+						stave: s,
+						staffKey: '0:1',
+						figures: [
+							{ text: '', extend: 'stop' },
+							{ text: '3', extend: null },
+						],
+						anchor: n2,
+					},
+				],
+			}),
+		);
+		const four = texts.find((t) => t.text === '4');
+		const three = texts.find((t) => t.text === '3');
+		expect(four).toBeDefined();
+		expect(three).toBeDefined();
+		// '3' clears the row-0 extender band so it lands at the exact same baseline as '4'.
+		expect(three?.y).toBe(four?.y);
+		expect(segments.length).toBe(1);
+		expect(segments[0]?.x1).toBeGreaterThan(140);
+		expect(segments[0]?.x2).toBeGreaterThanOrEqual(240);
+	});
+
+	it('draws bare figured-bass extenders across the figure span and caps before the next stack', () => {
+		const { placer, segments } = makePlacer();
+		const s = stave();
+		const n1 = note(140, s);
+		const n2 = note(260, s);
+		placer.placeColumn(
+			column({
+				figuredBasses: [
+					{
+						stave: s,
+						staffKey: '0:1',
+						figures: [{ text: '6', extend: 'bare' }],
+						anchor: n1,
+						extendEnd: { anchor: n2, beforeLead: true },
+					},
+					{
+						stave: s,
+						staffKey: '0:1',
+						figures: [{ text: '5', extend: null }],
+						anchor: n2,
+					},
+				],
+			}),
+		);
+		expect(segments.length).toBe(1);
+		expect(segments[0]?.x1).toBeGreaterThan(140);
+		expect(segments[0]?.x2).toBeLessThan(260);
+	});
+
+	it('continues an open figured-bass extender across a system break to its stop', () => {
+		const { placer, segments } = makePlacer();
+		const s1 = stave();
+		const s2 = stave();
+		placer.placeColumn(
+			column({
+				systemIndex: 0,
+				staveByStaffKey: new Map([['0:1', s1]]),
+				figuredBasses: [
+					{
+						stave: s1,
+						staffKey: '0:1',
+						figures: [{ text: '6', extend: 'start' }],
+						anchor: note(150, s1),
+					},
+				],
+			}),
+		);
+		placer.finishSystem(0);
+		expect(segments.length).toBe(1);
+		expect(segments[0]?.x2).toBe(s1.getX() + s1.getWidth() - 4);
+
+		placer.placeColumn(
+			column({
+				systemIndex: 1,
+				staveByStaffKey: new Map([['0:1', s2]]),
+				figuredBasses: [
+					{
+						stave: s2,
+						staffKey: '0:1',
+						figures: [{ text: '', extend: 'stop' }],
+						anchor: note(180, s2),
+					},
+				],
+			}),
+		);
+		expect(segments.length).toBe(2);
+		expect(segments[1]?.x1).toBe(s2.getNoteStartX());
+		expect(segments[1]?.x2).toBeGreaterThanOrEqual(180);
 	});
 
 	it('kerns a chord-symbol accidental tight against its root letter', () => {
@@ -852,6 +1005,49 @@ describe('DirectionPlacer', () => {
 			]);
 		},
 	);
+
+	it('starts a dashed hookless-start bracket inline after a leading word and keeps its end hook', () => {
+		const { placer, segments, spills } = makePlacer();
+		const anchorStave = stave();
+		placer.placeColumn(
+			column({
+				words: [
+					{
+						stave: anchorStave,
+						text: 'sul G',
+						anchor: note(100, anchorStave),
+						placement: 'above',
+					},
+				],
+			}),
+		);
+		placer.drawDirectionLines([
+			{
+				span: {
+					kind: 'bracket',
+					above: true,
+					dash: [5, 5],
+					startEnd: 'none',
+					stopEnd: 'down',
+				} as unknown as DirectionLineSpan,
+				start: note(100, anchorStave),
+				stop: note(200, anchorStave),
+			},
+		]);
+		const word = spills[0];
+		expect(word).toBeDefined();
+		const expectedX1 = (word?.right ?? 0) + DIRECTION_LINE_WORD_GAP;
+		const expectedY = (word?.bottom ?? 0) - (word?.h ?? 0) * 0.28;
+		expect(segments).toEqual([
+			{ x1: expectedX1, y1: expectedY, x2: 210, y2: expectedY },
+			{
+				x1: 210,
+				y1: expectedY,
+				x2: 210,
+				y2: expectedY + DIRECTION_LINE_HOOK,
+			},
+		]);
+	});
 
 	it('defaults tempo words to bold upright type larger than ordinary words, letting explicit attributes win', () => {
 		const { placer, fonts } = makePlacer();
@@ -1526,5 +1722,122 @@ describe('DirectionPlacer', () => {
 		expect(downbeatBox.y).toBeGreaterThan(upper.getBottomLineY());
 		expect(downbeatBox.bottom).toBeLessThan(lower.getYForLine(0));
 		expect(downbeatBox.x).toBe(upper.getNoteStartX());
+	});
+
+	it('places above-stave words below a volta obstacle and lifts rehearsal marks above both', () => {
+		const top = stave();
+		const { placer, resolver, texts } = makePlacer({
+			navigationsOf: () => [],
+			rehearsalsOf: () => [
+				{
+					text: 'A',
+					format: {
+						family: null,
+						italic: null,
+						bold: null,
+						scale: 1,
+						underline: 0,
+						enclosure: 'square',
+						align: null,
+						valign: null,
+						rotation: 0,
+					},
+					position: null,
+				},
+			],
+		});
+		const volta = new Rect(40, 66, 200, 20);
+		resolver.add({ rect: volta, kind: 'volta', band: 0 });
+		placer.placeColumn(
+			column({
+				topStave: top,
+				measure: {} as Measure,
+				words: [
+					{
+						stave: top,
+						text: 'Più mosso',
+						anchor: note(60, top),
+						placement: 'above',
+						opensBar: true,
+						closesBar: false,
+						directive: false,
+						format: {
+							family: null,
+							italic: false,
+							bold: true,
+							scale: 1,
+							underline: 0,
+							enclosure: null,
+							align: null,
+							valign: null,
+							rotation: 0,
+						},
+					},
+				],
+			}),
+		);
+		const tempoText = texts.find((t) => t.text === 'Più mosso');
+		const rehearsalText = texts.find((t) => t.text === 'A');
+		expect(tempoText).toBeDefined();
+		expect(rehearsalText).toBeDefined();
+		// Tempo words stay at their natural baseline below the volta rather than lifting above it.
+		expect(tempoText?.y).toBe(100 - WORDS_Y_OFFSET);
+		// Rehearsal mark lifts above the volta bracket.
+		expect(rehearsalText?.y).toBeLessThan(volta.y);
+		// Tempo words register as 'tempo' so observeVoltaLift raises the volta above them.
+		expect(
+			resolver
+				.query(new Rect(65, 100 - WORDS_Y_OFFSET - 5, 1, 1))
+				.some((c) => c.other.kind === 'tempo'),
+		).toBe(true);
+	});
+
+	it('anchors a principal-voice stop hook at the notehead end and flips below the stave', () => {
+		const s = stave();
+		const scales: Array<[number, number]> = [];
+		const { placer, texts, context } = makePlacer();
+		(context as unknown as { context2D: unknown }).context2D = {
+			save: () => {},
+			restore: () => {},
+			translate: () => {},
+			rotate: () => {},
+			scale: (x: number, y: number) => scales.push([x, y]),
+		};
+		const anchor = Object.create(StaveNote.prototype) as StaveNote;
+		Object.assign(anchor, {
+			isCenterAligned: () => false,
+			getAbsoluteX: () => 200,
+			getNoteHeadBeginX: () => 200,
+			getNoteHeadEndX: () => 212,
+			getGlyphWidth: () => 12,
+			checkStave: () => s,
+			getStave: () => s,
+		});
+		placer.placeColumn(
+			column({
+				symbols: [
+					{
+						stave: s,
+						glyph: '\uE863',
+						anchor,
+						placement: 'above',
+						anchorEnd: true,
+						flipBelow: true,
+					},
+					{
+						stave: s,
+						glyph: '\uE863',
+						anchor,
+						placement: 'below',
+						anchorEnd: true,
+						flipBelow: true,
+					},
+				],
+			}),
+		);
+		expect(texts).toHaveLength(2);
+		expect(texts[0]?.x).toBe(212);
+		expect(texts[1]?.x).toBe(212);
+		expect(scales).toEqual([[1, -1]]);
 	});
 });

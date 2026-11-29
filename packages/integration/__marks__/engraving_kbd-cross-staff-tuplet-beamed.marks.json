@@ -2,5 +2,66 @@
 	"screenshot": "engraving_kbd-cross-staff-tuplet-beamed.png",
 	"width": 932,
 	"height": 342,
-	"marks": []
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 128,
+				"y": 91
+			},
+			"to": {
+				"x": 283,
+				"y": 106
+			},
+			"label": "Beam",
+			"note": "Beam",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 359,
+				"y": 86
+			},
+			"to": {
+				"x": 514,
+				"y": 91
+			},
+			"label": "Beam",
+			"note": "Beam",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 200,
+				"y": 72
+			},
+			"to": {
+				"x": 211,
+				"y": 87
+			},
+			"label": "Tuplet",
+			"note": "Tuplet",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 432,
+				"y": 67
+			},
+			"to": {
+				"x": 443,
+				"y": 82
+			},
+			"label": "Tuplet",
+			"note": "Tuplet",
+			"role": "measure",
+			"pass": true
+		}
+	]
 }

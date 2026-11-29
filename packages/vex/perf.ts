@@ -38,7 +38,7 @@ export interface PerfOptions {
  * the result was. Size is half the measurement: vexml engraves more than the reference
  * renderers do, so a time column on its own would read as a loss it isn't.
  */
-export async function perf(opts: PerfOptions) {
+export async function perf(opts: PerfOptions): Promise<Row[]> {
 	const files = (await opts.fs.readdir(opts.dataDir ?? DATA_DIR))
 		.filter((file) => file.endsWith('.musicxml'))
 		.filter((file) => !opts.pattern || file.includes(opts.pattern))
@@ -86,6 +86,7 @@ export async function perf(opts: PerfOptions) {
 	if (failed > 0) {
 		opts.log.error(`${failed} of ${total} renders failed`);
 	}
+	return rows;
 }
 
 /** The run's results as a markdown table, padded to line up in a terminal too. */

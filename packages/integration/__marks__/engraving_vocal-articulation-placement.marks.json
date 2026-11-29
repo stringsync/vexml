@@ -1,127 +1,127 @@
 {
 	"screenshot": "engraving_vocal-articulation-placement.png",
 	"width": 932,
-	"height": 481,
+	"height": 482,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 106,
-				"y": 330
+				"y": 331
 			},
 			"to": {
 				"x": 119,
-				"y": 340
+				"y": 341
 			},
-			"label": "M3 artic 1",
-			"note": "M3 artic 1",
+			"label": "M3 art 1",
+			"note": "M3 art 1",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
 				"x": 201,
-				"y": 330
+				"y": 331
 			},
 			"to": {
 				"x": 214,
-				"y": 340
+				"y": 341
 			},
-			"label": "M3 artic 2",
-			"note": "M3 artic 2",
+			"label": "M3 art 2",
+			"note": "M3 art 2",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
 				"x": 153,
-				"y": 330
+				"y": 331
 			},
 			"to": {
 				"x": 166,
-				"y": 332
+				"y": 333
 			},
-			"label": "M3 artic 3",
-			"note": "M3 artic 3",
+			"label": "M3 art 3",
+			"note": "M3 art 3",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
 				"x": 254,
-				"y": 319
+				"y": 320
 			},
 			"to": {
 				"x": 257,
-				"y": 322
+				"y": 323
 			},
-			"label": "M3 artic 4",
-			"note": "M3 artic 4",
+			"label": "M3 art 4",
+			"note": "M3 art 4",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
 				"x": 324,
-				"y": 345
+				"y": 346
 			},
 			"to": {
 				"x": 337,
-				"y": 355
+				"y": 356
 			},
-			"label": "M4 artic 1",
-			"note": "M4 artic 1",
+			"label": "M4 art 1",
+			"note": "M4 art 1",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
 				"x": 367,
-				"y": 350
+				"y": 351
 			},
 			"to": {
 				"x": 380,
-				"y": 360
+				"y": 361
 			},
-			"label": "M4 artic 2",
-			"note": "M4 artic 2",
+			"label": "M4 art 2",
+			"note": "M4 art 2",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 434,
-				"y": 355
+				"x": 430,
+				"y": 356
 			},
 			"to": {
-				"x": 447,
-				"y": 365
+				"x": 443,
+				"y": 366
 			},
-			"label": "M4 artic 3",
-			"note": "M4 artic 3",
+			"label": "M4 art 3",
+			"note": "M4 art 3",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 401,
-				"y": 345
+				"x": 399,
+				"y": 346
 			},
 			"to": {
-				"x": 414,
-				"y": 347
+				"x": 412,
+				"y": 348
 			},
-			"label": "M4 artic 4",
-			"note": "M4 artic 4",
+			"label": "M4 art 4",
+			"note": "M4 art 4",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		}
 	]
 }

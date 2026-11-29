@@ -16,11 +16,17 @@ export class Page {
 		readonly rect: Rect,
 		private readonly systems: readonly System[],
 		private readonly painter: PagePainter,
+		private readonly pageNumber: string | null = null,
 	) {}
 
 	/** The 0-based page number, top to bottom. */
 	getIndex(): number {
 		return this.index;
+	}
+
+	/** The explicit `<print page-number="...">` label on this page, or null when unset. */
+	getPageNumber(): string | null {
+		return this.pageNumber;
 	}
 
 	/** The systems that start on this page, top to bottom. */

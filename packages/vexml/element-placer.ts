@@ -6,9 +6,11 @@ import type { Element } from './element';
 import { type StaveModel, staveModelsOf } from './element-model';
 import type {
 	RawChordDiagram,
+	RawMarking,
 	RawMeasure,
 	RawNote,
 } from './geometry-collector';
+import { Marking } from './marking';
 import type { MeasureBox } from './measure-box';
 import type { Note, NoteKey } from './note';
 import { System } from './system';
@@ -20,6 +22,7 @@ export interface DrawnSystem {
 	measures: readonly RawMeasure[];
 	notes: readonly RawNote[];
 	chordDiagrams: readonly RawChordDiagram[];
+	markings?: readonly RawMarking[];
 }
 
 /*
@@ -27,7 +30,7 @@ export interface DrawnSystem {
  * built over the geometry the layout forecast (see ProvisionalGeometry), so this gives each its
  * drawn box and glyph and puts it in the pointer tree, which holds nothing of a system until
  * then: a pointer over an undrawn system hits nothing rather than a planned spot. Chord
- * diagrams and barlines exist only once drawn, so they are made here. Until a system is drawn, its elements
+ * diagrams, barlines and markings exist only once drawn, so they are made here. Until a system is drawn, its elements
  * follow the forecast as the plan advances (see forecast). Built by ElementFactory.buildPlaceable
  * over the same collections the ElementIndex reads.
  */
@@ -44,6 +47,7 @@ export class ElementPlacer {
 		private readonly boxesOfSystem: Map<number, MeasureBox[]>,
 		private readonly diagrams: ChordDiagram[],
 		private readonly barlines: Barline[],
+		private readonly markings: Marking[],
 		private readonly viewport: Viewport,
 		private readonly decorations: Decorations,
 	) {}
@@ -123,6 +127,25 @@ export class ElementPlacer {
 				}),
 			);
 		}
+		for (const raw of drawn.markings ?? []) {
+			const box = this.boxByIndex.get(raw.measureIndex);
+			const measure = box
+				?.getMeasures()
+				.find((candidate) => candidate.getPart().getId() === raw.part);
+			if (measure) {
+				const marking = new Marking(raw.rect, this.viewport, {
+					kind: raw.kind,
+					measure,
+					staff: raw.staff,
+					source: raw.source,
+					decorations: this.decorations,
+					curve: raw.curve ?? null,
+					glyph: raw.glyph ?? null,
+				});
+				this.markings.push(marking);
+				this.insert(marking);
+			}
+		}
 	}
 
 	/*
@@ -133,7 +156,7 @@ export class ElementPlacer {
 	 * measures whose place moved, and their notes.
 	 */
 	forecast(
-		forecast: Omit<DrawnSystem, 'chordDiagrams'>,
+		forecast: Omit<DrawnSystem, 'chordDiagrams' | 'markings'>,
 		systemCount: number,
 	): void {
 		const touched = new Set<number>();
@@ -214,7 +237,7 @@ export class ElementPlacer {
 	private insert(element: Element): void {
 		if (!this.placed.has(element)) {
 			this.placed.add(element);
-			this.tree.insert(element, element.rect);
+			this.tree.insert(element, element.hitRect());
 		}
 	}
 }

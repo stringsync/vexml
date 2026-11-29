@@ -1,20 +1,25 @@
 import { Annotation, type RenderContext, type StaveNote } from 'vexflow/core';
 import { LYRIC_FONT_SIZE, LYRIC_PADDING } from './constants';
-import type { LyricJustify, LyricMark } from './lyric-mark';
+import type { LyricExtendType, LyricJustify, LyricMark } from './lyric-mark';
 import type { DocumentPosition } from './score-reader';
 
 export type LyricAnnotationOptions = {
 	/** A CSS font-family list to type the syllable in. Absent means vexflow's text face. */
 	family?: string;
+	italic?: boolean;
+	bold?: boolean;
 	/** Which edge of the note the syllable lines up with (`<lyric justify>`). */
 	justify?: LyricJustify;
 	/** Ratio of the syllable's font-size to the score's lyric-font. */
 	scale?: number;
+	/** Explicit `<extend type="...">` when present; null for bare `<extend/>`. */
+	extendType?: LyricExtendType | null;
 	/** Whether a hyphen follows this syllable ('begin'/'middle'). */
 	hyphenated?: boolean;
 	/** Whether this syllable continues a divided word ('middle'/'end'). */
 	continues?: boolean;
 	documentPosition?: DocumentPosition | null;
+	color?: string | null;
 };
 
 /*
@@ -34,9 +39,11 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 
 	readonly textSize: number;
 	readonly justify: LyricJustify;
+	readonly extendType: LyricExtendType | null;
 	readonly hyphenated: boolean;
 	readonly continues: boolean;
 	readonly documentPosition: DocumentPosition | null;
+	readonly color: string | null;
 
 	private baselineY = 0;
 	private positionX = 0;
@@ -52,15 +59,24 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 		opts: LyricAnnotationOptions = {},
 	) {
 		super(text);
-		const { family, scale = 1 } = opts;
+		const { family, scale = 1, italic = false, bold = false } = opts;
 		this.justify = opts.justify ?? 'center';
+		this.extendType = opts.extendType ?? null;
 		this.hyphenated = opts.hyphenated ?? false;
 		this.continues = opts.continues ?? false;
 		this.documentPosition = opts.documentPosition ?? null;
+		this.color = opts.color ?? null;
 		this.setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
+		// Lyrics are positioned on a shared row baseline by LyricPlacer rather than
+		// stacked off each note, so VexFlow tuplets should not push past them.
+		this.phraseManaged = true;
 		this.textSize = LYRIC_FONT_SIZE * scale;
+		const weight = bold ? 'bold' : 'normal';
+		const fontStyle = italic ? 'italic' : 'normal';
 		if (family) {
-			this.setFont(family, this.textSize);
+			this.setFont(family, this.textSize, weight, fontStyle);
+		} else if (italic || bold) {
+			this.setFont(this.fontInfo.family, this.textSize, weight, fontStyle);
 		} else {
 			this.setFontSize(this.textSize);
 		}
@@ -110,6 +126,9 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 	drawHyphen(ctx: RenderContext, x: number): void {
 		ctx.save();
 		ctx.setFont(this.fontInfo);
+		if (this.color) {
+			ctx.setFillStyle(this.color);
+		}
 		ctx.openGroup('vexml-lyric');
 		try {
 			ctx.fillText('-', x - ctx.measureText('-').width / 2, this.baselineY);
@@ -129,9 +148,16 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 		this.x = this.boxLeft(note.getNoteHeadBeginX(), note.getNoteHeadEndX());
 		this.y = this.baselineY;
 		ctx.openGroup('vexml-lyric');
+		if (this.color) {
+			ctx.save();
+			ctx.setFillStyle(this.color);
+		}
 		try {
 			this.renderText(ctx, 0, 0);
 		} finally {
+			if (this.color) {
+				ctx.restore();
+			}
 			ctx.closeGroup();
 		}
 	}

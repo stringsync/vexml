@@ -2,6 +2,7 @@ import type { Chord, Note } from '@stringsync/mdom';
 import type { PedalMarking, Stave, StaveNote } from 'vexflow/core';
 import type { Appearance } from './appearance';
 import { Ink } from './ink';
+import type { PaintVoice } from './paint-op';
 import { PedalLine } from './pedal-line';
 import type { PedalMark } from './score-reader';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
@@ -15,6 +16,13 @@ export type PedalOptions = {
 	rowOf?: (note: StaveNote) => number | undefined;
 	/** The right barline x of the system row `stave` sits on, for open-ended continuation segments. */
 	systemEndX?: (stave: Stave) => number;
+};
+
+export type BuiltPedal = {
+	marking: PedalMarking;
+	notes: StaveNote[];
+	sostenuto?: boolean;
+	voice?: PaintVoice;
 };
 
 export class PedalBuilder {
@@ -40,8 +48,8 @@ export class PedalBuilder {
 		byLead: Map<Note, StaveNote>,
 		chords: Chord[],
 		{ scope = WHOLE_SCORE, systemOf, rowOf, systemEndX }: PedalOptions = {},
-	): { marking: PedalMarking; notes: StaveNote[] }[] {
-		const pedals: { marking: PedalMarking; notes: StaveNote[] }[] = [];
+	): BuiltPedal[] {
+		const pedals: BuiltPedal[] = [];
 		const open = new Map<
 			string,
 			{ note: StaveNote; mark: PedalMark; changes: StaveNote[] }
@@ -90,6 +98,27 @@ export class PedalBuilder {
 								(c) => systemOf?.(c) === segSystem && c !== down,
 							);
 				const upStave = up.getStave();
+				const subBeatX = (note: StaveNote, subBeat: PedalMark['subBeat']) => {
+					if (!subBeat) {
+						return undefined;
+					}
+					const stave = note.getStave();
+					if (!stave) {
+						return undefined;
+					}
+					const next = subBeat.nextLead
+						? byLead.get(subBeat.nextLead)
+						: undefined;
+					const start = note.getAbsoluteX();
+					const end = next ? next.getAbsoluteX() : stave.getNoteEndX();
+					return start + subBeat.fraction * (end - start);
+				};
+				const startX = isFirst
+					? subBeatX(from.note, from.mark.subBeat)
+					: undefined;
+				const stopSubBeatX = isLast
+					? subBeatX(staveNote, marker.subBeat)
+					: undefined;
 				const marking = new PedalLine(down, segChanges, up, {
 					line: from.mark.line,
 					sign: from.mark.sign,
@@ -98,15 +127,23 @@ export class PedalBuilder {
 					resumed: isFirst ? from.mark.unmarked : !from.mark.sign,
 					confirmed: !isFirst && from.mark.sign,
 					discontinued: isLast ? marker.unmarked : true,
+					startX,
 					endX:
-						!isLast && upStave && systemEndX ? systemEndX(upStave) : undefined,
+						!isLast && upStave && systemEndX
+							? systemEndX(upStave)
+							: stopSubBeatX,
 				});
 				// vexflow paints a pedal in its own black, over the context's notation ink.
-				marking.renderOptions.color = Ink.NOTATION;
+				marking.renderOptions.color = from.mark.color ?? Ink.NOTATION;
 				marking.renderOptions.bracketLineWidth =
 					this.appearance.lineWidth('pedal') ??
 					marking.renderOptions.bracketLineWidth;
-				pedals.push({ marking, notes: segment });
+				pedals.push({
+					marking,
+					notes: segment,
+					sostenuto: from.mark.sostenuto,
+					...(from.mark.voice ? { voice: from.mark.voice } : {}),
+				});
 			});
 		}
 		return pedals;

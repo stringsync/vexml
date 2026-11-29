@@ -51,8 +51,8 @@ export class BowedTremolo extends Element {
 	private readonly levelDistance: number;
 
 	constructor(
-		private readonly from: StaveNote,
-		private readonly to: StaveNote,
+		readonly from: StaveNote,
+		readonly to: StaveNote,
 		private readonly marks: number,
 		opts: BowedTremoloOptions = {},
 	) {

@@ -4,7 +4,7 @@ import {
 	StaveNote,
 	type Note as VexNote,
 } from 'vexflow/core';
-
+import type { MarkingCurve } from './marking';
 import type { DocumentBezier } from './score-reader';
 
 /* The offset of the second bezier pass that gives a solid curve its weight, so the ink is
@@ -47,6 +47,7 @@ export class CrispCurve extends Curve {
 	/* How wide the lens is at its ends (`<line-width type="slur tip">`); null takes CURVE_TIP,
 	 * or the lens's own depth when a document's middle is thinner than that. */
 	private tip: number | null = null;
+	private paintedCurve: MarkingCurve | null = null;
 
 	private readonly bezier: DocumentBezier | null;
 	private readonly reach: { start: CurveReach; end: CurveReach };
@@ -73,6 +74,11 @@ export class CrispCurve extends Curve {
 		return this;
 	}
 
+	/** The cubic Bezier centerline last painted by this curve, in scratch canvas space. */
+	getPaintedCurve(): MarkingCurve | null {
+		return this.paintedCurve;
+	}
+
 	override renderCurve(params: {
 		firstX: number;
 		lastX: number;
@@ -88,11 +94,24 @@ export class CrispCurve extends Curve {
 				(params.lastX - params.firstX - 2 * this.renderOptions.xShift) / 4;
 			this.renderOptions.cps = original.map((point, i) => {
 				const offset = i === 0 ? bezier.start : bezier.end;
+				let resolvedX = offset.x;
+				if (
+					resolvedX === null &&
+					offset.offsetFraction !== null &&
+					offset.offsetFraction !== undefined
+				) {
+					const note = i === 0 ? this.from : this.to;
+					const stave = note?.getStave();
+					const width = stave ? stave.getNoteEndX() - stave.getNoteStartX() : 0;
+					if (width > 0) {
+						resolvedX = offset.offsetFraction * width;
+					}
+				}
 				return {
 					x:
-						offset.x === null
+						resolvedX === null
 							? point.x
-							: offset.x + (i === 0 ? -spacing : spacing),
+							: resolvedX + (i === 0 ? -spacing : spacing),
 					y: offset.y === null ? point.y : -offset.y / params.direction,
 				};
 			});
@@ -142,17 +161,46 @@ export class CrispCurve extends Curve {
 		lastY: number;
 		direction: number;
 	}): void {
+		const options = this.renderOptions;
+		const dir = params.direction;
+		const yShift = options.yShift * dir;
+		const firstX = params.firstX + options.xShift;
+		const firstY = params.firstY + yShift;
+		const lastX = params.lastX - options.xShift;
+		const lastY = params.lastY + yShift;
+		const [cp0 = { x: 0, y: 0 }, cp1 = { x: 0, y: 0 }] = options.cps;
+		const spacing = (lastX - firstX) / (options.cps.length + 2);
+		const rawDash = this.getStyle()?.lineDash;
+		const dash = rawDash
+			? rawDash
+					.split(/\s+/)
+					.map(Number)
+					.filter((n) => Number.isFinite(n) && n > 0)
+			: null;
+		const tip = this.tip ?? Math.min(CURVE_TIP, options.thickness * LENS_DEPTH);
+		const midOffset = dash ? 0 : (options.thickness * LENS_DEPTH) / 2;
+		const tipOffset = dash ? 0 : tip / 2;
+		this.paintedCurve = {
+			p0: { x: firstX, y: firstY + tipOffset * dir },
+			cp1: {
+				x: firstX + spacing + cp0.x,
+				y: firstY + (cp0.y + midOffset) * dir,
+			},
+			cp2: {
+				x: lastX - spacing + cp1.x,
+				y: lastY + (cp1.y + midOffset) * dir,
+			},
+			p1: { x: lastX, y: lastY + tipOffset * dir },
+			thickness: dash ? 1.5 : options.thickness * LENS_DEPTH,
+			dash: dash && dash.length > 0 ? dash : null,
+		};
 		// A dashed curve is a single stroked bezier with no fill (vexflow skips both the
 		// second pass and the fill), so there's no seam to fix and no ink without the stroke.
-		if (this.getStyle()?.lineDash) {
+		if (rawDash) {
 			super.renderCurve(params);
 			return;
 		}
-		this.renderTipped(
-			params,
-			this.tip ??
-				Math.min(CURVE_TIP, this.renderOptions.thickness * LENS_DEPTH),
-		);
+		this.renderTipped(params, tip);
 	}
 
 	/*

@@ -15,7 +15,9 @@ export type PedalStyle = {
     confirmed?: boolean;
     /** The span is dropped rather than released (a discontinue): no release sign or hook. */
     discontinued: boolean;
-    /** Explicit right edge (e.g. system-end barline) when the line runs open across a break. */
+    /** Explicit left edge when a start `<offset>` lands strictly between note onsets. */
+    startX?: number;
+    /** Explicit right edge (e.g. system-end barline or sub-beat stop offset). */
     endX?: number;
 };
 export declare class PedalLine extends PedalMarking {

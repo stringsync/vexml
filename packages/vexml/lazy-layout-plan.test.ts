@@ -138,6 +138,33 @@ describe('LazyLayoutPlan', () => {
 			configs.map((config) => planner().plan(score, config)),
 		);
 	});
+
+	it('proportions multiple-rest bar widths by bar count when space allows and compresses when tight', async () => {
+		const score = await parse('engraving/part-multirest.musicxml');
+		const spacious = planner().plan(score, DEFAULT_CONFIG);
+		// System 1: m4 (2 bars), m6 (4 bars), m10 (6 bars), m16 (10 bars) all share the same
+		// mid-system barline lead, so box widths directly reflect their note areas.
+		const m4 = spacious.boxes[4]?.width ?? 0;
+		const m6 = spacious.boxes[6]?.width ?? 0;
+		const m10 = spacious.boxes[10]?.width ?? 0;
+		const m16 = spacious.boxes[16]?.width ?? 0;
+		expect(m6).toBeGreaterThan(m4);
+		expect(m10).toBeGreaterThan(m6);
+		expect(m16).toBeGreaterThan(m10);
+
+		// Tight layout (still one system): squeezes toward equal minimum width rather than
+		// keeping the full spacious gap.
+		const tight = planner().plan(score, {
+			...DEFAULT_CONFIG,
+			showPartLabels: false,
+			maxSystemFill: 1,
+			layout: { ...DEFAULT_STANDARD_LAYOUT, referenceWidth: 760 },
+		});
+		expect(tight.boxes[16]?.systemIndex).toBe(tight.boxes[4]?.systemIndex);
+		const tight4 = tight.boxes[4]?.width ?? 0;
+		const tight16 = tight.boxes[16]?.width ?? 0;
+		expect(tight16 - tight4).toBeLessThan(m16 - m4);
+	});
 });
 
 // The fixture's name when its lazy plan, placed a system at a time, differs from its whole

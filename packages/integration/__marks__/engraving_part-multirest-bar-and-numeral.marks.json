@@ -1,0 +1,22 @@
+{
+	"screenshot": "engraving_part-multirest-bar-and-numeral.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 136,
+				"y": 71
+			},
+			"to": {
+				"x": 244,
+				"y": 127
+			},
+			"label": "Multi-rest H-bar + numeral",
+			"note": "Multi-rest H-bar + numeral",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

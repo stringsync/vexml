@@ -1,7 +1,8 @@
 import { Rect } from '../core/geometry/index.js';
-import type { RenderContext, Stave, StaveNote } from 'vexflow/core';
+import type { RenderContext, Stave, StaveNote, TabNote } from 'vexflow/core';
 import type { CollisionResolver } from './collision-resolver.js';
 import { type LyricMark } from './lyric-mark.js';
+import type { PaintVoice } from './paint-op.js';
 import type { VoiceTranslator } from './voice-translator.js';
 export interface LyricPlacerOptions {
     /** The color lyrics, hyphens and melisma lines are drawn in. */
@@ -13,6 +14,8 @@ export interface LyricPlacerOptions {
     /** The most room between a word's hyphens (`<distance type="hyphen">`): a wider gap to
      * the next syllable gets more. Absent means one hyphen whatever the gap. */
     hyphenDistance?: number | null;
+    /** Musical voice tag for each drawn note, for tagging melisma lines and hyphens. */
+    noteVoices?: ReadonlyMap<StaveNote | TabNote, PaintVoice>;
 }
 export interface PinnedSyllable {
     readonly stave: Stave;
@@ -24,12 +27,17 @@ export interface PinnedSyllable {
     readonly verseIndex: number;
     readonly textSize: number;
     readonly lyric: LyricMark;
+    readonly voice?: PaintVoice;
     melismaEndX?: number;
 }
 type PinOptions = {
     /** The system the row sits in; the first when absent. */
     system?: number;
 };
+export interface DrawSystemMelismasOptions {
+    /** Whether `system` is the final system of the score. */
+    isLastSystem?: boolean;
+}
 export declare class LyricPlacer {
     private readonly translator;
     private readonly context;
@@ -39,10 +47,13 @@ export declare class LyricPlacer {
     private readonly notationColor;
     private readonly hyphenDistance;
     private readonly documentPositions;
+    private readonly noteVoices;
     private observedLyricDrops;
     private readonly steppedSystems;
     private readonly pinned;
     private readonly rests;
+    private readonly systemMeasures;
+    private readonly openMelismasAfter;
     constructor(translator: VoiceTranslator, context: RenderContext, collisionResolver: CollisionResolver, opts: LyricPlacerOptions);
     /** Key for one stave row of one system, the scope a verse's baseline is shared over. */
     private rowKey;
@@ -50,12 +61,14 @@ export declare class LyricPlacer {
     requestDrop(system: number, row: number, drop: number): void;
     carriedDrop(system: number, row: number): number;
     pin(notes: StaveNote[], row: number, baseline: number, opts?: PinOptions): void;
+    private recordMeasure;
     private recordRests;
     /** Resolve a verse baseline, then apply only this syllable's relative-y. */
     baselineOf(lyric: LyricMark, stave: Stave, row: number, system: number, baseline: number): number;
     pinnedSyllables(): ReadonlyArray<PinnedSyllable>;
     rowDrop(system: number, row: number): number;
-    private drawMelismas;
+    drawSystemMelismas(system: number, opts?: DrawSystemMelismasOptions): void;
+    private verseBaselineOf;
     drawSystemHyphens(system: number): void;
     private lyricsOf;
     observedDrops(): Map<string, number>;

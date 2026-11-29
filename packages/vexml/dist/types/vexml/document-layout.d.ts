@@ -13,6 +13,8 @@ export declare class DocumentLayout {
     staffDistance(m: number, partIndex: number, staffNumber: string): number | null;
     startsPage(m: number): boolean;
     blankPages(m: number): number;
+    pageNumber(m: number): string | null;
+    measureDistance(m: number): number | null;
     private systemValue;
 }
 export declare const ANY_STAFF = "";
@@ -26,8 +28,10 @@ export type LayoutBlock = {
     systemDistance: number | null;
     topSystemDistance: number | null;
     staffDistances: ReadonlyMap<string, number>;
+    measureDistance?: number | null;
     newPage: boolean;
     blankPages: number;
+    pageNumber?: string | null;
 };
 export type PageMargins = {
     left: number;

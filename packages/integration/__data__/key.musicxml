@@ -66,5 +66,89 @@
         <type>whole</type>
       </note>
     </measure>
+    <!-- M5: continues in G# minor, opening the system the theoretical keys share. -->
+    <measure number="5">
+      <print new-system="yes"/>
+      <note>
+        <pitch><step>C</step><alter>1</alter><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
+    <!-- M6: theoretical 8 flats, as 13a-KeySignatures.musicxml writes them: a double flat
+         takes over B, the first step of the order (Bbb Eb Ab Db Gb Cb Fb). C5 is Cb by the key. -->
+    <measure number="6">
+      <attributes>
+        <key>
+          <fifths>-8</fifths>
+        </key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><alter>-1</alter><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
+    <!-- M7: theoretical 11 flats (Bbb Ebb Abb Dbb Gb Cb Fb). -->
+    <measure number="7">
+      <attributes>
+        <key>
+          <fifths>-11</fifths>
+        </key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><alter>-1</alter><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
+    <!-- M8: continues in 11 flats, opening a system so the key restates without a change. -->
+    <measure number="8">
+      <print new-system="yes"/>
+      <note>
+        <pitch><step>C</step><alter>-1</alter><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
+    <!-- M9: theoretical 8 sharps (F## C# G# D# A# E# B#), from 13a-KeySignatures.musicxml m. 39. -->
+    <measure number="9">
+      <attributes>
+        <key>
+          <fifths>8</fifths>
+        </key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><alter>1</alter><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
+    <!-- M10: theoretical 11 sharps (F## C## G## D## A# E# B#). C5 is C## by the key. -->
+    <measure number="10">
+      <attributes>
+        <key>
+          <fifths>11</fifths>
+        </key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><alter>2</alter><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
+    <!-- M11: back to C major: the 11 sharps cancel per step, seven naturals. -->
+    <measure number="11">
+      <attributes>
+        <key>
+          <fifths>0</fifths>
+        </key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
   </part>
 </score-partwise>

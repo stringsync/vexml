@@ -14,5 +14,6 @@ export declare class DefaultHitTester implements HitTester {
         y: number;
     }): Element[];
     hitTestWithin(rect: Rect): Element[];
+    private tierOf;
     private byPriority;
 }

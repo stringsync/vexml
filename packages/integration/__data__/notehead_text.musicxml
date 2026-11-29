@@ -58,5 +58,28 @@
         <notehead-text><display-text>s</display-text><accidental-text>sharp</accidental-text></notehead-text>
       </note>
     </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <notehead-text><display-text>F</display-text><accidental-text>double-sharp</accidental-text></notehead-text>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <notehead-text><display-text>B</display-text><accidental-text>flat-flat</accidental-text></notehead-text>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <notehead-text><display-text>C</display-text><accidental-text>quarter-sharp</accidental-text></notehead-text>
+      </note>
+    </measure>
   </part>
 </score-partwise>

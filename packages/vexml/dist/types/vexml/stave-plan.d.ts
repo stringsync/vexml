@@ -1,5 +1,5 @@
-import type { Part } from '@stringsync/mdom';
-import type { PartGroup } from './score-reader.js';
+import type { Measure, Part } from '@stringsync/mdom';
+import { type PartGroup } from './score-reader.js';
 export interface StaveVisibility {
     showTabs: boolean;
     showNotation: boolean;
@@ -21,6 +21,9 @@ export declare class StavePlan {
      * callers keep their explicit-fret-only behavior rather than guessing a tuning.
      */
     tuningOf(part: Part, staffNumber: string): number[] | null;
+    /** Open-string MIDI pitches in effect at `measure` for `staffNumber`, honoring mid-score
+     * `<staff-details><staff-tuning>` changes and falling back to the part's opening tuning. */
+    tuningAt(part: Part, measure: Measure, staffNumber: string): number[] | null;
     private readTuning;
     /** A staff is tablature when its clef sign is TAB, or when `<staff-details>` gives it
      * string tunings, some exporters (Guitar Pro among them) notate a tab staff with an
@@ -49,6 +52,7 @@ export declare class StavePlan {
     partsPairTabWithNotation(parts: Part[]): boolean;
     symbolOf(part: Part): 'brace' | 'bracket' | null;
     systemSymbol(parts: Part[], partGroups?: readonly PartGroup[]): 'brace' | 'bracket' | null;
+    partGroupOffset(group: PartGroup, parts: readonly Part[], partGroups: readonly PartGroup[]): number;
     systemOverhang(parts: Part[], partGroups?: readonly PartGroup[]): number;
     private readSymbol;
     /** True when `<staff-details>` gives this staff both string tunings and an explicit

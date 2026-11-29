@@ -54,6 +54,8 @@ export type DocumentSystem = {
     startsPage: boolean;
     /** Blank pages the document leaves before the page this system starts. */
     blankPages: number;
+    /** Explicit `<print page-number="...">` label on this system's page, or null when unset. */
+    pageNumber?: string | null;
     /** The page this system opens, where its `<print>` page-layout sets the page's own height or
      * vertical margins (paged layouts only); null otherwise. */
     page: PageSize | null;
@@ -70,6 +72,8 @@ export type PageFrame = {
     height: number;
     marginTop: number;
     marginBottom: number;
+    marginLeft?: number;
+    marginRight?: number;
     /** How far right the drawing shifts to sit on the page. */
     offsetX: number;
     /** How far right an even page's systems sit from an odd page's, when the document gives
@@ -92,6 +96,8 @@ export type MeasureBox = {
     /** First / last measure of its system that is music: a leading or trailing gap is not. */
     isSystemStart: boolean;
     isSystemEnd: boolean;
+    /** True when `<print><measure-layout><measure-distance>` separated this measure from the previous one. */
+    hasLeadingGap?: boolean;
     /** A gap before the score's first measure ('leading') or after its last ('trailing'):
      * drawn as a box outside the staves, `x`/`width` being exactly that box. Null for every
      * other measure, gaps between measures included. */

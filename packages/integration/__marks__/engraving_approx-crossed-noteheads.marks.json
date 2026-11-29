@@ -1,0 +1,97 @@
+{
+	"screenshot": "engraving_approx-crossed-noteheads.png",
+	"width": 932,
+	"height": 242,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 600.1,
+				"y": 121
+			},
+			"to": {
+				"x": 612.1,
+				"y": 131
+			},
+			"label": "x-head 1",
+			"note": "x-head 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 644.5,
+				"y": 101
+			},
+			"to": {
+				"x": 656.5,
+				"y": 111
+			},
+			"label": "x-head 2",
+			"note": "x-head 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 689,
+				"y": 116
+			},
+			"to": {
+				"x": 701,
+				"y": 126
+			},
+			"label": "x-head 3",
+			"note": "x-head 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 689,
+				"y": 96
+			},
+			"to": {
+				"x": 701,
+				"y": 106
+			},
+			"label": "x-head 4",
+			"note": "x-head 4",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 748.4,
+				"y": 81
+			},
+			"to": {
+				"x": 760.4,
+				"y": 91
+			},
+			"label": "x-head 5",
+			"note": "x-head 5",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 807.7,
+				"y": 146
+			},
+			"to": {
+				"x": 819.7,
+				"y": 156
+			},
+			"label": "x-head 6",
+			"note": "x-head 6",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

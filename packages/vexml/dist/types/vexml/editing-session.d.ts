@@ -1,9 +1,10 @@
-import { type Barline as MBarline, type MDocument, type Measure as MMeasure, Note as MNote, type Part as MPart } from '@stringsync/mdom';
+import { type Barline as MBarline, type MDocument, type MElement, type Measure as MMeasure, Note as MNote, type Part as MPart } from '@stringsync/mdom';
 import { type Resource } from '../core/disposable/index.js';
 import { type Eventful } from '../core/events/index.js';
 import type { EditingCaret } from './editing-caret.js';
 import type { Element } from './element.js';
 import type { ElementIndex } from './element-index.js';
+import type { MarkingKind } from './marking.js';
 import type { Note } from './note.js';
 import { type PitchInput } from './pitch-edit.js';
 import { type TabPositionInput } from './tab-position-edit.js';
@@ -21,6 +22,12 @@ export interface EditingBarline {
     readonly measure: MMeasure;
     readonly location: BarlineLocation;
     readonly barline: MBarline | null;
+}
+export interface EditingMarking {
+    readonly kind: MarkingKind;
+    readonly measure: MMeasure;
+    readonly staff: number;
+    readonly source: MElement;
 }
 export type EditingStructuralTarget = MMeasure | EditingBarline;
 export type EditingSessionEvents = {
@@ -43,6 +50,7 @@ export declare class EditingSession implements Eventful<EditingSessionEvents>, R
     private structuralAnchor;
     private selectedMeasures;
     private selectedBarline;
+    private selectedMarking;
     private caret;
     constructor(document: MDocument);
     /** The document's native mdom history. Use edit() for any supported mutation. */
@@ -69,6 +77,9 @@ export declare class EditingSession implements Eventful<EditingSessionEvents>, R
     getStructuralAnchor(): EditingStructuralTarget | null;
     getSelectedMeasures(): readonly MMeasure[];
     getSelectedBarline(): EditingBarline | null;
+    getSelectedMarking(): EditingMarking | null;
+    /** Select a non-note marking by kind, measure, staff, and underlying mdom element. */
+    selectMarking(target: EditingMarking): void;
     /** Select a measure or extend the fixed measure anchor within one part. */
     selectMeasure(measure: MMeasure, opts?: SelectionOptions): void;
     /** Select a barline by measure and location, retaining its mdom node when present. */

@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_tempo-equation-over-barline.png",
 	"width": 932,
-	"height": 607,
+	"height": 641,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 364,
-				"y": 425
+				"y": 459
 			},
 			"to": {
 				"x": 390,
-				"y": 444
+				"y": 478
 			},
 			"label": "half = quarter",
 			"note": "half = quarter",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 364,
-				"y": 425
+				"y": 459
 			},
 			"to": {
 				"x": 390,
-				"y": 444
+				"y": 478
 			},
 			"label": "=",
 			"note": "=",

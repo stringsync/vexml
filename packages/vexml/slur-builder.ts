@@ -17,6 +17,11 @@ import { SlurObstacles } from './slur-obstacles';
 import { SlurShape } from './slur-shape';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
 
+export type SlurOptions = {
+	scope?: SpanScope;
+	wraps?: (from: StaveNote, to: StaveNote) => boolean;
+};
+
 /*
  * Builds slurs, and the hammer-ons and pull-offs a notation stave draws as slurs: which
  * notes each one passes, which side it bows on, and whether it wraps onto the next system
@@ -38,11 +43,18 @@ export class SlurBuilder {
 	 * between and a high (or low) middle note pokes through it. We anchor each
 	 * endpoint on the bulge side of its own noteheads, then raise the bezier control
 	 * points so the arc clears the most extreme note it spans.
+	 * `wraps` tells a later system from another stave of the same one (a downward
+	 * cross-staff slur sits lower on the page without wrapping); without it, a
+	 * lower stave wraps.
 	 */
 	build(
 		chords: Chord[],
 		byLead: ReadonlyMap<Note, StaveNote>,
-		scope: SpanScope = WHOLE_SCORE,
+		{
+			scope = WHOLE_SCORE,
+			wraps = (from, to) =>
+				(to.getStave()?.getY() ?? 0) > (from.getStave()?.getY() ?? 0),
+		}: SlurOptions = {},
 	): SlurCurve[] {
 		// No chord starts a slur or a hammer-on/pull-off, so skip the per-note maps below.
 		if (
@@ -150,15 +162,17 @@ export class SlurBuilder {
 								)
 						: [from, to];
 
-				// A cross-stave slur: the two ends sit on different staves of the same system,
-				// because the run is beamed out of one hand's stave up into the other's. A stop
-				// that WRAPS onto a later system is on another stave too, but that splits into
-				// two half-curves below and each half stays put, hence the Y test, which reads
-				// "the stop's stave is HIGHER on the page", the one thing a wrap can't be.
+				// A cross-stave slur: the two ends sit on different staves of the same system
+				// (either ascending or descending). A stop that WRAPS onto a later system is
+				// identified by `wraps` and splits into two half-curves below instead.
 				const fromStave = from.getStave();
 				const toStave = to.getStave();
+				const isWrapped = Boolean(fromStave && toStave && wraps(from, to));
 				const crossStave =
-					!!fromStave && !!toStave && toStave.getY() < fromStave.getY();
+					!isWrapped &&
+					!!fromStave &&
+					!!toStave &&
+					toStave.getY() !== fromStave.getY();
 				// A cross-stave slur's two ends sit on different staves, which `chords` lists one
 				// after the other, so the slice above can't hold the notes between them (the
 				// stop can even come first). Both ends are on one system, so what the bow passes
@@ -241,8 +255,8 @@ export class SlurBuilder {
 						voiceOf,
 						onRow,
 					);
-				} else if (crossStave) {
-					bulgeUp = from.getStemDirection() !== 1;
+				} else if (crossStave && fromStave && toStave) {
+					bulgeUp = crossStaffSlurBulgeUp(from, to, span, fromStave, toStave);
 				} else if (slur.placement === 'above') {
 					bulgeUp = true;
 				} else if (slur.placement === 'below') {
@@ -297,12 +311,12 @@ export class SlurBuilder {
 					Math.abs(to.getAbsoluteX() - from.getAbsoluteX()) <
 						Math.abs(from.getStemExtents().baseY - to.getStemExtents().baseY) *
 							SLUR_GHOST_STEEPNESS;
-				if (ghost && !(isGrace && slur.placement)) {
-					bulgeUp = false;
-				}
-				const wraps = Boolean(
-					toStave && fromStave && toStave.getY() > fromStave.getY(),
+				const ghostBulgeUp = Boolean(
+					fromStave && toStave && toStave.getY() > fromStave.getY(),
 				);
+				if (ghost && !(isGrace && slur.placement)) {
+					bulgeUp = ghostBulgeUp;
+				}
 				candidates.push({
 					from,
 					to,
@@ -317,7 +331,7 @@ export class SlurBuilder {
 					bulgeUp,
 					mayGhost,
 					ghost,
-					wraps,
+					wraps: isWrapped,
 					width: Math.abs(to.getAbsoluteX() - from.getAbsoluteX()),
 				});
 			}
@@ -548,7 +562,9 @@ export class SlurBuilder {
 				shape = solve();
 				if (shape.blocked) {
 					bow.ghost = true;
-					bow.takeSide(false);
+					bow.takeSide(
+						Boolean(fromStave && toStave && toStave.getY() > fromStave.getY()),
+					);
 					shape = solve();
 				}
 			}
@@ -647,4 +663,46 @@ export class SlurBuilder {
 		}
 		return false;
 	}
+}
+
+/*
+ * Behind Bars p. 322 (kbd-slur-cross-staff-beam): on a cross-staff beamed group,
+ * place the slur on the side of the group that has the majority of notes (above
+ * for an upper-stave majority, below for a lower-stave majority), without
+ * intersecting the cross-staff beam. Equal counts bow away from a single-sided
+ * beam, or above when stems oppose around a beam between the staves. Unbeamed
+ * cross-staff slurs keep bowing away from the opening stem.
+ */
+function crossStaffSlurBulgeUp(
+	from: StaveNote,
+	to: StaveNote,
+	span: readonly StaveNote[],
+	fromStave: Stave,
+	toStave: Stave,
+): boolean {
+	const beam = from.getBeam();
+	if (beam && beam === to.getBeam()) {
+		const beamNotes = span.filter((n) => n.getBeam() === beam);
+		const upperY = Math.min(fromStave.getY(), toStave.getY());
+		const lowerY = Math.max(fromStave.getY(), toStave.getY());
+		let upper = 0;
+		let lower = 0;
+		for (const note of beamNotes) {
+			const y = note.getStave()?.getY();
+			if (y === upperY) {
+				upper += 1;
+			} else if (y === lowerY) {
+				lower += 1;
+			}
+		}
+		if (upper !== lower) {
+			return upper > lower;
+		}
+		const stemDirs = new Set(beamNotes.map((n) => n.getStemDirection()));
+		if (stemDirs.size === 1) {
+			return from.getStemDirection() !== 1;
+		}
+		return true;
+	}
+	return from.getStemDirection() !== 1;
 }

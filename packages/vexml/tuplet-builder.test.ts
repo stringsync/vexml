@@ -732,6 +732,115 @@ describe('TupletBuilder cross-barline tuplets', () => {
 		expect(split[0]?.getNotes()).toEqual(notes.slice(3, 5));
 		expect(split[1]?.getNotes()).toEqual(notes.slice(5, 7));
 	});
+	it('defaults unplaced tuplets on vocal staves above the stave and honours explicit placement="below"', async () => {
+		const { reader, chords } = await parseScore(`
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>eighth</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="start"/></notations>
+        <lyric number="1"><syllabic>single</syllabic><text>one</text></lyric>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>eighth</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <lyric number="1"><syllabic>single</syllabic><text>two</text></lyric>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>eighth</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="stop"/></notations>
+        <lyric number="1"><syllabic>single</syllabic><text>three</text></lyric>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>5</octave></pitch>
+        <duration>8</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="start" bracket="yes" placement="below"/></notations>
+        <lyric number="1"><syllabic>single</syllabic><text>four</text></lyric>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>8</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <lyric number="1"><syllabic>single</syllabic><text>five</text></lyric>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>8</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="stop"/></notations>
+        <lyric number="1"><syllabic>single</syllabic><text>six</text></lyric>
+      </note>
+    `);
+		const notes = [
+			makeNote('c/5', '8', Stem.DOWN),
+			makeNote('b/4', '8', Stem.DOWN),
+			makeNote('a/4', '8', Stem.DOWN),
+			makeNote('d/5', 'q', Stem.DOWN),
+			makeNote('c/5', 'q', Stem.DOWN),
+			makeNote('b/4', 'q', Stem.DOWN),
+		];
+		const byLead = mapByLead(chords, notes);
+		const tuplets = new TupletBuilder(reader, Appearance.NONE).build(
+			chords,
+			byLead,
+		);
+		expect(tuplets).toHaveLength(2);
+		expect(tuplets[0]?.getLocation()).toBe(Tuplet.LOCATION_TOP);
+		expect(tuplets[1]?.getLocation()).toBe(Tuplet.LOCATION_BOTTOM);
+	});
+
+	it('keeps lower-voice tuplets on their stem side in two-voice vocal staves (Behind Bars p. 450)', async () => {
+		const { reader, chords } = await parseScore(`
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>12</duration><voice>1</voice><type>quarter</type><stem>up</stem>
+        <lyric number="1"><syllabic>single</syllabic><text>one</text></lyric>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>12</duration><voice>1</voice><type>quarter</type><stem>up</stem>
+        <lyric number="1"><syllabic>single</syllabic><text>two</text></lyric>
+      </note>
+      <backup><duration>24</duration></backup>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>8</duration><voice>2</voice><type>quarter</type><stem>down</stem>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="start" bracket="yes"/></notations>
+        <lyric number="2"><syllabic>single</syllabic><text>a</text></lyric>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>8</duration><voice>2</voice><type>quarter</type><stem>down</stem>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <lyric number="2"><syllabic>single</syllabic><text>b</text></lyric>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>8</duration><voice>2</voice><type>quarter</type><stem>down</stem>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="stop"/></notations>
+        <lyric number="2"><syllabic>single</syllabic><text>c</text></lyric>
+      </note>
+    `);
+		const voice2 = chords.filter((c) => c.lead.voice === '2');
+		const notes = [
+			makeNote('b/4', 'q', Stem.DOWN),
+			makeNote('a/4', 'q', Stem.DOWN),
+			makeNote('g/4', 'q', Stem.DOWN),
+		];
+		const byLead = mapByLead(voice2, notes);
+		const tuplets = new TupletBuilder(reader, Appearance.NONE).build(
+			voice2,
+			byLead,
+		);
+		expect(tuplets).toHaveLength(1);
+		expect(tuplets[0]?.getLocation()).toBe(Tuplet.LOCATION_BOTTOM);
+	});
 });
 
 async function parseScore(measureXml: string) {

@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_prep-rehearsal-with-tempo.png",
+	"width": 932,
+	"height": 262,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 390,
+				"y": 56
+			},
+			"to": {
+				"x": 411,
+				"y": 79
+			},
+			"label": "rehearsal",
+			"note": "rehearsal",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 410,
+				"y": 88
+			},
+			"to": {
+				"x": 521,
+				"y": 102
+			},
+			"label": "tempo",
+			"note": "tempo",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

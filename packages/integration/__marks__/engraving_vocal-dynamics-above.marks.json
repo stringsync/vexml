@@ -1,97 +1,97 @@
 {
 	"screenshot": "engraving_vocal-dynamics-above.png",
 	"width": 932,
-	"height": 481,
+	"height": 477,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 137,
-				"y": 69
+				"x": 132,
+				"y": 93
 			},
 			"to": {
-				"x": 229,
-				"y": 86
+				"x": 148,
+				"y": 112
 			},
-			"label": "M1 dir 1",
-			"note": "M1 dir 1",
+			"label": "M1 text 1",
+			"note": "M1 text 1",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 132,
-				"y": 201
+				"x": 137,
+				"y": 56
 			},
 			"to": {
-				"x": 148,
-				"y": 220
+				"x": 229,
+				"y": 73
 			},
-			"label": "M1 dir 2",
-			"note": "M1 dir 2",
+			"label": "M1 text 2",
+			"note": "M1 text 2",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
 				"x": 244,
-				"y": 191
+				"y": 97
 			},
 			"to": {
 				"x": 459,
-				"y": 201
+				"y": 107
 			},
-			"label": "M1 hairpin 1",
-			"note": "M1 hairpin 1",
+			"label": "M1 hairpin",
+			"note": "M1 hairpin",
 			"role": "measure",
-			"pass": false
-		},
-		{
-			"kind": "box",
-			"from": {
-				"x": 662,
-				"y": 69
-			},
-			"to": {
-				"x": 700,
-				"y": 82
-			},
-			"label": "M2 dir 1",
-			"note": "M2 dir 1",
-			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
 				"x": 571,
-				"y": 206
+				"y": 98
 			},
 			"to": {
 				"x": 586,
-				"y": 220
+				"y": 112
 			},
-			"label": "M2 dir 2",
-			"note": "M2 dir 2",
+			"label": "M2 text 1",
+			"note": "M2 text 1",
 			"role": "measure",
-			"pass": false
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 662,
+				"y": 70
+			},
+			"to": {
+				"x": 700,
+				"y": 83
+			},
+			"label": "M2 text 2",
+			"note": "M2 text 2",
+			"role": "measure",
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
 				"x": 661,
-				"y": 191
+				"y": 97
 			},
 			"to": {
 				"x": 835,
-				"y": 201
+				"y": 107
 			},
-			"label": "M2 hairpin 1",
-			"note": "M2 hairpin 1",
+			"label": "M2 hairpin",
+			"note": "M2 hairpin",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		}
 	]
 }

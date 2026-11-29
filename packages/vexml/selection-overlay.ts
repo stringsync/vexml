@@ -49,7 +49,9 @@ export class SelectionOverlay implements EditingView {
 			state.selected.length === 0 &&
 			state.measures.length === 0 &&
 			!state.barline &&
-			!state.structuralFocus
+			!state.structuralFocus &&
+			!state.marking &&
+			state.markings.length === 0
 		) {
 			return;
 		}
@@ -144,6 +146,18 @@ export class SelectionOverlay implements EditingView {
 			foreground.fillStyle = this.opts.focusColor ?? color;
 			this.outline(foreground, rect, 2);
 			this.previousFocus.push(rect);
+		}
+		for (const marking of state.markings) {
+			ctx.globalAlpha = 0.24;
+			this.halo.draw(ctx, marking, color);
+			this.previous.push(this.halo.bounds(marking));
+			foreground.globalAlpha = 1;
+			if (marking.hasInkStamp()) {
+				this.color.draw(foreground, marking, color);
+				this.previousFocus.push(this.color.bounds(marking));
+			}
+			this.halo.drawOutline(foreground, marking, this.opts.focusColor ?? color);
+			this.previousFocus.push(this.halo.bounds(marking));
 		}
 		foreground.restore();
 		ctx.globalAlpha = 1;

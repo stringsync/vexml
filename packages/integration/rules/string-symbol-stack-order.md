@@ -22,5 +22,5 @@ Stack string symbols vertically from closest to furthest from the notehead in th
    Crop: measure 3, 9 above, 3 below
    Book: p. 427, 0.250 0.800 0.335 0.105
 2. In measure 4, do the upper voice's symbols sit above the stave and the lower voice's symbols sit below the stave?
-   Crop: measure 4, 8 above, 7 below
+   Crop: measure 4, 8 above, 10 below
    Book: p. 427, 0.575 0.800 0.175 0.115

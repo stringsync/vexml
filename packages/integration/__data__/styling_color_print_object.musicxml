@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name color="#1D4ED8">Voice</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <direction placement="above">
+        <direction-type><rehearsal color="#B91C1C">A</rehearsal></direction-type>
+      </direction>
+      <direction placement="above">
+        <direction-type><words color="#15803D">dolce</words></direction-type>
+        <direction-type><other-direction print-object="no">hidden dir</other-direction></direction-type>
+      </direction>
+      <direction placement="below">
+        <direction-type><dynamics color="#7E22CE"><mf/></dynamics></direction-type>
+        <direction-type><wedge type="crescendo" color="#C2410C"/></direction-type>
+      </direction>
+      <harmony color="#0369A1">
+        <root><root-step>C</root-step></root>
+        <kind text="maj7">major-seventh</kind>
+      </harmony>
+      <harmony print-object="no">
+        <root><root-step>G</root-step></root>
+        <kind>major</kind>
+      </harmony>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>1</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        <beam number="1" color="#B91C1C">begin</beam>
+        <notations>
+          <slur type="start" number="1" color="#1D4ED8"/>
+          <articulations><accent color="#B91C1C"/></articulations>
+          <technical><fingering color="#15803D">1</fingering></technical>
+        </notations>
+        <lyric number="1" color="#7E22CE"><text>Col</text></lyric>
+        <lyric number="2" print-object="no"><text>Hidden</text></lyric>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>5</octave></pitch>
+        <duration>1</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        <beam number="1">end</beam>
+        <notations>
+          <slur type="stop" number="1"/>
+          <ornaments><trill-mark color="#C2410C"/></ornaments>
+        </notations>
+        <lyric number="1" color="#0369A1"><text>or</text></lyric>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>2</duration>
+        <tie type="start"/>
+        <voice>1</voice>
+        <type>quarter</type>
+        <notations><tied type="start" color="#15803D"/></notations>
+      </note>
+      <direction placement="below">
+        <direction-type><wedge type="stop"/></direction-type>
+      </direction>
+      <note>
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>4</duration>
+        <tie type="stop"/>
+        <voice>1</voice>
+        <type>half</type>
+        <notations><tied type="stop"/></notations>
+      </note>
+      <barline location="right">
+        <bar-style color="#B91C1C">light-light</bar-style>
+      </barline>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>F</step><octave>5</octave></pitch>
+        <duration>8</duration>
+        <voice>1</voice>
+        <type>whole</type>
+      </note>
+      <barline location="right">
+        <bar-style>none</bar-style>
+      </barline>
+    </measure>
+  </part>
+</score-partwise>

@@ -7,7 +7,12 @@ import {
 	HEADER_TITLE_SIZE,
 	PAGE_MARGIN_X,
 } from './constants';
-import type { ScoreHeader } from './score-reader';
+import type {
+	CreditStyle,
+	ScoreHeader,
+	ScoreHeaderStyles,
+	TextFormat,
+} from './score-reader';
 
 /* One line of the header: its text, size and weight, the x its `align` side hangs from, and
  * its baseline below the header's top. */
@@ -15,6 +20,13 @@ export type HeaderLine = {
 	text: string;
 	size: number;
 	weight: 'bold' | 'normal';
+	italic?: boolean;
+	family?: string | null;
+	color?: string | null;
+	format?: TextFormat;
+	/** Document-layout coordinates from `<credit-words default-x/default-y>` (in tenths/px from top-left). */
+	docX?: number | null;
+	docY?: number | null;
 	align: 'left' | 'center' | 'right';
 	x: number;
 	baseline: number;
@@ -29,13 +41,20 @@ export type HeaderLine = {
  * read the one stack here.
  */
 export class HeaderPlan {
-	private constructor(private readonly header: ScoreHeader) {}
+	private constructor(
+		private readonly header: ScoreHeader,
+		private readonly styles: ScoreHeaderStyles | null = null,
+	) {}
 
 	/* The plan for a render, or null when there is nothing to print: the header is off, the
 	 * score names nothing, or the layout is panoramic, one endless row with no page to head. */
-	static of(config: Config, header: ScoreHeader | null): HeaderPlan | null {
+	static of(
+		config: Config,
+		header: ScoreHeader | null,
+		styles: ScoreHeaderStyles | null = null,
+	): HeaderPlan | null {
 		return config.showHeader && config.layout.type !== 'panoramic' && header
-			? new HeaderPlan(header)
+			? new HeaderPlan(header, styles)
 			: null;
 	}
 
@@ -47,20 +66,47 @@ export class HeaderPlan {
 	/* The copyright lines, centered at the page width, and their height. */
 	footer(width: number): { lines: HeaderLine[]; height: number } {
 		const lines: HeaderLine[] = [];
+		const styles = this.styles?.footer;
 		let y = 0;
-		for (const text of this.header.footer) {
-			y += HEADER_FOOTER_SIZE;
-			lines.push({
-				text,
-				size: HEADER_FOOTER_SIZE,
-				weight: 'normal',
-				align: 'center',
-				x: width / 2,
-				baseline: y,
-			});
-			y += HEADER_FOOTER_SIZE * DESCENT;
-		}
+		this.header.footer.forEach((text, i) => {
+			const style = styles?.[i] ?? null;
+			const size = style?.fontSize ?? HEADER_FOOTER_SIZE;
+			y += size;
+			lines.push(
+				this.decorate(
+					{
+						text,
+						size,
+						weight: style?.explicitBold ? 'bold' : 'normal',
+						align: 'center',
+						x: width / 2,
+						baseline: y,
+					},
+					style,
+				),
+			);
+			y += size * DESCENT;
+		});
 		return { lines, height: y };
+	}
+
+	private decorate(line: HeaderLine, style: CreditStyle | null): HeaderLine {
+		if (!style) {
+			return line;
+		}
+		const fmt = style.format;
+		const pageHeight = this.styles?.pageHeight;
+		return {
+			...line,
+			...(fmt?.italic ? { italic: true } : {}),
+			...(fmt?.family ? { family: fmt.family } : {}),
+			...(fmt?.color ? { color: fmt.color } : {}),
+			...(fmt ? { format: fmt } : {}),
+			...(style.defaultX !== undefined ? { docX: style.defaultX } : {}),
+			...(style.defaultY !== undefined && pageHeight !== undefined
+				? { docY: pageHeight - style.defaultY }
+				: {}),
+		};
 	}
 
 	lines(width: number): HeaderLine[] {
@@ -75,28 +121,45 @@ export class HeaderPlan {
 
 	private stack(width: number): { lines: HeaderLine[]; height: number } {
 		const lines: HeaderLine[] = [];
+		const cs = this.styles;
 		// The baseline sits one font size below the line's top; the descenders and the gap to
 		// the next line take DESCENT of it again.
 		let y = 0;
 		const centered = [
 			...(this.header.title
-				? [{ text: this.header.title, size: HEADER_TITLE_SIZE }]
+				? [
+						{
+							text: this.header.title,
+							size: HEADER_TITLE_SIZE,
+							style: cs?.title ?? null,
+							defaultBold: true,
+						},
+					]
 				: []),
-			...this.header.subtitles.map((text) => ({
+			...this.header.subtitles.map((text, idx) => ({
 				text,
 				size: HEADER_SUBTITLE_SIZE,
+				style: cs?.subtitles[idx] ?? null,
+				defaultBold: false,
 			})),
 		];
-		for (const [index, { text, size }] of centered.entries()) {
+		for (const { text, size: baseSize, style, defaultBold } of centered) {
+			const size = style?.fontSize ?? baseSize;
+			const bold = style?.explicitBold ?? defaultBold;
 			y += size;
-			lines.push({
-				text,
-				size,
-				weight: index === 0 && this.header.title ? 'bold' : 'normal',
-				align: 'center',
-				x: width / 2,
-				baseline: y,
-			});
+			lines.push(
+				this.decorate(
+					{
+						text,
+						size,
+						weight: bold ? 'bold' : 'normal',
+						align: 'center',
+						x: width / 2,
+						baseline: y,
+					},
+					style,
+				),
+			);
 			y += size * DESCENT;
 		}
 		if (this.header.symbols.length > 0) {
@@ -119,6 +182,10 @@ export class HeaderPlan {
 		for (let row = 0; row < rows; row++) {
 			const left = this.header.left[row];
 			const right = this.header.right[row];
+			const leftStyle = cs?.left[row] ?? null;
+			const rightStyle = cs?.right[row] ?? null;
+			const leftSize = leftStyle?.fontSize ?? HEADER_CREDIT_SIZE;
+			const rightSize = rightStyle?.fontSize ?? HEADER_CREDIT_SIZE;
 			// Side by side unless their estimated widths would run into each other, then the
 			// right column's line drops to a row of its own under the left's.
 			const stacked =
@@ -126,31 +193,49 @@ export class HeaderPlan {
 				!!right &&
 				this.creditWidth(left) + this.creditWidth(right) + SIDE_GAP >
 					width - 2 * PAGE_MARGIN_X;
-			y += HEADER_CREDIT_SIZE;
+			const rowSize = stacked ? leftSize : Math.max(leftSize, rightSize);
+			y += rowSize;
 			const sides = [
-				{ text: left, align: 'left', x: PAGE_MARGIN_X },
-				{ text: right, align: 'right', x: width - PAGE_MARGIN_X },
+				{
+					text: left,
+					align: 'left',
+					x: PAGE_MARGIN_X,
+					style: leftStyle,
+					size: leftSize,
+				},
+				{
+					text: right,
+					align: 'right',
+					x: width - PAGE_MARGIN_X,
+					style: rightStyle,
+					size: rightSize,
+				},
 			] as const;
-			for (const { text, align, x } of sides) {
+			for (const { text, align, x, style, size } of sides) {
 				if (!text) {
 					continue;
 				}
 				if (stacked && align === 'right') {
-					y += HEADER_CREDIT_SIZE;
+					y += size;
 				}
-				lines.push({
-					text,
-					size: HEADER_CREDIT_SIZE,
-					weight: 'normal',
-					align,
-					x,
-					baseline: y,
-				});
+				lines.push(
+					this.decorate(
+						{
+							text,
+							size,
+							weight: style?.explicitBold ? 'bold' : 'normal',
+							align,
+							x,
+							baseline: y,
+						},
+						style,
+					),
+				);
 				if (stacked && align === 'left') {
-					y += HEADER_CREDIT_SIZE * DESCENT;
+					y += size * DESCENT;
 				}
 			}
-			y += HEADER_CREDIT_SIZE * DESCENT;
+			y += (stacked ? rightSize : rowSize) * DESCENT;
 		}
 		return { lines, height: y };
 	}

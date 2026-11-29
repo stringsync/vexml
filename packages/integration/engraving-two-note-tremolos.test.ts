@@ -78,7 +78,31 @@ describe('Behind Bars two-note tremolos', () => {
 		expect(e.check(ok)).toMatchMeasurements([true, true]);
 	});
 
-	it.todo('tremolo-two-note-octave-between (p. 226): wide-interval beams');
+	it.concurrent('tremolo-two-note-octave-between (p. 226): keeps same-direction upward stems with tremolo beams above the stave on wide-interval pairs', async () => {
+		const e = await engrave(
+			'two-note-tremolos',
+			'tremolo-two-note-octave-between',
+		);
+		const heads = e.headsIn(2);
+		const beams = e.inMeasure('beam', 2).sort((a, b) => a.box.x - b.box.x);
+		const topLine = must(e.lines(2)[0], 'top stave line');
+		const space = e.space(2);
+		expect(beams).toHaveLength(2);
+		const ok = [0, 1].map((idx) => {
+			const left = must(heads[idx * 2], `wide left note ${idx + 1}`);
+			const right = must(heads[idx * 2 + 1], `wide right note ${idx + 1}`);
+			const beam = must(beams[idx], `wide tremolo beam ${idx + 1}`);
+			markBox(e, beam.box, `Wide tremolo ${idx + 1}`);
+			const upwardStems =
+				stemDirection(left) === 'up' && stemDirection(right) === 'up';
+			const aboveStave = bottomEdge(beam.box) <= topLine + 0.5 * space;
+			const betweenNotes =
+				beam.box.x >= left.head.x &&
+				rightEdge(beam.box) <= rightEdge(right.head) + space;
+			return upwardStems && aboveStave && betweenNotes;
+		});
+		expect(e.check(ok)).toMatchMeasurements([true, true]);
+	});
 
 	it.concurrent('tremolo-two-note-whole-note (pp. 226–227): draws tremolo beams at notional stem positions on whole-note pairs', async () => {
 		const e = await engrave('two-note-tremolos', 'tremolo-two-note-whole-note');

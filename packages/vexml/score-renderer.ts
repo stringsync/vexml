@@ -11,6 +11,7 @@ import { FontSamples } from './font-samples';
 import { GlyphCollector } from './glyph-collector';
 import type { Host } from './host';
 import type { IdleScheduler } from './idle-scheduler';
+import { type LiveRender, LiveRenders } from './live-renders';
 import { Page } from './page';
 import type { PagePainter } from './page-painter';
 import type { PaintProbe } from './paint-probe';
@@ -45,6 +46,8 @@ export interface RenderStage
 	readonly scroller: Scroller & { cancel(): void; suspendForResize(): void };
 	/* Pin a fold at the scroll box's left edge (see Fold). */
 	setFold(fold: Fold): void;
+	/* Take the fold down, for a live render swapping to an engraving without one. */
+	clearFold(): void;
 }
 
 /*
@@ -105,6 +108,77 @@ export class ScoreRenderer {
 		return (await this.engrave(input, this.stage.probe))();
 	}
 
+	/* Render an editor-owned document that stays live (see renderLive): engraved whole, never
+	 * progressively, then followed through its history, each step's render kept for undo and
+	 * redo (LiveRenders). The returned Score is the one handle for the document's life. */
+	// `engravers` makes a fresh engraver for each engraving: the reader under one caches what it
+	// read of each node, so the same engraver would read an edited note as it was.
+	async renderLive(
+		document: MDocument,
+		engravers: () => ScoreEngraver,
+	): Promise<Score> {
+		this.engraver.check();
+		await this.fontLoader.load(this.stage.container, this.config.fonts);
+		// One set of decorations for every render: they draw on the stage, which every render
+		// shares, and are cleared at each swap.
+		const decorations = new DefaultDecorations(this.stage);
+		// As render(): a split face that had to load for a glyph the first engraving measured
+		// means engraving again with it resident. The document is the caller's, so no reparse.
+		const collector = new GlyphCollector(this.stage.probe);
+		let first = this.liveRender(engravers(), document, collector, decorations);
+		if (await this.fontLoader.ensure(collector.samples())) {
+			this.stage.probe.forget();
+			first = this.liveRender(
+				engravers(),
+				document,
+				this.stage.probe,
+				decorations,
+			);
+		}
+		this.show(first.engraving, first.fold);
+		const renders = new LiveRenders(
+			{
+				history: document.history,
+				stage: this.stage,
+				engrave: () =>
+					this.liveRender(engravers(), document, this.stage.probe, decorations),
+				clearDecorations: () => decorations.clear(),
+			},
+			first,
+		);
+		return new Score(
+			this.stage,
+			first.elements,
+			decorations,
+			first.sequence,
+			this.stage.scroller,
+			first.gaps,
+			{ pages: first.pages, snapshots: first.snapshots, renders },
+		);
+	}
+
+	private liveRender(
+		engraver: ScoreEngraver,
+		document: MDocument,
+		probe: PaintProbe,
+		decorations: DefaultDecorations,
+	): LiveRender {
+		const engraved = engraver.engrave(document, probe, this.stage, decorations);
+		return {
+			elements: engraved.elements,
+			sequence: engraved.sequence,
+			gaps: engraved.gaps,
+			pages: this.pagesOf(
+				engraved.elements,
+				engraved.drawn.pages,
+				engraved.drawn.pageNumbers,
+			),
+			snapshots: engraved.recording,
+			engraving: engraved.drawn.engraving,
+			fold: engraved.drawn.fold,
+		};
+	}
+
 	/* Lay out `input` with `probe` measuring, drawing nothing on the stage yet: the returned
 	 * function shows it and makes the Score. */
 	private async engrave(
@@ -159,6 +233,8 @@ export class ScoreRenderer {
 				engraved.gaps,
 				engraved.drawn.pages,
 				engraved.recording,
+				undefined,
+				engraved.drawn.pageNumbers,
 			);
 		};
 	}
@@ -207,18 +283,14 @@ export class ScoreRenderer {
 		}
 	}
 
-	private score(
+	// Each page holds the systems whose top lands on it (a system never straddles two).
+	private pagesOf(
 		elements: ElementIndex,
-		decorations: DefaultDecorations,
-		sequence: Sequence,
-		gaps: GapInfo[],
 		pageRects: readonly Rect[],
-		snapshots: SnapshotSource,
-		drawing?: Drawing,
-	): Score {
-		// Each page holds the systems whose top lands on it (a system never straddles two).
+		pageNumbers?: readonly (string | null)[],
+	): Page[] {
 		const systems = elements.systems();
-		const pages = pageRects.map(
+		return pageRects.map(
 			(rect, index) =>
 				new Page(
 					index,
@@ -228,8 +300,22 @@ export class ScoreRenderer {
 							system.rect.y >= rect.y && system.rect.y < rect.y + rect.h,
 					),
 					this.stage,
+					pageNumbers?.[index] ?? null,
 				),
 		);
+	}
+
+	private score(
+		elements: ElementIndex,
+		decorations: DefaultDecorations,
+		sequence: Sequence,
+		gaps: GapInfo[],
+		pageRects: readonly Rect[],
+		snapshots: SnapshotSource,
+		drawing?: Drawing,
+		pageNumbers?: readonly (string | null)[],
+	): Score {
+		const pages = this.pagesOf(elements, pageRects, pageNumbers);
 		return new Score(
 			this.stage,
 			elements,

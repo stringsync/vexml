@@ -1,0 +1,142 @@
+{
+	"screenshot": "engraving_vocal-tuplet-above.png",
+	"width": 932,
+	"height": 1046,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 216,
+				"y": 72
+			},
+			"to": {
+				"x": 227,
+				"y": 87
+			},
+			"label": "Tuplet",
+			"note": "Tuplet",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 531,
+				"y": 72
+			},
+			"to": {
+				"x": 775,
+				"y": 91
+			},
+			"label": "Tuplet",
+			"note": "Tuplet",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 120,
+				"y": 172
+			},
+			"to": {
+				"x": 146,
+				"y": 185
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 215,
+				"y": 172
+			},
+			"to": {
+				"x": 233,
+				"y": 185
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 300,
+				"y": 172
+			},
+			"to": {
+				"x": 330,
+				"y": 182
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 394,
+				"y": 175
+			},
+			"to": {
+				"x": 419,
+				"y": 182
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 515,
+				"y": 172
+			},
+			"to": {
+				"x": 563,
+				"y": 185
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 640,
+				"y": 172
+			},
+			"to": {
+				"x": 659,
+				"y": 182
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 747,
+				"y": 172
+			},
+			"to": {
+				"x": 774,
+				"y": 182
+			},
+			"label": "Lyric",
+			"note": "Lyric",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

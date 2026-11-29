@@ -1,5 +1,7 @@
 import type { Note as MNote } from '@stringsync/mdom';
+import { ExpressionResolver } from './expression-resolver';
 import type { NoteFacts } from './note';
+import type { NoteExpression } from './playback-expression';
 
 /*
  * A note's facts read off its mdom note when asked, not up front: a render builds thousands of
@@ -7,11 +9,16 @@ import type { NoteFacts } from './note';
  * reads them all once, when it is written.
  */
 export class MNoteFacts implements NoteFacts {
+	private cachedExpression: NoteExpression | null;
+
 	constructor(
 		private readonly mnote: MNote,
 		// The notes sharing its onset, itself included, engraved or not.
 		private readonly chord: readonly MNote[],
-	) {}
+		expression?: NoteExpression,
+	) {
+		this.cachedExpression = expression ?? null;
+	}
 
 	get pitch(): string | null {
 		const pitch = this.mnote.pitch;
@@ -26,8 +33,19 @@ export class MNoteFacts implements NoteFacts {
 		return this.mnote.articulations;
 	}
 
+	get expression(): NoteExpression {
+		if (!this.cachedExpression) {
+			this.cachedExpression = ExpressionResolver.ofNote(this.mnote, this.chord);
+		}
+		return this.cachedExpression;
+	}
+
 	get grace(): boolean {
 		return this.mnote.isGrace;
+	}
+
+	get rest(): boolean {
+		return this.mnote.isRest;
 	}
 
 	// MusicXML exempts notes with no `<type>`, grace notes, and (the one that matters in

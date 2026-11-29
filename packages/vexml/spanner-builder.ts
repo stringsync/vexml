@@ -1,7 +1,6 @@
 import type { BeamRun, Chord, Note } from '@stringsync/mdom';
 import type {
 	Beam,
-	PedalMarking,
 	StaveNote,
 	StaveTie,
 	StemmableNote,
@@ -17,11 +16,15 @@ import { GlissandoBuilder } from './glissando-builder';
 import type { Hairpin } from './hairpin';
 import { HammerPullBuilder } from './hammer-pull-builder';
 import type { NotationSlide } from './notation-slide';
-import { PedalBuilder, type PedalOptions } from './pedal-builder';
+import {
+	type BuiltPedal,
+	PedalBuilder,
+	type PedalOptions,
+} from './pedal-builder';
 import type { PedalMark, ScoreReader, WedgeMark } from './score-reader';
 import type { SingleSlide } from './single-slide';
 import { SlideBuilder, type SlideOptions } from './slide-builder';
-import { SlurBuilder } from './slur-builder';
+import { SlurBuilder, type SlurOptions } from './slur-builder';
 import type { SlurCurve } from './slur-curve';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
 import type { TabCurve } from './tab-curve';
@@ -172,7 +175,7 @@ export class SpannerBuilder {
 		byLead: Map<Note, StaveNote>,
 		chords: Chord[],
 		opts: PedalOptions = {},
-	): { marking: PedalMarking; notes: StaveNote[] }[] {
+	): BuiltPedal[] {
 		return new PedalBuilder(this.appearance).build(
 			markers,
 			byLead,
@@ -181,16 +184,16 @@ export class SpannerBuilder {
 		);
 	}
 
-	/* Slurs, and the hammer-ons and pull-offs a notation stave draws as slurs. */
+	/* Slurs, and the hammer-ons and pull-offs a notation stave draws as slurs; `wraps` tells a later system from another stave of the same one. */
 	buildSlurs(
 		chords: Chord[],
 		byLead: ReadonlyMap<Note, StaveNote>,
-		scope: SpanScope = WHOLE_SCORE,
+		opts: SlurOptions = {},
 	): SlurCurve[] {
 		return new SlurBuilder(this.connectors, this.appearance).build(
 			chords,
 			byLead,
-			scope,
+			opts,
 		);
 	}
 

@@ -1,0 +1,157 @@
+{
+	"screenshot": "engraving_vocal-syllable-single-note-align.png",
+	"width": 932,
+	"height": 1046,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 91,
+				"y": 479
+			},
+			"to": {
+				"x": 93,
+				"y": 488
+			},
+			"label": "M4 syllable",
+			"note": "M4 syllable",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 172,
+				"y": 478
+			},
+			"to": {
+				"x": 200,
+				"y": 488
+			},
+			"label": "M4 syllable",
+			"note": "M4 syllable",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 273,
+				"y": 478
+			},
+			"to": {
+				"x": 287,
+				"y": 491
+			},
+			"label": "M4 syllable",
+			"note": "M4 syllable",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 333,
+				"y": 478
+			},
+			"to": {
+				"x": 368,
+				"y": 491
+			},
+			"label": "M4 syllable",
+			"note": "M4 syllable",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 404,
+				"y": 478
+			},
+			"to": {
+				"x": 437,
+				"y": 491
+			},
+			"label": "M4 syllable",
+			"note": "M4 syllable",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 481,
+				"y": 478
+			},
+			"to": {
+				"x": 502,
+				"y": 491
+			},
+			"label": "M4 syllable",
+			"note": "M4 syllable",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 552,
+				"y": 478
+			},
+			"to": {
+				"x": 608,
+				"y": 491
+			},
+			"label": "M5 syllable",
+			"note": "M5 syllable",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 635,
+				"y": 478
+			},
+			"to": {
+				"x": 647,
+				"y": 488
+			},
+			"label": "M5 syllable",
+			"note": "M5 syllable",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 688,
+				"y": 478
+			},
+			"to": {
+				"x": 717,
+				"y": 488
+			},
+			"label": "M5 syllable",
+			"note": "M5 syllable",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 765,
+				"y": 478
+			},
+			"to": {
+				"x": 801,
+				"y": 488
+			},
+			"label": "M5 syllable",
+			"note": "M5 syllable",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -1,4 +1,4 @@
-import type { Chord, Note } from '@stringsync/mdom';
+import type { Chord, Note, Slur } from '@stringsync/mdom';
 import { type DocumentBezier, type ScoreReader } from './score-reader.js';
 export declare class CurveConnectors {
     private readonly reader;
@@ -22,7 +22,9 @@ export type TieEnd = {
     partner: Note | null;
     dash: number[] | null;
     orientation: string | null;
+    placement?: string | null;
     letRing: boolean;
+    color?: string | null;
 };
 export type SlurConnector = {
     bezier: DocumentBezier | null;
@@ -32,4 +34,6 @@ export type SlurConnector = {
     } | null;
     placement: string | null;
     dash: number[] | null;
+    source?: Slur;
+    color?: string | null;
 };

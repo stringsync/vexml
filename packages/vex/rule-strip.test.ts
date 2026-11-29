@@ -86,10 +86,12 @@ describe('rule strip layout', () => {
 				{ label: 'vexml: with the fix', group: 'vexml', image: img(10) },
 			]),
 			since: 'main',
+			fixed: 'Stems are longer.',
 		});
 		expect(html).toContain(
 			'Fix review: vexml without the fix (main) and with it',
 		);
+		expect(html).toContain('What the fix changed: Stems are longer.');
 	});
 
 	it('stacks tiles under lettered answer groups, showing each letter once', () => {
@@ -173,6 +175,7 @@ describe('collecting a rule strip', () => {
 		const strip = await collectStrip({
 			id: 'stem-length',
 			since: 'main',
+			fixed: 'Each sharp gets its own brackets.',
 			fs,
 			ps: new FakePs(),
 			references: fakeReferences,
@@ -206,6 +209,19 @@ describe('collecting a rule strip', () => {
 		);
 	});
 
+	it('refuses --since without a note on what the fix changed', async () => {
+		const fs = await ruleFs(CHECKS_NOTE);
+		await expect(
+			collectStrip({
+				id: 'stem-length',
+				since: 'main',
+				fs,
+				ps: new FakePs(),
+				references: null,
+			}),
+		).rejects.toThrow('--since needs --fixed');
+	});
+
 	it('shows one vexml tile without --since, and narrows to one check', async () => {
 		const strip = await collectStrip({
 			id: 'stem-length',
@@ -227,6 +243,7 @@ describe('collecting a rule strip', () => {
 			id: 'stem-length',
 			check: 1,
 			since: 'main',
+			fixed: 'Each sharp gets its own brackets.',
 			groups,
 			fs,
 			ps,

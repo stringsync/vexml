@@ -1,0 +1,82 @@
+{
+	"screenshot": "engraving_score-playing-cue-two-voices.png",
+	"width": 932,
+	"height": 299,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 119,
+				"y": 56
+			},
+			"to": {
+				"x": 296,
+				"y": 73
+			},
+			"label": "cue label",
+			"note": "cue label",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 106,
+				"y": 98
+			},
+			"to": {
+				"x": 133,
+				"y": 112
+			},
+			"label": "cue pp",
+			"note": "cue pp",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 108,
+				"y": 233
+			},
+			"to": {
+				"x": 135,
+				"y": 247
+			},
+			"label": "play pp",
+			"note": "play pp",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 140.3
+			},
+			"to": {
+				"x": 125,
+				"y": 150.3
+			},
+			"label": "cue head",
+			"note": "cue head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 165.3
+			},
+			"to": {
+				"x": 129,
+				"y": 175.3
+			},
+			"label": "play head",
+			"note": "play head",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

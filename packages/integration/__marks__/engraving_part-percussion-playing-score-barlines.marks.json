@@ -1,0 +1,82 @@
+{
+	"screenshot": "engraving_part-percussion-playing-score-barlines.png",
+	"width": 932,
+	"height": 416,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 96
+			},
+			"to": {
+				"x": 32,
+				"y": 311
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 23,
+				"y": 79
+			},
+			"to": {
+				"x": 42,
+				"y": 329
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 424,
+				"y": 96
+			},
+			"to": {
+				"x": 426,
+				"y": 310
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 657,
+				"y": 96
+			},
+			"to": {
+				"x": 659,
+				"y": 310
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 890,
+				"y": 96
+			},
+			"to": {
+				"x": 902,
+				"y": 310
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

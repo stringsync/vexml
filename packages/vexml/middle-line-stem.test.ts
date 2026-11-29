@@ -10,6 +10,7 @@ import {
 	resolveMiddleLineStems,
 	type StemDirection,
 	type StemEntry,
+	staffMiddleLine,
 } from './middle-line-stem';
 import { NotationTranslator } from './notation-translator';
 import { ScoreReader } from './score-reader';
@@ -168,9 +169,108 @@ describe('VoiceTranslator middle-line stems', () => {
 		// Explicit <stem>down on B4 wins over its up-stemmed neighbours.
 		expect(stemDirs(measures[1])).toEqual(['up', 'down', 'up']);
 	});
+
+	it('stems single-line percussion staves upward and multi-line reduced staves toward their visible centre', () => {
+		expect(staffMiddleLine(5)).toBe(3);
+		expect(staffMiddleLine(4)).toBe(3.5);
+		expect(staffMiddleLine(3)).toBe(3);
+		expect(staffMiddleLine(2)).toBe(3.5);
+		expect(staffMiddleLine(1)).toBe(3);
+
+		const xml = `<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>1-Line</part-name></score-part>
+    <score-part id="P2"><part-name>2-Line</part-name></score-part>
+    <score-part id="P3"><part-name>3-Line</part-name></score-part>
+    <score-part id="P4"><part-name>1-Line Two Voices</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>percussion</sign></clef>
+        <staff-details><staff-lines>1</staff-lines></staff-details>
+      </attributes>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>2</duration><voice>1</voice><type>quarter</type><stem>down</stem></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>percussion</sign></clef>
+        <staff-details><staff-lines>2</staff-lines></staff-details>
+      </attributes>
+      <note><unpitched><display-step>D</display-step><display-octave>5</display-octave></unpitched><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">begin</beam></note>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice><type>eighth</type><beam number="1">end</beam></note>
+    </measure>
+  </part>
+  <part id="P3">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>percussion</sign></clef>
+        <staff-details><staff-lines>3</staff-lines></staff-details>
+      </attributes>
+      <note><unpitched><display-step>D</display-step><display-octave>5</display-octave></unpitched><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      <note><unpitched><display-step>G</display-step><display-octave>4</display-octave></unpitched><duration>2</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+  </part>
+  <part id="P4">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>percussion</sign></clef>
+        <staff-details><staff-lines>1</staff-lines></staff-details>
+      </attributes>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      <backup><duration>2</duration></backup>
+      <note><unpitched><display-step>B</display-step><display-octave>4</display-octave></unpitched><duration>2</duration><voice>2</voice><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+		const score = new MDOMParser().parseFromString(xml).score;
+		// 1-line stave: unstemmed quarter and beamed pair stem up, explicit <stem>down wins.
+		expect(stemDirs(score.parts[0]?.measures[0], 'percussion')).toEqual([
+			'up',
+			'up',
+			'up',
+			'down',
+		]);
+		// 2-line stave: D5 stems down, B4 (unbeamed and beamed) stems up toward centre space.
+		expect(stemDirs(score.parts[1]?.measures[0], 'percussion')).toEqual([
+			'down',
+			'up',
+			'up',
+			'up',
+		]);
+		// 3-line stave: D5 stems down, G4 stems up toward middle line.
+		expect(stemDirs(score.parts[2]?.measures[0], 'percussion')).toEqual([
+			'down',
+			'up',
+		]);
+		// Two voices on a 1-line stave still stem apart (voice 1 up, voice 2 down).
+		expect(stemDirs(score.parts[3]?.measures[0], 'percussion')).toEqual([
+			'up',
+			'down',
+		]);
+	});
 });
 
-function stemDirs(measure: Measure | undefined): StemDirection[] {
+function stemDirs(
+	measure: Measure | undefined,
+	clef = 'treble',
+): StemDirection[] {
 	if (!measure) {
 		throw new Error('missing measure');
 	}
@@ -199,9 +299,10 @@ function stemDirs(measure: Measure | undefined): StemDirection[] {
 		new Stave(0, 0, 400),
 		0,
 		reader.staffVoices(measure, '1'),
-		'treble',
-		{},
+		clef,
+		{ staffLines: measure.getStaveLines('1') },
 	);
+	builder.buildPartBeams([pending]);
 	return pending.staveNotes.map((n: StaveNote) =>
 		n.getStemDirection() === Stem.UP ? 'up' : 'down',
 	);

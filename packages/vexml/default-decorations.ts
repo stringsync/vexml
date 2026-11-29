@@ -26,6 +26,12 @@ export class DefaultDecorations implements Decorations, Resource {
 		this.halo = this.disposer.use(new DefaultDecoration(host, new HaloStyle()));
 	}
 
+	/* Turn every color and halo off (see DefaultDecoration.clear). */
+	clear(): void {
+		this.color.clear();
+		this.halo.clear();
+	}
+
 	dispose(): void {
 		this.disposer.dispose();
 	}

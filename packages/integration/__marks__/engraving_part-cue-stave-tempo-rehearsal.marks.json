@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_part-cue-stave-tempo-rehearsal.png",
+	"width": 932,
+	"height": 322,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 425,
+				"y": 71
+			},
+			"to": {
+				"x": 448,
+				"y": 94
+			},
+			"label": "Rehearsal A",
+			"note": "Rehearsal A",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 747,
+				"y": 74
+			},
+			"to": {
+				"x": 821,
+				"y": 87
+			},
+			"label": "Più mosso",
+			"note": "Più mosso",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

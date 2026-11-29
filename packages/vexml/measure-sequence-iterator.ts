@@ -1,6 +1,20 @@
 import type { Jump } from './sequence';
 
-type RepeatEnd = { measureIndex: number; startIndex: number; times: number };
+/** One played visit to a measure in playback order. */
+export interface MeasurePass {
+	index: number;
+	/** 1-based visit count for this measure index across playback. */
+	visit: number;
+	/** Set on the final pass when a numeric `<sound fine="..."/>` overrides the measure's length. */
+	fineEndBeat?: number;
+}
+
+type RepeatEnd = {
+	measureIndex: number;
+	startIndex: number;
+	times: number;
+	afterJump: boolean;
+};
 type VoltaEnding = {
 	/* The measure range the ending covers; playback jumps from `endIndex`, not from every one. */
 	startIndex: number;
@@ -16,6 +30,7 @@ type Volta = {
 	startIndex: number;
 	endings: VoltaEnding[];
 	totalPasses: number;
+	afterJump: boolean;
 };
 type Structure = {
 	repeatEndsByMeasure: Map<number, RepeatEnd>;
@@ -23,14 +38,21 @@ type Structure = {
 	endingByMeasure: Map<number, { volta: Volta; ending: VoltaEnding }>;
 };
 
+type NavigationResult =
+	| { kind: 'end'; fineEndBeat?: number }
+	| { kind: 'jump'; target: number; isBackJump: boolean }
+	| null;
+
 /**
  * Iterates measure indices in playback order, expanding repeats and voltas: iterate it to get the
  * order a player would visit the measures in, with repeated stretches appearing as often as they
  * are played.
  *
  * A D.C. or D.S. is taken once, at the end of its measure: playback returns to the start or the
- * segno and plays straight through (no repeat back-jumps; a volta plays its last ending), a
- * `tocoda` then skips to the coda and a `fine` stops. Neither applies before the jump.
+ * segno and plays straight through (skipping repeats unless `after-jump="yes"`; a volta without
+ * `after-jump` plays its last ending), a `tocoda` then skips to the coda and a `fine` stops.
+ * `time-only` (`passes`) on any navigation jump overrides those defaults by matching the 1-based
+ * visit count of that measure.
  */
 export class MeasureSequenceIterator implements Iterable<number> {
 	constructor(
@@ -41,7 +63,14 @@ export class MeasureSequenceIterator implements Iterable<number> {
 	// `repeatending` runs into voltas, then a linear walk back-jumps and skips exhausted
 	// endings.
 	[Symbol.iterator](): Iterator<number> {
-		return this.walk(this.analyzeStructure())[Symbol.iterator]();
+		return this.passes()
+			.map((pass) => pass.index)
+			[Symbol.iterator]();
+	}
+
+	/** Full playback passes, carrying each visit's 1-based count and any numeric `fine` cutoff. */
+	passes(): MeasurePass[] {
+		return this.walk(this.analyzeStructure());
 	}
 
 	private analyzeStructure(): Structure {
@@ -96,8 +125,12 @@ export class MeasureSequenceIterator implements Iterable<number> {
 						startIndex: startStack.at(-1) ?? 0,
 						endings: [],
 						totalPasses: 0,
+						afterJump: false,
 					};
 					voltas.push(currentVolta);
+				}
+				if (endingJump.afterJump) {
+					currentVolta.afterJump = true;
 				}
 				let ending: VoltaEnding | null = currentEnding;
 				if (ending === null) {
@@ -130,6 +163,7 @@ export class MeasureSequenceIterator implements Iterable<number> {
 					measureIndex: i,
 					startIndex,
 					times: endJump.times,
+					afterJump: endJump.afterJump ?? false,
 				});
 			}
 		}
@@ -165,27 +199,37 @@ export class MeasureSequenceIterator implements Iterable<number> {
 		return { repeatEndsByMeasure, voltas, endingByMeasure };
 	}
 
-	private walk(structure: Structure): number[] {
-		const result: number[] = [];
+	private walk(structure: Structure): MeasurePass[] {
+		const result: MeasurePass[] = [];
 		const remainingBackJumps = new Map<number, number>();
 		const voltaPass = new Map<Volta, number>();
+		const visits = new Map<number, number>();
 
 		let jumped = false;
 		// The measure just played, until the step after it has been checked for a navigation jump:
 		// one only fires when playback runs on from the measure, not when a repeat sends it back.
 		let played: number | null = null;
+		let playedVisit = 0;
 		let i = 0;
 		while (i <= this.measures.length) {
 			if (played !== null && i === played + 1) {
 				const jumps = this.measures[played]?.jumps ?? [];
-				const target = this.navigate(jumps, jumped);
+				const nav = this.navigate(jumps, jumped, playedVisit);
 				played = null;
-				if (target === 'end') {
+				if (nav?.kind === 'end') {
+					const lastPass = result.at(-1);
+					if (lastPass && nav.fineEndBeat !== undefined) {
+						lastPass.fineEndBeat = nav.fineEndBeat;
+					}
 					break;
 				}
-				if (target !== null) {
-					jumped = true;
-					i = target;
+				if (nav?.kind === 'jump') {
+					if (nav.isBackJump) {
+						jumped = true;
+						remainingBackJumps.clear();
+						voltaPass.clear();
+					}
+					i = nav.target;
 					continue;
 				}
 			}
@@ -197,7 +241,8 @@ export class MeasureSequenceIterator implements Iterable<number> {
 
 			const endingHit = structure.endingByMeasure.get(i);
 			if (endingHit) {
-				const pass = jumped
+				const skipRepeats = jumped && !endingHit.volta.afterJump;
+				const pass = skipRepeats
 					? endingHit.volta.totalPasses
 					: (voltaPass.get(endingHit.volta) ?? 1);
 				if (
@@ -209,8 +254,11 @@ export class MeasureSequenceIterator implements Iterable<number> {
 				}
 			}
 
-			result.push(measure.index);
+			const visit = (visits.get(i) ?? 0) + 1;
+			visits.set(i, visit);
+			result.push({ index: measure.index, visit });
 			played = i;
+			playedVisit = visit;
 
 			if (endingHit) {
 				const { volta, ending } = endingHit;
@@ -219,8 +267,9 @@ export class MeasureSequenceIterator implements Iterable<number> {
 					i++;
 					continue;
 				}
+				const skipRepeats = jumped && !volta.afterJump;
 				const nextPass = (voltaPass.get(volta) ?? 1) + 1;
-				if (jumped || nextPass > volta.totalPasses) {
+				if (skipRepeats || nextPass > volta.totalPasses) {
 					voltaPass.delete(volta);
 					i++;
 				} else {
@@ -239,7 +288,7 @@ export class MeasureSequenceIterator implements Iterable<number> {
 
 			const repeatEnd = structure.repeatEndsByMeasure.get(i);
 			if (repeatEnd) {
-				if (repeatEnd.times === 0 || jumped) {
+				if (repeatEnd.times === 0 || (jumped && !repeatEnd.afterJump)) {
 					i++;
 					continue;
 				}
@@ -267,22 +316,48 @@ export class MeasureSequenceIterator implements Iterable<number> {
 		return result;
 	}
 
-	/* Where the end of a measure sends playback: a measure index, 'end' to stop, or null to carry
-	 * on. Before a jump only D.C./D.S. act; after one, `fine` stops and `tocoda` goes to the coda.
-	 * A jump whose landmark is missing is ignored. */
-	private navigate(jumps: Jump[], jumped: boolean): number | 'end' | null {
-		if (jumped) {
-			if (jumps.some((jump) => jump.type === 'fine')) {
-				return 'end';
+	/* Where the end of a measure sends playback: stop at `fine`, jump to a landmark, or carry on.
+	 * Without `time-only` (`passes`), D.C./D.S. act before a jump and `fine`/`tocoda` act after
+	 * one; with `passes`, each matches only the listed 1-based visits of that measure. A jump
+	 * whose landmark is missing is ignored. */
+	private navigate(
+		jumps: Jump[],
+		jumped: boolean,
+		visit: number,
+	): NavigationResult {
+		const matches = (
+			passes: number[] | undefined,
+			fallback: boolean,
+		): boolean =>
+			passes && passes.length > 0 ? passes.includes(visit) : fallback;
+
+		for (const jump of jumps) {
+			if (jump.type === 'fine' && matches(jump.passes, jumped)) {
+				return { kind: 'end', fineEndBeat: jump.endBeat };
 			}
-			const tocoda = this.findJump(jumps, 'tocoda');
-			return tocoda ? this.landmark('coda', tocoda.id, true) : null;
 		}
-		if (this.findJump(jumps, 'dacapo')) {
-			return 0;
+		for (const jump of jumps) {
+			if (jump.type === 'tocoda' && matches(jump.passes, jumped)) {
+				const target = this.landmark('coda', jump.id, true);
+				if (target !== null) {
+					return { kind: 'jump', target, isBackJump: false };
+				}
+			}
 		}
-		const dalsegno = this.findJump(jumps, 'dalsegno');
-		return dalsegno ? this.landmark('segno', dalsegno.id, false) : null;
+		for (const jump of jumps) {
+			if (jump.type === 'dacapo' && matches(jump.passes, !jumped)) {
+				return { kind: 'jump', target: 0, isBackJump: true };
+			}
+		}
+		for (const jump of jumps) {
+			if (jump.type === 'dalsegno' && matches(jump.passes, !jumped)) {
+				const target = this.landmark('segno', jump.id, false);
+				if (target !== null) {
+					return { kind: 'jump', target, isBackJump: true };
+				}
+			}
+		}
+		return null;
 	}
 
 	/* The measure carrying the named landmark, else the first unnamed-match one; a coda is the last

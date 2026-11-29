@@ -2,6 +2,7 @@ import { Affine } from './affine';
 import { Ink } from './ink';
 import type { PaintOp, PathKind, PathSegment } from './paint-op';
 import { PAINT_PROPS, type PaintProp, type PaintState } from './paint-state';
+import { VoiceFilter } from './voice-focus';
 
 /* Where a replay's pixels go: device pixels per recorded CSS pixel, and, for a tile, the device
  * pixel its top-left corner sits at in the surface's virtual full-size bitmap. */
@@ -13,6 +14,10 @@ export interface ReplayTarget {
 export type PaintReplayerOptions = {
 	/** The colors the recording's ink roles paint in. */
 	ink?: Ink;
+	/** Dimming filter for non-active voices; full ink everywhere when omitted. */
+	voiceFilter?: VoiceFilter;
+	/** Opaque paper color behind the score, so dimmed ink blends cleanly without overlap darkening. */
+	paperColor?: string | null;
 };
 
 /*
@@ -25,13 +30,17 @@ export type PaintReplayerOptions = {
  */
 export class PaintReplayer {
 	private applied: PaintState | null = null;
-	// What the context's props hold, or null when unknown (fresh, or just restored).
+	private appliedDimmed = false;
+	private appliedAlphaOnly = false;
+	// What the context's props hold (resolved effective values), or null when unknown (fresh, or just restored).
 	private props: Map<PaintProp, unknown> | null = null;
 	private clips: PaintState['clips'] | null = null;
 	private dash: readonly number[] | null = null;
 	private matrix: Affine | null = null;
 	private started = false;
 	private readonly ink: Ink;
+	private readonly voiceFilter: VoiceFilter;
+	private readonly paperColor: string | null;
 
 	constructor(
 		private readonly ctx: CanvasRenderingContext2D,
@@ -40,6 +49,29 @@ export class PaintReplayer {
 		opts: PaintReplayerOptions = {},
 	) {
 		this.ink = opts.ink ?? Ink.DEFAULT;
+		this.voiceFilter = opts.voiceFilter ?? VoiceFilter.NONE;
+		this.paperColor = opts.paperColor ?? null;
+	}
+
+	/** Replay a batch of ops. When a voice filter is active, structural and dimmed ops paint first
+	 * in recorded order and focused-voice ops paint last so active notation sits cleanly on top. */
+	replayAll(ops: readonly PaintOp[]): void {
+		if (!this.voiceFilter.active) {
+			for (const op of ops) {
+				this.replay(op);
+			}
+			return;
+		}
+		for (const op of ops) {
+			if (!this.voiceFilter.isFocused(op.voice)) {
+				this.replay(op);
+			}
+		}
+		for (const op of ops) {
+			if (this.voiceFilter.isFocused(op.voice)) {
+				this.replay(op);
+			}
+		}
 	}
 
 	replay(op: PaintOp): void {
@@ -52,7 +84,9 @@ export class PaintReplayer {
 			this.put(call.data, call.args);
 			return;
 		}
-		this.apply(op.state);
+		const dimmed =
+			call.kind !== 'clearRect' && this.voiceFilter.isDimmed(op.voice);
+		this.apply(op.state, dimmed, call.kind === 'drawImage');
 		if (op.path) {
 			this.ctx.beginPath();
 			this.trace(op.path);
@@ -108,17 +142,25 @@ export class PaintReplayer {
 			this.started = false;
 		}
 		this.applied = null;
+		this.appliedDimmed = false;
+		this.appliedAlphaOnly = false;
 		this.props = null;
 		this.clips = null;
 		this.dash = null;
 		this.matrix = null;
 	}
 
-	private apply(state: PaintState): void {
-		if (state === this.applied) {
+	private apply(state: PaintState, dimmed: boolean, alphaOnly: boolean): void {
+		if (
+			state === this.applied &&
+			dimmed === this.appliedDimmed &&
+			alphaOnly === this.appliedAlphaOnly
+		) {
 			return;
 		}
 		this.applied = state;
+		this.appliedDimmed = dimmed;
+		this.appliedAlphaOnly = alphaOnly;
 		const ctx = this.ctx as unknown as Record<PaintProp, unknown>;
 		if (state.clips !== this.clips) {
 			// Back to the save point, which forgets the props and dash set since.
@@ -140,12 +182,42 @@ export class PaintReplayer {
 			}
 			this.clips = state.clips;
 		}
+		let dimFill: string | null = null;
+		let dimStroke: string | null = null;
+		let useAlpha = false;
+		if (dimmed) {
+			if (!alphaOnly && this.paperColor) {
+				const fillResolved = this.ink.resolve(state.props.fillStyle);
+				const strokeResolved = this.ink.resolve(state.props.strokeStyle);
+				dimFill =
+					typeof fillResolved === 'string'
+						? this.voiceFilter.dimColor(fillResolved, this.paperColor)
+						: null;
+				dimStroke =
+					typeof strokeResolved === 'string'
+						? this.voiceFilter.dimColor(strokeResolved, this.paperColor)
+						: null;
+			}
+			useAlpha = alphaOnly || dimFill === null || dimStroke === null;
+		}
 		const props = this.props ?? new Map<PaintProp, unknown>();
 		for (const prop of PAINT_PROPS) {
-			const value = state.props[prop];
-			if (!props.has(prop) || props.get(prop) !== value) {
-				ctx[prop] = this.ink.resolve(value);
-				props.set(prop, value);
+			let effective: unknown;
+			if (dimmed && !useAlpha && prop === 'fillStyle') {
+				effective = dimFill;
+			} else if (dimmed && !useAlpha && prop === 'strokeStyle') {
+				effective = dimStroke;
+			} else if (dimmed && useAlpha && prop === 'globalAlpha') {
+				effective =
+					(typeof state.props.globalAlpha === 'number'
+						? state.props.globalAlpha
+						: 1) * this.voiceFilter.opacity;
+			} else {
+				effective = this.ink.resolve(state.props[prop]);
+			}
+			if (!props.has(prop) || props.get(prop) !== effective) {
+				ctx[prop] = effective;
+				props.set(prop, effective);
 			}
 		}
 		this.props = props;

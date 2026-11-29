@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import {
 	cropRect,
+	isCheckOpen,
 	parseBookBox,
 	parseCrop,
 	parseRuleChecks,
@@ -70,6 +71,33 @@ describe('parseRuleChecks', () => {
 
 	it('returns no checks for a note without the section', () => {
 		expect(parseRuleChecks('### The rule\n\nStems.')).toEqual([]);
+	});
+
+	it('parses optional per-check Agreement and flags open checks', () => {
+		const checks = parseRuleChecks(
+			[
+				'### Checks',
+				'',
+				'1. Are ordinary syllables centred?',
+				'   Crop: measure 4, 3 above, 7 below',
+				'   Agreement: unanimous',
+				'2. Are very long syllables shifted right?',
+				'   Crop: measure 5, 3 above, 7 below',
+				'   Agreement: disagree',
+				'3. Is spacing clean?',
+				'   Crop: measure 6, 3 above, 7 below',
+			].join('\n'),
+		);
+		expect(checks.map((c) => [c.n, c.agreement, isCheckOpen(c)])).toEqual([
+			[1, 'unanimous', false],
+			[2, 'disagree', true],
+			[3, null, true],
+		]);
+		expect(() =>
+			parseRuleChecks(
+				'### Checks\n\n1. Is it right?\n   Crop: measure 1\n   Agreement: maybe',
+			),
+		).toThrow('unknown agreement');
 	});
 
 	it('fails loudly on a check it cannot read', () => {

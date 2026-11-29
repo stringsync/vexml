@@ -1,22 +1,262 @@
 {
 	"screenshot": "engraving_string-symbol-stack-order.png",
 	"width": 932,
-	"height": 439,
+	"height": 472,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 126,
-				"y": 237
+				"x": 90,
+				"y": 273
 			},
 			"to": {
-				"x": 150,
-				"y": 250
+				"x": 98,
+				"y": 281
 			},
-			"label": "Fermata",
-			"note": "Fermata",
+			"label": "M3 B1 Open",
+			"note": "M3 B1 Open",
 			"role": "measure",
-			"pass": false
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 91,
+				"y": 259
+			},
+			"to": {
+				"x": 97,
+				"y": 268
+			},
+			"label": "M3 B1 Fing",
+			"note": "M3 B1 Fing",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 88,
+				"y": 240
+			},
+			"to": {
+				"x": 101,
+				"y": 253
+			},
+			"label": "M3 B1 Bow",
+			"note": "M3 B1 Bow",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 135,
+				"y": 268
+			},
+			"to": {
+				"x": 143,
+				"y": 276
+			},
+			"label": "M3 B2 Harm",
+			"note": "M3 B2 Harm",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 127,
+				"y": 247
+			},
+			"to": {
+				"x": 151,
+				"y": 260
+			},
+			"label": "M3 B2 Fermata",
+			"note": "M3 B2 Fermata",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 134,
+				"y": 221
+			},
+			"to": {
+				"x": 144,
+				"y": 241
+			},
+			"label": "M3 B2 Bow",
+			"note": "M3 B2 Bow",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 177,
+				"y": 295
+			},
+			"to": {
+				"x": 190,
+				"y": 297
+			},
+			"label": "M3 B3 Tenuto",
+			"note": "M3 B3 Tenuto",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 177,
+				"y": 268
+			},
+			"to": {
+				"x": 191,
+				"y": 282
+			},
+			"label": "M3 B3 String",
+			"note": "M3 B3 String",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 178,
+				"y": 251
+			},
+			"to": {
+				"x": 191,
+				"y": 264
+			},
+			"label": "M3 B3 Bow",
+			"note": "M3 B3 Bow",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 222,
+				"y": 276
+			},
+			"to": {
+				"x": 235,
+				"y": 286
+			},
+			"label": "M3 B4 Accent",
+			"note": "M3 B4 Accent",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 226,
+				"y": 263
+			},
+			"to": {
+				"x": 232,
+				"y": 272
+			},
+			"label": "M3 B4 Fing",
+			"note": "M3 B4 Fing",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 222,
+				"y": 243
+			},
+			"to": {
+				"x": 236,
+				"y": 257
+			},
+			"label": "M3 B4 String",
+			"note": "M3 B4 String",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 224,
+				"y": 219
+			},
+			"to": {
+				"x": 234,
+				"y": 239
+			},
+			"label": "M3 B4 Bow",
+			"note": "M3 B4 Bow",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 277,
+				"y": 218
+			},
+			"to": {
+				"x": 290,
+				"y": 231
+			},
+			"label": "M4 V1 DownBow",
+			"note": "M4 V1 DownBow",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 277,
+				"y": 391
+			},
+			"to": {
+				"x": 290,
+				"y": 404
+			},
+			"label": "M4 V2 DownBow",
+			"note": "M4 V2 DownBow",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 323,
+				"y": 236
+			},
+			"to": {
+				"x": 333,
+				"y": 256
+			},
+			"label": "M4 V1 UpBow",
+			"note": "M4 V1 UpBow",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 323,
+				"y": 397
+			},
+			"to": {
+				"x": 333,
+				"y": 416
+			},
+			"label": "M4 V2 UpBow",
+			"note": "M4 V2 UpBow",
+			"role": "measure",
+			"pass": true
 		}
 	]
 }

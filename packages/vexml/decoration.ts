@@ -1,4 +1,17 @@
 import type { Rect } from 'core/geometry';
+import type { MarkingCurve } from './marking';
+
+/* How HaloStyle draws a target's halo: crisp circle for noteheads and single-digit frets,
+ * soft-rounded pill for rests, multi-digit frets and box markings, or stroked curve for slurs. */
+export type HaloShape =
+	| { readonly kind: 'circle'; readonly margin?: number }
+	| {
+			readonly kind: 'pill';
+			readonly padX?: number;
+			readonly padY?: number;
+			readonly radius?: number;
+	  }
+	| { readonly kind: 'curve'; readonly curve: MarkingCurve };
 
 /* Something with a known box. `rect` is in score space; getBoundingClientRect() maps it to the
  * page through the live scroll/zoom transform (mirrors DOM Element.getBoundingClientRect). */
@@ -7,12 +20,12 @@ export interface Bounded {
 	getBoundingClientRect(): DOMRect;
 }
 
-/* What a decoration paints. HaloStyle draws from the element's box alone, but the color is the
- * element's own job: only it knows what it is, whether a notehead glyph (Note), a fret number
- * (TabPosition), or a plain box (the filled-ellipse fallback). So ColorStyle hands over the
- * overlay ctx and the chosen color and the element stamps itself recolored. */
+/* What a decoration paints. HaloStyle reads getHaloShape() when provided (defaulting to a circle
+ * around rect), while color is the element's own job: only it knows what it is, whether a notehead
+ * glyph (Note), a fret number (TabPosition), a curve (slur Marking), or a plain box. */
 export interface Decoratable extends Bounded {
 	drawColor(ctx: CanvasRenderingContext2D, color: string): void;
+	getHaloShape?(): HaloShape;
 }
 
 /*

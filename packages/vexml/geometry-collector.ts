@@ -2,6 +2,7 @@ import type {
 	Chord,
 	Harmony,
 	Barline as MBarline,
+	MElement,
 	Note as MNote,
 } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
@@ -17,6 +18,8 @@ import {
 } from 'vexflow/core';
 import type { ChordFrame } from './chord-diagram-glyph';
 import { FRET_HALF_H, FRET_HALF_W, NOTEHEAD_HALF_H } from './constants';
+import type { MarkingCurve, MarkingKind } from './marking';
+import { StaveArticulation } from './stave-articulation';
 import type { TextOutline } from './text-outline';
 
 /* A note's engraved glyph, captured so a decoration can re-stamp it in color on an overlay: the
@@ -61,12 +64,14 @@ export interface GeometryMark {
 	notes: number;
 	measures: number;
 	chordDiagrams: number;
+	markings: number;
 }
 
 export class GeometryCollector {
 	private readonly rawNotes: RawNote[] = [];
 	private readonly rawMeasures: RawMeasure[] = [];
 	private readonly rawChordDiagrams: RawChordDiagram[] = [];
+	private readonly rawMarkings: RawMarking[] = [];
 
 	/* How much has been collected, for {@link rewind}. */
 	mark(): GeometryMark {
@@ -74,6 +79,7 @@ export class GeometryCollector {
 			notes: this.rawNotes.length,
 			measures: this.rawMeasures.length,
 			chordDiagrams: this.rawChordDiagrams.length,
+			markings: this.rawMarkings.length,
 		};
 	}
 
@@ -82,6 +88,7 @@ export class GeometryCollector {
 		this.rawNotes.length = mark.notes;
 		this.rawMeasures.length = mark.measures;
 		this.rawChordDiagrams.length = mark.chordDiagrams;
+		this.rawMarkings.length = mark.markings;
 	}
 
 	/*
@@ -119,10 +126,13 @@ export class GeometryCollector {
 				const y = tabStave.getYForLine(string - 1);
 				// Match this string's drawn fret glyph (positions carry one entry per string).
 				const el = fretEls[positions.findIndex((pos) => pos.str === string)];
+				// Widen the hit/halo box for multi-digit or ornamented frets ("12", "<15>", "(10)")
+				// so their rounded-pill halo hugs the full glyph without clipping.
+				const halfW = Math.max(FRET_HALF_W, (el?.getWidth() ?? 0) / 2);
 				const rect = new Rect(
-					x - FRET_HALF_W,
+					x - halfW,
 					y - FRET_HALF_H,
-					2 * FRET_HALF_W,
+					2 * halfW,
 					2 * FRET_HALF_H,
 				);
 				this.rawNotes.push({
@@ -158,6 +168,7 @@ export class GeometryCollector {
 	collectStaveNotes(
 		measureIndex: number,
 		chords: ReadonlyArray<{ note: StaveNote; chord: Chord }>,
+		owner?: { part: string; staff: number },
 	): void {
 		for (const { note, chord } of chords) {
 			// The normal notehead column's x-span (getAbsoluteX is the tick anchor, left of
@@ -215,6 +226,42 @@ export class GeometryCollector {
 					tab: null,
 					glyph,
 				});
+			});
+			if (owner) {
+				this.collectNoteFermatas(measureIndex, note, chord, owner);
+			}
+		}
+	}
+
+	private collectNoteFermatas(
+		measureIndex: number,
+		note: StaveNote,
+		chord: Chord,
+		owner: { part: string; staff: number },
+	): void {
+		const fermataSource =
+			chord.notes.flatMap((mnote) =>
+				mnote
+					.childrenNamed('notations')
+					.flatMap((notations) => notations.childrenNamed('fermata')),
+			)[0] ?? null;
+		for (const mod of note.getModifiers()) {
+			if (!(mod instanceof StaveArticulation) || !mod.fermata) {
+				continue;
+			}
+			const bounds = mod.inkBounds();
+			if (bounds.w <= 0 || bounds.h <= 0) {
+				continue;
+			}
+			this.rawMarkings.push({
+				kind: 'fermata',
+				rect: new Rect(bounds.x, bounds.y, bounds.w, bounds.h),
+				part: owner.part,
+				staff: owner.staff,
+				measureIndex,
+				source: fermataSource,
+				curve: null,
+				glyph: null,
 			});
 		}
 	}
@@ -331,6 +378,10 @@ export class GeometryCollector {
 		this.rawChordDiagrams.push(diagram);
 	}
 
+	addMarking(marking: RawMarking): void {
+		this.rawMarkings.push(marking);
+	}
+
 	/*
 	 * Grow each measure box up to the topmost above-stave text decoration (chord symbol,
 	 * words) in its system, so the measure's bounding box (and the playback cursor and
@@ -367,6 +418,10 @@ export class GeometryCollector {
 
 	chordDiagrams(): RawChordDiagram[] {
 		return this.rawChordDiagrams;
+	}
+
+	markings(): RawMarking[] {
+		return this.rawMarkings;
 	}
 }
 
@@ -447,4 +502,17 @@ export interface RawChordDiagram {
 	frame: ChordFrame;
 	/* The harmony text drawn as the diagram's title, or null when it drew untitled. */
 	title: string | null;
+}
+
+/* A non-note marking (dynamic, tempo, clef, key/time signature, fermata, slur, text) placed by
+ * the draw pass, in scratch space until SystemDraw shifts it into score space. */
+export interface RawMarking {
+	kind: MarkingKind;
+	rect: Rect;
+	part: string;
+	staff: number;
+	measureIndex: number;
+	source: MElement | null;
+	curve?: MarkingCurve | null;
+	glyph?: NoteGlyph | null;
 }

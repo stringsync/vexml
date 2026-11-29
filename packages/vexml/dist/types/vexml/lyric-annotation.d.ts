@@ -1,18 +1,23 @@
 import { Annotation, type RenderContext } from 'vexflow/core';
-import type { LyricJustify, LyricMark } from './lyric-mark.js';
+import type { LyricExtendType, LyricJustify, LyricMark } from './lyric-mark.js';
 import type { DocumentPosition } from './score-reader.js';
 export type LyricAnnotationOptions = {
     /** A CSS font-family list to type the syllable in. Absent means vexflow's text face. */
     family?: string;
+    italic?: boolean;
+    bold?: boolean;
     /** Which edge of the note the syllable lines up with (`<lyric justify>`). */
     justify?: LyricJustify;
     /** Ratio of the syllable's font-size to the score's lyric-font. */
     scale?: number;
+    /** Explicit `<extend type="...">` when present; null for bare `<extend/>`. */
+    extendType?: LyricExtendType | null;
     /** Whether a hyphen follows this syllable ('begin'/'middle'). */
     hyphenated?: boolean;
     /** Whether this syllable continues a divided word ('middle'/'end'). */
     continues?: boolean;
     documentPosition?: DocumentPosition | null;
+    color?: string | null;
 };
 export declare class LyricAnnotation extends Annotation implements LyricMark {
     /** 0-based verse index: which row under the stave this syllable sits on. Not readonly:
@@ -24,9 +29,11 @@ export declare class LyricAnnotation extends Annotation implements LyricMark {
     readonly kind: 'lyric';
     readonly textSize: number;
     readonly justify: LyricJustify;
+    readonly extendType: LyricExtendType | null;
     readonly hyphenated: boolean;
     readonly continues: boolean;
     readonly documentPosition: DocumentPosition | null;
+    readonly color: string | null;
     private baselineY;
     private positionX;
     constructor(text: string, 

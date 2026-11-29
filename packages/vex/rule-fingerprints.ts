@@ -5,7 +5,20 @@ import { PNG } from 'pngjs';
 import { z } from 'zod';
 import { MARKS_DIR, readGeometry } from './render-geometry';
 import { extractDrawFixtures, sliceRuleCheck } from './rule-check-slice';
-import { cropRect, type PixelRect, parseRuleChecks } from './rule-checks';
+import {
+	cropRect,
+	isCheckOpen,
+	type PixelRect,
+	parseRuleChecks,
+	type RuleCheck,
+} from './rule-checks';
+import {
+	DECISIONS_FILE,
+	parseStandingDecision,
+	parseStandingTopics,
+	type ResolvedStandingDecision,
+	type StandingTopic,
+} from './rule-decisions';
 import {
 	type LedgerRuleRow,
 	type RuleCheckState,
@@ -22,6 +35,7 @@ import {
 /** Reads the same rule inputs from a worktree or a committed Git tree. */
 export class RuleFingerprints {
 	private readonly pngCache = new Map<string, PNG | null>();
+	private standingTopicsCache: Map<string, StandingTopic> | null = null;
 
 	constructor(
 		private readonly source: Pick<Fs, 'exists' | 'read' | 'readBytes'>,
@@ -38,6 +52,8 @@ export class RuleFingerprints {
 			? (await this.source.read(notePath)).trim()
 			: null;
 		const note = noteText ? sha256(noteText) : null;
+		const checks = noteText ? parseRuleChecks(noteText) : [];
+		const openChecks = checks.filter((c) => isCheckOpen(c)).map((c) => c.n);
 
 		const testText = await this.readCheckFile(row);
 		const slice = testText !== null ? sliceRuleCheck(testText, row.id) : null;
@@ -57,7 +73,7 @@ export class RuleFingerprints {
 			? sha256(await this.source.read(fixturePath))
 			: null;
 
-		const screenshot = await this.fingerprintScreenshot(fixtureName, noteText);
+		const screenshot = await this.fingerprintScreenshot(fixtureName, checks);
 
 		if (checkState === 'active' && (await this.hasFailingMarks(row.id))) {
 			checkState = 'failing';
@@ -72,13 +88,63 @@ export class RuleFingerprints {
 			}
 		}
 
+		const standingDecision = noteText
+			? await this.resolveStandingDecision(row.id, noteText)
+			: null;
+
 		return {
 			fingerprint: { note, fixture, screenshot, measurements },
 			fixtureName,
 			checkState,
 			subjective: noteText ? subjectiveReason(noteText) : null,
 			rendererAgreement,
+			standingDecision,
+			checkCount: checks.length,
+			openChecks,
 			fixTask: testText !== null ? fixTaskFor(testText, row.id) : null,
+		};
+	}
+
+	private async readStandingTopics(): Promise<Map<string, StandingTopic>> {
+		if (this.standingTopicsCache !== null) {
+			return this.standingTopicsCache;
+		}
+		const topics = new Map<string, StandingTopic>();
+		if (await this.source.exists(DECISIONS_FILE)) {
+			const markdown = await this.source.read(DECISIONS_FILE);
+			for (const entry of parseStandingTopics(markdown)) {
+				topics.set(entry.topic, entry);
+			}
+		}
+		this.standingTopicsCache = topics;
+		return topics;
+	}
+
+	private async resolveStandingDecision(
+		ruleId: string,
+		noteText: string,
+	): Promise<ResolvedStandingDecision | null> {
+		let ref: ReturnType<typeof parseStandingDecision>;
+		try {
+			ref = parseStandingDecision(noteText);
+		} catch (error) {
+			throw new Error(`rules/${ruleId}.md: ${(error as Error).message}`);
+		}
+		if (!ref) {
+			return null;
+		}
+		const topics = await this.readStandingTopics();
+		const topic = topics.get(ref.topic);
+		if (!topic) {
+			throw new Error(
+				`rules/${ruleId}.md: unknown standing decision topic ${JSON.stringify(ref.topic)} (not in ${DECISIONS_FILE})`,
+			);
+		}
+		return {
+			topic: topic.topic,
+			treatment: topic.treatment,
+			summary: topic.summary,
+			detail: ref.detail,
 		};
 	}
 
@@ -130,7 +196,7 @@ export class RuleFingerprints {
 
 	private async fingerprintScreenshot(
 		fixtureName: string,
-		noteText: string | null,
+		checks: readonly RuleCheck[],
 	): Promise<string | null> {
 		const screenshotPath = path.join(
 			SCREENSHOTS_DIR,
@@ -141,7 +207,6 @@ export class RuleFingerprints {
 		}
 		const rawBytes = await this.source.readBytes(screenshotPath);
 		const fullHash = sha256(rawBytes);
-		const checks = noteText ? parseRuleChecks(noteText) : [];
 		if (checks.length === 0) {
 			return fullHash;
 		}
@@ -208,6 +273,12 @@ export interface RuleFingerprintResult {
 	subjective: string | null;
 	/** Agreement across Behind Bars, MuseScore, Verovio, and OSMD from `### Renderers`, or null. */
 	rendererAgreement: RendererAgreement | null;
+	/** Cross-chapter standing decision referenced under `### Standing decision`, or null. */
+	standingDecision: ResolvedStandingDecision | null;
+	/** Number of checks declared under `### Checks`. */
+	checkCount: number;
+	/** 1-based check numbers whose per-check agreement is unset or `disagree`. */
+	openChecks: number[];
 	/** The fix task a `// fix: #<n>` comment above the rule's check names, or null. */
 	fixTask: number | null;
 }

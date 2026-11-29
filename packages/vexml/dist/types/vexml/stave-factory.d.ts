@@ -1,6 +1,5 @@
-import type { Clef, Key, Measure, Part, Time } from '@stringsync/mdom';
+import { type Clef, type Key, type Measure, type Part, type StaffDetails, type Time } from '@stringsync/mdom';
 import { type Stave } from 'vexflow/core';
-import type { ScoreReader } from './score-reader.js';
 import { type KeyCancel, type SignatureTranslator } from './signature-translator.js';
 import type { StavePlan } from './stave-plan.js';
 export interface PlacedStave {
@@ -13,25 +12,30 @@ export interface PlacedStave {
 export declare class StaveFactory {
     private readonly signatures;
     private readonly staves;
-    private readonly reader;
+    static effectiveStaffDetails(measure: Measure, staffNumber: string): StaffDetails | null;
+    static effectiveStaveLines(measure: Measure, staffNumber: string): number;
     static staffSizing(measure: Measure, staffNumber: string): {
         staffType: string | undefined;
         size: number;
+        scaling: number;
     };
-    constructor(signatures: SignatureTranslator, staves: StavePlan, reader: ScoreReader);
+    constructor(signatures: SignatureTranslator, staves: StavePlan);
     create(part: Part, measure: Measure, staffNumber: string, x: number, y: number, width: number): PlacedStave;
-    private lineDetails;
+    private midMeasureSegments;
+    private lineDetailsFrom;
     private dashOf;
-    addOpening(placed: PlacedStave, measure: Measure, staffNumber: string, cancel?: KeyCancel): void;
+    addOpening(placed: PlacedStave, measure: Measure, staffNumber: string, cancel?: KeyCancel, openingClef?: Clef | null): void;
+    addCueClef(stave: Stave, clef: Clef): void;
     addClefChange(stave: Stave, measure: Measure, staffNumber: string): void;
     addEndClefChange(stave: Stave, measure: Measure, staffNumber: string): void;
     addEndCancel(stave: Stave, cancel: KeyCancel, clef: Clef | null): void;
     addEndKey(stave: Stave, key: Key, cancel: KeyCancel | null, clef: Clef | null): void;
     addEndTimeSignature(stave: Stave, time: Time, timeSpec: string): void;
-    addKey(stave: Stave, measure: Measure, staffNumber: string, cancel?: KeyCancel): void;
-    customKey(measure: Measure, staffNumber: string): ReturnType<SignatureTranslator['customKeyAccidentals']>;
+    addKey(stave: Stave, measure: Measure, staffNumber: string, cancel?: KeyCancel, clefOverride?: Clef | null): void;
+    customKey(measure: Measure, staffNumber: string, clefOverride?: Clef | null): ReturnType<SignatureTranslator['customKeyAccidentals']>;
     clefSpec(measure: Measure, staffNumber: string): string | null;
     private clefName;
     private dressClef;
+    private dressClefGlyph;
     private resizeTabClef;
 }

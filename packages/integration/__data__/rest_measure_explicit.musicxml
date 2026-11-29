@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <identification>
+    <miscellaneous>
+      <miscellaneous-field name="description">Explicit &lt;rest measure="yes"/&gt; with explicit &lt;type&gt;, dots, senza-misura, 4/2 breve rule, and a non-full bar.</miscellaneous-field>
+    </miscellaneous>
+  </identification>
+  <part-list>
+    <score-part id="P1">
+      <part-name>Music</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>2</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note><rest measure="yes"/><duration>2</duration><voice>1</voice><type>half</type></note>
+    </measure>
+    <measure number="2">
+      <attributes>
+        <time><beats>3</beats><beat-type>4</beat-type></time>
+      </attributes>
+      <note><rest measure="yes"/><duration>3</duration><voice>1</voice><type>half</type><dot/></note>
+    </measure>
+    <measure number="3">
+      <attributes>
+        <time><senza-misura/></time>
+      </attributes>
+      <note><rest measure="yes"/><duration>2</duration><voice>1</voice><type>half</type></note>
+    </measure>
+    <measure number="4">
+      <attributes>
+        <time><beats>4</beats><beat-type>2</beat-type></time>
+      </attributes>
+      <note><rest measure="yes"/><duration>8</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="5">
+      <attributes>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+      </attributes>
+      <note><rest measure="yes"/><duration>1</duration><voice>1</voice><type>quarter</type></note>
+      <barline location="right"><bar-style>light-heavy</bar-style></barline>
+    </measure>
+  </part>
+</score-partwise>

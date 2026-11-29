@@ -11,6 +11,8 @@ export interface PagePlan {
 	pageCount: number;
 	/* Each page's height, top to bottom: all alike unless the document sets a page's own. */
 	pageHeights: number[];
+	/* Each page's explicit `<print page-number="...">` label, or null when unset. */
+	pageNumbers?: (string | null)[];
 }
 
 /* What following the document adds to pagination: each system's staff-line span, in the

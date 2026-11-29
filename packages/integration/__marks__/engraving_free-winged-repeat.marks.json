@@ -1,0 +1,22 @@
+{
+	"screenshot": "engraving_free-winged-repeat.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 76,
+				"y": 241
+			},
+			"to": {
+				"x": 260,
+				"y": 312
+			},
+			"label": "wing 1",
+			"note": "wing 1",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

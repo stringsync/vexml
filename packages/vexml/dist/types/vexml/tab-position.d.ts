@@ -1,6 +1,6 @@
 import type { Note as MNote } from '@stringsync/mdom';
 import type { Rect } from '../core/geometry/index.js';
-import type { Decorations } from './decoration.js';
+import type { Decorations, HaloShape } from './decoration.js';
 import { Element, type Highlightable } from './element.js';
 import type { NoteGlyph } from './geometry-collector.js';
 import type { Note } from './note.js';
@@ -26,6 +26,7 @@ export declare class TabPosition extends Element implements Highlightable {
     }): void;
     getSources(): readonly MNote[];
     drawColor(ctx: CanvasRenderingContext2D, color: string): void;
+    getHaloShape(): HaloShape;
     getString(): number;
     getFret(): number;
     getNote(): Note;

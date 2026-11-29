@@ -22,7 +22,12 @@ import { Engraving } from './engraving-model';
 describe('writeGeometry', () => {
 	it('writes a new Biome-formatted geometry file when none exists', () => {
 		withTempDir((dir) => {
-			const wrote = writeGeometry('sample', new Engraving(sampleRaw(200)), dir);
+			const wrote = writeGeometry(
+				'sample',
+				new Engraving(sampleRaw(200)),
+				dir,
+				false,
+			);
 			const filePath = path.join(dir, 'engraving_sample.geometry.json');
 
 			expect(wrote).toBe(true);
@@ -48,31 +53,59 @@ describe('writeGeometry', () => {
 		});
 	});
 
-	it('skips rewriting when existing geometry matches, leaving the file untouched on disk', () => {
+	it('leaves existing geometry untouched on normal runs even when geometry changes or file is invalid', () => {
 		withTempDir((dir) => {
-			const engraving = new Engraving(sampleRaw(200));
 			const filePath = path.join(dir, 'engraving_sample.geometry.json');
 
-			expect(writeGeometry('sample', engraving, dir)).toBe(true);
+			expect(
+				writeGeometry('sample', new Engraving(sampleRaw(200)), dir, false),
+			).toBe(true);
 			const past = new Date('2020-01-01T00:00:00.000Z');
 			utimesSync(filePath, past, past);
 			const before = statSync(filePath).mtimeMs;
 
-			expect(writeGeometry('sample', engraving, dir)).toBe(false);
+			expect(
+				writeGeometry('sample', new Engraving(sampleRaw(240)), dir, false),
+			).toBe(false);
+			expect(statSync(filePath).mtimeMs).toBe(before);
+			const parsed = JSON.parse(
+				readFileSync(filePath, 'utf8'),
+			) as EngravingGeometry;
+			expect(parsed.measures[0]?.w).toBe(200);
+
+			writeFileSync(filePath, '{not valid json');
+			expect(
+				writeGeometry('sample', new Engraving(sampleRaw(200)), dir, false),
+			).toBe(false);
+			expect(readFileSync(filePath, 'utf8')).toBe('{not valid json');
+		});
+	});
+
+	it('skips rewriting in update mode when existing geometry matches, leaving the file untouched on disk', () => {
+		withTempDir((dir) => {
+			const engraving = new Engraving(sampleRaw(200));
+			const filePath = path.join(dir, 'engraving_sample.geometry.json');
+
+			expect(writeGeometry('sample', engraving, dir, true)).toBe(true);
+			const past = new Date('2020-01-01T00:00:00.000Z');
+			utimesSync(filePath, past, past);
+			const before = statSync(filePath).mtimeMs;
+
+			expect(writeGeometry('sample', engraving, dir, true)).toBe(false);
 			expect(statSync(filePath).mtimeMs).toBe(before);
 		});
 	});
 
-	it('rewrites when computed geometry changes', () => {
+	it('rewrites in update mode when computed geometry changes', () => {
 		withTempDir((dir) => {
 			const filePath = path.join(dir, 'engraving_sample.geometry.json');
 
-			expect(writeGeometry('sample', new Engraving(sampleRaw(200)), dir)).toBe(
-				true,
-			);
-			expect(writeGeometry('sample', new Engraving(sampleRaw(240)), dir)).toBe(
-				true,
-			);
+			expect(
+				writeGeometry('sample', new Engraving(sampleRaw(200)), dir, true),
+			).toBe(true);
+			expect(
+				writeGeometry('sample', new Engraving(sampleRaw(240)), dir, true),
+			).toBe(true);
 
 			const parsed = JSON.parse(
 				readFileSync(filePath, 'utf8'),
@@ -82,14 +115,14 @@ describe('writeGeometry', () => {
 		});
 	});
 
-	it('rewrites when existing file is invalid JSON', () => {
+	it('rewrites in update mode when existing file is invalid JSON', () => {
 		withTempDir((dir) => {
 			const filePath = path.join(dir, 'engraving_sample.geometry.json');
 			writeFileSync(filePath, '{not valid json');
 
-			expect(writeGeometry('sample', new Engraving(sampleRaw(200)), dir)).toBe(
-				true,
-			);
+			expect(
+				writeGeometry('sample', new Engraving(sampleRaw(200)), dir, true),
+			).toBe(true);
 			const parsed = JSON.parse(
 				readFileSync(filePath, 'utf8'),
 			) as EngravingGeometry;

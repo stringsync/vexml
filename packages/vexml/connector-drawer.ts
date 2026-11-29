@@ -14,9 +14,11 @@ import {
 import {
 	BRACKET_X_SHIFT,
 	CONNECTOR_VERTICAL_OVERHANG,
+	DEFAULT_STAFF_LINE_WIDTH,
 	LABEL_FONT_SIZE,
 	LABEL_GAP,
-	PART_GROUP_STEP,
+	SQUARE_BRACKET_ARM,
+	SQUARE_BRACKET_THICKNESS,
 } from './constants';
 import { alignBarline } from './document-barline';
 import type { GroupTimeSignature } from './group-time-signature';
@@ -33,10 +35,17 @@ export interface ConnectorColumn {
 	measureX: number;
 	systemIndex: number;
 	isSystemStart: boolean;
+	/** True when `<print><measure-layout><measure-distance>` separated this measure from the previous one. */
+	hasLeadingGap?: boolean;
 	/** Whether this is the last measure DRAWN (it closes with the thin-thick end line). */
 	isLastMeasure: boolean;
 	/** The measure's right <bar-style>, or null when it declares none. */
 	barStyle: string | null;
+	/** Explicit MusicXML `@color` on the right barline or its `<bar-style>`, or null. */
+	barColor?: string | null;
+	/** Each part's right <bar-style> for this measure, or null when it declares none.
+	 * A part with 'none' omits its right barline even on a multi-stave system. */
+	partBarStyles?: ReadonlyArray<string | null>;
 	/** Whether the measure closes with a backward repeat. */
 	repeatEnd: boolean;
 	/** Whether that repeat butts against the next measure's forward repeat on the same
@@ -54,6 +63,8 @@ export interface ConnectorColumn {
 	 * from one part's top stave to another's bottom. Sparse: a part with no measure here
 	 * has no entry. */
 	partStaves: ReadonlyArray<{ top: Stave; bottom: Stave } | undefined>;
+	/** All staves per part index in top-to-bottom order, for Mensurstrich inter-stave barlines. */
+	partAllStaves?: ReadonlyArray<readonly Stave[] | undefined>;
 	/** The column's large `<group-time>` signatures by span index. */
 	groupTimes?: ReadonlyMap<number, GroupTimeSignature>;
 }
@@ -71,6 +82,11 @@ export class ConnectorDrawer {
 		fromPart: number;
 		toPart: number;
 	}>;
+	private readonly mensurstrichSpans: ReadonlyArray<{
+		fromPart: number;
+		toPart: number;
+	}>;
+	private readonly mensurstrichParts: ReadonlySet<number>;
 	private readonly barlineBreaks: ReadonlySet<number>;
 	private readonly totalStaves: number;
 	private readonly labelIndent: number;
@@ -90,6 +106,14 @@ export class ConnectorDrawer {
 		this.parts = opts.parts;
 		this.partGroups = opts.partGroups;
 		this.groupTimeSpans = opts.groupTimeSpans ?? [];
+		this.mensurstrichSpans = opts.mensurstrichSpans ?? [];
+		const mensurParts = new Set<number>();
+		for (const span of this.mensurstrichSpans) {
+			for (let p = span.fromPart; p <= span.toPart; p++) {
+				mensurParts.add(p);
+			}
+		}
+		this.mensurstrichParts = mensurParts;
 		this.barlineBreaks = opts.barlineBreaks;
 		this.totalStaves = opts.totalStaves;
 		this.labelIndent = opts.labelIndent;
@@ -108,10 +132,19 @@ export class ConnectorDrawer {
 	drawConnectors(column: ConnectorColumn): void {
 		this.drawGroupTimes(column);
 		const { systemTop, systemBottom } = column;
-		if (systemTop && systemBottom && this.totalStaves > 1) {
-			if (column.isSystemStart) {
-				this.drawSystemStart(column);
-			}
+		if (!systemTop || !systemBottom) {
+			return;
+		}
+		if (column.isSystemStart) {
+			this.drawSystemStart(column);
+		} else if (column.hasLeadingGap && this.totalStaves > 1) {
+			drawBarConnector(this.context, {
+				top: systemTop,
+				bottom: systemBottom,
+				type: 'singleLeft',
+			});
+		}
+		if (this.totalStaves > 1) {
 			// A repeat's bars run the full height of the system like any other barline, but its
 			// dots belong to each stave, and no connector type draws dots. So each stave draws
 			// the whole sign itself and a connector retraces just the bars, using the same
@@ -140,11 +173,20 @@ export class ConnectorDrawer {
 				}
 				return;
 			}
-			// ponytail: on a MULTI-stave system only light-light and light-heavy change the
-			// connector: StaveConnector's own vocabulary is thin / thinDouble / boldDoubleRight,
-			// with no dotted, dashed or heavy member, so the exotic styles fall back to the plain
-			// line there. Single-stave scores (where these styles actually show up) get the full
-			// vocabulary via drawCustomBarline; widen this if a multi-stave fixture needs it.
+			const customStyle = column.barStyle
+				? CUSTOM_BAR_STYLES[column.barStyle]
+				: undefined;
+			if (customStyle) {
+				// Abbreviated per-stave dividers (`tick`, `short`) never bridge across staves;
+				// drawCustomBarline already painted each stave's own mark.
+				if (customStyle.span) {
+					return;
+				}
+				for (const run of this.barlineRuns(column)) {
+					this.paintCustomBarConnector(run.top, run.bottom, customStyle);
+				}
+				return;
+			}
 			let type: 'singleRight' | 'thinDouble' | 'final' = 'singleRight';
 			if (column.barStyle === 'light-light') {
 				type = 'thinDouble';
@@ -153,17 +195,85 @@ export class ConnectorDrawer {
 					column.barStyle,
 					column.isLastMeasure,
 					column.repeatEnd,
-					true,
 				)
 			) {
 				type = 'final';
 			}
-			for (const run of this.barlineRuns(column)) {
-				drawBarConnector(this.context, {
-					top: run.top,
-					bottom: run.bottom,
-					type,
-				});
+			if (type === 'singleRight' && this.mensurstrichSpans.length > 0) {
+				for (const run of this.barlineRuns(column, this.mensurstrichParts)) {
+					drawBarConnector(this.context, {
+						top: run.top,
+						bottom: run.bottom,
+						type,
+					});
+				}
+				this.drawMensurstrichBarlines(column);
+			} else {
+				for (const run of this.barlineRuns(column)) {
+					drawBarConnector(this.context, {
+						top: run.top,
+						bottom: run.bottom,
+						type,
+					});
+				}
+			}
+		}
+	}
+
+	/*
+	 * Draw `<group-barline>Mensurstrich</group-barline>` barlines: vertical strokes placed ONLY
+	 * in the gaps between consecutive staves of each Mensurstrich part-group, never through the
+	 * staff lines themselves.
+	 */
+	private drawMensurstrichBarlines(column: ConnectorColumn): void {
+		for (const span of this.mensurstrichSpans) {
+			const staves: Stave[] = [];
+			for (let p = span.fromPart; p <= span.toPart; p++) {
+				if (column.partBarStyles?.[p] === 'none') {
+					continue;
+				}
+				const partList = column.partAllStaves?.[p];
+				if (partList && partList.length > 0) {
+					staves.push(...partList);
+				} else {
+					const bounds = column.partStaves[p];
+					if (bounds) {
+						staves.push(bounds.top);
+						if (bounds.bottom !== bounds.top) {
+							staves.push(bounds.bottom);
+						}
+					}
+				}
+			}
+			if (staves.length < 2) {
+				continue;
+			}
+			this.context.openGroup('vexml-staveconnector');
+			try {
+				this.context.save();
+				this.context.setFillStyle(this.notationColor);
+				for (let i = 0; i < staves.length - 1; i++) {
+					const upper = staves[i];
+					const lower = staves[i + 1];
+					if (!upper || !lower) {
+						continue;
+					}
+					const topY =
+						typeof upper.getNumLines === 'function'
+							? upper.getYForLine(upper.getNumLines() - 1)
+							: upper.getBottomLineY();
+					const bottomY = lower.getYForLine(0);
+					if (bottomY <= topY) {
+						continue;
+					}
+					const x = upper.getX() + upper.getWidth();
+					for (const [offset, width] of barRects(['light'])) {
+						this.context.fillRect(x + offset, topY, width, bottomY - topY);
+					}
+				}
+				this.context.restore();
+			} finally {
+				this.context.closeGroup();
 			}
 		}
 	}
@@ -186,39 +296,44 @@ export class ConnectorDrawer {
 	/*
 	 * The furniture left of a system's first measure that spans parts: the plain left line
 	 * closing the staves' left edge, the bracket of a notation+tab pair split across parts,
-	 * and the <part-group> connectors and names. A lone stave has none of it.
+	 * and the <part-group> connectors and names. A lone stave still draws an explicit
+	 * single-part `<part-group>` symbol (Behind Bars pp. 516, 597).
 	 */
 	drawSystemStart(column: ConnectorColumn): void {
 		const { systemTop, systemBottom } = column;
-		if (!systemTop || !systemBottom || this.totalStaves <= 1) {
+		if (!systemTop || !systemBottom) {
 			return;
 		}
-		// Every multi-stave system gets a plain left line closing the staves' left
-		// edge. A notation+tab pair split across separate parts also gets a bracket
-		// (the cross-part analog of the single-part bracket), drawn just outside it.
-		drawBarConnector(this.context, {
-			top: systemTop,
-			bottom: systemBottom,
-			type: 'singleLeft',
-		});
-		if (this.staves.partsPairTabWithNotation(this.parts)) {
-			// The bracket's x comes entirely from its top stave; nudge that 4px left
-			// so the bracket sits just outside the system line with a small gap, then
-			// restore.
-			systemTop.setX(column.measureX - BRACKET_X_SHIFT);
-			this.context.openGroup('vexml-staveconnector');
-			try {
-				new StaveConnector(systemTop, systemBottom)
-					.setType('bracket')
-					.setContext(this.context)
-					.draw();
-			} finally {
-				this.context.closeGroup();
+		if (this.totalStaves > 1) {
+			// Every multi-stave system gets a plain left line closing the staves' left
+			// edge. A notation+tab pair split across separate parts also gets a bracket
+			// (the cross-part analog of the single-part bracket), drawn just outside it.
+			drawBarConnector(this.context, {
+				top: systemTop,
+				bottom: systemBottom,
+				type: 'singleLeft',
+			});
+			if (this.staves.partsPairTabWithNotation(this.parts)) {
+				// The bracket's x comes entirely from its top stave; nudge that 4px left
+				// so the bracket sits just outside the system line with a small gap, then
+				// restore.
+				systemTop.setX(column.measureX - BRACKET_X_SHIFT);
+				this.context.openGroup('vexml-staveconnector');
+				try {
+					new StaveConnector(systemTop, systemBottom)
+						.setType('bracket')
+						.setContext(this.context)
+						.draw();
+				} finally {
+					this.context.closeGroup();
+				}
+				systemTop.setX(column.measureX);
 			}
-			systemTop.setX(column.measureX);
 		}
-		this.drawPartGroupConnectors(column);
-		this.drawPartGroupNames(column);
+		if (this.totalStaves > 1 || this.partGroups.length > 0) {
+			this.drawPartGroupConnectors(column);
+			this.drawPartGroupNames(column);
+		}
 	}
 
 	/*
@@ -284,19 +399,43 @@ export class ConnectorDrawer {
 	 * whole parts: a part's own staves are joined by its barline, which is what the brace on a
 	 * grand staff means. An ungrouped single-part system has no breaks and yields one run.
 	 */
-	barlineRuns(column: ConnectorColumn): Array<{ top: Stave; bottom: Stave }> {
+	barlineRuns(
+		column: ConnectorColumn,
+		skipParts?: ReadonlySet<number>,
+	): Array<{ top: Stave; bottom: Stave }> {
 		const systemTop = column.systemTop;
 		const systemBottom = column.systemBottom;
 		if (!systemTop || !systemBottom) {
 			return [];
 		}
-		if (this.barlineBreaks.size === 0) {
+		const suppressed = (partIndex: number): boolean =>
+			column.partBarStyles?.[partIndex] === 'none' ||
+			(skipParts?.has(partIndex) ?? false);
+		const anySuppressed =
+			(skipParts !== undefined && skipParts.size > 0) ||
+			(column.partBarStyles !== undefined
+				? column.partBarStyles.some((style) => style === 'none')
+				: column.barStyle === 'none');
+		if (this.barlineBreaks.size === 0 && !anySuppressed) {
 			return [{ top: systemTop, bottom: systemBottom }];
+		}
+		if (column.partStaves.length === 0) {
+			return anySuppressed ? [] : [{ top: systemTop, bottom: systemBottom }];
 		}
 		const runs: Array<{ top: Stave; bottom: Stave }> = [];
 		let top: Stave | undefined;
 		let bottom: Stave | undefined;
 		for (const [partIndex, staves] of column.partStaves.entries()) {
+			if (suppressed(partIndex)) {
+				// A part with `<bar-style>none</bar-style>` omits its barline and breaks any
+				// run that was spanning into it.
+				if (top && bottom) {
+					runs.push({ top, bottom });
+					top = undefined;
+					bottom = undefined;
+				}
+				continue;
+			}
 			// A part with no measure in this column has no staves; it can't close a run, and
 			// leaving the open one running past it matches what the single-connector path did.
 			if (staves) {
@@ -328,13 +467,32 @@ export class ConnectorDrawer {
 		if (column.repeatEnd || column.repeatBoth || !column.barStyle) {
 			return;
 		}
-		this.paintBarStyle(stave, stave.getX() + stave.getWidth(), column.barStyle);
+		const style = CUSTOM_BAR_STYLES[column.barStyle];
+		if (!style) {
+			return;
+		}
+		// On a multi-stave system, full-height custom styles draw once across each barline run
+		// in drawConnectors so dashes/dots stay continuous and never double-paint per stave.
+		if (this.totalStaves > 1 && !style.span) {
+			return;
+		}
+		this.paintBarStyle(
+			stave,
+			stave.getX() + stave.getWidth(),
+			column.barStyle,
+			column.barColor,
+		);
 	}
 
 	/* Paint one <bar-style> vexflow has no Barline type for, as a vertical stroke at `x` on
 	 * `stave` (see CUSTOM_BAR_STYLES). A style vexflow does draw is a no-op here: it was
 	 * already drawn with the stave, or with the mid-measure BarNote standing in its place. */
-	paintBarStyle(stave: Stave, x: number, barStyle: string): void {
+	paintBarStyle(
+		stave: Stave,
+		x: number,
+		barStyle: string,
+		color?: string | null,
+	): void {
 		this.context.openGroup('vexml-stavebarline');
 		try {
 			const style = CUSTOM_BAR_STYLES[barStyle];
@@ -350,33 +508,63 @@ export class ConnectorDrawer {
 			const height = style.span
 				? (to - from) * spacing
 				: stave.getBottomLineBottomY() - topY;
-			this.context.save();
-			this.context.setFillStyle(this.notationColor);
-			const gap = style.gap === undefined ? undefined : style.gap * spacing;
-			for (const [offset, width] of barRects(style.bars, gap)) {
-				if (style.dash) {
-					// fillRect can't dash, so walk the stroke in [on, off] runs. The last run is
-					// clipped to the bar's height rather than overshooting past the bottom line.
-					const [on, off] = style.dash;
-					for (let dy = 0; dy < height; dy += on + off) {
-						this.context.fillRect(
-							x + offset,
-							y + dy,
-							width,
-							Math.min(on, height - dy),
-						);
-					}
-				} else {
-					// Whole-pixel edges, so a stroke at a fractional x stays solid instead of grey.
-					const left = Math.round(x + offset);
-					const right = Math.max(left + 1, Math.round(x + offset + width));
-					this.context.fillRect(left, y, right - left, height);
-				}
-			}
-			this.context.restore();
+			this.paintCustomBars(x, y, height, spacing, style, color);
 		} finally {
 			this.context.closeGroup();
 		}
+	}
+
+	/* Paint a full-height custom `<bar-style>` continuously from `top` to `bottom`. */
+	private paintCustomBarConnector(
+		top: Stave,
+		bottom: Stave,
+		style: CustomBarStyle,
+		color?: string | null,
+	): void {
+		this.context.openGroup('vexml-staveconnector');
+		try {
+			const x = top.getX() + top.getWidth();
+			const spacing = top.getSpacingBetweenLines();
+			const y = top.getTopLineTopY();
+			const height = bottom.getBottomLineBottomY() - y;
+			this.paintCustomBars(x, y, height, spacing, style, color);
+		} finally {
+			this.context.closeGroup();
+		}
+	}
+
+	private paintCustomBars(
+		x: number,
+		y: number,
+		height: number,
+		spacing: number,
+		style: CustomBarStyle,
+		color?: string | null,
+	): void {
+		this.context.save();
+		this.context.setFillStyle(color ?? this.notationColor);
+		const gap = style.gap === undefined ? undefined : style.gap * spacing;
+		for (const [offset, width] of barRects(style.bars, gap)) {
+			if (style.dash) {
+				// fillRect can't dash, so walk the stroke in [on, off] runs. The last run is
+				// clipped to the bar's height rather than overshooting past the bottom line.
+				const [on, off] = style.dash;
+				for (let dy = 0; dy < height; dy += on + off) {
+					this.context.fillRect(
+						x + offset,
+						y + dy,
+						width,
+						Math.min(on, height - dy),
+					);
+				}
+			} else {
+				// Whole-pixel edges, so a stroke at a fractional x stays solid instead of grey.
+				const left = Math.round(x + offset);
+				const right = Math.max(left + 1, Math.round(x + offset + width));
+				this.context.fillRect(left, y, right - left, height);
+			}
+		}
+		this.context.restore();
 	}
 
 	/*
@@ -434,22 +622,36 @@ export class ConnectorDrawer {
 			// export) duplicates the brace drawPartSymbol already drew on its staves. On a
 			// single-stave part (top === bottom), drawPartSymbol drew nothing, so draw the
 			// compressed single-stave brace here (Behind Bars p. 343).
-			if (group.fromPart === group.toPart && top !== bottom) {
+			if (
+				group.fromPart === group.toPart &&
+				top !== bottom &&
+				group.symbol === 'brace'
+			) {
 				continue;
 			}
 			drawable.push({ group, top, bottom });
 		}
-		const maxDepth = Math.max(0, ...drawable.map(({ group }) => group.depth));
 		for (const { group, top, bottom } of drawable) {
+			const offset = this.staves.partGroupOffset(
+				group,
+				this.parts,
+				this.partGroups,
+			);
+			if (group.symbol === 'square') {
+				this.drawSquareBracket(
+					top,
+					bottom,
+					column.measureX - BRACKET_X_SHIFT - offset,
+				);
+				continue;
+			}
 			const singleStaveBrace = group.symbol === 'brace' && top === bottom;
-			// The innermost group hugs the system; each level out steps further left. Depth
-			// counts inward, so invert it. A single-stave brace keeps the same x as a part's
-			// own grand-staff brace (no BRACKET_X_SHIFT) so it stays inside the left margin
-			// and aligns with multi-stave braces.
+			// Groups with no inner sub-group or inner part symbol hug the system; each
+			// nested level inside steps the outer connector further left. A single-stave
+			// brace keeps the same x as a part's own grand-staff brace (no BRACKET_X_SHIFT)
+			// so it aligns with multi-stave braces.
 			top.setX(
-				column.measureX -
-					(singleStaveBrace ? 0 : BRACKET_X_SHIFT) -
-					PART_GROUP_STEP * (maxDepth - group.depth),
+				column.measureX - (singleStaveBrace ? 0 : BRACKET_X_SHIFT) - offset,
 			);
 			this.context.openGroup('vexml-staveconnector');
 			try {
@@ -461,6 +663,30 @@ export class ConnectorDrawer {
 				this.context.closeGroup();
 			}
 			top.setX(column.measureX);
+		}
+	}
+
+	/*
+	 * Draw a thin right-angled `<group-symbol>square</group-symbol>` secondary bracket
+	 * (Behind Bars pp. 518, 597): a vertical spine with short top and bottom horizontal arms
+	 * pointing toward the staves, ending at `rightX`.
+	 */
+	private drawSquareBracket(top: Stave, bottom: Stave, rightX: number): void {
+		const topY = top.getYForLine(0);
+		const botY =
+			bottom.getYForLine(bottom.getNumLines() - 1) + DEFAULT_STAFF_LINE_WIDTH;
+		const leftX = rightX - SQUARE_BRACKET_ARM;
+		const t = SQUARE_BRACKET_THICKNESS;
+		this.context.openGroup('vexml-staveconnector');
+		try {
+			this.context.save();
+			this.context.setFillStyle(this.notationColor);
+			this.context.fillRect(leftX, topY, t, botY - topY);
+			this.context.fillRect(leftX, topY, SQUARE_BRACKET_ARM, t);
+			this.context.fillRect(leftX, botY - t, SQUARE_BRACKET_ARM, t);
+			this.context.restore();
+		} finally {
+			this.context.closeGroup();
 		}
 	}
 
@@ -503,6 +729,35 @@ export class ConnectorDrawer {
 		this.context.restore();
 	}
 
+	/*
+	 * A pair of thick parallel diagonal strokes separating two consecutive systems on a page
+	 * (Behind Bars p. 521), centered at `(centerX, centerY)` so half protrudes into the margin.
+	 */
+	drawSystemDivider(centerX: number, centerY: number): void {
+		const leftX = centerX - SYSTEM_DIVIDER_HALF_WIDTH;
+		const rightX = centerX + SYSTEM_DIVIDER_HALF_WIDTH;
+		const halfThick = SYSTEM_DIVIDER_THICKNESS / 2;
+		this.context.openGroup('vexml-system-divider');
+		try {
+			this.context.save();
+			this.context.setFillStyle(this.notationColor);
+			for (const dy of [-SYSTEM_DIVIDER_HALF_SEP, SYSTEM_DIVIDER_HALF_SEP]) {
+				const yLeft = centerY + dy + SYSTEM_DIVIDER_HALF_RISE;
+				const yRight = centerY + dy - SYSTEM_DIVIDER_HALF_RISE;
+				this.context.beginPath();
+				this.context.moveTo(leftX, yLeft - halfThick);
+				this.context.lineTo(rightX, yRight - halfThick);
+				this.context.lineTo(rightX, yRight + halfThick);
+				this.context.lineTo(leftX, yLeft + halfThick);
+				this.context.closePath();
+				this.context.fill();
+			}
+			this.context.restore();
+		} finally {
+			this.context.closeGroup();
+		}
+	}
+
 	/* One half of a repeat sign carried down the system. `xShift` moves a left-sided connector
 	 * off the stave's left edge: an opening repeat prints after the clef and signatures, and a
 	 * back-to-back one prints at the measure's right edge. */
@@ -523,6 +778,13 @@ export class ConnectorDrawer {
 	}
 }
 
+/* System divider stroke geometry in px (1 staff space = 10px): two parallel bold diagonal
+ * bars rising left-to-right at ~24 deg, 2 spaces wide so half protrudes into the margin. */
+export const SYSTEM_DIVIDER_HALF_WIDTH = 10;
+const SYSTEM_DIVIDER_HALF_RISE = 4.5;
+const SYSTEM_DIVIDER_THICKNESS = 3.8;
+const SYSTEM_DIVIDER_HALF_SEP = 4;
+
 /*
  * The bars of each <bar-style> vexflow has no type for, left to right, laid out by barRects
  * at the document's barline widths (a beam-weight heavy bar by default, the final barline's),
@@ -535,15 +797,14 @@ export class ConnectorDrawer {
  * only part of the stave height, so they carry a `span` in staff-space units measured down
  * from the top line: a tick straddles the top line, a short one fills the middle two spaces.
  */
-const CUSTOM_BAR_STYLES: Record<
-	string,
-	{
-		bars: BarStroke[];
-		gap?: number;
-		dash?: [number, number];
-		span?: [from: number, to: number];
-	}
-> = {
+type CustomBarStyle = {
+	bars: BarStroke[];
+	gap?: number;
+	dash?: [number, number];
+	span?: [from: number, to: number];
+};
+
+const CUSTOM_BAR_STYLES: Record<string, CustomBarStyle> = {
 	dotted: { bars: ['light'], dash: [1, 3] },
 	dashed: { bars: ['light'], dash: [4, 4] },
 	heavy: { bars: ['heavy'] },
@@ -560,6 +821,8 @@ export interface ConnectorDrawerOptions {
 	partGroups: PartGroup[];
 	/** The part runs whose time signature draws once across them (`<group-time/>`). */
 	groupTimeSpans?: ReadonlyArray<{ fromPart: number; toPart: number }>;
+	/** The part runs whose ordinary barlines draw only in the gaps between staves (`<group-barline>Mensurstrich</group-barline>`). */
+	mensurstrichSpans?: ReadonlyArray<{ fromPart: number; toPart: number }>;
 	/** Part boundaries a barline must not run across (<group-barline>no</group-barline>).
 	 * Empty for every score that doesn't ask, which is nearly all of them. */
 	barlineBreaks: ReadonlySet<number>;

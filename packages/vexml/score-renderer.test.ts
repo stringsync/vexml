@@ -267,6 +267,10 @@ class FakeStage extends FakeHost implements RenderStage {
 		this.folds.push(fold);
 	}
 
+	clearFold(): void {
+		this.folds.length = 0;
+	}
+
 	readonly pixelRatio = 1;
 
 	paperColor(): string {

@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_perc-three-line-rests.png",
 	"width": 932,
-	"height": 334,
+	"height": 324,
 	"marks": [
 		{
 			"kind": "box",
@@ -16,17 +16,17 @@
 			"label": "whole",
 			"note": "whole",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
 				"x": 385.9,
-				"y": 202
+				"y": 192
 			},
 			"to": {
 				"x": 396.9,
-				"y": 208
+				"y": 198
 			},
 			"label": "half",
 			"note": "half",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 562.8,
-				"y": 193
+				"y": 183
 			},
 			"to": {
 				"x": 573.8,
-				"y": 223
+				"y": 213
 			},
 			"label": "quarter",
 			"note": "quarter",
@@ -52,14 +52,29 @@
 			"kind": "box",
 			"from": {
 				"x": 662.2,
-				"y": 200
+				"y": 190
 			},
 			"to": {
 				"x": 672.2,
-				"y": 218
+				"y": 208
 			},
 			"label": "eighth",
 			"note": "eighth",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 736.8,
+				"y": 190
+			},
+			"to": {
+				"x": 749.8,
+				"y": 218
+			},
+			"label": "sixteenth",
+			"note": "sixteenth",
 			"role": "measure",
 			"pass": true
 		}

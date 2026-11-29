@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <identification>
+    <miscellaneous>
+      <miscellaneous-field name="description">Document appearance note-size percentages for cue, grace, grace-cue, and large notes under documentLayout.</miscellaneous-field>
+    </miscellaneous>
+  </identification>
+  <defaults>
+    <appearance>
+      <note-size type="cue">55</note-size>
+      <note-size type="grace">50</note-size>
+      <note-size type="grace-cue">40</note-size>
+      <note-size type="large">130</note-size>
+    </appearance>
+  </defaults>
+  <part-list>
+    <score-part id="P1"><part-name>Music</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><type size="cue">quarter</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><type size="large">quarter</type></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type size="large">eighth</type></note>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><type size="cue">eighth</type></note>
+    </measure>
+    <measure number="2">
+      <note><grace slash="yes"/><pitch><step>B</step><octave>4</octave></pitch><type>eighth</type></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>half</type></note>
+      <note><grace/><pitch><step>D</step><octave>5</octave></pitch><type size="grace-cue">eighth</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type></note>
+      <note><cue/><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>

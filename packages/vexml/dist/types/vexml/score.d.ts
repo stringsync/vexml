@@ -13,11 +13,13 @@ import type { Marker } from './marker.js';
 import type { Page } from './page.js';
 import type { Part } from './part.js';
 import { Playhead, type PlayheadOptions } from './playhead.js';
+import type { RenderSource } from './score-render.js';
 import type { ScoreSnapshot } from './score-snapshot.js';
 import type { Scroller } from './scroller.js';
 import type { Sequence } from './sequence.js';
 import type { SnapshotSource } from './snapshot-source.js';
 import type { System } from './system.js';
+import type { VoiceFocus } from './voice-focus.js';
 /** A rendered gap measure's sync metadata: see `Config.gaps` and `Score.getGaps`. */
 export interface GapInfo {
     /** The document measure index the gap landed on (gaps shift the indexes of the
@@ -35,13 +37,16 @@ export interface ScoreOptions {
     snapshots?: SnapshotSource | null;
     /** How far the engraving has come: whole when absent, unless the render is progressive. */
     drawing?: Drawing;
+    /** A live score's renders (renderLive): each one it swaps in replaces the elements, timeline,
+     * gaps, pages and snapshot given here. Disposed with the score. */
+    renders?: RenderSource;
 }
 export declare class Score implements Eventful<ScoreEventMap> {
     private readonly host;
-    private readonly elements;
-    private readonly sequence;
+    private elements;
+    private sequence;
     private readonly scroller;
-    private readonly gaps;
+    private gaps;
     private readonly dispatcher;
     private readonly disposer;
     private readonly listening;
@@ -53,8 +58,8 @@ export declare class Score implements Eventful<ScoreEventMap> {
     private unlistenScroll;
     private readonly cursors;
     private readonly editors;
-    private readonly pages;
-    private readonly snapshots;
+    private pages;
+    private snapshots;
     private readonly drawing;
     constructor(host: Host, elements: ElementIndex, decorations: Resource, sequence: Sequence, scroller: Scroller & {
         cancel(): void;
@@ -64,6 +69,8 @@ export declare class Score implements Eventful<ScoreEventMap> {
     createMarker(zIndex?: number): Marker;
     createLoupe(opts?: LoupeOptions): Loupe;
     setMaxHeight(px: number | null): void;
+    setVoiceFocus(focus: VoiceFocus | null): void;
+    getVoiceFocus(): VoiceFocus | null;
     createCursor(): CursorController;
     /** Compose editing input, written/layout navigation, selection visuals and scrolling.
      * Throws for a score rendered from a snapshot: editing needs the document. */
@@ -104,6 +111,7 @@ export declare class Score implements Eventful<ScoreEventMap> {
     } | null;
     private stepRangeAt;
     dispose(): void;
+    private swap;
     private unbindAll;
     private retain;
     private bind;

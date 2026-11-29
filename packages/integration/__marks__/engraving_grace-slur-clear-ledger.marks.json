@@ -1,0 +1,22 @@
+{
+	"screenshot": "engraving_grace-slur-clear-ledger.png",
+	"width": 932,
+	"height": 739,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 690,
+				"y": 418
+			},
+			"to": {
+				"x": 727,
+				"y": 424
+			},
+			"label": "Ledger grace slur",
+			"note": "Ledger grace slur",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

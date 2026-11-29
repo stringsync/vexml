@@ -1,5 +1,9 @@
 import { GuitarProParser, MDOMParser, type MDocument } from '@stringsync/mdom';
-import { type ConfigInput, EditingSession, render } from '@stringsync/vexml';
+import {
+	type ConfigInput,
+	EditingSession,
+	renderLive,
+} from '@stringsync/vexml';
 import { Disposer, type Resource } from 'core/disposable';
 import { Dispatcher, type Eventful } from 'core/events';
 import { SystemClock } from 'core/time';
@@ -59,6 +63,14 @@ export class SiteModel implements Eventful<SiteModelEvents>, Resource {
 		voices: EditingVoices;
 	} | null = null;
 
+	// What the live session was rendered into and with, so an edit's text coming back as the
+	// input is told from a change that needs a new render (a config, the scroll box).
+	private shown: {
+		container: HTMLDivElement;
+		config: ConfigInput;
+		scrollContainer: HTMLElement | null;
+	} | null = null;
+
 	private readonly clock = new SystemClock();
 	private readonly guard: RenderGuard;
 	// A re-render swaps in a new session, so what the old one was doing is handed to the new one:
@@ -114,6 +126,17 @@ export class SiteModel implements Eventful<SiteModelEvents>, Resource {
 		if (input == null) {
 			return;
 		}
+		// An edit's own text coming back: the live score already shows it, on the same stage.
+		if (
+			this.session &&
+			this.shown?.container === container &&
+			this.shown.config === config &&
+			this.shown.scrollContainer === scrollContainer &&
+			this.editingSource?.input === input
+		) {
+			return;
+		}
+		this.shown = null;
 		const at = ++this.generation;
 		this.rendering = true;
 		const sameDocument = this.editingSource?.input === input;
@@ -170,7 +193,9 @@ export class SiteModel implements Eventful<SiteModelEvents>, Resource {
 					}),
 				);
 			}
-			const score = await render(
+			// Live: edits, undo and redo show on this score in place (see renderLive), so the
+			// documentchange above only saves the text; it never brings a render back here.
+			const score = await renderLive(
 				voices.editor.document,
 				container,
 				scrollContainer
@@ -210,6 +235,7 @@ export class SiteModel implements Eventful<SiteModelEvents>, Resource {
 			if (focused) {
 				container.focus({ preventScroll: true });
 			}
+			this.shown = { container, config, scrollContainer };
 			this.config.reportRenderMs(this.clock.now().subtract(start).ms);
 		} catch (e: unknown) {
 			if (at !== this.generation) {

@@ -5,17 +5,25 @@ import {
 	MultiMeasureRest,
 	type RenderContext,
 	type Stave,
+	StaveModifierPosition,
 	TimeSignature,
 } from 'vexflow/core';
 import type { Appearance } from './appearance';
-import { BAR_STYLE_TYPES, type BarlineDecoration } from './barline-translator';
+import {
+	BAR_STYLE_TYPES,
+	type BarlineDecoration,
+	type VoltaDecoration,
+} from './barline-translator';
+import { repeatEndInset } from './barline-width';
 import type { CollisionResolver } from './collision-resolver';
 import type { Gap, MeasureNumbering } from './config';
 import {
+	MULTI_REST_MAX_SYMBOL_COUNT,
 	MULTI_REST_PADDING,
 	VOLTA_LABEL_DROP,
 	VOLTA_STAVE_GAP,
 } from './constants';
+import { colorBarline } from './document-barline';
 import { EndingVolta } from './ending-volta';
 import { ExtendedTimeSignature } from './extended-time-signature';
 import type { Gaps } from './gaps';
@@ -24,57 +32,9 @@ import { MeasureNumberPlan } from './measure-number-plan';
 import type { MeasureStyleMark, PartGroup, ScoreReader } from './score-reader';
 import type { KeyCancel, SignatureTranslator } from './signature-translator';
 import type { SpillTracker } from './spill-tracker';
-import { scaleTimeSignature } from './staff-scaled-signatures';
+import { scaleTimeSignature, staveRatio } from './staff-scaled-signatures';
 import { StaveFactory } from './stave-factory';
 import type { StavePlan } from './stave-plan';
-
-/*
- * One measure column's stave inputs, snapshotted from the measure loop at each build:
- * where the column sits, which stave row is being placed, and the barline/repeat state
- * resolved for its measure.
- */
-export interface StaveColumn {
-	/** 0-based document index of the column's measure. */
-	measureIndex: number;
-	/** Left edge of the measure column. */
-	measureX: number;
-	measureWidth: number;
-	systemIndex: number;
-	/** Top y of the system's stave block; the stave-row offsets measure down from it. */
-	systemY: number;
-	/** Which stave row (counted over the whole system) this stave lands on. */
-	staveRow: number;
-	isSystemStart: boolean;
-	/** Whether the preceding measure was drawn on this same system (not an edge gap). */
-	prevOnSameSystem: boolean;
-	/** Whether the preceding measure closed the system above (not an edge gap). */
-	prevOnPreviousSystem: boolean;
-	/** Whether the next measure opens the system below (not an edge gap). */
-	nextOnNextSystem: boolean;
-	/** Whether this is the score's first measure of music, which prints the time signature.
-	 * Not measure 0 when leading gaps sit before it. */
-	opensScore: boolean;
-	// The large time signatures of the `<group-time>` groups, by span index, filled by the
-	// group's first stave and shared by the rest.
-	groupTimes: Map<number, GroupTimeSignature>;
-	/** Whether this is the last measure DRAWN (it closes with the thin-thick end line). */
-	isLastMeasure: boolean;
-	/** The measure's right <bar-style>, or null when it declares none. */
-	barStyle: string | null;
-	/** The measure's repeat dots and volta bracket. */
-	decoration: BarlineDecoration;
-	/** Whether the measure's backward repeat butts against the next measure's forward
-	 * repeat on the same line, printing as one back-to-back sign. */
-	repeatBoth: boolean;
-	/** Whether the previous measure's backward repeat already closed this boundary, so
-	 * this measure skips its own opening dots. */
-	suppressBegRepeat: boolean;
-	/** Whether the previous measure closed with a backward repeat barline. */
-	prevRepeatEnd: boolean;
-	// The next measure's box when it carries a volta on this same system, or null;
-	// see the early obstacle registration in build.
-	nextVolta: { x: number; width: number } | null;
-}
 
 /*
  * Builds one measure-column stave at a time: the vexflow Stave/TabStave placed at its
@@ -142,7 +102,7 @@ export class StaveBuilder {
 		const multiRests = this.reader.multiRestsOf(this.parts);
 		this.multiRests = multiRests.leads;
 		this.multiRestSymbols = multiRests.symbols;
-		this.factory = new StaveFactory(this.signatures, staves, reader);
+		this.factory = new StaveFactory(this.signatures, staves);
 	}
 
 	/*
@@ -156,7 +116,7 @@ export class StaveBuilder {
 		staffNumber: string,
 	): KeyCancel | null {
 		const key = next?.getKey(staffNumber) ?? null;
-		const prevKey = measure.getKey(staffNumber);
+		const prevKey = this.reader.keyAtEndOf(measure, staffNumber);
 		if (
 			!next ||
 			key?.getAttribute('print-object') === 'no' ||
@@ -180,10 +140,11 @@ export class StaveBuilder {
 		staffNumber: string,
 	): { key: Key; cancel: KeyCancel | null } | null {
 		const key = next?.getKey(staffNumber) ?? null;
-		const prevKey = measure.getKey(staffNumber);
+		const prevKey = this.reader.keyAtEndOf(measure, staffNumber);
 		if (
 			!next ||
-			!key?.rootNote ||
+			!key ||
+			!this.signatures.vexflowKeySpec(key) ||
 			key.getAttribute('print-object') === 'no' ||
 			this.reader.keyIdentity(key) === this.reader.keyIdentity(prevKey) ||
 			this.factory.customKey(next, staffNumber).length > 0
@@ -213,7 +174,7 @@ export class StaveBuilder {
 		if (!nextSpec) {
 			return null;
 		}
-		const curTime = measure.getTime(staffNumber);
+		const curTime = this.reader.timeAtEndOf(measure, staffNumber);
 		const curSpec =
 			this.signatures.timeSignatureSpec(curTime) ??
 			(opensScore && !curTime ? '4/4' : null);
@@ -308,10 +269,18 @@ export class StaveBuilder {
 		let begBarType = Barline.type.NONE;
 		if (repeatBegin) {
 			begBarType = Barline.type.REPEAT_BEGIN;
-		} else if (isTab && this.totalStaves === 1 && column.isSystemStart) {
+		} else if (
+			(isTab && this.totalStaves === 1 && column.isSystemStart) ||
+			(column.hasLeadingGap && this.totalStaves === 1)
+		) {
 			begBarType = Barline.type.SINGLE;
 		}
 		stave.setBegBarType(begBarType);
+		colorBarline(
+			stave,
+			column.begBarColor ?? null,
+			StaveModifierPosition.BEGIN,
+		);
 		// A <bar-style> vexflow has no type for is set to NONE here and painted by
 		// drawCustomBarline once the stave is on the canvas; 'none' is genuinely no line, so
 		// it takes NONE and no repaint. A repeat sign outranks any bar style: MusicXML puts
@@ -332,6 +301,7 @@ export class StaveBuilder {
 			endBarType = Barline.type.END;
 		}
 		stave.setEndBarType(endBarType);
+		colorBarline(stave, column.endBarColor ?? null, StaveModifierPosition.END);
 		// The volta (ending) bracket rides above the top stave of the system only: it labels
 		// the passage, not each instrument. Registered as an obstacle after the draw below so
 		// chord symbols and words in the same measure lift clear of it.
@@ -343,10 +313,16 @@ export class StaveBuilder {
 		// measured on the previous pass and arrives per system in voltaLifts. Per SYSTEM, not
 		// per measure: one bracket spans its measures as separate BEGIN/MID/END stave voltas,
 		// and heights that disagree would draw it as a staircase.
-		const volta = column.decoration.volta;
+		const fallbackVolta =
+			column.staveRow === 0 ? column.decoration.volta : null;
+		const volta = column.volta !== undefined ? column.volta : fallbackVolta;
 		const voltaBase = stave.getYForLine(0) - VOLTA_STAVE_GAP;
-		const voltaTop = voltaBase - (this.voltaLifts.get(column.systemIndex) ?? 0);
-		if (volta && column.staveRow === 0) {
+		const voltaTop =
+			voltaBase -
+			(column.staveRow === 0
+				? (this.voltaLifts.get(column.systemIndex) ?? 0)
+				: 0);
+		if (volta) {
 			stave.addModifier(
 				new EndingVolta(
 					volta,
@@ -363,7 +339,7 @@ export class StaveBuilder {
 		// key as M2: no spurious redraw.
 		const prevMeasure = part.measures[m - 1];
 		const key = measure.getKey(staffNumber);
-		const prevKey = prevMeasure?.getKey(staffNumber) ?? null;
+		const prevKey = this.reader.keyAtEndOf(prevMeasure, staffNumber);
 		const keyChanged =
 			this.reader.keyIdentity(key) !== this.reader.keyIdentity(prevKey);
 		// A <key> spelled out accidental by accidental (<key-step>/<key-alter>), which vexflow's
@@ -419,10 +395,14 @@ export class StaveBuilder {
 			const afterRepeat =
 				column.decoration.repeatEnd &&
 				nextClef?.getAttribute('after-barline') !== 'no';
+			const systemEndCue =
+				column.nextOnNextSystem &&
+				nextClef?.getAttribute('additional') === 'yes';
 			if (
 				nextClef &&
 				nextClef.getAttribute('after-barline') !== 'yes' &&
-				!afterRepeat
+				!afterRepeat &&
+				!systemEndCue
 			) {
 				this.factory.addEndClefChange(stave, nextMeasure, staffNumber);
 			}
@@ -432,9 +412,32 @@ export class StaveBuilder {
 		// A mid-system clef change normally went at the end of the previous measure above;
 		// draw it after the barline only when `after-barline="yes"`, when it follows a
 		// backward repeat barline, or when the previous measure was not drawn on this system.
+		// An additional cue clef retains the player's opening clef (and its key placement)
+		// and prints small after the opening key and time signatures (Behind Bars pp. 573–574).
 		// Key changes always follow the barline.
+		const activeClef = isTab ? null : measure.getClef(staffNumber);
+		const openingCueClef =
+			!isTab &&
+			activeClef &&
+			activeClef.getAttribute('additional') === 'yes' &&
+			activeClef.getAttribute('print-object') !== 'no'
+				? activeClef
+				: null;
+		const playerClef = openingCueClef
+			? this.reader.openingClefOf(part, m, staffNumber)
+			: activeClef;
+		let deferredCueClef: Clef | null = null;
 		if (column.isSystemStart) {
-			this.factory.addOpening(placed, measure, staffNumber, keyCancel);
+			this.factory.addOpening(
+				placed,
+				measure,
+				staffNumber,
+				keyCancel,
+				playerClef,
+			);
+			if (openingCueClef) {
+				deferredCueClef = openingCueClef;
+			}
 		} else {
 			if (!isTab && m > 0) {
 				const startClef = this.clefChangeAt(measure, prevMeasure, staffNumber);
@@ -448,11 +451,15 @@ export class StaveBuilder {
 						startClef.getAttribute('after-barline') === 'yes' ||
 						afterRepeat)
 				) {
-					this.factory.addClefChange(stave, measure, staffNumber);
+					if (startClef.getAttribute('additional') === 'yes') {
+						deferredCueClef = startClef;
+					} else {
+						this.factory.addClefChange(stave, measure, staffNumber);
+					}
 				}
 			}
 			if (keyChanged && !isTab) {
-				this.factory.addKey(stave, measure, staffNumber, keyCancel);
+				this.factory.addKey(stave, measure, staffNumber, keyCancel, playerClef);
 			}
 		}
 
@@ -492,7 +499,7 @@ export class StaveBuilder {
 			this.signatures.timeSignatureSpec(time) ??
 			(column.opensScore && !time ? '4/4' : null);
 		const prevTimeSpec = this.signatures.timeSignatureSpec(
-			prevMeasure?.getTime(staffNumber) ?? null,
+			this.reader.timeAtEndOf(prevMeasure, staffNumber),
 		);
 		if (
 			timeSpec &&
@@ -517,22 +524,23 @@ export class StaveBuilder {
 								this.parts,
 								this.groupTimeSpans[span] ?? { fromPart: 0, toPart: 0 },
 							),
-						),
+						) * staveRatio(stave),
 					);
 				column.groupTimes.set(span, group);
 				stave.addModifier(group.placeholder());
-			} else if (extended) {
-				stave.addModifier(make());
 			} else {
-				const plain = new TimeSignature(timeSpec);
-				scaleTimeSignature(plain, stave);
-				stave.addModifier(plain);
+				const sig = make();
+				scaleTimeSignature(sig, stave);
+				stave.addModifier(sig);
 			}
 		} else if (span >= 0 && !isTab) {
 			const group = column.groupTimes.get(span);
 			if (group) {
 				stave.addModifier(group.placeholder());
 			}
+		}
+		if (deferredCueClef) {
+			this.factory.addCueClef(stave, deferredCueClef);
 		}
 
 		// A gap is non-musical, so it never shows a measure number (its neighbors keep
@@ -567,35 +575,49 @@ export class StaveBuilder {
 		// past the stave's top, through a number centered on its x, so there the number sits
 		// left-aligned just right of the line, at vexflow's height.
 		const numberBeside = !numberOccluded && column.staveRow > 0;
-		if (showNumber && !numberOccluded && !numberBeside) {
-			stave.setMeasure(Number(measure.number));
-			// vexflow centers the number on the stave's x, baselined 3px under its top-text
-			// line (Stave.draw).
+		const numberLabel =
+			measure.text || (measure.number === '0' ? '' : measure.number);
+		if (showNumber && numberLabel) {
+			const centered = !numberOccluded && !numberBeside;
+			const baseline = stave.getYForTopText(0) + (numberOccluded ? -14 : 3);
 			this.context.save();
 			this.context.setFont(stave.fontInfo);
-			this.addMeasureNumberObstacle(
-				String(Number(measure.number)),
-				stave.getX(),
-				stave.getYForTopText(0) + 3,
-				true,
-			);
+			if (!centered) {
+				this.context.setFillStyle(this.textColor);
+			}
+			const anchorX = centered ? stave.getX() : stave.getX() + 4;
+			const drawX = centered
+				? anchorX - this.context.measureText(numberLabel).width / 2
+				: anchorX;
+			this.context.fillText(numberLabel, drawX, baseline);
+			this.addMeasureNumberObstacle(numberLabel, anchorX, baseline, centered);
 			this.context.restore();
 		}
 
-		// The volta bracket is drawn with the stave, so register the band it occupies as an
-		// obstacle now: chord symbols and words placed later in this measure lift clear of it
-		// instead of overprinting the bracket and its "1." label. The label hangs below the
-		// bracket line, so the box runs from the line down past the text.
-		if (volta && column.staveRow === 0) {
+		// The volta bracket is drawn with the stave, so register the band it occupies as a
+		// 'volta' obstacle now: rehearsal marks and chord symbols placed later lift clear of it
+		// instead of overprinting the bracket and its "1." label, while tempo and words directions
+		// ignore 'volta' so they sit underneath and lift the bracket above them on the next pass
+		// (Behind Bars p. 520). The label hangs below the bracket line, so the box runs from the
+		// line down past the text.
+		if (volta) {
 			const rect = new Rect(
 				stave.getX(),
 				voltaTop,
 				stave.getWidth(),
 				VOLTA_LABEL_DROP,
 			);
-			this.collisionResolver.add({ rect, kind: 'annotation' });
-			this.spill.growDecorationTop(column.systemIndex, rect.y);
-			this.spill.growHighestTop(column.systemIndex, rect.y);
+			this.collisionResolver.add({
+				rect,
+				kind: 'volta',
+				band: column.staveRow,
+			});
+			if (column.staveRow === 0) {
+				this.spill.growDecorationTop(column.systemIndex, rect.y);
+				this.spill.growHighestTop(column.systemIndex, rect.y);
+			} else {
+				this.spill.recordRise(column.systemIndex, column.staveRow, stave, rect);
+			}
 		}
 
 		// The NEXT measure's bracket, registered a column early. A chord symbol is anchored at
@@ -605,7 +627,7 @@ export class StaveBuilder {
 		// is drawn, which is after this measure's annotations are placed, so the symbol would
 		// never see it. Same system means the same top staff line, so the y above still holds;
 		// the next column re-adds the identical rect, which changes nothing.
-		if (column.staveRow === 0 && column.nextVolta) {
+		if (column.nextVolta) {
 			this.collisionResolver.add({
 				rect: new Rect(
 					column.nextVolta.x,
@@ -613,24 +635,11 @@ export class StaveBuilder {
 					column.nextVolta.width,
 					VOLTA_LABEL_DROP,
 				),
-				kind: 'annotation',
+				kind: 'volta',
+				band: column.staveRow,
 			});
 		}
 
-		if (showNumber && (numberOccluded || numberBeside)) {
-			const baseline = stave.getYForTopText(0) + (numberOccluded ? -14 : 3);
-			this.context.save();
-			this.context.setFont(stave.fontInfo);
-			this.context.setFillStyle(this.textColor);
-			this.context.fillText(measure.number, stave.getX() + 4, baseline);
-			this.addMeasureNumberObstacle(
-				measure.number,
-				stave.getX() + 4,
-				baseline,
-				false,
-			);
-			this.context.restore();
-		}
 		// Seed this row's spill record even when nothing is drawn on it, so the re-spacing
 		// pass still knows where its staff lines sit (a tab stave is taller than a
 		// notation one, and an empty stave still occupies its height).
@@ -663,24 +672,68 @@ export class StaveBuilder {
 	 * tickable: it stands for the whole measure, so there is nothing for the formatter
 	 * to space it against.
 	 */
-	drawMultiRest(stave: Stave, count: number, symbols: boolean): void {
+	drawMultiRest(
+		stave: Stave,
+		count: number,
+		symbols: boolean,
+		hasRepeatEnd = false,
+		band?: number,
+	): void {
 		this.context.openGroup('vexml-multi-rest');
+		let rest: MultiMeasureRest;
 		try {
+			const rightInset = hasRepeatEnd
+				? repeatEndInset(stave.getSpacingBetweenLines(), this.appearance)
+				: 0;
 			// vexflow measures its padding from the stave's x, so the left inset has to clear
 			// the clef/key/time first: otherwise the bar starts under the time signature and
 			// ends well short of the barline instead of centering in the note area.
-			new MultiMeasureRest(count, {
+			rest = new MultiMeasureRest(count, {
 				numberOfMeasures: count,
-				useSymbols: symbols,
+				// Behind Bars p. 564: traditional combined rest symbols are used for 2–9 bars;
+				// 10 or more bars switch to a centred horizontal H-bar.
+				useSymbols:
+					symbols && count >= 2 && count <= MULTI_REST_MAX_SYMBOL_COUNT,
 				paddingLeft: stave.getNoteStartX() - stave.getX() + MULTI_REST_PADDING,
-				paddingRight: MULTI_REST_PADDING,
-			})
-				.setStave(stave)
-				.setContext(this.context)
-				.draw();
+				paddingRight: MULTI_REST_PADDING + rightInset,
+			});
+			rest.setStave(stave).setContext(this.context).draw();
 		} finally {
 			this.context.closeGroup();
 		}
+		this.addMultiRestNumeralObstacle(stave, rest, band);
+	}
+
+	/*
+	 * Register the bar-count numeral drawn above a consolidated multi-rest as a collision
+	 * obstacle so rehearsal marks, tempo text, and expression words lift clear of it
+	 * instead of printing through the digits (Behind Bars p. 565).
+	 */
+	private addMultiRestNumeralObstacle(
+		stave: Stave,
+		rest: MultiMeasureRest,
+		band: number | undefined,
+	): void {
+		const { left, right } = rest.getXs();
+		const width = rest.getWidth();
+		const height = rest.getHeight();
+		if (
+			!Number.isFinite(left) ||
+			!Number.isFinite(right) ||
+			width <= 0 ||
+			height <= 0
+		) {
+			return;
+		}
+		const metrics = rest.getTextMetrics();
+		const ascent = metrics.actualBoundingBoxAscent || height;
+		const baseline = stave.getYForLine(-0.5) - height * 0.5;
+		const x = left + (right - left) * 0.5 - width * 0.5;
+		this.collisionResolver.add({
+			rect: new Rect(x, baseline - ascent, width, height),
+			kind: 'annotation',
+			band,
+		});
 	}
 
 	/*
@@ -758,4 +811,59 @@ export interface StaveBuilderOptions {
 	voltaLifts: ReadonlyMap<number, number>;
 	/** The document's line widths (staff, leger, ending), or Appearance.NONE. */
 	appearance: Appearance;
+}
+
+/*
+ * One measure column's stave inputs, snapshotted from the measure loop at each build:
+ * where the column sits, which stave row is being placed, and the barline/repeat state
+ * resolved for its measure.
+ */
+export interface StaveColumn {
+	/** 0-based document index of the column's measure. */
+	measureIndex: number;
+	/** Left edge of the measure column. */
+	measureX: number;
+	measureWidth: number;
+	systemIndex: number;
+	/** Top y of the system's stave block; the stave-row offsets measure down from it. */
+	systemY: number;
+	/** Which stave row (counted over the whole system) this stave lands on. */
+	staveRow: number;
+	isSystemStart: boolean;
+	/** True when `<print><measure-layout><measure-distance>` separated this measure from the previous one. */
+	hasLeadingGap?: boolean;
+	/** Whether the preceding measure was drawn on this same system (not an edge gap). */
+	prevOnSameSystem: boolean;
+	/** Whether the preceding measure closed the system above (not an edge gap). */
+	prevOnPreviousSystem: boolean;
+	/** Whether the next measure opens the system below (not an edge gap). */
+	nextOnNextSystem: boolean;
+	/** Whether this is the score's first measure of music, which prints the time signature.
+	 * Not measure 0 when leading gaps sit before it. */
+	opensScore: boolean;
+	// The large time signatures of the `<group-time>` groups, by span index, filled by the
+	// group's first stave and shared by the rest.
+	groupTimes: Map<number, GroupTimeSignature>;
+	/** Whether this is the last measure DRAWN (it closes with the thin-thick end line). */
+	isLastMeasure: boolean;
+	/** The measure's right <bar-style>, or null when it declares none. */
+	barStyle: string | null;
+	begBarColor?: string | null;
+	endBarColor?: string | null;
+	/** The measure's repeat dots and volta bracket. */
+	decoration: BarlineDecoration;
+	/** The volta bracket to draw on THIS stave (resolved for `<ending system>`), or undefined
+	 * to fall back to `column.decoration.volta` on `staveRow === 0`. */
+	volta?: VoltaDecoration | null;
+	/** Whether the measure's backward repeat butts against the next measure's forward
+	 * repeat on the same line, printing as one back-to-back sign. */
+	repeatBoth: boolean;
+	/** Whether the previous measure's backward repeat already closed this boundary, so
+	 * this measure skips its own opening dots. */
+	suppressBegRepeat: boolean;
+	/** Whether the previous measure closed with a backward repeat barline. */
+	prevRepeatEnd: boolean;
+	// The next measure's box when it carries a volta on this same system, or null;
+	// see the early obstacle registration in build.
+	nextVolta: { x: number; width: number } | null;
 }

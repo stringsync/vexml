@@ -1,12 +1,13 @@
 import type {
 	Harmony,
 	Barline as MBarline,
+	MElement,
 	Measure as MMeasure,
 	Note as MNote,
 	Part as MPart,
 } from '@stringsync/mdom';
 import type { Rect } from 'core/geometry';
-import type { Decoratable } from './decoration';
+import type { Decoratable, HaloShape } from './decoration';
 import type { NoteGlyph } from './geometry-collector';
 import type { Toggle } from './toggle';
 import type { Viewport } from './viewport';
@@ -19,7 +20,7 @@ import type { Viewport } from './viewport';
  */
 
 /** The mdom nodes a vexml Element can be built from. */
-export type MSource = MNote | MMeasure | MPart | Harmony | MBarline;
+export type MSource = MNote | MMeasure | MPart | Harmony | MBarline | MElement;
 
 /* An element that can be visually marked: color recolors its own glyph/box, halo glows behind it. */
 export interface Highlightable {
@@ -72,8 +73,26 @@ export abstract class Element implements Decoratable {
 	}
 
 	/* The mutable mdom nodes this element was built from (a Note's MNote, a MeasureBox's one mdom
-	 * Measure per part, a ChordDiagram's Harmony). */
+	 * Measure per part, a ChordDiagram's Harmony, a Marking's Direction/Clef/Key/Time/Slur). */
 	abstract getSources(): readonly MSource[];
+
+	/* Narrow-phase hit test after the QuadTree matched `rect`. Box elements accept every point
+	 * inside their indexed rect; curved elements (slurs) override to test curve proximity so
+	 * their bounding box never swallows clicks on notes underneath. */
+	containsPoint(_point: { x: number; y: number }): boolean {
+		return true;
+	}
+
+	/* Broad-phase bounding box indexed in the QuadTree. Equals `rect` for box elements; curved
+	 * elements (slurs) pad by hit tolerance so clicks just outside the arc reach narrow-phase. */
+	hitRect(): Rect {
+		return this.rect;
+	}
+
+	/* How HaloStyle draws this element's hover and focus halo. */
+	getHaloShape(): HaloShape {
+		return { kind: 'circle' };
+	}
 
 	drawColor(ctx: CanvasRenderingContext2D, color: string): void {
 		const r = this.rect;

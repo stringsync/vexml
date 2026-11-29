@@ -1,4 +1,5 @@
 import type { RenderContext, Stave, TimeSignature } from 'vexflow/core';
+import { STAVE_LINE_DISTANCE } from './constants';
 import { GroupTimePlaceholder } from './group-time-placeholder';
 
 /*
@@ -37,15 +38,13 @@ export class GroupTimeSignature {
 			}
 			// The signature spans the top stave's middle line on its own; scaling about the
 			// group's vertical center keeps it centered however many staves the group has.
-			const middle = top.getYForLine(2);
-			const center = (middle + bottom.getYForLine(2)) / 2;
+			// Use a full-size stand-in frame because `k` already includes any stave scaling.
+			const center = (top.getYForLine(2) + bottom.getYForLine(2)) / 2;
 			const k = this.scale;
-			// The context scales about its origin, so the signature is drawn against a stand-in
-			// stave whose lines already sit where the scaling carries them to the group's center.
 			const frame = {
 				getYForLine: (line: number) =>
-					center / k + top.getYForLine(line) - middle,
-				getSpacingBetweenLines: () => top.getSpacingBetweenLines(),
+					center / k + (line - 2) * STAVE_LINE_DISTANCE,
+				getSpacingBetweenLines: () => STAVE_LINE_DISTANCE,
 			} as unknown as Stave;
 			ctx.save();
 			ctx.scale(k, k);

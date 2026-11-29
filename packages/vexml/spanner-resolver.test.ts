@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import type { Chord, Note } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
-import type { RenderContext, Stave, StaveNote, TabNote } from 'vexflow/core';
+import type {
+	PedalMarking,
+	RenderContext,
+	Stave,
+	StaveNote,
+	TabNote,
+} from 'vexflow/core';
 import { Appearance } from './appearance';
 import { HAIRPIN_CHAIN_GAP, WORDS_NOTE_CLEARANCE } from './constants';
 import type { DirectionLineTask, DirectionPlacer } from './direction-placer';
@@ -142,6 +148,7 @@ describe('SpannerResolver', () => {
 				drawDirectionLines: (tasks: readonly DirectionLineTask[]) =>
 					directionLines.push(...tasks),
 				belowWordsOn: () => [],
+				aboveWordsOn: () => [],
 				dynamicsOn: () => [],
 			} as unknown as DirectionPlacer,
 			reporter: {
@@ -308,6 +315,71 @@ describe('SpannerResolver', () => {
 		expect(offset).toBe(225 + WORDS_NOTE_CLEARANCE - 210);
 	});
 
+	it('drops a below-stave wedge under a below-stave articulation on a spanned note', () => {
+		const accentedNote = {
+			getStave: () => s,
+			getTuplet: () => undefined,
+			getModifiers: () => [
+				{
+					getCategory: () => 'Articulation',
+					getBoundingBox: () => ({
+						getX: () => 28,
+						getY: () => 212,
+						getW: () => 14,
+						getH: () => 10,
+					}),
+				},
+			],
+		} as unknown as StaveNote;
+		const { resolver, obstacles } = resolverOf({
+			buildWedges: () => [wedge],
+		} as unknown as Partial<SpannerBuilder>);
+		// The notehead itself stops above the wedge (y=200), but its below-stave accent reaches y=222.
+		obstacles.set(accentedNote, new Rect(30, 180, 10, 20));
+		resolver.resolve(anchors(new Map([[{} as Note, accentedNote]])));
+		expect(offset).toBe(222 + WORDS_NOTE_CLEARANCE - 210);
+	});
+
+	it('lifts an above-stave wedge over an above-stave articulation on a spanned note', () => {
+		let aboveOffset = 0;
+		const aboveWedge = {
+			stave: s,
+			above: true,
+			rect: new Rect(20, 80, 50, 10),
+			bounds: { top: 80, bottom: 90 },
+			setOffset: (o: number) => {
+				aboveOffset = o;
+			},
+			getOffset: () => aboveOffset,
+			setContext() {
+				return this;
+			},
+			draw() {},
+		} as unknown as Hairpin;
+		const accentedNote = {
+			getStave: () => s,
+			getTuplet: () => undefined,
+			getModifiers: () => [
+				{
+					getCategory: () => 'Articulation',
+					getBoundingBox: () => ({
+						getX: () => 28,
+						getY: () => 74,
+						getW: () => 14,
+						getH: () => 10,
+					}),
+				},
+			],
+		} as unknown as StaveNote;
+		const { resolver, obstacles } = resolverOf({
+			buildWedges: () => [aboveWedge],
+		} as unknown as Partial<SpannerBuilder>);
+		// The notehead sits below the wedge (y=100..110), while its above-stave accent reaches y=74.
+		obstacles.set(accentedNote, new Rect(30, 100, 10, 10));
+		resolver.resolve(anchors(new Map([[{} as Note, accentedNote]])));
+		expect(aboveOffset).toBe(80 - (74 - WORDS_NOTE_CLEARANCE - 10));
+	});
+
 	it('drops a below-stave wedge under lyrics on its stave', () => {
 		const { resolver, lyrics } = resolverOf({
 			buildWedges: () => [wedge],
@@ -319,7 +391,7 @@ describe('SpannerResolver', () => {
 
 	it('separates a crescendo from its diminuendo and keeps both on one line', () => {
 		const offsets = new Map<string, number>();
-		const insets = new Map<string, number[]>();
+		const insets = new Map<string, [number, number]>();
 		const wedge = (name: string, left: number) =>
 			({
 				stave: s,
@@ -331,7 +403,12 @@ describe('SpannerResolver', () => {
 					offsets.set(name, o);
 				},
 				getOffset: () => offsets.get(name) ?? 0,
-				setHorizontalInsets: (start: number, end: number) => {
+				setStartInset: (start: number) => {
+					const [, end] = insets.get(name) ?? [0, 0];
+					insets.set(name, [start, end]);
+				},
+				setEndInset: (end: number) => {
+					const [start] = insets.get(name) ?? [0, 0];
 					insets.set(name, [start, end]);
 				},
 				setContext() {
@@ -349,6 +426,66 @@ describe('SpannerResolver', () => {
 		expect(insets.get('dim')).toEqual([HAIRPIN_CHAIN_GAP / 2, 0]);
 		expect(offsets.get('cresc')).toBe(225 + WORDS_NOTE_CLEARANCE - 210);
 		expect(offsets.get('dim')).toBe(offsets.get('cresc'));
+	});
+
+	it('preserves a dynamic start inset and aligns a chained swell vertically with the dynamic', () => {
+		const offsets = new Map<string, number>();
+		const insets = new Map<string, [number, number]>();
+		const wedge = (name: string, left: number) =>
+			({
+				stave: s,
+				above: false,
+				opens: name === 'cresc',
+				get rect() {
+					const [start, end] = insets.get(name) ?? [0, 0];
+					return new Rect(
+						left + start,
+						210 + (offsets.get(name) ?? 0),
+						40 - start - end,
+						10,
+					);
+				},
+				get bounds() {
+					const top = 210 + (offsets.get(name) ?? 0);
+					return { top, bottom: top + 10 };
+				},
+				setOffset: (o: number) => {
+					offsets.set(name, o);
+				},
+				getOffset: () => offsets.get(name) ?? 0,
+				setStartInset: (start: number) => {
+					const [, end] = insets.get(name) ?? [0, 0];
+					insets.set(name, [start, end]);
+				},
+				setEndInset: (end: number) => {
+					const [start] = insets.get(name) ?? [0, 0];
+					insets.set(name, [start, end]);
+				},
+				setContext() {
+					return this;
+				},
+				draw() {},
+			}) as unknown as Hairpin;
+		const dynamic = new Rect(20, 210, 12, 24);
+		const { resolver } = resolverOf(
+			{ buildWedges: () => [wedge('cresc', 20), wedge('dim', 60)] },
+			{
+				directionPlacer: {
+					drawDirectionLines: () => {},
+					belowWordsOn: () => [],
+					aboveWordsOn: () => [],
+					dynamicsOn: (st: Stave) => (st === s ? [dynamic] : []),
+				} as unknown as DirectionPlacer,
+			},
+		);
+		resolver.resolve(anchors());
+		// Crescendo keeps its start inset past the dynamic AND its chain gap at the mouth.
+		expect(insets.get('cresc')?.[0]).toBeGreaterThan(12);
+		expect(insets.get('cresc')?.[1]).toBe(HAIRPIN_CHAIN_GAP / 2);
+		expect(insets.get('dim')?.[0]).toBe(HAIRPIN_CHAIN_GAP / 2);
+		// Both wedges drop to center on the dynamic's ink midline (234 - 6 = 228 vs natural 215).
+		expect(offsets.get('cresc')).toBe(13);
+		expect(offsets.get('dim')).toBe(13);
 	});
 
 	it('stops a crescendo at the barline before a nearby downbeat dynamic', () => {
@@ -400,6 +537,7 @@ describe('SpannerResolver', () => {
 					directionPlacer: {
 						drawDirectionLines: () => {},
 						belowWordsOn: () => [],
+						aboveWordsOn: () => [],
 						dynamicsOn: (st: Stave) => (st === nextStave ? dynamics : []),
 					} as unknown as DirectionPlacer,
 				},
@@ -454,6 +592,43 @@ describe('SpannerResolver', () => {
 		resolver.addPedals([{ lead } as PedalMark]);
 		resolver.resolve(anchors(new Map([[lead, note]])));
 		expect(page.bottom).toBe(160 + 12);
+	});
+
+	it('stacks simultaneous pedals vertically with damper above sostenuto regardless of build order', () => {
+		let damperLine = -1;
+		let sostenutoLine = -1;
+		const makePedal = (onLine: (n: number) => void) => ({
+			setLine(n: number) {
+				onLine(n);
+			},
+			setContext() {
+				return this;
+			},
+			draw() {},
+		});
+		const { resolver, page } = resolverOf({
+			buildPedals: () => [
+				{
+					marking: makePedal((n) => {
+						sostenutoLine = n;
+					}) as unknown as PedalMarking,
+					notes: [note],
+					sostenuto: true,
+				},
+				{
+					marking: makePedal((n) => {
+						damperLine = n;
+					}) as unknown as PedalMarking,
+					notes: [note],
+					sostenuto: false,
+				},
+			],
+		} as unknown as Partial<SpannerBuilder>);
+		resolver.resolve(anchors());
+		// Damper stays on its natural row (line 0); sostenuto drops below it by rise (24) + clearance (14) = 3.8 lines.
+		expect(damperLine).toBe(0);
+		expect(sostenutoLine).toBe(3.8);
+		expect(page.bottom).toBe(160 + 38 + 12);
 	});
 
 	it('keeps an open pedal in the window across a change before a system break', () => {
@@ -629,7 +804,7 @@ describe('SpannerResolver', () => {
 				buildSlurs: (
 					_chords: Chord[],
 					map: Map<Note, StaveNote>,
-					scope: SpanScope,
+					{ scope }: { scope: SpanScope },
 				) =>
 					pairs(scope, map)
 						? [slur(drawn, { stave: top, top: 190, bottom: 220 })]
@@ -652,5 +827,40 @@ describe('SpannerResolver', () => {
 		drawSystem(resolver, 1);
 		expect(drawn).toEqual(['slur', 'wedge']);
 		expect(placed.offset).toBe(220 + WORDS_NOTE_CLEARANCE - 210);
+	});
+
+	it('records a hairpin band and rise spill when an above-stave hairpin overlaps above-stave words', () => {
+		const aboveWedge = {
+			stave: top,
+			above: true,
+			rect: new Rect(20, 70, 60, 12),
+			bounds: { top: 70, bottom: 82 },
+			setOffset() {},
+			getOffset: () => 0,
+			setContext() {
+				return this;
+			},
+			draw() {},
+		} as unknown as Hairpin;
+		const { resolver, page } = resolverOf(
+			{
+				buildWedges: () => [aboveWedge],
+			} as unknown as Partial<SpannerBuilder>,
+			{
+				directionPlacer: {
+					drawDirectionLines: () => {},
+					belowWordsOn: () => [],
+					aboveWordsOn: (st: Stave) =>
+						st === top ? [new Rect(24, 66, 36, 14)] : [],
+					dynamicsOn: () => [],
+				} as unknown as DirectionPlacer,
+			},
+		);
+
+		resolver.registerStave(top, 0, 0);
+		resolver.resolve(anchors());
+		const bands = resolver.observedHairpinBands().get(0);
+		expect(bands).toEqual([{ row: 0, rect: new Rect(20, -30, 60, 12) }]);
+		expect(page.top).toBe(70 - WORDS_NOTE_CLEARANCE - 14);
 	});
 });

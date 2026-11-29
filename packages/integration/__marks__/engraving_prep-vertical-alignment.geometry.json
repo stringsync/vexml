@@ -1,0 +1,57 @@
+{
+	"screenshot": "engraving_prep-vertical-alignment.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 17, "w": 504.94 },
+		{ "index": 1, "system": 0, "x": 521.94, "w": 379.06 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 31,
+			"w": 490.94
+		},
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 2,
+			"lines": [198, 208, 218, 228, 238],
+			"x": 31,
+			"w": 490.94
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 521.94,
+			"w": 379.06
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 2,
+			"lines": [198, 208, 218, 228, 238],
+			"x": 521.94,
+			"w": 379.06
+		},
+		{
+			"part": 1,
+			"measure": 0,
+			"staff": 1,
+			"lines": [278, 288, 298, 308, 318],
+			"x": 31,
+			"w": 490.94
+		},
+		{
+			"part": 1,
+			"measure": 1,
+			"staff": 1,
+			"lines": [278, 288, 298, 308, 318],
+			"x": 521.94,
+			"w": 379.06
+		}
+	]
+}

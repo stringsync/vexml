@@ -100,6 +100,36 @@
         <voice>1</voice>
         <type>half</type>
       </note>
+    </measure>
+    <!-- 13d-KeySignatures-Microtones.musicxml: fractional <key-alter>s with no <key-accidental>. -->
+    <measure number="4">
+      <attributes>
+        <key>
+          <key-step>G</key-step>
+          <key-alter>-1.5</key-alter>
+          <key-step>A</key-step>
+          <key-alter>-1</key-alter>
+          <key-step>B</key-step>
+          <key-alter>-0.5</key-alter>
+          <key-step>C</key-step>
+          <key-alter>0</key-alter>
+          <key-step>D</key-step>
+          <key-alter>0.5</key-alter>
+          <key-step>E</key-step>
+          <key-alter>1</key-alter>
+          <key-step>F</key-step>
+          <key-alter>1.5</key-alter>
+        </key>
+      </attributes>
+      <note>
+        <pitch>
+          <step>C</step>
+          <octave>4</octave>
+        </pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
       <barline location="right">
         <bar-style>light-heavy</bar-style>
       </barline>

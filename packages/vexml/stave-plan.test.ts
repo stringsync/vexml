@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { MDocument } from '@stringsync/mdom';
+import {
+	BRACE_LEFT_OVERHANG,
+	BRACKET_GLYPH_OVERHANG,
+	BRACKET_X_SHIFT,
+} from './constants';
 import { FakeReadCounter } from './fake-read-counter';
+import type { PartGroup } from './score-reader';
 import { StavePlan, type StaveVisibility } from './stave-plan';
 
 function required<T>(value: T | null | undefined, name: string): T {
@@ -97,6 +103,44 @@ describe('StavePlan', () => {
 		required(part.measures[0], 'measure').setStaveCount(2);
 
 		expect(plan().visibleNumbers(part)).toEqual(['1', '2']);
+	});
+
+	it('offsets an outer part-group bracket clear of an inner braced multi-stave part', () => {
+		const document = score([1, 2, 1]);
+		const parts = document.score.parts;
+		const percGroup: PartGroup = {
+			fromPart: 1,
+			toPart: 2,
+			symbol: 'bracket',
+			depth: 0,
+			name: null,
+			abbreviation: null,
+		};
+		const sp = plan();
+
+		expect(sp.partGroupOffset(percGroup, parts, [percGroup])).toBe(
+			BRACE_LEFT_OVERHANG,
+		);
+		expect(sp.systemOverhang(parts, [percGroup])).toBe(
+			BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG + BRACE_LEFT_OVERHANG,
+		);
+	});
+
+	it('does not inflate system overhang for a duplicate single-part braced group on a grand staff', () => {
+		const document = score([1, 2]);
+		const parts = document.score.parts;
+		const pianoGroup: PartGroup = {
+			fromPart: 1,
+			toPart: 1,
+			symbol: 'brace',
+			depth: 0,
+			name: null,
+			abbreviation: null,
+		};
+
+		expect(plan().systemOverhang(parts, [pianoGroup])).toBe(
+			BRACE_LEFT_OVERHANG,
+		);
 	});
 });
 

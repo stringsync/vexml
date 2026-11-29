@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_part-system-spacing.png",
+	"width": 932,
+	"height": 462,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 111,
+				"y": 185
+			},
+			"to": {
+				"x": 137,
+				"y": 204
+			},
+			"label": "System 1 dynamic",
+			"note": "System 1 dynamic",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 89,
+				"y": 230
+			},
+			"to": {
+				"x": 148,
+				"y": 245
+			},
+			"label": "System 2 tempo",
+			"note": "System 2 tempo",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Flute</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><hole><hole-closed location="right">half</hole-closed></hole></technical></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><hole><hole-closed location="top">half</hole-closed></hole></technical></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><hole><hole-type>thumb</hole-type><hole-closed>yes</hole-closed><hole-shape>square</hole-shape></hole></technical></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><hole><hole-closed location="bottom">half</hole-closed><hole-shape>diamond</hole-shape></hole></technical></notations>
+      </note>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><arrow><arrow-direction>left right</arrow-direction><arrow-style>single</arrow-style></arrow></technical></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><arrow><arrow-direction>up</arrow-direction><arrow-style>double</arrow-style></arrow></technical></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><arrow><arrow-direction>right</arrow-direction><arrow-style>paired</arrow-style></arrow></technical></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><arrow><arrow-direction>up down</arrow-direction><arrow-style>combined</arrow-style></arrow></technical></notations>
+      </note>
+    </measure>
+    <measure number="3">
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><arrow><circular-arrow>clockwise</circular-arrow></arrow></technical></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><arrow><circular-arrow>anticlockwise</circular-arrow></arrow></technical></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><hole><hole-closed>no</hole-closed><hole-shape>triangle</hole-shape></hole></technical></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><hole><hole-closed location="left">half</hole-closed><hole-shape>oval</hole-shape></hole></technical></notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

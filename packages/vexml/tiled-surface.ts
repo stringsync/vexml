@@ -7,6 +7,7 @@ import { PaintReplayer } from './paint-replayer';
 import type { PaintSink } from './paint-sink';
 import { TileBudget } from './tile-budget';
 import { type GridOrigin, TileGrid } from './tile-grid';
+import { VoiceFilter, type VoiceFocus } from './voice-focus';
 
 export interface TiledSurfaceOptions {
 	// Device px per CSS px the tiles are painted at.
@@ -17,6 +18,8 @@ export interface TiledSurfaceOptions {
 	budget: number;
 	// The colors the ops' ink roles paint in; the default ink when not set.
 	ink?: Ink;
+	// Opaque paper color behind the surface, read when dimming inactive voices.
+	paperColor?: () => string | null;
 }
 
 /*
@@ -44,6 +47,8 @@ export class TiledSurface implements PaintSink, Resource {
 	private density: number;
 	// Tiles painted elsewhere showing these same ops, by index, taken instead of painted (see adopt).
 	private adoptable = new Map<number, HTMLCanvasElement>();
+	// Active paint-time voice dimming filter; VoiceFilter.NONE paints every voice at full ink.
+	private voiceFilter = VoiceFilter.NONE;
 
 	constructor(
 		readonly host: HTMLElement,
@@ -87,6 +92,25 @@ export class TiledSurface implements PaintSink, Resource {
 
 	get painted(): number {
 		return this.tiles.size;
+	}
+
+	getVoiceFocus(): VoiceFocus | null {
+		return this.voiceFilter.focus;
+	}
+
+	/* Dim non-active voices at paint time and repaint every currently painted tile in place
+	 * without re-allocating canvases or re-engraving. Pass null to restore full ink. */
+	setVoiceFocus(focus: VoiceFocus | null): void {
+		const next = new VoiceFilter(focus);
+		if (this.voiceFilter.equals(next)) {
+			return;
+		}
+		this.voiceFilter = next;
+		// Adopted tiles were painted without this filter; drop any still waiting.
+		this.discard();
+		for (const [index, tile] of this.tiles) {
+			this.repaintTile(index, tile);
+		}
 	}
 
 	/* Size the surface in CSS px, dropping everything drawn on it, as resizing a canvas does.
@@ -173,7 +197,11 @@ export class TiledSurface implements PaintSink, Resource {
 		for (const index of this.grid.append(op)) {
 			const tile = this.tiles.get(index);
 			if (tile) {
-				tile.replayer.replay(op);
+				if (this.voiceFilter.active) {
+					this.repaintTile(index, tile);
+				} else {
+					tile.replayer.replay(op);
+				}
 			} else if (this.wants(index)) {
 				this.open(index);
 				opened = true;
@@ -201,13 +229,11 @@ export class TiledSurface implements PaintSink, Resource {
 			ctx,
 			base,
 			{ scale: s, device: { x: sx, y: sy } },
-			{ ink: this.opts.ink },
+			this.replayerOptions(),
 		);
-		for (const op of this.grid.opsIn(
-			new Rect(sx / s, sy / s, sw / s, sh / s),
-		)) {
-			replayer.replay(op);
-		}
+		replayer.replayAll(
+			this.grid.opsIn(new Rect(sx / s, sy / s, sw / s, sh / s)),
+		);
 		replayer.finish();
 		const data = ctx.getImageData(0, 0, sw, sh);
 		canvas.width = 0;
@@ -304,11 +330,9 @@ export class TiledSurface implements PaintSink, Resource {
 			ctx,
 			base,
 			{ scale, device: null },
-			{ ink: this.opts.ink },
+			this.replayerOptions(),
 		);
-		for (const op of ops) {
-			replayer.replay(op);
-		}
+		replayer.replayAll(ops);
 		replayer.finish();
 		ctx.restore();
 	}
@@ -356,7 +380,10 @@ export class TiledSurface implements PaintSink, Resource {
 		const height = Math.round(rect.bottom * s) - y0;
 		const adopted = this.adoptable.get(index);
 		this.adoptable.delete(index);
-		const painted = adopted?.width === width && adopted.height === height;
+		const painted =
+			!this.voiceFilter.active &&
+			adopted?.width === width &&
+			adopted.height === height;
 		if (adopted && !painted) {
 			free(adopted);
 		}
@@ -380,20 +407,41 @@ export class TiledSurface implements PaintSink, Resource {
 		const base = new Affine(s, 0, 0, s, -x0, -y0).multiply(
 			Affine.translate(this.grid.origin.x, this.grid.origin.y),
 		);
+		const target = { scale: s, device: { x: x0, y: y0 } };
 		const replayer = new PaintReplayer(
 			ctx,
 			base,
-			{ scale: s, device: { x: x0, y: y0 } },
-			{ ink: this.opts.ink },
+			target,
+			this.replayerOptions(),
 		);
 		if (!painted) {
-			for (const op of this.grid.ops(index)) {
-				replayer.replay(op);
-			}
+			replayer.replayAll(this.grid.ops(index));
 		}
 		this.plane.appendChild(canvas);
-		this.tiles.set(index, { canvas, replayer });
+		this.tiles.set(index, { canvas, ctx, base, target, replayer });
 		this.budget.use(index, canvas.width * canvas.height);
+	}
+
+	private repaintTile(index: number, tile: Tile): void {
+		tile.replayer.finish();
+		tile.ctx.setTransform(1, 0, 0, 1, 0, 0);
+		tile.ctx.clearRect(0, 0, tile.canvas.width, tile.canvas.height);
+		const replayer = new PaintReplayer(
+			tile.ctx,
+			tile.base,
+			tile.target,
+			this.replayerOptions(),
+		);
+		replayer.replayAll(this.grid.ops(index));
+		tile.replayer = replayer;
+	}
+
+	private replayerOptions() {
+		return {
+			ink: this.opts.ink,
+			voiceFilter: this.voiceFilter,
+			paperColor: this.opts.paperColor?.() ?? null,
+		};
 	}
 
 	// Lay the plane out at the surface's size as fit() shows it.
@@ -455,7 +503,13 @@ function free(canvas: HTMLCanvasElement): void {
 
 interface Tile {
 	readonly canvas: HTMLCanvasElement;
-	readonly replayer: PaintReplayer;
+	readonly ctx: CanvasRenderingContext2D;
+	readonly base: Affine;
+	readonly target: {
+		readonly scale: number;
+		readonly device: { readonly x: number; readonly y: number };
+	};
+	replayer: PaintReplayer;
 }
 
 // Relative. Chrome lays out a height from aspect-ratio a little off, more the longer the score

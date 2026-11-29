@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_reduction-indefinite-pitch-cue-line.png",
+	"width": 932,
+	"height": 405,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 17,
+				"y": 96
+			},
+			"to": {
+				"x": 29,
+				"y": 237
+			},
+			"label": "Piano brace",
+			"note": "Piano brace",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 216
+			},
+			"to": {
+				"x": 134,
+				"y": 226
+			},
+			"label": "Perc cue head",
+			"note": "Perc cue head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 293
+			},
+			"to": {
+				"x": 123,
+				"y": 298
+			},
+			"label": "Perc cue head",
+			"note": "Perc cue head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 348,
+				"y": 293
+			},
+			"to": {
+				"x": 354,
+				"y": 299
+			},
+			"label": "Perc cue head",
+			"note": "Perc cue head",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

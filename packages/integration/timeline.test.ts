@@ -209,6 +209,7 @@ async function compare(context: VexmlContext, xml: string) {
 				sequence.beatsToMs(b),
 			),
 			gaps: score.getGaps(),
+			pedals: sequence.getPedalEvents(),
 		};
 	};
 	const timelineTiming = (timeline: Timeline) => {
@@ -220,6 +221,7 @@ async function compare(context: VexmlContext, xml: string) {
 				timeline.beatsToMs(b),
 			),
 			gaps: timeline.getGaps(),
+			pedals: timeline.getPedalEvents(),
 		};
 	};
 	// Every step with the pitched notes it starts and sustains, as the Score's sequence classifies
@@ -244,7 +246,13 @@ async function compare(context: VexmlContext, xml: string) {
 				const pitch = note.getPitch();
 				return pitch === null
 					? []
-					: [{ pitch, partId: note.getMeasure().getPart().getId() }];
+					: [
+							{
+								pitch,
+								partId: note.getMeasure().getPart().getId(),
+								expression: note.getExpression(),
+							},
+						];
 			});
 		return sequence.getSteps().map((step) => {
 			const { started, sustained } = sequence.classify(

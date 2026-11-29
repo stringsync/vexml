@@ -1,4 +1,4 @@
-# Built from the mono root as its context: `docker build -f vexml/Dockerfile .`.
+# Built from the mirror root as its context: `docker build -f Dockerfile .`.
 # Pinned to the installed playwright version so the bundled Chromium matches.
 # This image is the source of pixel determinism: same OS, fonts, and browser build as CI.
 FROM mcr.microsoft.com/playwright:v1.61.1-jammy
@@ -33,12 +33,10 @@ COPY packages/vex/package.json packages/vex/
 COPY packages/vexml/package.json packages/vexml/
 RUN bun install
 
-# The workspace packages vexml imports, then vexml itself.
-COPY tsconfig.base.json ./
-COPY packages/core packages/core
-COPY . .
-
-# Tests run from vexml/, where bunfig.toml preloads the integration setup.
+# Source is bind-mounted read-only by `vex test` at run time (with anonymous
+# volumes preserving each package's installed node_modules and read-write mounts
+# for __screenshots__, __diffs__, and __marks__), so source edits reuse this image.
+# Tests run from /app/vexml, where bunfig.toml preloads the integration setup.
 # No dir: bun discovers all *.test.ts (unit + integration), skipping node_modules.
 # ENTRYPOINT (not CMD) so `docker run vexml-tests <args>` appends to bun test.
 WORKDIR /app/vexml

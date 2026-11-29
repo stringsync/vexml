@@ -1,5 +1,6 @@
 import type { KeySignature } from 'vexflow/core';
 import { type KeyPitch, StaffKeySignature } from './staff-scaled-signatures';
+import { theoreticalKey } from './theoretical-key';
 
 const STEPS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 
@@ -19,18 +20,31 @@ const ALTERS: Record<string, number> = { '#': 1, '##': 2, b: -1, bb: -2, n: 0 };
  * order), after it (a <cancel location="right">), or alone (keySpec 'C', the naturals a
  * <cancel location="before-barline"> hangs at the previous measure's end).
  *
+ * A theoretical key ('flats_N'/'sharps_N', see theoretical-key.ts) draws as the seven-accidental
+ * key with vexflow's alter spec doubling its first steps, and is cancelled per step, seven naturals.
+ *
  * The clef comes in rather than off the stave: vexflow's KeySignature reads stave.getClef(),
  * which is 'treble' on any stave that draws no clef glyph, so a key change partway along a
  * bass or alto system would sit its accidentals at treble positions.
  */
 export class CancellingKeySignature extends StaffKeySignature {
+	/* How many naturals the last format put ahead of the key. */
+	private naturalsBefore = 0;
+
 	constructor(
 		keySpec: string,
 		cancelKeySpec: string | undefined,
 		private readonly keyClef: string,
 		private readonly naturalsAfter: boolean,
 	) {
-		super(keySpec, cancelKeySpec);
+		const key = theoreticalKey(keySpec);
+		super(
+			key.base,
+			cancelKeySpec === undefined
+				? undefined
+				: theoreticalKey(cancelKeySpec).base,
+			key.doubles.length > 0 ? key.doubles : undefined,
+		);
 	}
 
 	// Its line, half a step a line below the top, names its step on the clef.
@@ -58,6 +72,8 @@ export class CancellingKeySignature extends StaffKeySignature {
 		spec: string,
 	): ReturnType<KeySignature['convertToCancelAccList']> {
 		const cancelled = super.convertToCancelAccList(spec);
+		this.naturalsBefore =
+			cancelled && !this.naturalsAfter ? cancelled.accList.length : 0;
 		if (cancelled && this.naturalsAfter) {
 			this.accList = [
 				...this.accList.slice(cancelled.accList.length),
@@ -65,5 +81,14 @@ export class CancellingKeySignature extends StaffKeySignature {
 			];
 		}
 		return cancelled;
+	}
+
+	// vexflow alters the list from its first entry, which is a natural when the cancel comes
+	// first; the doubles belong to the key's own first steps, past those naturals.
+	protected override convertToAlterAccList(alterKeySpec: string[]): void {
+		super.convertToAlterAccList([
+			...Array<string>(this.naturalsBefore).fill(''),
+			...alterKeySpec,
+		]);
 	}
 }

@@ -94,4 +94,32 @@ describe('DurationTranslator', () => {
 		);
 		expect(durations.code(note)).toBe('q');
 	});
+
+	it('honors <rest measure="yes"/> regardless of explicit <type> or meter', () => {
+		const twoFourHalf = noteOf(
+			'<time><beats>2</beats><beat-type>4</beat-type></time>',
+			'<note><rest measure="yes"/><duration>6</duration><type>half</type></note>',
+		);
+		const fourTwoWhole = noteOf(
+			'<time><beats>4</beats><beat-type>2</beat-type></time>',
+			'<note><rest measure="yes"/><duration>24</duration><type>whole</type></note>',
+		);
+		const senzaMisura = noteOf(
+			'<time><senza-misura/></time>',
+			'<note><rest measure="yes"/><duration>6</duration><type>half</type></note>',
+		);
+		const nonFullBar = noteOf(
+			'<time><beats>4</beats><beat-type>4</beat-type></time>',
+			'<note><rest measure="yes"/><duration>3</duration><type>quarter</type></note>',
+		);
+		const senzaMisuraBreve = noteOf(
+			'<time><senza-misura/></time>',
+			'<note><rest measure="yes"/><duration>24</duration><type>breve</type></note>',
+		);
+		expect(durations.code(twoFourHalf)).toBe('w');
+		expect(durations.code(fourTwoWhole)).toBe('1/2');
+		expect(durations.code(senzaMisura)).toBe('w');
+		expect(durations.code(nonFullBar)).toBe('w');
+		expect(durations.code(senzaMisuraBreve)).toBe('1/2');
+	});
 });

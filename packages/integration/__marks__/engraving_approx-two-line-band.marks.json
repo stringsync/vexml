@@ -1,0 +1,82 @@
+{
+	"screenshot": "engraving_approx-two-line-band.png",
+	"width": 932,
+	"height": 455,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 233
+			},
+			"to": {
+				"x": 129,
+				"y": 243
+			},
+			"label": "head 1",
+			"note": "head 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 229,
+				"y": 223
+			},
+			"to": {
+				"x": 241,
+				"y": 233
+			},
+			"label": "head 2",
+			"note": "head 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 342,
+				"y": 213
+			},
+			"to": {
+				"x": 354,
+				"y": 223
+			},
+			"label": "head 3",
+			"note": "head 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 454,
+				"y": 218
+			},
+			"to": {
+				"x": 466,
+				"y": 228
+			},
+			"label": "head 4",
+			"note": "head 4",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 567,
+				"y": 208
+			},
+			"to": {
+				"x": 579,
+				"y": 218
+			},
+			"label": "head 5",
+			"note": "head 5",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

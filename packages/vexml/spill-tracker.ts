@@ -129,13 +129,18 @@ export class SpillTracker {
 	}
 
 	/* Px each system's content rose above its own placed top: the headroom a redraw
-	 * reserves above that system. The first system uses the cropped top slack instead, so
-	 * it's excluded (it never reserves space against a system above it). */
+	 * reserves above that system. Includes above-stave decorations (tempo text, words,
+	 * rehearsal marks, chord symbols) so they never crowd below-stave markings on the
+	 * preceding system. The first system uses the cropped top slack instead, so it's
+	 * excluded (it never reserves space against a system above it). */
 	observedOverflow(): Map<number, number> {
 		const overflow = new Map<number, number>();
 		for (const [idx, topY] of this.systemTopByIndex) {
-			const highest = this.systemHighestTop.get(idx);
-			if (idx > 0 && highest !== undefined) {
+			const highest = Math.min(
+				this.systemHighestTop.get(idx) ?? Infinity,
+				this.systemDecorationTop.get(idx) ?? Infinity,
+			);
+			if (idx > 0 && highest < Infinity) {
 				overflow.set(idx, Math.max(0, topY - highest));
 			}
 		}

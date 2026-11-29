@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { RawEngraving } from './engraving-collect';
 import { MARKS_DIR } from './engraving-matcher';
@@ -112,19 +112,28 @@ export function formatGeometry(geometry: EngravingGeometry): string {
  * stave's lines in screenshot pixels, so `vex rules strip` can crop a check's spot from
  * `engraving_<fixture>.png` without rendering again.
  *
- * Skips rewriting when the existing file on disk already parses to the same geometry.
+ * Existing files are left untouched unless `update` (`UPDATE_SCREENSHOTS=1`) is enabled so
+ * normal test runs never dirty committed geometry files. Even in update mode, rewrites are
+ * skipped when the existing file on disk already parses to the same geometry.
  * Returns true if the file was written, false if it was left untouched.
  */
 export function writeGeometry(
 	file: string,
 	engraving: Engraving,
 	dir = MARKS_DIR,
+	update = process.env.UPDATE_SCREENSHOTS === '1',
 ): boolean {
-	const geometry = buildGeometry(file, engraving);
 	const filePath = path.join(dir, `engraving_${file}.geometry.json`);
-	const existing = readExistingGeometry(filePath);
-	if (existing !== null && Bun.deepEquals(existing, geometry)) {
+	const exists = existsSync(filePath);
+	if (exists && !update) {
 		return false;
+	}
+	const geometry = buildGeometry(file, engraving);
+	if (exists) {
+		const existing = readExistingGeometry(filePath);
+		if (existing !== null && Bun.deepEquals(existing, geometry)) {
+			return false;
+		}
 	}
 	mkdirSync(dir, { recursive: true });
 	writeFileSync(filePath, formatGeometry(geometry));

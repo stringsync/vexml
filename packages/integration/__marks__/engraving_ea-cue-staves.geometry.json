@@ -1,0 +1,30 @@
+{
+	"screenshot": "engraving_ea-cue-staves.png",
+	"measures": [{ "index": 0, "system": 0, "x": 31, "w": 870 }],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [103, 110.5, 118, 125.5, 133],
+			"x": 31,
+			"w": 870
+		},
+		{
+			"part": 1,
+			"measure": 0,
+			"staff": 1,
+			"lines": [178, 188, 198, 208, 218],
+			"x": 31,
+			"w": 870
+		},
+		{
+			"part": 2,
+			"measure": 0,
+			"staff": 1,
+			"lines": [263, 270.5, 278, 285.5, 293],
+			"x": 31,
+			"w": 870
+		}
+	]
+}

@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_prop-stemless-notes.png",
+	"width": 932,
+	"height": 242,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 121
+			},
+			"to": {
+				"x": 129,
+				"y": 131
+			},
+			"label": "head 1",
+			"note": "head 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 304.5,
+				"y": 111
+			},
+			"to": {
+				"x": 316.5,
+				"y": 121
+			},
+			"label": "head 2",
+			"note": "head 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 492,
+				"y": 101
+			},
+			"to": {
+				"x": 504,
+				"y": 111
+			},
+			"label": "head 3",
+			"note": "head 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 679.5,
+				"y": 116
+			},
+			"to": {
+				"x": 691.5,
+				"y": 126
+			},
+			"label": "head 4",
+			"note": "head 4",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

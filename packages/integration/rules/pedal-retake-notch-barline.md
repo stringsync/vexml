@@ -18,5 +18,5 @@ Indicate an immediate pedal retake on an extension line with an upward V-shaped 
 ### Checks
 
 1. Do upward V-shaped retake notches align beneath beat 3 of measure 4 and beat 1 of measure 5, with the final release hook aligned at the closing barline of measure 5?
-   Crop: measure 4, staff 2, 2 above, 7 below
+   Crop: measure 4, staff 2, 28 spaces, 2 above, 7 below
    Book: p. 335, 0.28 0.67 0.44 0.16

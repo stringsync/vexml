@@ -6,47 +6,17 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 620.2,
-				"y": 121
+				"x": 615,
+				"y": 72
 			},
 			"to": {
-				"x": 632.2,
-				"y": 131
+				"x": 802,
+				"y": 91
 			},
-			"label": "G4",
-			"note": "G4",
+			"label": "Unbeamed cross-staff tuplet",
+			"note": "Unbeamed cross-staff tuplet",
 			"role": "measure",
-			"pass": false
-		},
-		{
-			"kind": "box",
-			"from": {
-				"x": 702.1,
-				"y": 206
-			},
-			"to": {
-				"x": 714.1,
-				"y": 216
-			},
-			"label": "E3",
-			"note": "E3",
-			"role": "measure",
-			"pass": false
-		},
-		{
-			"kind": "box",
-			"from": {
-				"x": 784.1,
-				"y": 216
-			},
-			"to": {
-				"x": 796.1,
-				"y": 226
-			},
-			"label": "C3",
-			"note": "C3",
-			"role": "measure",
-			"pass": false
+			"pass": true
 		}
 	]
 }

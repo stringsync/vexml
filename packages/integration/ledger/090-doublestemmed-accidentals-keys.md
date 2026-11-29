@@ -16,7 +16,7 @@
 | key-change-after-barline | 92 | Place a mid-system key change after the barline. | pass | [keys](../engraving-keys.test.ts) |
 | key-change-double-barline | 92 | Precede a key change with a double barline only when it starts a new musical section. | out of scope: the score’s `<bar-style>` element says when a double barline precedes a key change |  |
 | key-change-cancel-to-open | 92–93 | When changing to a key with no sharps or flats, cancel the previous key signature with naturals in the cancelled key’s order after the barline. | pass | [keys](../engraving-keys.test.ts) |
-| key-change-cancel-order | 92–93 | When changing between keys with accidentals, either cancel the previous key with naturals in order before the new key after the barline (traditional) or draw only the new key (contemporary). | pending | [keys](../engraving-keys.test.ts) |
+| key-change-cancel-order | 92–93 | When changing between keys with accidentals, either cancel the previous key with naturals in order before the new key after the barline (traditional) or draw only the new key (contemporary). | pass | [keys](../engraving-keys.test.ts) |
 | key-change-system-break | 93 | When a key change coincides with a system break, place the cancelling naturals and new key signature at the end of the first system, and only the new key signature at the start of the new system. | pass | [keys](../engraving-keys.test.ts) |
 | key-clef-simultaneous | 93 | At a simultaneous clef and key change, place the new clef before the barline and the new key signature after the barline in the new clef. | pass | [keys](../engraving-keys.test.ts) |
 | key-per-stave | 93–94 | Allow independent key signatures on different staves of a multi-stave instrument or ensemble score. | pass | [keys](../engraving-keys.test.ts) |
@@ -50,7 +50,7 @@
 | hairpin-start-end-heads | 104 | Start a hairpin at the left edge of the first notehead it covers and finish it no later than the following note, never before a note starts or after it ends. | pass | [dynamics](../engraving-dynamics.test.ts) |
 | hairpin-system-break | 104 | Leave a crescendo open at the start of the new system and a diminuendo open at the end of the old one when a hairpin runs across a system break. | pass | [hairpin-breaks](../engraving-dynamics.test.ts) |
 | hairpin-barline-ends | 105 | Let a hairpin cut through a barline, but never start or finish it on the barline itself. | pass | [dynamics](../engraving-dynamics.test.ts) |
-| hairpin-stop-short-of-barline | 105 | A hairpin that ends at the start of a bar is neatest stopping just short of the barline, though it may reach a first beat that sits well after the barline. | pending | [dynamics](../engraving-dynamics.test.ts) |
+| hairpin-stop-short-of-barline | 105 | A hairpin that ends at the start of a bar is neatest stopping just short of the barline, though it may reach a first beat that sits well after the barline. | pass | [dynamics](../engraving-dynamics.test.ts) |
 | dyn-horizontal-alignment | 105 | Keep a run of dynamics and hairpins on one horizontal line, since the eye follows a progression that runs parallel to the stave. | pass | [dynamics](../engraving-dynamics.test.ts) |
 | hairpin-tilt-contour | 105 | A hairpin may slope to follow the contour of the pitches, avoiding steep gradients. | out of scope: an optional choice; the score’s `default-y` tilts a hairpin |  |
 | dyn-cresc-dashes | 106 | Follow `cresc.` with widely spaced dashes that start after the word and show how long the change lasts. | pass | [dynamics](../engraving-dynamics.test.ts) |

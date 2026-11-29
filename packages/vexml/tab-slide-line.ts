@@ -15,7 +15,7 @@ const TAB_LINE_CLEAR_HEIGHT = 6;
  */
 export class TabSlideLine {
 	private context?: RenderContext;
-	constructor(private readonly slide: TabSlide) {}
+	constructor(readonly slide: TabSlide) {}
 	setContext(context: RenderContext): this {
 		this.context = context;
 		this.slide.setContext(context);

@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_tempo-metronome-brackets.png",
 	"width": 932,
-	"height": 607,
+	"height": 641,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 330,
-				"y": 273
+				"y": 278
 			},
 			"to": {
 				"x": 400,
-				"y": 291
+				"y": 296
 			},
 			"label": "Tempo I",
 			"note": "Tempo I",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 409,
-				"y": 271
+				"y": 276
 			},
 			"to": {
 				"x": 451,
-				"y": 290
+				"y": 295
 			},
 			"label": "(quarter = 72)",
 			"note": "(quarter = 72)",

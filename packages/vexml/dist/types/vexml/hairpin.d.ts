@@ -1,5 +1,6 @@
 import { Rect } from '../core/geometry/index.js';
 import type { RenderContext, Stave, StaveNote } from 'vexflow/core';
+import type { PaintVoice } from './paint-op.js';
 export type HairpinOptions = {
     crescendo: boolean;
     placement: 'above' | 'below';
@@ -11,6 +12,10 @@ export type HairpinOptions = {
     openPoint?: boolean;
     stopOnDownbeat?: boolean;
     stopPositioned?: boolean;
+    startX?: number;
+    endX?: number;
+    voice?: PaintVoice;
+    color?: string | null;
 };
 export declare class Hairpin {
     private readonly from;
@@ -26,6 +31,10 @@ export declare class Hairpin {
     private readonly openPoint;
     private readonly stopOnDownbeat;
     private readonly stopPositioned;
+    private readonly startX;
+    private readonly endX;
+    readonly voice: PaintVoice | undefined;
+    private readonly color;
     constructor(from: StaveNote, to: StaveNote, opts: HairpinOptions);
     private offset;
     private startInset;
@@ -35,6 +44,7 @@ export declare class Hairpin {
     setOffset(offset: number): this;
     getOffset(): number;
     setHorizontalInsets(start: number, end: number): this;
+    setStartInset(start: number): this;
     setEndInset(end: number): this;
     setLineWidth(lineWidth: number | null): this;
     get stave(): Stave;

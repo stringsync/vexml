@@ -1,3 +1,4 @@
+import type { EndingSystem } from '@stringsync/mdom';
 import { Barline, type BarNote, Volta } from 'vexflow/core';
 import { DocumentBarNote } from './document-bar-note';
 import type { MeasureEnding, MeasureRepeat, Winged } from './score-reader';
@@ -14,32 +15,61 @@ export class BarlineTranslator {
 	 * continues hookless (MID), and closes with a right hook (END); BEGIN_END when the run is one
 	 * measure. A `discontinue` close leaves the bracket open on the right, so it keeps the hookless
 	 * form.
+	 *
+	 * When `multiRestLeads` is given, each consolidated `<multiple-rest>` lead measure inherits its
+	 * closing repeat sign, repeat count, right wing, and closing volta state from the final
+	 * swallowed measure of the run so the right edge of the multi-bar rest draws what closes it.
 	 */
-	decorations(repeats: readonly MeasureRepeat[]): BarlineDecoration[] {
-		return repeats.map(
-			({ repeatBegin, repeatEnd, repeatTimes, ending, geometry }) => ({
-				repeatBegin,
-				repeatEnd,
+	decorations(
+		repeats: readonly MeasureRepeat[],
+		multiRestLeads?: ReadonlyMap<number, number>,
+	): BarlineDecoration[] {
+		return repeats.map((opening, m) => {
+			const count = multiRestLeads?.get(m);
+			const end =
+				count && count > 1 ? Math.min(m + count - 1, repeats.length - 1) : m;
+			const closing = repeats[end] ?? opening;
+			const openingEnding = opening.ending;
+			const sameEnding =
+				openingEnding !== null &&
+				closing.ending !== null &&
+				closing.ending.number === openingEnding.number;
+			const ending: MeasureEnding | null =
+				openingEnding && sameEnding && closing.ending
+					? {
+							...openingEnding,
+							last: closing.ending.last,
+							open: closing.ending.open,
+						}
+					: openingEnding;
+			return {
+				repeatBegin: opening.repeatBegin,
+				repeatEnd: closing.repeatEnd,
 				// <repeat times> counts the total passes, and two is what a repeat sign already
 				// says, so only three or more is worth printing.
 				repeatTimesLabel:
-					repeatEnd && repeatTimes && repeatTimes > 2
-						? `${repeatTimes}x`
+					closing.repeatEnd && closing.repeatTimes && closing.repeatTimes > 2
+						? `${closing.repeatTimes}x`
 						: null,
-				beginWinged: geometry.beginWinged,
-				endWinged: geometry.endWinged,
+				beginWinged: opening.geometry.beginWinged,
+				endWinged: closing.geometry.endWinged,
 				volta:
 					ending && !ending.hidden
 						? {
 								type: this.voltaType(ending),
-								label: this.voltaLabel(ending.number),
-								startJog: geometry.startJog,
-								endJog: geometry.endJog,
-								textX: geometry.textX,
+								label: ending.text ?? this.voltaLabel(ending.number),
+								...(ending.system !== undefined
+									? { system: ending.system }
+									: {}),
+								startJog: opening.geometry.startJog,
+								endJog: sameEnding
+									? (closing.geometry.endJog ?? opening.geometry.endJog)
+									: opening.geometry.endJog,
+								textX: opening.geometry.textX,
 							}
 						: null,
-			}),
-		);
+			};
+		});
 	}
 
 	/**
@@ -48,14 +78,14 @@ export class BarlineTranslator {
 	 * landing on a notehead. A style vexflow can't draw becomes an invisible bar of the same
 	 * width, painted over by the draw pass (see DrawPass.paintBarStyle).
 	 */
-	midBarNote(style: string): BarNote {
+	midBarNote(style: string, color?: string | null): BarNote {
 		const type = BAR_STYLE_TYPES[style];
 		if (type === undefined) {
-			return new DocumentBarNote(Barline.type.NONE).setWidth(
-				CUSTOM_MID_BAR_WIDTH,
-			);
+			return new DocumentBarNote(Barline.type.NONE)
+				.setColor(color ?? null)
+				.setWidth(CUSTOM_MID_BAR_WIDTH);
 		}
-		return new DocumentBarNote(type);
+		return new DocumentBarNote(type).setColor(color ?? null);
 	}
 
 	private voltaType(ending: MeasureEnding): number {
@@ -106,11 +136,12 @@ export type BarlineDecoration = {
 	volta: VoltaDecoration | null;
 };
 
-/** A measure's piece of a volta bracket: its vexflow Volta type, printed label, and the
- * document's own jog lengths and label offset in tenths (null for the defaults). */
+/** A measure's piece of a volta bracket: its vexflow Volta type, printed label, system scope,
+ * and the document's own jog lengths and label offset in tenths (null for the defaults). */
 export type VoltaDecoration = {
 	type: number;
 	label: string;
+	system?: EndingSystem | null;
 	startJog: number | null;
 	endJog: number | null;
 	textX: number | null;

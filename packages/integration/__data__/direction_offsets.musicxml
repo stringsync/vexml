@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Piano</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <staves>2</staves>
+        <clef number="1"><sign>G</sign><line>2</line></clef>
+        <clef number="2"><sign>F</sign><line>4</line></clef>
+      </attributes>
+      <direction placement="below">
+        <direction-type><dynamics><p/></dynamics></direction-type>
+        <staff>1</staff>
+      </direction>
+      <direction placement="below">
+        <direction-type><dynamics><f/></dynamics></direction-type>
+        <offset>2</offset>
+        <staff>1</staff>
+      </direction>
+      <direction placement="below">
+        <direction-type><wedge type="crescendo"/></direction-type>
+        <offset>2</offset>
+        <staff>1</staff>
+      </direction>
+      <direction placement="below">
+        <direction-type><wedge type="stop"/></direction-type>
+        <offset>6</offset>
+        <staff>1</staff>
+      </direction>
+      <harmony>
+        <root><root-step>C</root-step></root>
+        <kind>major</kind>
+      </harmony>
+      <harmony>
+        <root><root-step>G</root-step></root>
+        <kind>major</kind>
+        <offset>6</offset>
+      </harmony>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <backup><duration>8</duration></backup>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><voice>2</voice><type>half</type><staff>2</staff></note>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>4</duration><voice>2</voice><type>half</type><staff>2</staff></note>
+    </measure>
+    <measure number="2">
+      <attributes><divisions>4</divisions></attributes>
+      <direction placement="above">
+        <direction-type><rehearsal>B</rehearsal></direction-type>
+        <offset>8</offset>
+        <staff>1</staff>
+      </direction>
+      <direction placement="above">
+        <direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>100</per-minute></metronome></direction-type>
+        <offset>8</offset>
+        <staff>1</staff>
+      </direction>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <direction placement="above">
+        <direction-type><words>dolce</words></direction-type>
+        <offset>4</offset>
+        <staff>1</staff>
+      </direction>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      <backup><duration>16</duration></backup>
+      <direction placement="below">
+        <direction-type><pedal type="start" line="yes"/></direction-type>
+        <offset>8</offset>
+        <staff>2</staff>
+      </direction>
+      <direction placement="below">
+        <direction-type><pedal type="stop" line="yes"/></direction-type>
+        <offset>14</offset>
+        <staff>2</staff>
+      </direction>
+      <note><pitch><step>D</step><octave>3</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>2</staff></note>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>

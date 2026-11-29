@@ -21,10 +21,38 @@ bun packages/benchmarks/run.ts run --score debussy-mandoline --measures 35-37
 ```
 
 `--output` defaults to `/tmp/vexml-complete-scores`. A raw PNG, marked PNG, JSON report,
-and log are written per score/engine. Each cell runs in its own process with a 180-second
-termination timeout. Runs are sequential. Failures are recorded and the next cell proceeds;
-exit zero from the overall survey does not mean every cell succeeded. Check the cell JSON
-and any `*-failure.json`. Reuse an empty output directory for an independent survey.
+and log are written per score/engine, along with a combined `results.json`. Each cell runs
+in its own process with a 180-second termination timeout. Runs are sequential. Failures are
+recorded and the next cell proceeds; exit zero from the overall survey does not mean every
+cell succeeded. Check the cell JSON and any `*-failure.json`. Reuse an empty output directory
+for an independent survey.
+
+## Exclusive execution and telemetry
+
+Measurement runs in `run.ts`, `profile.ts`, `cold-first-paint.ts`, and `bin/vex perf`
+automatically wrap their benchmark subprocess in `splates exclusive --json` when Spinning
+Plates is available (nested calls inside an already-active exclusive lease skip re-acquiring).
+With the governor active and `exclusiveBenchmarks` enabled, the host drains other work before
+measuring; when `exclusiveBenchmarks` is off, `splates exclusive` runs immediately as normal
+work and still records host telemetry. Outside Spinning Plates, or when `--direct` is passed,
+each command falls back to direct execution and marks the run `inconclusive` (`no-telemetry`).
+
+Saved `results.json` files (and per-cell JSONs from `run.ts`, plus `--output` on `bin/vex perf`
+and `bin/vex perf-compare`) persist `{ verdict, trustworthy, governor, results }`, recording
+host load summaries, contamination reasons, and whether the run is `clean` or `inconclusive`.
+Treat any `inconclusive` verdict as no evidence; never report a contaminated measurement as a
+confirmed performance regression.
+
+For controlled baseline-versus-candidate regression checks, run alternating pairs inside one
+exclusive lease (at least 3 pairs, comparing only clean pairs):
+
+```sh
+./bin/vex perf-compare \
+  --baseline "bun packages/benchmarks/profile.ts run --revision <base-sha> --score debussy-mandoline --renderer vexml --output /tmp/base" \
+  --candidate "bun packages/benchmarks/profile.ts run --revision <head-sha> --score debussy-mandoline --renderer vexml --output /tmp/head" \
+  --pairs 3 \
+  --output /tmp/compare.json
+```
 
 Browser captures now reject an image or expanded viewport above 33,554,432 device pixels
 before resizing or encoding a PNG (128 MiB of raw RGBA per surface). The complete quartet

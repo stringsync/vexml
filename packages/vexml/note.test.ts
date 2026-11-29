@@ -37,6 +37,9 @@ describe('Note', () => {
 		const { noteC, noteE } = fixture();
 		expect(noteC.getArticulations()).toEqual(['staccato']);
 		expect(noteE.getArticulations()).toEqual([]);
+		expect(noteC.getExpression().gate).toBe(0.5);
+		expect(noteC.getExpression().techniques).toContain('staccato');
+		expect(noteE.getExpression().gate).toBe(0.9);
 	});
 
 	it('traces back to the mdom note it was built from', () => {

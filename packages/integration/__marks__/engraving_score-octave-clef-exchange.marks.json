@@ -1,0 +1,52 @@
+{
+	"screenshot": "engraving_score-octave-clef-exchange.png",
+	"width": 932,
+	"height": 404,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 496,
+				"y": 93
+			},
+			"to": {
+				"x": 514,
+				"y": 146
+			},
+			"label": "clef",
+			"note": "clef",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 873,
+				"y": 99
+			},
+			"to": {
+				"x": 891,
+				"y": 146
+			},
+			"label": "clef",
+			"note": "clef",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 36,
+				"y": 244
+			},
+			"to": {
+				"x": 63,
+				"y": 314
+			},
+			"label": "clef",
+			"note": "clef",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

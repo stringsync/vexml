@@ -5,6 +5,7 @@ import type { ElementModel } from './element-model';
 import type { Fold } from './fold';
 import type { NoteGlyph } from './geometry-collector';
 import { PaintDecoder } from './paint-decoder';
+import { DEFAULT_NOTE_EXPRESSION } from './playback-expression';
 import { RecordedFold } from './recorded-fold';
 import type { Engraving } from './score-drawer';
 import {
@@ -124,9 +125,11 @@ export class SnapshotReader {
 							pitch,
 							beats,
 							articulations: note[13],
+							expression: note[14] ?? DEFAULT_NOTE_EXPRESSION,
 							grace: (flags & 1) !== 0,
 							swingExempt: (flags & 2) !== 0,
 							chordMember: (flags & 4) !== 0,
+							rest: (flags & 8) !== 0,
 							graces: note[12].flatMap((g) => keys[g] ?? []),
 						},
 						rect: box,
@@ -160,6 +163,12 @@ export class SnapshotReader {
 					rect: rect(barline.rect),
 					source: null,
 				})),
+				markings: (elements.markings ?? []).map((marking) => ({
+					...marking,
+					rect: rect(marking.rect),
+					source: null,
+					glyph: marking.glyph && outlined(marking.glyph),
+				})),
 				targets: elements.targets,
 			},
 			sequence: {
@@ -168,6 +177,7 @@ export class SnapshotReader {
 					...step,
 					systemRect: rect(step.systemRect),
 				})),
+				pedals: sequence.pedals ?? [],
 			},
 		};
 	}

@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_cue-stave-size-and-placement.png",
+	"width": 932,
+	"height": 342,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 275
+			},
+			"to": {
+				"x": 132,
+				"y": 289
+			},
+			"label": "Player dynamic",
+			"note": "Player dynamic",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 618,
+				"y": 270
+			},
+			"to": {
+				"x": 644,
+				"y": 289
+			},
+			"label": "Player dynamic",
+			"note": "Player dynamic",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

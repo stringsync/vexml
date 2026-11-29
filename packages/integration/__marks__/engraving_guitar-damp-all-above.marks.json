@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_guitar-damp-all-above.png",
 	"width": 932,
-	"height": 419,
+	"height": 474,
 	"marks": [
 		{
 			"kind": "box",
@@ -67,11 +67,11 @@
 			"kind": "box",
 			"from": {
 				"x": 403,
-				"y": 191
+				"y": 246
 			},
 			"to": {
 				"x": 414,
-				"y": 202
+				"y": 257
 			},
 			"label": "Damp-all",
 			"note": "Damp-all",

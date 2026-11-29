@@ -1,0 +1,97 @@
+{
+	"screenshot": "engraving_score-principal-voice.png",
+	"width": 932,
+	"height": 260,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 112,
+				"y": 58
+			},
+			"to": {
+				"x": 135,
+				"y": 82
+			},
+			"label": "H",
+			"note": "H",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 382,
+				"y": 58
+			},
+			"to": {
+				"x": 391,
+				"y": 66
+			},
+			"label": "end",
+			"note": "end",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 490,
+				"y": 58
+			},
+			"to": {
+				"x": 513,
+				"y": 82
+			},
+			"label": "N",
+			"note": "N",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 590,
+				"y": 58
+			},
+			"to": {
+				"x": 599,
+				"y": 66
+			},
+			"label": "end",
+			"note": "end",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 696,
+				"y": 180
+			},
+			"to": {
+				"x": 719,
+				"y": 204
+			},
+			"label": "H below",
+			"note": "H below",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 796,
+				"y": 176
+			},
+			"to": {
+				"x": 805,
+				"y": 184
+			},
+			"label": "end below",
+			"note": "end below",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

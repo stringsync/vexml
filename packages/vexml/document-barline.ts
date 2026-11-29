@@ -21,10 +21,31 @@ import {
 export class DocumentBarline extends Barline {
 	/* The line spacing of the system's top stave, when this barline joins a connected system. */
 	private connectedSpacing: number | null = null;
+	private barColor: string | null = null;
 
 	/* Space this barline's strokes like `top`'s, so they line up with the connector across it. */
 	connectTo(top: Stave): void {
 		this.connectedSpacing = top.getSpacingBetweenLines();
+	}
+
+	setColor(color: string | null): void {
+		this.barColor = color;
+	}
+
+	private withColor(stave: Stave, draw: () => void): void {
+		const ctx = stave.getContext();
+		if (!this.barColor || !ctx) {
+			draw();
+			return;
+		}
+		ctx.save();
+		ctx.setFillStyle(this.barColor);
+		ctx.setStrokeStyle(this.barColor);
+		try {
+			draw();
+		} finally {
+			ctx.restore();
+		}
 	}
 
 	override drawVerticalBar(stave: Stave, x: number, double?: boolean): void {
@@ -32,20 +53,22 @@ export class DocumentBarline extends Barline {
 		const rects = double
 			? barRects(['ordinary', 'ordinary'], thinDoubleGap(spacing))
 			: barRects(['ordinary']);
-		fillBars(stave, x, rects);
+		this.withColor(stave, () => fillBars(stave, x, rects));
 	}
 
 	override drawVerticalEndBar(stave: Stave, x: number): void {
-		if (this.getPosition() === StaveModifierPosition.END) {
-			fillBars(stave, x, closingBarRects(stave.getSpacingBetweenLines()));
-		} else {
-			fillBars(stave, x, barRects(['light', 'heavy']));
-		}
+		this.withColor(stave, () => {
+			if (this.getPosition() === StaveModifierPosition.END) {
+				fillBars(stave, x, closingBarRects(stave.getSpacingBetweenLines()));
+			} else {
+				fillBars(stave, x, barRects(['light', 'heavy']));
+			}
+		});
 	}
 
 	override drawRepeatBar(stave: Stave, x: number, begin: boolean): void {
 		const spacing = this.connectedSpacing ?? stave.getSpacingBetweenLines();
-		drawRepeat(stave, x, begin, spacing);
+		this.withColor(stave, () => drawRepeat(stave, x, begin, spacing));
 	}
 }
 
@@ -80,4 +103,16 @@ export function alignBarline(
 		.getModifiers(position)
 		.find((modifier) => modifier instanceof DocumentBarline);
 	barline?.connectTo(top);
+}
+
+/* Color `stave`'s barline at `position` with an explicit MusicXML `@color` (or null for theme ink). */
+export function colorBarline(
+	stave: Stave,
+	color: string | null,
+	position = StaveModifierPosition.END,
+): void {
+	const barline = stave
+		.getModifiers(position)
+		.find((modifier) => modifier instanceof DocumentBarline);
+	barline?.setColor(color);
 }

@@ -98,6 +98,46 @@ describe('Score', () => {
 		expect(seen[0]).toMatchObject({ type: 'measure', x: 30, y: 40, native });
 	});
 
+	it.each(['contextmenu', 'dblclick'] as const)(
+		'%s hit-tests the point, emits target/point/native, respects obscurity, and binds lazily',
+		(eventType) => {
+			// Unsubscribed: no hit-testing.
+			host.dom.dispatchEvent(new FakePointerEvent(eventType, 10, 20));
+			expect(index.probes).toHaveLength(0);
+
+			const target = measureBox(new Rect(0, 0, 10, 10));
+			index.result = target;
+			const seen: Array<{
+				target: Element | null;
+				point: { x: number; y: number };
+				native: Event;
+			}> = [];
+			const unlisten = score.events.on(eventType, (e) =>
+				seen.push({ target: e.target, point: e.point, native: e.native }),
+			);
+
+			const native = new FakePointerEvent(eventType, 30, 40);
+			host.dom.dispatchEvent(native);
+			expect(seen).toEqual([{ target, point: { x: 30, y: 40 }, native }]);
+
+			// Obscured (e.g. under sticky fold): target is null.
+			host.obscured = true;
+			const obscuredNative = new FakePointerEvent(eventType, 5, 6);
+			host.dom.dispatchEvent(obscuredNative);
+			expect(seen[1]).toEqual({
+				target: null,
+				point: { x: 5, y: 6 },
+				native: obscuredNative,
+			});
+
+			// Unsubscribed: detaches listener.
+			unlisten();
+			host.obscured = false;
+			host.dom.dispatchEvent(new FakePointerEvent(eventType, 70, 80));
+			expect(seen).toHaveLength(2);
+		},
+	);
+
 	it('listeners are bound lazily: no subscriber means no hit-testing', () => {
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 1, 2));
 		expect(index.probes).toHaveLength(0);

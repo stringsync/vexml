@@ -2,12 +2,15 @@ import type { Bounded } from './decoration.js';
 import type { DrawEvent } from './drawing.js';
 import type { Element } from './element.js';
 import type { Note } from './note.js';
-export interface PointerTargetEvent {
+export interface MouseTargetEvent {
     readonly target: Element | null;
     readonly point: {
         x: number;
         y: number;
     };
+    readonly native: MouseEvent;
+}
+export interface PointerTargetEvent extends MouseTargetEvent {
     readonly native: PointerEvent;
 }
 export interface HoverEvent {
@@ -26,16 +29,23 @@ export interface ScoreResizeEvent {
     readonly width: number;
     readonly height: number;
 }
+export interface ScoreRenderEvent {
+    readonly stepId: number;
+    readonly cached: boolean;
+}
 export type ScoreEventMap = {
     pointermove: PointerTargetEvent;
     pointerdown: PointerTargetEvent;
     pointerup: PointerTargetEvent;
     click: PointerTargetEvent;
+    dblclick: MouseTargetEvent;
+    contextmenu: MouseTargetEvent;
     hover: HoverEvent;
     scroll: ScoreScrollEvent;
     resize: ScoreResizeEvent;
     draw: DrawEvent;
     complete: undefined;
+    render: ScoreRenderEvent;
 };
 export interface CursorChangeEvent {
     readonly timeMs: number;

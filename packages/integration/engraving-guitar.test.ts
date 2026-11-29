@@ -477,8 +477,64 @@ describe('Behind Bars classical guitar', () => {
 		expect(e.check(above)).toMatchMeasurements([true, true, true, true]);
 	});
 
-	// fix: #4752
-	it.todo('guitar-harmonic-artificial-two-heads (pp. 385, 388): open diamond');
+	it.concurrent('guitar-harmonic-artificial-two-heads (pp. 385, 388): draws an ordinary stopped head below an open diamond touching-node head across quarter and half values', async () => {
+		const e = await engrave(
+			'guitar-harmonics-scordatura',
+			'guitar-harmonic-artificial-two-heads',
+		);
+		const heads = e.headsIn(3);
+		expect(heads).toHaveLength(6);
+		const noteheads = e.inMeasure('notehead', 3);
+		const circles = e.inMeasure('harmonic-circle', 3);
+		const sorted = [...heads].sort((a, b) => a.head.x - b.head.x);
+		const pairs: [(typeof heads)[number], (typeof heads)[number]][] = [];
+		for (let i = 0; i + 1 < sorted.length; i += 2) {
+			const a = must(sorted[i], `pair ${i} a`);
+			const b = must(sorted[i + 1], `pair ${i} b`);
+			pairs.push(a.head.y < b.head.y ? [a, b] : [b, a]);
+		}
+		expect(pairs).toHaveLength(3);
+		const isHollow = (head: { x: number; y: number; w: number; h: number }) => {
+			const ink = noteheads.find(
+				(m) =>
+					m.box.x <= head.x + head.w &&
+					m.box.x + m.box.w >= head.x &&
+					m.box.y <= head.y + head.h &&
+					m.box.y + m.box.h >= head.y,
+			);
+			if (!ink) {
+				return false;
+			}
+			const midTop = head.y + head.h * 0.35;
+			const midBot = head.y + head.h * 0.65;
+			return ink.rowYs().some((y) => {
+				if (y < midTop || y > midBot) {
+					return false;
+				}
+				const segs = ink
+					.segmentsAt(y)
+					.filter(([a, b]) => b >= head.x - 1 && a <= head.x + head.w + 1);
+				return segs.length >= 2;
+			});
+		};
+		const checks = pairs.map(([upper, lower], idx) => {
+			markBox(e, upper.head, `Node ${idx + 1}`);
+			markBox(e, lower.head, `Stopped ${idx + 1}`);
+			const expectedLowerHollow = idx === 2; // third pair is a half note
+			const aligned = Math.abs(upper.head.x - lower.head.x) < lower.head.w;
+			return (
+				isHollow(upper.head) &&
+				isHollow(lower.head) === expectedLowerHollow &&
+				aligned
+			);
+		});
+		expect(e.check([...checks, circles.length === 0])).toMatchMeasurements([
+			true,
+			true,
+			true,
+			true,
+		]);
+	});
 
 	it.concurrent('guitar-harmonic-combined-stem (p. 388): combines a natural harmonic diamond with an ordinary stopped notehead on one shared stem', async () => {
 		const e = await engrave(

@@ -1,0 +1,57 @@
+{
+	"screenshot": "engraving_brass-band-percussion.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 20, "w": 588.2 },
+		{ "index": 1, "system": 0, "x": 608.2, "w": 292.8 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 31,
+			"w": 577.2
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 608.2,
+			"w": 292.8
+		},
+		{
+			"part": 1,
+			"measure": 0,
+			"staff": 1,
+			"lines": [176, 186, 196, 206, 216],
+			"x": 31,
+			"w": 577.2
+		},
+		{
+			"part": 1,
+			"measure": 1,
+			"staff": 1,
+			"lines": [176, 186, 196, 206, 216],
+			"x": 608.2,
+			"w": 292.8
+		},
+		{
+			"part": 2,
+			"measure": 0,
+			"staff": 1,
+			"lines": [256, 266, 276, 286, 296],
+			"x": 31,
+			"w": 577.2
+		},
+		{
+			"part": 2,
+			"measure": 1,
+			"staff": 1,
+			"lines": [256, 266, 276, 286, 296],
+			"x": 608.2,
+			"w": 292.8
+		}
+	]
+}

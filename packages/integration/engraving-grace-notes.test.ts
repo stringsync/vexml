@@ -316,7 +316,25 @@ describe('Behind Bars grace notes', () => {
 		});
 	});
 
-	it.todo('grace-slur-clear-ledger (p. 129): slur clears ledger lines');
+	it.concurrent('grace-slur-clear-ledger (p. 129): draws a clean grace-note slur spanning the high ledger-line grace group to the main note', async () => {
+		const e = await engrave('grace-notes', 'grace-slur-clear-ledger');
+		const slur = must(e.inMeasure('slur', 9)[0], 'M10 grace slur');
+		const graces = e.notes
+			.filter((n) => n.measure === 9 && n.grace)
+			.sort((a, b) => a.head.x - b.head.x);
+		const firstGrace = must(graces[0], 'first grace note in M10');
+		const main = must(e.headsIn(9)[0], 'C6 measured note in M10');
+		const space = e.space(9);
+		markBox(e, slur.box, 'Ledger grace slur');
+		const spansGroup =
+			slur.box.x <= centre(firstGrace.head) + 0.5 * space &&
+			slur.box.x + slur.box.w >= main.head.x - 0.5 * space;
+		const belowNotes = apexY(slur) > main.cy;
+		expect(e.check({ spansGroup, belowNotes })).toMatchMeasurements({
+			spansGroup: true,
+			belowNotes: true,
+		});
+	});
 
 	it.concurrent('grace-slur-clear-accidental (p. 130): curves a grace-note slur above the notes to clear an accidental on the measured note', async () => {
 		const e = await engrave('grace-notes', 'grace-slur-clear-accidental');

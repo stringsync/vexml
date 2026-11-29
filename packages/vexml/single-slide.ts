@@ -10,6 +10,10 @@ import {
 	SLIDE_PADDING,
 } from './constants';
 
+export type SingleSlideStyle = {
+	dash?: number[] | null;
+};
+
 /*
  * A slide into or out of a single note, where the other end is indeterminate (an unpaired
  * <slide>/<glissando>: a stop with no start, or a start with no stop). There's no partner
@@ -22,15 +26,19 @@ import {
  */
 export class SingleSlide {
 	private context?: RenderContext;
+	private readonly dash: number[] | null;
 	constructor(
-		private readonly note: StaveNote | TabNote,
+		readonly note: StaveNote | TabNote,
 		private readonly index: number,
 		private readonly kind: 'in' | 'out',
 		// Extra gap between the note glyph and the near (head-touching) end of the tick, on top
 		// of SLIDE_PADDING. The default padding hugs a notehead well, but a bare tab fret digit
 		// wants more air, so callers widen it per case.
 		private readonly extraPad: number,
-	) {}
+		style: SingleSlideStyle = {},
+	) {
+		this.dash = style.dash ?? null;
+	}
 	setContext(context: RenderContext): this {
 		this.context = context;
 		return this;
@@ -63,9 +71,14 @@ export class SingleSlide {
 						near + half + pad + SINGLE_SLIDE_LEN,
 						y - SINGLE_SLIDE_RISE,
 					];
+		ctx.save();
+		if (this.dash) {
+			ctx.setLineDash(this.dash);
+		}
 		ctx.beginPath();
 		ctx.moveTo(x1, y1);
 		ctx.lineTo(x2, y2);
 		ctx.stroke();
+		ctx.restore();
 	}
 }

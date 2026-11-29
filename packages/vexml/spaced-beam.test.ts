@@ -21,7 +21,7 @@ function notesFor(direction: number, rest = false): StaveNote[] {
 			duration: rest && index === 1 ? '32r' : '32',
 			stemDirection: rest || index !== 1 ? direction : -direction,
 		});
-		note.setStave(new Stave(0, index === 1 && !rest ? 140 : 40, 300));
+		note.setStave(new Stave(0, index === 1 && !rest ? 180 : 40, 300));
 		new TickContext()
 			.addTickable(note)
 			.preFormat()
@@ -93,7 +93,7 @@ describe('SpacedBeam', () => {
 
 	it('extends an opposing stem through all three widely spaced levels (-1)', () => {
 		const plainNotes = notesFor(Stem.DOWN);
-		new Beam(plainNotes, false).postFormat();
+		new SpacedBeam(plainNotes, false).postFormat();
 		const wideNotes = notesFor(Stem.DOWN);
 		new SpacedBeam(wideNotes, false).setDistance(15).postFormat();
 		expect(

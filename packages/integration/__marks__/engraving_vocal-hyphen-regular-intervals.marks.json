@@ -1,0 +1,112 @@
+{
+	"screenshot": "engraving_vocal-hyphen-regular-intervals.png",
+	"width": 932,
+	"height": 897,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 205,
+				"y": 353
+			},
+			"to": {
+				"x": 208,
+				"y": 354
+			},
+			"label": "Melisma hyphen",
+			"note": "Melisma hyphen",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 281,
+				"y": 353
+			},
+			"to": {
+				"x": 284,
+				"y": 354
+			},
+			"label": "Melisma hyphen",
+			"note": "Melisma hyphen",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 372,
+				"y": 353
+			},
+			"to": {
+				"x": 375,
+				"y": 354
+			},
+			"label": "Melisma hyphen",
+			"note": "Melisma hyphen",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 460,
+				"y": 353
+			},
+			"to": {
+				"x": 463,
+				"y": 354
+			},
+			"label": "Melisma hyphen",
+			"note": "Melisma hyphen",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 547,
+				"y": 353
+			},
+			"to": {
+				"x": 551,
+				"y": 354
+			},
+			"label": "Melisma hyphen",
+			"note": "Melisma hyphen",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 635,
+				"y": 353
+			},
+			"to": {
+				"x": 638,
+				"y": 354
+			},
+			"label": "Melisma hyphen",
+			"note": "Melisma hyphen",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 715,
+				"y": 353
+			},
+			"to": {
+				"x": 718,
+				"y": 354
+			},
+			"label": "Melisma hyphen",
+			"note": "Melisma hyphen",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

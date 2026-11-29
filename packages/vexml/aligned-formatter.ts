@@ -5,27 +5,29 @@ import {
 	Fraction,
 	ModifierContext,
 	type Stave,
+	type Tickable,
 	TickContext,
 	type Voice,
 } from 'vexflow/core';
+import { MidKeyNote } from './mid-key-note';
+import { MidTimeNote } from './mid-time-note';
 
 /*
- * Formatter subclass that keeps mid-measure BarNotes from shifting subsequent
- * notes' ticks (Behind Bars p. 176). VexFlow's Formatter advances its tick
- * cursor by BarNote's intrinsic 'b' duration (64 ticks) even though BarNote sets
- * ignoreTicks = true, so a barline in one part steals the tick context of the
- * simultaneous note in another part and pushes every later note in its own voice
- * out of alignment.
+ * Formatter subclass that keeps mid-measure inline tickables (BarNote, MidKeyNote,
+ * MidTimeNote) from shifting subsequent notes' ticks (Behind Bars p. 176). VexFlow's
+ * Formatter advances its tick cursor by their intrinsic 'b' duration (64 ticks) even though
+ * they set ignoreTicks = true, so an inline divider or signature in one part steals the tick
+ * context of the simultaneous note in another part and pushes every later note in its own
+ * voice out of alignment.
  *
- * Here, each BarNote gets its own tick context just before the beat it precedes
- * without advancing the voice's tick cursor, so simultaneous notes across parts
- * (and across voices on the same staff) keep sharing the same tick context while
- * each mid-measure barline still reserves horizontal room to the left of its
- * downbeat.
+ * Here, each inline tickable gets its own tick context just before the beat it precedes
+ * without advancing the voice's tick cursor, so simultaneous notes across parts (and across
+ * voices on the same staff) keep sharing the same tick context while each mid-measure
+ * divider or signature still reserves horizontal room to the left of its beat.
  */
 export class AlignedFormatter extends Formatter {
 	override createModifierContexts(voices: Voice[]): void {
-		if (!hasMidBarNote(voices)) {
+		if (!hasInlineTickable(voices)) {
 			super.createModifierContexts(voices);
 			return;
 		}
@@ -38,7 +40,7 @@ export class AlignedFormatter extends Formatter {
 		for (const voice of voices) {
 			const ticksUsed = new Fraction(0, resolutionMultiplier);
 			for (const tickable of voice.getTickables()) {
-				if (tickable instanceof BarNote) {
+				if (isInlineTickable(tickable)) {
 					continue;
 				}
 				const integerTicks = ticksUsed.numerator;
@@ -66,7 +68,7 @@ export class AlignedFormatter extends Formatter {
 	}
 
 	override createTickContexts(voices: Voice[]): AlignmentTickContexts {
-		if (!hasMidBarNote(voices)) {
+		if (!hasInlineTickable(voices)) {
 			return super.createTickContexts(voices);
 		}
 		const tickToContextMap: Record<number, TickContext> = {};
@@ -75,25 +77,26 @@ export class AlignedFormatter extends Formatter {
 		const resolutionMultiplier = Formatter.getResolutionMultiplier(voices);
 		voices.forEach((voice, voiceIndex) => {
 			const ticksUsed = new Fraction(0, resolutionMultiplier);
-			let barSlot = 0;
+			let inlineSlot = 0;
 			for (const tickable of voice.getTickables()) {
 				const integerTicks = ticksUsed.numerator;
-				if (tickable instanceof BarNote) {
-					// Place the barline strictly before the beat it precedes (without advancing
-					// ticksUsed) so simultaneous notes at integerTicks stay in the same context.
-					const barTick = integerTicks - 0.5 + barSlot * 0.01;
-					barSlot++;
-					let barContext = tickToContextMap[barTick];
-					if (!barContext) {
-						barContext = new TickContext({ tickID: barTick });
-						tickContexts.push(barContext);
-						tickToContextMap[barTick] = barContext;
-						tickList.push(barTick);
+				if (isInlineTickable(tickable)) {
+					// Place the inline barline/signature strictly before the beat it precedes
+					// (without advancing ticksUsed) so simultaneous notes at integerTicks stay
+					// in the same context.
+					const inlineTick = integerTicks - 0.5 + inlineSlot * 0.01;
+					inlineSlot++;
+					let inlineContext = tickToContextMap[inlineTick];
+					if (!inlineContext) {
+						inlineContext = new TickContext({ tickID: inlineTick });
+						tickContexts.push(inlineContext);
+						tickToContextMap[inlineTick] = inlineContext;
+						tickList.push(inlineTick);
 					}
-					barContext.addTickable(tickable, voiceIndex);
+					inlineContext.addTickable(tickable, voiceIndex);
 					continue;
 				}
-				barSlot = 0;
+				inlineSlot = 0;
 				let tickContext = tickToContextMap[integerTicks];
 				if (!tickContext) {
 					tickContext = new TickContext({ tickID: integerTicks });
@@ -124,8 +127,16 @@ export class AlignedFormatter extends Formatter {
 	}
 }
 
-function hasMidBarNote(voices: readonly Voice[]): boolean {
+function isInlineTickable(tickable: Tickable): boolean {
+	return (
+		tickable instanceof BarNote ||
+		tickable instanceof MidKeyNote ||
+		tickable instanceof MidTimeNote
+	);
+}
+
+function hasInlineTickable(voices: readonly Voice[]): boolean {
 	return voices.some((voice) =>
-		voice.getTickables().some((tickable) => tickable instanceof BarNote),
+		voice.getTickables().some((tickable) => isInlineTickable(tickable)),
 	);
 }

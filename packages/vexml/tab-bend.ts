@@ -1,6 +1,25 @@
 import { Rect } from 'core/geometry';
-import { Bend, Element, Modifier, type TabNote } from 'vexflow/core';
+import {
+	Bend,
+	Element,
+	Modifier,
+	type StemmableNote,
+	TabNote,
+} from 'vexflow/core';
 import type { TabBendMark } from './score-reader';
+
+/*
+ * <bend-alter> in semitones -> the label drawn above the bend arrow. Guitar bends
+ * are notated in whole steps: 2 semitones = "1", 1 = "½", 3 = "1½", 4 = "2". A bend
+ * down (a whammy-bar dip) keeps its sign: -1 = "-½".
+ */
+export function bendLabel(semitones: number): string {
+	const size = Math.abs(semitones);
+	const whole = Math.floor(size / 2);
+	const half = size % 2 === 1 ? '½' : '';
+	const amount = whole > 0 ? `${whole}${half}` : half || '0';
+	return semitones < 0 ? `-${amount}` : amount;
+}
 
 /* The SMuFL vibrato-bar glyphs a <with-bar> names by its content. */
 const BAR_GLYPHS: Record<string, string> = {
@@ -85,7 +104,7 @@ export class TabBend extends Bend {
 	 * bounding box, so above-stave words placed later would print straight through it.
 	 */
 	inkRect(): Rect {
-		const note = this.checkAttachedNote() as TabNote;
+		const note = this.checkAttachedNote() as StemmableNote;
 		const { labelY } = this.heights(note);
 		const top = labelY - this.getTextHeight();
 		const fretY = Math.min(...note.getYs());
@@ -107,7 +126,7 @@ export class TabBend extends Bend {
 
 	override draw(): void {
 		const ctx = this.checkContext();
-		const note = this.checkAttachedNote() as TabNote;
+		const note = this.checkAttachedNote() as StemmableNote;
 		this.setRendered();
 		const { baseY, tipY, labelY } = this.heights(note);
 		this.applyStyle(ctx, this.getStyleLine());
@@ -182,7 +201,7 @@ export class TabBend extends Bend {
 	}
 
 	/* Where the legs start: off the fret's right side, as vexflow's Bend.draw has it. */
-	private legStartX(note: TabNote): number {
+	private legStartX(note: StemmableNote): number {
 		return (
 			note.getModifierStartXY(Modifier.Position.RIGHT, this.index ?? 0).x + 3
 		);
@@ -206,19 +225,25 @@ export class TabBend extends Bend {
 	}
 
 	/*
-	 * The fret line the legs leave from, the tip they reach (both from vexflow's Bend.draw),
+	 * The fret/notehead line the legs leave from, the tip they reach (both from vexflow's Bend.draw),
 	 * and the label's baseline: just over the tip, or over the bar glyph standing there.
+	 * On a standard notation stave, lift the tip clear of the top stave line too.
 	 */
-	private heights(note: TabNote): {
+	private heights(note: StemmableNote): {
 		baseY: number;
 		tipY: number;
 		labelY: number;
 	} {
-		const spacing = note.checkStave().getSpacingBetweenLines();
+		const stave = note.checkStave();
+		const spacing = stave.getSpacingBetweenLines();
 		const lowestY = Math.min(...note.getYs());
+		const anchorY =
+			note instanceof TabNote
+				? lowestY
+				: Math.min(lowestY, stave.getYForLine(0));
 		const baseY =
 			note.getModifierStartXY(Modifier.Position.RIGHT, this.index ?? 0).y + 0.5;
-		const tipY = lowestY - (this.textLine + 1) * spacing + 3;
+		const tipY = anchorY - (this.textLine + 1) * spacing + 3;
 		const { ascent, descent } = this.glyphInk();
 		return { baseY, tipY, labelY: tipY - 4 - ascent - descent };
 	}

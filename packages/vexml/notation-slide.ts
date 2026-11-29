@@ -1,35 +1,44 @@
 import { Modifier, type RenderContext, type StaveNote } from 'vexflow/core';
 import { SLIDE_MIN_SLANT, SLIDE_PADDING } from './constants';
 
+/** Stroke weight (px) of a notation glissando/slide line: slightly bolder than 1px staff lines. */
+const GLISS_LINE_WIDTH = 1.5;
+/** White space (px) kept between each end of the glissando line and its bounding notehead or accidental. */
+const GLISS_GAP = 4.5;
+/** Vertical half-axis (px) of a standard notehead ellipse, for radial endpoint trimming along the ray. */
+const NOTEHEAD_RY = 4.5;
+
 export type NotationSlideOptions = {
 	fromIndex: number;
 	toIndex: number;
 	dash?: number[] | null;
+	/** Pitch direction for same-staff-position slides (e.g. F4 to F#4 rises, B4 to Bb4 falls). */
+	direction?: 'up' | 'down';
 };
 
 /*
- * A standard-notation slide/glissando line, tilted by the slide direction: it runs from just
- * clear of the start notehead into the target notehead, rising for an up-slide and falling for
- * a down-slide. The tilt is
- * floored at SLIDE_MIN_SLANT so a near-unison slide still reads instead of going flat (and a
- * chord's near-equal slides stay ~parallel like the tab), and capped to the horizontal run so
- * a wide interval over a short grace-to-main gap doesn't spike near-vertical. (vexflow's
- * StaveLine can't do either: it just connects the heads flatly.) Drawn like the other
- * spanners via setContext().draw().
+ * A standard-notation slide/glissando line following the exact center-to-center ray between
+ * the two noteheads: trimmed radially outside each notehead ellipse (plus symmetric gap) and
+ * clamped clear of any accidental on the target note, so the angle stays true to the pitch
+ * interval even across wide gaps or accidentals. Stroked slightly bolder than staff lines with
+ * rounded caps. Same-staff-position slides (e.g. F4 -> F#4) tilt symmetrically around their
+ * shared Y in the direction of the alteration (Behind Bars p. 142).
  */
 export class NotationSlide {
 	private context?: RenderContext;
 	private readonly dash: number[] | null;
+	private readonly direction?: 'up' | 'down';
 	private readonly fromIndex: number;
 	private readonly toIndex: number;
 	constructor(
-		private readonly from: StaveNote,
-		private readonly to: StaveNote,
+		readonly from: StaveNote,
+		readonly to: StaveNote,
 		opts: NotationSlideOptions,
 	) {
 		this.fromIndex = opts.fromIndex;
 		this.toIndex = opts.toIndex;
 		this.dash = opts.dash ?? null;
+		this.direction = opts.direction;
 	}
 	setContext(context: RenderContext): this {
 		this.context = context;
@@ -40,12 +49,6 @@ export class NotationSlide {
 		if (!ctx) {
 			return;
 		}
-		// getModifierStartXY(...).y is each note's notehead Y (ys[index]). Start the line clear
-		// of the start notehead's outer edge plus a gap (its center plus half its glyph width
-		// plus 2*SLIDE_PADDING: the extra clears its stem so the line doesn't look like it grows
-		// out of the note), and end it just into the target notehead (its center minus
-		// SLIDE_PADDING) so the slide reads as running into the note. The start note is always
-		// left of the target, so x1 < x2 holds.
 		const startY = this.from.getModifierStartXY(
 			Modifier.Position.RIGHT,
 			this.fromIndex,
@@ -54,28 +57,125 @@ export class NotationSlide {
 			Modifier.Position.LEFT,
 			this.toIndex,
 		).y;
-		const x1 =
-			this.from.getAbsoluteX() +
-			this.from.getGlyphWidth() / 2 +
-			2 * SLIDE_PADDING;
-		const x2 = this.to.getAbsoluteX() - SLIDE_PADDING;
-		const width = Math.max(x2 - x1, 1);
-		// Rise from the start head to the target head; the target lower (larger y) is a
-		// down-slide. Floor the tilt so a near-unison slide still reads, but cap it to the
-		// horizontal width so a wide interval over a short grace-to-main run doesn't spike
-		// near-vertical. A true unison defaults to a down tilt.
+		const fromLeft = this.from.getAbsoluteX();
+		const fromWidth = this.from.getGlyphWidth();
+		const fromRight = fromLeft + fromWidth;
+		const toLeft = this.to.getAbsoluteX();
+		const toWidth = this.to.getGlyphWidth();
+		const cx1 = fromLeft + fromWidth / 2;
+		const cx2 = toLeft + toWidth / 2;
+		const dx = cx2 - cx1;
+		if (dx <= 1) {
+			return;
+		}
+		const fromStave = this.from.getStave();
+		const toStave = this.to.getStave();
+		const accLeft = this.accidentalLeftEdge(startY, endY);
+		const crossStave =
+			fromStave !== undefined &&
+			toStave !== undefined &&
+			toLeft > fromLeft &&
+			Math.abs(fromStave.getYForLine(0) - toStave.getYForLine(0)) > 1;
 		const rise = endY - startY;
-		const sign = rise < 0 ? -1 : 1;
-		const dy =
-			sign * Math.min(Math.max(Math.abs(rise), SLIDE_MIN_SLANT), width);
+
+		let x1: number;
+		let y1: number;
+		let x2: number;
+		let y2: number;
+
+		if (!crossStave && Math.abs(rise) < 0.5) {
+			// Same-staff-position slide (e.g. F4 -> F#4, B4 -> Bb4): tilt symmetrically around
+			// the shared staff Y in the direction of the alteration (Behind Bars p. 142).
+			x1 = fromRight + GLISS_GAP;
+			const headX2 = toLeft - GLISS_GAP;
+			x2 =
+				accLeft !== null
+					? Math.max(x1 + 1, Math.min(headX2, accLeft - GLISS_GAP))
+					: Math.max(x1 + 1, headX2);
+			const sign = this.direction === 'up' ? -1 : 1;
+			const dy = sign * Math.min(SLIDE_MIN_SLANT, x2 - x1);
+			y1 = startY - dy / 2;
+			y2 = startY + dy / 2;
+		} else {
+			// Trim the true center-to-center ray radially outside each notehead ellipse plus
+			// GLISS_GAP, then clamp horizontally clear of any accidental on the target note.
+			const len = Math.hypot(dx, rise);
+			const ux = dx / len;
+			const uy = rise / len;
+			const rx1 = Math.max(fromWidth / 2, 1);
+			const rx2 = Math.max(toWidth / 2, 1);
+			const r1 = 1 / Math.hypot(ux / rx1, uy / NOTEHEAD_RY);
+			const r2 = 1 / Math.hypot(ux / rx2, uy / NOTEHEAD_RY);
+			let t1 = (r1 + GLISS_GAP) / len;
+			let t2 = 1 - (r2 + GLISS_GAP) / len;
+			if (!crossStave) {
+				t1 = Math.max(t1, (fromRight + SLIDE_PADDING - cx1) / dx);
+				t2 = Math.min(t2, (toLeft - SLIDE_PADDING - cx1) / dx);
+			}
+			if (accLeft !== null) {
+				t2 = Math.min(t2, (accLeft - GLISS_GAP - cx1) / dx);
+			}
+			if (t2 <= t1) {
+				// Very tight span (e.g. grace note into main note): keep a short visible line
+				// centered between the available edges.
+				const minX = fromRight + SLIDE_PADDING;
+				const maxX = Math.max(
+					minX + 2,
+					accLeft !== null ? accLeft - SLIDE_PADDING : toLeft - SLIDE_PADDING,
+				);
+				t1 = (minX - cx1) / dx;
+				t2 = (maxX - cx1) / dx;
+			}
+			x1 = cx1 + dx * t1;
+			y1 = startY + rise * t1;
+			x2 = cx1 + dx * t2;
+			y2 = startY + rise * t2;
+		}
+
 		ctx.save();
+		ctx.setLineWidth?.(GLISS_LINE_WIDTH);
+		const canvas = (ctx as { context2D?: CanvasRenderingContext2D }).context2D;
+		if (canvas) {
+			canvas.lineCap = 'round';
+		}
 		if (this.dash) {
 			ctx.setLineDash(this.dash);
 		}
 		ctx.beginPath();
-		ctx.moveTo(x1, startY);
-		ctx.lineTo(x2, startY + dy);
+		ctx.moveTo(x1, y1);
+		ctx.lineTo(x2, y2);
 		ctx.stroke();
 		ctx.restore();
+	}
+
+	/** Leftmost x of any accidental on `to` that stands on the target head or in the line's path. */
+	private accidentalLeftEdge(startY: number, endY: number): number | null {
+		const minY = Math.min(startY, endY);
+		const maxY = Math.max(startY, endY);
+		let left: number | null = null;
+		for (const mod of this.to.getModifiers()) {
+			if (
+				mod.getCategory() !== 'Accidental' ||
+				mod.getPosition() !== Modifier.Position.LEFT
+			) {
+				continue;
+			}
+			const start = this.to.getModifierStartXY(
+				Modifier.Position.LEFT,
+				mod.checkIndex(),
+			);
+			const modLeft = start.x + mod.getXShift() - mod.getWidth();
+			if (mod.getIndex() !== this.toIndex) {
+				const metrics = mod.getTextMetrics();
+				const top = start.y + mod.getYShift() - metrics.actualBoundingBoxAscent;
+				const bottom =
+					start.y + mod.getYShift() + metrics.actualBoundingBoxDescent;
+				if (bottom < minY || top > maxY) {
+					continue;
+				}
+			}
+			left = left === null ? modLeft : Math.min(left, modLeft);
+		}
+		return left;
 	}
 }

@@ -1,6 +1,52 @@
 {
 	"screenshot": "engraving_kbd-cross-staff-additional-beams.png",
 	"width": 932,
-	"height": 342,
-	"marks": []
+	"height": 602,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 525,
+				"y": 162
+			},
+			"to": {
+				"x": 570,
+				"y": 191
+			},
+			"label": "Beat 1 subdivisions",
+			"note": "Beat 1 subdivisions",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 588,
+				"y": 165
+			},
+			"to": {
+				"x": 624,
+				"y": 184
+			},
+			"label": "Beat 2 fractional",
+			"note": "Beat 2 fractional",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 642,
+				"y": 169
+			},
+			"to": {
+				"x": 672,
+				"y": 187
+			},
+			"label": "Beat 3 subdivision",
+			"note": "Beat 3 subdivision",
+			"role": "measure",
+			"pass": true
+		}
+	]
 }

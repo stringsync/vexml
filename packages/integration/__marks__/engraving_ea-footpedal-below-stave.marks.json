@@ -1,0 +1,97 @@
+{
+	"screenshot": "engraving_ea-footpedal-below-stave.png",
+	"width": 932,
+	"height": 267,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 114,
+				"y": 175
+			},
+			"to": {
+				"x": 129,
+				"y": 189
+			},
+			"label": "Footpedal 1",
+			"note": "Footpedal 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 268,
+				"y": 160
+			},
+			"to": {
+				"x": 293,
+				"y": 184
+			},
+			"label": "Footpedal 2",
+			"note": "Footpedal 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 269,
+				"y": 198
+			},
+			"to": {
+				"x": 374,
+				"y": 215
+			},
+			"label": "Footpedal 3",
+			"note": "Footpedal 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 531,
+				"y": 175
+			},
+			"to": {
+				"x": 557,
+				"y": 189
+			},
+			"label": "Footpedal 4",
+			"note": "Footpedal 4",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 672,
+				"y": 160
+			},
+			"to": {
+				"x": 696,
+				"y": 184
+			},
+			"label": "Footpedal 5",
+			"note": "Footpedal 5",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 673,
+				"y": 198
+			},
+			"to": {
+				"x": 757,
+				"y": 215
+			},
+			"label": "Footpedal 6",
+			"note": "Footpedal 6",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <defaults>
+    <word-font font-family="serif" font-size="10"/>
+    <lyric-font font-family="serif" font-size="10"/>
+  </defaults>
+  <credit page="1">
+    <credit-type>title</credit-type>
+    <credit-words font-family="sans-serif" font-size="14" font-style="italic" font-weight="bold" color="#1D4ED8">Styled Title</credit-words>
+  </credit>
+  <part-list>
+    <score-part id="P1">
+      <part-name font-style="italic" font-weight="bold" color="#7E22CE">Solo</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <direction placement="above">
+        <direction-type>
+          <metronome font-style="italic" font-size="12" color="#15803D">
+            <beat-unit>quarter</beat-unit>
+            <per-minute>96</per-minute>
+          </metronome>
+        </direction-type>
+      </direction>
+      <direction placement="above">
+        <direction-type>
+          <words overline="1" line-through="1" letter-spacing="0.25">Tracked</words>
+        </direction-type>
+      </direction>
+      <harmony font-style="italic" font-weight="bold" font-size="12">
+        <root><root-step>D</root-step></root>
+        <kind>minor</kind>
+      </harmony>
+      <figured-bass font-style="italic" font-weight="bold" font-size="12" color="#B91C1C">
+        <figure><figure-number>6</figure-number></figure>
+      </figured-bass>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <lyric number="1"><text font-style="italic" font-weight="bold">BoldIt</text></lyric>
+      </note>
+      <direction placement="above">
+        <direction-type>
+          <words line-height="150" dir="rlo">Line1
+Line2</words>
+        </direction-type>
+      </direction>
+      <note>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

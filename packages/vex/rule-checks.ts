@@ -14,6 +14,22 @@
 /** The heading a rule note declares its checks under. */
 export const CHECKS_HEADING = '### Checks';
 
+/** Per-check renderer agreement declared under `### Checks` to filter already-agreed sub-checks out of reviews. */
+export const CHECK_AGREEMENTS = [
+	'unanimous',
+	'consensus',
+	'book-only',
+	'digital-consensus',
+	'disagree',
+] as const;
+
+export type CheckAgreement = (typeof CHECK_AGREEMENTS)[number];
+
+/** Whether a check still needs human eyes (unset or explicitly marked `disagree`). */
+export function isCheckOpen(check: Pick<RuleCheck, 'agreement'>): boolean {
+	return check.agreement === null || check.agreement === 'disagree';
+}
+
 /** One check of a rule: a question the reviewer answers by eye on a crop of the render. */
 export interface RuleCheck {
 	/** 1-based position under `### Checks`. */
@@ -24,6 +40,8 @@ export interface RuleCheck {
 	book: RuleBookBox | null;
 	/** Whether the crop holds enough that the agent's marks help; drawn only then. */
 	marks: boolean;
+	/** Optional per-check renderer agreement; null inherits the rule-level agreement. */
+	agreement: CheckAgreement | null;
 	/** The check's lines as written, which its fingerprint hashes. */
 	source: string;
 }
@@ -76,9 +94,10 @@ function parseCheck(item: string[], n: number): RuleCheck {
 	let crop: RuleCrop | null = null;
 	let book: RuleBookBox | null = null;
 	let marks = false;
+	let agreement: CheckAgreement | null = null;
 	for (const raw of item.slice(1)) {
 		const line = raw.trim();
-		const field = /^(Crop|Book|Marks):\s*(.+)$/i.exec(line);
+		const field = /^(Crop|Book|Marks|Agreement):\s*(.+)$/i.exec(line);
 		if (!field?.[1] || !field[2]) {
 			throw new Error(`check ${n}: cannot read ${JSON.stringify(line)}`);
 		}
@@ -87,6 +106,8 @@ function parseCheck(item: string[], n: number): RuleCheck {
 			crop = parseCrop(field[2], n);
 		} else if (key === 'book') {
 			book = parseBookBox(field[2], n);
+		} else if (key === 'agreement') {
+			agreement = parseCheckAgreement(field[2], n);
 		} else {
 			marks = /^(shown|yes)$/i.test(field[2].trim());
 		}
@@ -105,8 +126,19 @@ function parseCheck(item: string[], n: number): RuleCheck {
 		crop,
 		book,
 		marks,
+		agreement,
 		source: item.map((line) => line.trim()).join('\n'),
 	};
+}
+
+function parseCheckAgreement(text: string, n: number): CheckAgreement {
+	const value = text.trim().toLowerCase();
+	if (!(CHECK_AGREEMENTS as readonly string[]).includes(value)) {
+		throw new Error(
+			`check ${n}: unknown agreement ${JSON.stringify(text)} (expected ${CHECK_AGREEMENTS.join(', ')})`,
+		);
+	}
+	return value as CheckAgreement;
 }
 
 /** A region of a Behind Bars print page, in page fractions (0..1) from the top-left. */

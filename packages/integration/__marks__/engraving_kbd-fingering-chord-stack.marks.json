@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_kbd-fingering-chord-stack.png",
 	"width": 932,
-	"height": 386,
+	"height": 410,
 	"marks": [
 		{
 			"kind": "box",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 424,
-				"y": 236
+				"y": 260
 			},
 			"to": {
 				"x": 436,
-				"y": 330
+				"y": 354
 			},
 			"label": "Chord fingering stack",
 			"note": "Chord fingering stack",
@@ -67,11 +67,11 @@
 			"kind": "box",
 			"from": {
 				"x": 424,
-				"y": 226
+				"y": 250
 			},
 			"to": {
 				"x": 436,
-				"y": 315
+				"y": 339
 			},
 			"label": "Chord fingering stack",
 			"note": "Chord fingering stack",
@@ -82,11 +82,11 @@
 			"kind": "box",
 			"from": {
 				"x": 424,
-				"y": 216
+				"y": 240
 			},
 			"to": {
 				"x": 436,
-				"y": 300
+				"y": 324
 			},
 			"label": "Chord fingering stack",
 			"note": "Chord fingering stack",

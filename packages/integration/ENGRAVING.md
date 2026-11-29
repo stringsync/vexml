@@ -7,12 +7,16 @@ Each fixture leaves the attribute under test unset.
 Follow the [engraving skill](../../skills/engraving/SKILL.md). Extracts land
 their rules, fixtures and checks, compare Behind Bars, MuseScore, Verovio and
 OSMD on each rule with `vex rules strip`, and record what each draws in the
-rule note. A measured check settles a rule when the renderers reach consensus
-(unanimous, Behind Bars + MuseScore, or Behind Bars + at least two digital
-renderers) or a standing house style applies (`vex rules settle`): a pass is
-approved, a failure is rejected and linked to its fix. Rules whose renderers
-genuinely disagree, judged by eye, or flagged subjective go to the user as
-review questions, and a disagreement is decided there before any fix is filed.
+rule note (recording omitted/unimplemented features as `unavailable`). A
+measured check settles a rule (`vex rules settle`) when the renderers reach
+consensus (unanimous, Behind Bars + MuseScore, or Behind Bars + at least two
+digital renderers), when a standing topic decision in `ledger/decisions.md`
+applies (`### Standing decision`), or on a passing check when vexml already
+matches Behind Bars alone (`book-only`), Behind Bars + at least one digital
+renderer, or unanimous digital consensus (`Digital consensus:`). Rules with
+genuine multi-way disagreement, judged by eye, or flagged subjective go to the
+user as review questions (surfacing only the disputed checks of a multi-check
+rule), and a disagreement is decided there before any fix is filed.
 Unambiguous fixes with passing checks, clean lint, 5 or fewer moved snapshots,
 and no moved non-engraving fixtures merge directly; wider, subjective, or
 treatment-choice fixes pause on a Ready to merge card carrying their rules
@@ -67,19 +71,19 @@ not an extracted Gould rule.
 | 243–268 | [Woodwind and brass](ledger/243-woodwind-brass.md) | done | 40 |
 | 269–300 | [Percussion](ledger/269-percussion.md) | done | 53 |
 | 301–328 | [Keyboard conventions](ledger/301-keyboard-conventions.md) | done | 41 |
-| 329–348 | [Keyboard layouts, piano and organ](ledger/329-keyboard-layouts-piano.md) | pending | 32 |
+| 329–348 | [Keyboard layouts, piano and organ](ledger/329-keyboard-layouts-piano.md) | done | 32 |
 | 349–370 | [Harp](ledger/349-harp.md) | done | 34 |
 | 371–390 | [Classical guitar](ledger/371-classical-guitar.md) | done | 40 |
 | 391–423 | [Strings: playing techniques and harmonics](ledger/391-strings-playing-techniques.md) | done | 49 |
-| 424–448 | [Strings: scordatura and ensembles; vocal underlay](ledger/424-strings-scordatura-ensembles.md) | pending | 47 |
+| 424–448 | [Strings: scordatura and ensembles; vocal underlay](ledger/424-strings-scordatura-ensembles.md) | done | 47 |
 | 449–476 | [Vocal notation and choral writing](ledger/449-vocal-notation-choral.md) | done | 59 |
-| 479–510 | [Preparing materials and score conventions](ledger/479-preparing-materials-score.md) | pending | 0 |
-| 511–538 | [Score order, grouping and stave allocation](ledger/511-score-order-grouping.md) | pending | 0 |
-| 539–561 | [Band scores, reductions and part preparation](ledger/539-band-scores-reductions.md) | pending | 0 |
-| 562–588 | [Part notation, cues and percussion](ledger/562-part-notation-cues.md) | pending | 0 |
-| 589–606 | [Electroacoustic music](ledger/589-electroacoustic-music.md) | pending | 0 |
-| 607–628 | [Rhythmic independence and synchronization](ledger/607-rhythmic-independence-synchronization.md) | pending | 0 |
-| 629–650 | [Proportional spacing, approximate pitch and choices](ledger/629-proportional-spacing-approximate.md) | pending | 0 |
+| 479–510 | [Preparing materials and score conventions](ledger/479-preparing-materials-score.md) | done | 45 |
+| 511–538 | [Score order, grouping and stave allocation](ledger/511-score-order-grouping.md) | done | 48 |
+| 539–561 | [Band scores, reductions and part preparation](ledger/539-band-scores-reductions.md) | done | 28 |
+| 562–588 | [Part notation, cues and percussion](ledger/562-part-notation-cues.md) | done | 47 |
+| 589–606 | [Electroacoustic music](ledger/589-electroacoustic-music.md) | done | 21 |
+| 607–628 | [Rhythmic independence and synchronization](ledger/607-rhythmic-independence-synchronization.md) | done | 16 |
+| 629–650 | [Proportional spacing, approximate pitch and choices](ledger/629-proportional-spacing-approximate.md) | done | 33 |
 
 ## Decisions
 
@@ -226,3 +230,29 @@ Read an entry there when it names a rule you work on. One line each:
 - 2026-11-28, `kbd-cross-staff-tuplet-beamed`: place cross-staff beamed triplet beams above the upper stave with bare numerals above each beam, following OSMD (fix #4771).
 - 2026-11-28, `kbd-slur-cross-staff-beam`: place cross-staff beamed slurs on the majority-note side clear of the beams, following Behind Bars (fix #4772).
 - 2026-11-28, pp. 301–328 checkpoint: all 7 open keyboard rules reviewed; 3 approved as drawn and 4 tracked by fixes #4762, #4763, #4771, and #4772 (alongside #4756, #4757, and #4758).
+- 2026-11-28, `pedal-simultaneous-order`: honour explicit pedal extension lines and `Sost. Ped.`, stacking `Ped.` closest to the stave and `Sost. Ped.` below it, following Behind Bars (fix #4776), while keeping `Ped.` and `*` symbols when pedal style is unspecified.
+- 2026-11-28, `pedal-retake-notch-barline`, `pedal-sostenuto-label`: keep vexml as drawn for explicit pedal extension lines (upward V-shaped retake notches, barline release hook) and `Sost. Ped.` labels, matching Behind Bars.
+- 2026-11-28, pp. 329–348 checkpoint: all 3 open piano pedalling rules reviewed (`pedal-retake-notch-barline` and `pedal-sostenuto-label` approved; `pedal-simultaneous-order` tracked by fix #4776); section marked done alongside landed fixes #4742, #4743, and #4744.
+- 2026-11-28, `string-scordatura-pitches`: keep the `Scordatura: 4 = F♯, 3 = C♯` text label above the opening notes, as drawn.
+- 2026-11-28, `string-symbol-stack-order`: stack single-voice bowing marks outermost above fermatas, following Behind Bars (fix #4775); keep two-voice divisi split as drawn.
+- 2026-11-28, `vocal-articulation-placement`: keep vocal articulations on the notehead side for mid-stave and low notes, matching MuseScore, Verovio, and OSMD.
+- 2026-11-28, `vocal-dynamics-above`: place vocal dynamics, expression text, and hairpins all above the stave clear of lyrics, following Behind Bars (fix #4792).
+- 2026-11-28, `vocal-short-slur-placement`, `vocal-long-slur-above`: keep short and long syllabic slurs on the notehead side below up-stem notes, matching MuseScore and Verovio.
+- 2026-11-28, `vocal-tuplet-above`: keep down-stem vocal tuplets below the stave clear above lyrics without collisions, following MuseScore and Verovio (fix #4793).
+- 2026-11-28, `vocal-syllable-single-note-align`: keep centring both ordinary and very long single-note syllables under their noteheads, matching MuseScore, Verovio, and OSMD.
+- 2026-11-28, `vocal-extender-across-rests`: keep vexml as drawn, continuing melisma extenders uninterrupted beneath short rests, matching Behind Bars and Verovio.
+- 2026-11-28, pp. 424–448 checkpoint: all 9 open rules reviewed; 6 approved as drawn and 3 tracked by fixes #4775, #4792, and #4793 (alongside landed fixes #4765, #4766, #4767, and #4768).
+- 2026-11-28, `vocal-dynamics-above`: approved the #4792 fix placing unplaced vocal dynamics, expression text, and hairpins above lyric-carrying staves, along with the `dynamics.png` and `wedges.png` baseline updates.
+- 2026-11-28, `vocal-tuplet-above`: default unplaced tuplets on single-voice vocal staves above the stave clear of lyrics, following Behind Bars and OSMD (replacing the earlier #4793 below-stave call), while honouring explicit `placement="below"` and dropping lyrics clear of below-stave tuplets.
+- 2026-11-28, pp. 539–561 checkpoint: no open rules left for review; 5 rules settled passing, 22 out of scope, and `part-system-spacing` tracked by fix #4864.
+- 2026-11-28, pp. 589–606 checkpoint: no open electroacoustic rules required user review; 5 rules pass unanimously, 14 are out of scope, and the 2 consensus failures (`ea-electronic-brackets`, `ea-barlines-coordination`) remain tracked by fixes #4865 and #4870.
+- 2026-11-28, pp. 629–650 checkpoint: no open rules left for review; 6 rules settled passing and 27 out of scope.
+- 2026-11-28, `part-multirest-traditional-symbols`: use traditional rest symbols for 2–9 bars and switch to a centred horizontal H-bar for 10+ bars, following Behind Bars (fix #4877).
+- 2026-11-28, pp. 562–588 checkpoint: reviewed the 1 open rule (`part-multirest-traditional-symbols`, fix #4877); 10 rules settled passing, 32 out of scope, and 4 consensus failures tracked by fixes #4871, #4872, #4873, and #4874.
+- 2026-11-28, `free-senza-misura-x`: omit the `X` symbol in `senza misura` bars and start directly with the first note, matching MuseScore and Verovio, while restating `2/4` when metred music resumes.
+- 2026-11-28, pp. 607–628 checkpoint: reviewed the 1 open rule (`free-senza-misura-x`, approved as drawn); 4 other rules settled passing and 11 are out of scope.
+- 2026-11-28, `prep-technical-instruction-line`: place technical instructions above the stave with the dashed continuation line inline after the text and a downward end hook, following Behind Bars (fix #4876).
+- 2026-11-28, `score-ossia-stave`: draw ossia staves at full size and keep stave lines and whole-bar rests visible in silent interior measures, following OSMD (fix #4881).
+- 2026-11-28, pp. 479–510 checkpoint: both open rules reviewed and tracked by fixes #4876 and #4881 (alongside existing consensus fixes #4859, #4861, #4862, #4863, and #4866); section marked done.
+- 2026-11-28, pp. 511–538 checkpoint: no open rules left for review; 9 rules settled passing, 38 out of scope, and `score-perc-margin-brackets` tracked by fix #4869.
+- 2026-11-29, final rule review pass: approved the 6 landed fixes (`dot-adjacent-both-voices` #4340, `dot-crossed-chords` #4341, `dot-unison-pronged` #4342, `dot-unison-unlike-heads` and `dot-unison-one-voice` #4343, `tuplet-side-ledger-lines` #4548), settled 7 clear shifted rules, carried forward 8 unchanged approvals, and queued #4903 for `pause-fermata-stack-order`.

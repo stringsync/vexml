@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_score-single-stave-bracket.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 96
+			},
+			"to": {
+				"x": 513,
+				"y": 137
+			},
+			"label": "Single-stave Flute bracket",
+			"note": "Single-stave Flute bracket",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 23,
+				"y": 159
+			},
+			"to": {
+				"x": 42,
+				"y": 315
+			},
+			"label": "Violin section bracket",
+			"note": "Violin section bracket",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

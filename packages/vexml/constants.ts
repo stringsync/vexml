@@ -152,6 +152,11 @@ export const LEAD_CLEF_CHANGE = 24;
 /** Lead glyph width for a key signature, when present. */
 export const LEAD_KEY = 40;
 
+/** Extra lead per double flat in a theoretical key (past 7 flats): Bravura's double flat is
+ * about three quarters of a staff space wider than its flat. A double sharp is no wider than
+ * a sharp, so it needs none. */
+export const LEAD_KEY_DOUBLE_FLAT = 8;
+
 /** Lead glyph width for a time signature, printed once at the piece start. */
 export const LEAD_TIME = 32;
 
@@ -298,6 +303,18 @@ export const BRACKET_X_SHIFT = 3;
  * clears the inner one's glyph rather than printing over it. Wider than BRACKET_X_SHIFT
  * (a mere gap) because a bracket's curls have real width. */
 export const PART_GROUP_STEP = 10;
+
+/** Horizontal arm length (px) of a thin right-angled `<group-symbol>square</group-symbol>`
+ * secondary bracket. */
+export const SQUARE_BRACKET_ARM = 6;
+
+/** Stroke thickness (px) of a thin right-angled `<group-symbol>square</group-symbol>`
+ * secondary bracket, lighter than the beam-thickness outer curved bracket. */
+export const SQUARE_BRACKET_THICKNESS = 1.5;
+
+/** Minimum breathing room (px) kept left of an outer nested connector when its overhang
+ * exceeds the default left page margin. */
+export const CONNECTOR_LEFT_PADDING = 4;
 
 // vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** How far a bracket's bar and curl glyphs reach left of the (already shifted) stave x.
@@ -483,6 +500,11 @@ export const LYRIC_NOTE_CLEARANCE =
 /** Vertical pitch between stacked verses: each extra verse drops one row further below
  * the stave. Roomy enough that a descender ("g", "y") clears the row under it. */
 export const LYRIC_LINE_HEIGHT = LYRIC_FONT_SIZE + 5;
+
+/** Default maximum horizontal span (px) per lyric hyphen when the document sets no
+ * `<distance type="hyphen">`: wider gaps between syllables receive evenly spaced hyphens
+ * at roughly this interval (10 staff spaces; Behind Bars pp. 448–449). */
+export const DEFAULT_HYPHEN_DISTANCE = 100;
 
 /** <technical><fingering>/<pluck> label size. Smaller than the other annotations: a
  * fingering is a performance hint read off the notehead it labels, not a heading, and a
@@ -792,6 +814,26 @@ export const RESIZE_SETTLE_MS =
  * inside the circle. */
 export const HALO_MARGIN = 8;
 
+/** Horizontal and vertical padding (score px) around a rounded-pill halo (rests, wide tab frets, box markings). */
+export const PILL_HALO_PAD_X = 5;
+export const PILL_HALO_PAD_Y = 4;
+
+/** Corner radius (score px) for compact soft-rounded box-marking halos (Variant A). */
+export const PILL_HALO_RADIUS = 6;
+
+/** Corner radius (score px) for tall rest pill halos. */
+export const REST_HALO_RADIUS = 8;
+
+/** Vertical padding and corner radius (score px) for multi-digit tab-fret pill halos so they clear adjacent strings. */
+export const FRET_HALO_PAD_Y = 3;
+export const FRET_HALO_RADIUS = 7;
+
+/** Stroke width (score px) for a slur's translucent curve halo band. */
+export const SLUR_HALO_WIDTH = 10;
+
+/** Maximum Euclidean distance (score px) from a slur's centerline that registers a hit. */
+export const SLUR_HIT_TOLERANCE = 6;
+
 /** Default color of the built-in cursor bar. */
 export const CURSOR_COLOR = '#2563eb';
 
@@ -858,10 +900,22 @@ export const DIRECTION_LINE_WORD_GAP = 4;
  * measure, so the bar reads as sitting inside the measure rather than touching its barlines. */
 export const MULTI_REST_PADDING = 12;
 
+/** Maximum bar count for which traditional combined rest symbols (`use-symbols="yes"`) are drawn;
+ * 10 or more bars switch to a centred horizontal H-bar (Behind Bars p. 564). */
+export const MULTI_REST_MAX_SYMBOL_COUNT = 9;
+
 /** Width (px) floor for a measure holding a consolidated multi-bar rest. Its one whole rest
  * would otherwise size it like any empty bar, and the bar plus its count needs room to read as
  * a multirest rather than as a stray thick line. */
 export const MULTI_REST_MIN_WIDTH = 110;
+
+/** Extra ideal width for a consolidated multi-bar rest per doubling of its bar count past 2,
+ * as a fraction of MULTI_REST_MIN_WIDTH. */
+export const MULTI_REST_COUNT_RATIO =
+	// Behind Bars p. 565: proportion successive multiple-rest bar widths by their bar counts
+	// when space allows, while keeping the floor at MULTI_REST_MIN_WIDTH so tight systems can
+	// still compress consecutive multiple-rest bars toward equal length.
+	0.25;
 
 /** How far a volta bracket (its line plus the label hanging below it) clears the highest
  * glyph under it (a notehead, a stem tip, a slur bow) when a measure reaches past

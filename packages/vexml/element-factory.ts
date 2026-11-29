@@ -13,6 +13,7 @@ import { ElementIndex } from './element-index';
 import type {
 	BarlineModel,
 	ElementModel,
+	MarkingModel,
 	MeasureModel,
 	NoteModel,
 	PartModel,
@@ -21,6 +22,8 @@ import type {
 } from './element-model';
 import { staveModelsOf } from './element-model';
 import { ElementPlacer } from './element-placer';
+import { ExpressionResolver } from './expression-resolver';
+import { Marking } from './marking';
 import { Measure } from './measure';
 import { MeasureBox } from './measure-box';
 import { MNoteFacts } from './mnote-facts';
@@ -139,11 +142,12 @@ export class ElementFactory {
 		}
 		const indexesOf = (mnotes: readonly MNote[]) =>
 			mnotes.flatMap((mnote) => indexOf.get(mnote) ?? []);
+		const expressions = new ExpressionResolver(parts);
 		const notes: NoteModel[] = [...drawn.values()].map((rn) => {
 			const at = where.get(rn.mnote.measure) ?? { part: 0, measure: 0 };
 			return {
 				key: rn.mnote,
-				facts: new MNoteFacts(rn.mnote, rn.chord),
+				facts: new MNoteFacts(rn.mnote, rn.chord, expressions.of(rn.mnote)),
 				rect: rn.rect,
 				ink: rn.ink,
 				glyph: rn.glyph,
@@ -196,6 +200,28 @@ export class ElementFactory {
 			targets.push(tab === undefined ? note : ~tab);
 		}
 
+		const markings: MarkingModel[] = (geometry.markings ?? []).flatMap(
+			(raw) => {
+				const part = parts.findIndex((mpart) => mpart.id === raw.part);
+				const mmeasure = parts[part]?.measures[raw.measureIndex];
+				const at = mmeasure && where.get(mmeasure);
+				return at
+					? [
+							{
+								kind: raw.kind,
+								rect: raw.rect,
+								part: at.part,
+								measure: at.measure,
+								staff: raw.staff,
+								source: raw.source,
+								curve: raw.curve ?? null,
+								glyph: raw.glyph ?? null,
+							},
+						]
+					: [];
+			},
+		);
+
 		return {
 			bounds: geometry.bounds,
 			boxes,
@@ -209,6 +235,7 @@ export class ElementFactory {
 				source: d.harmonySource,
 			})),
 			barlines,
+			markings,
 			targets,
 		};
 	}
@@ -220,7 +247,8 @@ export class ElementFactory {
 		decorations: Decorations,
 	): ElementIndex {
 		const linked = this.link(model, viewport, decorations);
-		const { tree, notes, tabList, barlines, measures, boxes } = linked;
+		const { tree, notes, tabList, barlines, markings, measures, boxes } =
+			linked;
 		for (const target of model.targets) {
 			const element = target < 0 ? tabList[~target] : notes[target];
 			if (element) {
@@ -229,6 +257,9 @@ export class ElementFactory {
 		}
 		for (const barline of barlines) {
 			tree.insert(barline, barline.rect);
+		}
+		for (const marking of markings) {
+			tree.insert(marking, marking.hitRect());
 		}
 		for (const measure of measures) {
 			if (measure.getStaves().length > 0) {
@@ -261,6 +292,7 @@ export class ElementFactory {
 				linked.boxesOfSystem,
 				linked.diagrams,
 				linked.barlines,
+				linked.markings,
 				viewport,
 				decorations,
 			),
@@ -286,6 +318,7 @@ export class ElementFactory {
 		boxesOfSystem: Map<number, MeasureBox[]>;
 		diagrams: ChordDiagram[];
 		barlines: Barline[];
+		markings: Marking[];
 		measures: Measure[];
 	} {
 		// Layout axis: one System per line, its rect the union of the line's measure columns.
@@ -433,6 +466,22 @@ export class ElementFactory {
 				? [new Barline(raw.rect, viewport, measure, raw.location, raw.source)]
 				: [];
 		});
+		const markings = model.markings.flatMap((raw) => {
+			const measure = measuresOfPart[raw.part]?.[raw.measure];
+			return measure
+				? [
+						new Marking(raw.rect, viewport, {
+							kind: raw.kind,
+							measure,
+							staff: raw.staff,
+							source: raw.source,
+							decorations,
+							curve: raw.curve,
+							glyph: raw.glyph,
+						}),
+					]
+				: [];
+		});
 		const measures = measuresOfPart.flat();
 
 		const tree = new QuadTree<Element>(model.bounds);
@@ -450,6 +499,7 @@ export class ElementFactory {
 			barlines,
 			partList,
 			systems,
+			markings,
 		);
 		return {
 			index,
@@ -463,6 +513,7 @@ export class ElementFactory {
 			boxesOfSystem,
 			diagrams,
 			barlines,
+			markings,
 			measures,
 		};
 	}

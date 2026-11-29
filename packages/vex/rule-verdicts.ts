@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import type { Fs } from 'core/system';
 import { z } from 'zod';
 import { parseRuleChecks } from './rule-checks';
+import type { ResolvedStandingDecision } from './rule-decisions';
 import { RuleFingerprints } from './rule-fingerprints';
 import {
 	deriveLedgerStatus,
@@ -22,7 +23,11 @@ import {
 	updateLedgerCounts,
 	updateLedgerStatuses,
 } from './rule-ledger';
-import { type RendererAgreement, RULE_NOTES_DIR } from './rule-notes';
+import {
+	hasBookPlusDigitalAgreement,
+	type RendererAgreement,
+	RULE_NOTES_DIR,
+} from './rule-notes';
 
 export {
 	ENGRAVING_FIXTURES_DIR,
@@ -101,6 +106,9 @@ export class RuleVerdicts extends RuleFingerprints {
 				checkState,
 				subjective,
 				rendererAgreement,
+				standingDecision,
+				checkCount,
+				openChecks,
 				fixTask,
 			} = await this.fingerprint(row);
 			const verdict = verdicts.get(row.id) ?? null;
@@ -129,6 +137,9 @@ export class RuleVerdicts extends RuleFingerprints {
 				checkState,
 				subjective,
 				rendererAgreement,
+				standingDecision,
+				checkCount,
+				openChecks,
 				fixTask,
 				ledgerStatus: row.status,
 				derivedLedgerStatus,
@@ -155,7 +166,19 @@ export class RuleVerdicts extends RuleFingerprints {
 				continue;
 			}
 			if ('reason' in call) {
-				left.push({ id: entry.id, reason: call.reason });
+				const filteredChecks =
+					entry.checkCount > 1 &&
+					entry.openChecks.length > 0 &&
+					entry.openChecks.length < entry.checkCount
+						? entry.openChecks
+						: undefined;
+				left.push({
+					id: entry.id,
+					reason: call.reason,
+					...(filteredChecks !== undefined
+						? { openChecks: filteredChecks }
+						: {}),
+				});
 				continue;
 			}
 			settled.push({ id: entry.id, ...call });
@@ -265,7 +288,7 @@ export class RuleVerdicts extends RuleFingerprints {
 	 */
 	async syncLedger(opts: SyncLedgerOptions = {}): Promise<LedgerSyncResult> {
 		const files = await readLedger(this.fs);
-		const entries = await this.statuses();
+		const entries = opts.entries ?? (await this.statuses());
 		const statusesById = new Map<string, string>();
 		const changed: LedgerStatusDiff[] = [];
 
@@ -318,6 +341,8 @@ export class RuleVerdicts extends RuleFingerprints {
 export interface SyncLedgerOptions {
 	/** When true, report drifted rows without writing the ledger. */
 	check?: boolean;
+	/** Precomputed statuses from `statuses()`, to avoid re-fingerprinting every rule. */
+	entries?: readonly RuleStatusEntry[];
 }
 
 /** Options for `RuleVerdicts.settle`. */
@@ -343,6 +368,8 @@ export interface SettledRule {
 export interface LeftRule {
 	id: string;
 	reason: string;
+	/** When a multi-check rule already settled some sub-checks, the 1-based checks still open for review. */
+	openChecks?: number[];
 }
 
 export interface SettleResult {
@@ -384,7 +411,9 @@ export function agentCall(
 		| 'rendererAgreement'
 		| 'fixTask'
 		| 'verdict'
-	>,
+	> & {
+		standingDecision?: ResolvedStandingDecision | null;
+	},
 ): Omit<SettledRule, 'id'> | { reason: string } | null {
 	if (entry.status !== 'new' && entry.status !== 'changed') {
 		return null;
@@ -418,7 +447,70 @@ export function agentCall(
 	if (entry.subjective !== null) {
 		return { reason: `subjective: ${entry.subjective}` };
 	}
+	const standing = entry.standingDecision ?? null;
+	if (standing !== null) {
+		if (entry.checkState === 'none') {
+			return { reason: 'judged by eye: no measured check' };
+		}
+		if (entry.checkState === 'active') {
+			return {
+				verdict: 'approved',
+				note: `Follows standing decision (${standing.topic}): ${standing.summary}`,
+				treatment: entry.verdict?.treatment ?? standing.treatment,
+			};
+		}
+		if (entry.fixTask === null) {
+			return {
+				reason:
+					'its check fails with no fix task: file one and name it in a `// fix: #<n>` comment above the check',
+			};
+		}
+		return {
+			verdict: 'rejected',
+			note: `Follows standing decision (${standing.topic}); fix #${entry.fixTask} covers it.`,
+			task: entry.fixTask,
+			treatment: standing.treatment,
+		};
+	}
+	if (entry.rendererAgreement?.status === 'book-only') {
+		if (entry.checkState === 'active') {
+			return {
+				verdict: 'approved',
+				note: 'Its measured check passes (other renderers do not implement this marking).',
+				...(entry.verdict?.treatment !== undefined
+					? { treatment: entry.verdict.treatment }
+					: {}),
+			};
+		}
+		return {
+			reason: entry.rendererAgreement.summary ?? 'only Behind Bars available',
+		};
+	}
+	if (entry.rendererAgreement?.status === 'digital-consensus') {
+		if (entry.checkState === 'active') {
+			return {
+				verdict: 'approved',
+				note: 'Its measured check passes (matches unanimous digital renderer consensus).',
+				treatment: entry.verdict?.treatment ?? 'vexml',
+			};
+		}
+		return {
+			reason:
+				entry.rendererAgreement.summary ??
+				'digital consensus (vexml check does not pass)',
+		};
+	}
 	if (entry.rendererAgreement?.status === 'disagree') {
+		if (
+			entry.checkState === 'active' &&
+			entry.verdict?.treatment === undefined &&
+			hasBookPlusDigitalAgreement(entry.rendererAgreement)
+		) {
+			return {
+				verdict: 'approved',
+				note: 'Its measured check passes (matches Behind Bars and a reference renderer).',
+			};
+		}
 		if (
 			entry.verdict?.treatment === undefined ||
 			entry.checkState !== 'active'
@@ -479,6 +571,12 @@ export interface RuleStatusEntry {
 	subjective: string | null;
 	/** Agreement across Behind Bars, MuseScore, Verovio, and OSMD from `### Renderers`, or null. */
 	rendererAgreement: RendererAgreement | null;
+	/** Cross-chapter standing decision referenced under `### Standing decision`, or null. */
+	standingDecision: ResolvedStandingDecision | null;
+	/** Number of checks declared under `### Checks`. */
+	checkCount: number;
+	/** 1-based check numbers whose per-check agreement is unset or `disagree`. */
+	openChecks: number[];
 	/** The fix task named above its check, or null. */
 	fixTask: number | null;
 	/** Status currently written in the ledger. */

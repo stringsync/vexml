@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_prep-rehearsal-framed-above-barline.png",
+	"width": 932,
+	"height": 245,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 390,
+				"y": 69
+			},
+			"to": {
+				"x": 411,
+				"y": 92
+			},
+			"label": "rehearsal",
+			"note": "rehearsal",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 646,
+				"y": 56
+			},
+			"to": {
+				"x": 682,
+				"y": 91
+			},
+			"label": "rehearsal",
+			"note": "rehearsal",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

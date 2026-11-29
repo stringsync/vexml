@@ -49,6 +49,14 @@ describe('SpillTracker', () => {
 		expect(tracker.observedOverflow().get(1)).toBe(20);
 	});
 
+	it('includes above-stave decorations in system overflow', () => {
+		const tracker = new SpillTracker();
+		tracker.recordSystemTop(1, 200);
+		tracker.growHighestTop(1, 185);
+		tracker.growDecorationTop(1, 155);
+		expect(tracker.observedOverflow().get(1)).toBe(45);
+	});
+
 	it('excludes the first system and systems with no recorded content from overflow', () => {
 		const tracker = new SpillTracker();
 		tracker.recordSystemTop(0, 100);

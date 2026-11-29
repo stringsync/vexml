@@ -123,8 +123,41 @@ describe('Behind Bars pauses, breath marks, caesuras, and fermatas', () => {
 		expect(e.check([centred, above])).toMatchMeasurements([true, true]);
 	});
 
-	// fix: #4503
-	it.todo('pause-fermata-stack-order (pp. 188-189): fermata outside trill');
+	it.concurrent('pause-fermata-stack-order (pp. 188-189): stacks fermata outside articulations and trill while keeping it inside 8va', async () => {
+		const e = await engrave('pauses', 'pause-fermata-stack-order');
+		const fermatas = fermatasIn(e, 5);
+		expect(fermatas).toHaveLength(3);
+		const f1 = must(fermatas[0], 'beat 1 fermata');
+		const f2 = must(fermatas[1], 'beat 2 fermata');
+		const f3 = must(fermatas[2], 'beat 3 fermata');
+		const staccato = must(e.inMeasure('staccato-dot', 5)[0], 'beat 1 staccato');
+		const accent = must(e.inMeasure('accent', 5)[0], 'beat 1 accent');
+		const trill = must(e.inMeasure('ornament', 5)[0], 'beat 2 trill');
+		const ottava = must(e.inMeasure('bracket', 5)[0], 'beat 3 8va');
+		markBox(e, staccato.box, 'Staccato');
+		markBox(e, accent.box, 'Accent');
+		markBox(e, f1.box, 'F1');
+		markBox(e, trill.box, 'tr');
+		markBox(e, f2.box, 'F2');
+		markBox(e, f3.box, 'F3');
+		markBox(e, ottava.box, '8va');
+		expect(
+			e.check({
+				f1AboveArticulations:
+					bottomEdge(f1.box) < accent.box.y &&
+					bottomEdge(accent.box) < staccato.box.y &&
+					f1.overlaps(accent) === 0,
+				f2AboveTrill:
+					bottomEdge(f2.box) < trill.box.y && f2.overlaps(trill) === 0,
+				f3BelowOttava:
+					bottomEdge(ottava.box) < f3.box.y && ottava.overlaps(f3) === 0,
+			}),
+		).toMatchMeasurements({
+			f1AboveArticulations: true,
+			f2AboveTrill: true,
+			f3BelowOttava: true,
+		});
+	});
 
 	it.concurrent('pause-fermata-inside-slur (p. 189): positions a mid-phrase fermata cleanly inside its slur without colliding with the arc', async () => {
 		const e = await engrave('pauses', 'pause-fermata-inside-slur');

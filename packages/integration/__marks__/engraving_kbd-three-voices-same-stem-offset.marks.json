@@ -6,62 +6,62 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 131,
+				"x": 117,
 				"y": 111
 			},
 			"to": {
-				"x": 143,
+				"x": 129,
 				"y": 121
 			},
-			"label": "v2 #1",
-			"note": "v2 #1",
+			"label": "v2 higher #1",
+			"note": "v2 higher #1",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 117,
+				"x": 123,
 				"y": 121
 			},
 			"to": {
-				"x": 129,
+				"x": 135,
 				"y": 131
 			},
-			"label": "v3 #1",
-			"note": "v3 #1",
+			"label": "v3 lower #1",
+			"note": "v3 lower #1",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 223.2,
+				"x": 213.2,
 				"y": 116
 			},
 			"to": {
-				"x": 235.2,
+				"x": 225.2,
 				"y": 126
 			},
-			"label": "v2 #2",
-			"note": "v2 #2",
+			"label": "v2 higher #2",
+			"note": "v2 higher #2",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 209.2,
+				"x": 219.2,
 				"y": 126
 			},
 			"to": {
-				"x": 221.2,
+				"x": 231.2,
 				"y": 136
 			},
-			"label": "v3 #2",
-			"note": "v3 #2",
+			"label": "v3 lower #2",
+			"note": "v3 lower #2",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		}
 	]
 }

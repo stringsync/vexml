@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_vocal-alt-rhythm-cue-rest.png",
 	"width": 932,
-	"height": 420,
+	"height": 428,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 101.4,
-				"y": 253
+				"y": 261.3
 			},
 			"to": {
 				"x": 111.4,
-				"y": 271
+				"y": 279.3
 			},
 			"label": "Full eighth rest",
 			"note": "Full eighth rest",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 182.6,
-				"y": 301
+				"y": 309.3
 			},
 			"to": {
 				"x": 189.6,
-				"y": 313
+				"y": 321.3
 			},
 			"label": "Cue eighth rest",
 			"note": "Cue eighth rest",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 303.2,
-				"y": 286
+				"y": 294.3
 			},
 			"to": {
 				"x": 310.2,
-				"y": 306
+				"y": 314.3
 			},
 			"label": "Cue quarter rest",
 			"note": "Cue quarter rest",

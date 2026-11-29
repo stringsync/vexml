@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_kbd-hairpin-cross-staff-beam.png",
 	"width": 932,
-	"height": 457,
+	"height": 385,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 443,
-				"y": 391
+				"y": 214
 			},
 			"to": {
 				"x": 648,
-				"y": 401
+				"y": 225
 			},
 			"label": "Hairpin",
 			"note": "Hairpin",
@@ -21,12 +21,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 360,
-				"y": 372
+				"x": 371,
+				"y": 192
 			},
 			"to": {
 				"x": 485,
-				"y": 377
+				"y": 207
 			},
 			"label": "Beam",
 			"note": "Beam",
@@ -36,12 +36,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 525,
-				"y": 359
+				"x": 536,
+				"y": 190
 			},
 			"to": {
 				"x": 608,
-				"y": 365
+				"y": 204
 			},
 			"label": "Beam",
 			"note": "Beam",

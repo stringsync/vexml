@@ -27,4 +27,4 @@ Behind Bars treats both all-above articulation placement and notehead-side artic
    Book: p. 434, 0.200 0.630 0.600 0.100
 2. In measure 4, are the low-note articulations placed above the stave (or kept compact) so the two lyric verses are not forced too far below the stave?
    Crop: measure 4, 5 above, 13 below
-   Book: p. 434, 0.200 0.768 0.280 0.095
+   Book: p. 434, 0.195 0.630 0.285 0.235

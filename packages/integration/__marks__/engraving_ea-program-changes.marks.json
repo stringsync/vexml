@@ -1,0 +1,127 @@
+{
+	"screenshot": "engraving_ea-program-changes.png",
+	"width": 932,
+	"height": 262,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 58
+			},
+			"to": {
+				"x": 54,
+				"y": 81
+			},
+			"label": "Above 1",
+			"note": "Above 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 118,
+				"y": 90
+			},
+			"to": {
+				"x": 159,
+				"y": 102
+			},
+			"label": "Above 2",
+			"note": "Above 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 372,
+				"y": 83
+			},
+			"to": {
+				"x": 429,
+				"y": 103
+			},
+			"label": "Above 3",
+			"note": "Above 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 374,
+				"y": 56
+			},
+			"to": {
+				"x": 484,
+				"y": 73
+			},
+			"label": "Above 4",
+			"note": "Above 4",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 686,
+				"y": 83
+			},
+			"to": {
+				"x": 743,
+				"y": 103
+			},
+			"label": "Above 5",
+			"note": "Above 5",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 688,
+				"y": 56
+			},
+			"to": {
+				"x": 782,
+				"y": 73
+			},
+			"label": "Above 6",
+			"note": "Above 6",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 110,
+				"y": 190
+			},
+			"to": {
+				"x": 136,
+				"y": 209
+			},
+			"label": "Below 1",
+			"note": "Below 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 686,
+				"y": 180
+			},
+			"to": {
+				"x": 762,
+				"y": 200
+			},
+			"label": "Below 2",
+			"note": "Below 2",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -1,9 +1,16 @@
 import type { Config } from './config.js';
-import type { ScoreHeader } from './score-reader.js';
+import type { ScoreHeader, ScoreHeaderStyles, TextFormat } from './score-reader.js';
 export type HeaderLine = {
     text: string;
     size: number;
     weight: 'bold' | 'normal';
+    italic?: boolean;
+    family?: string | null;
+    color?: string | null;
+    format?: TextFormat;
+    /** Document-layout coordinates from `<credit-words default-x/default-y>` (in tenths/px from top-left). */
+    docX?: number | null;
+    docY?: number | null;
     align: 'left' | 'center' | 'right';
     x: number;
     baseline: number;
@@ -11,13 +18,15 @@ export type HeaderLine = {
 };
 export declare class HeaderPlan {
     private readonly header;
+    private readonly styles;
     private constructor();
-    static of(config: Config, header: ScoreHeader | null): HeaderPlan | null;
+    static of(config: Config, header: ScoreHeader | null, styles?: ScoreHeaderStyles | null): HeaderPlan | null;
     height(width: number): number;
     footer(width: number): {
         lines: HeaderLine[];
         height: number;
     };
+    private decorate;
     lines(width: number): HeaderLine[];
     private creditWidth;
     private stack;

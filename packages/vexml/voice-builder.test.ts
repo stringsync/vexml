@@ -421,7 +421,7 @@ describe('VoiceBuilder', () => {
 		expect(builder.crossStaveNotes().size).toBe(0);
 	});
 
-	it('stems an evenly split cross-staff group down, marking the stems that cross the gap', () => {
+	it('stems a single-voice cross-staff group inward, marking all stems as crossing the gap', () => {
 		const a = lead();
 		const b = lead();
 		const noteA = staveNote();
@@ -439,13 +439,12 @@ describe('VoiceBuilder', () => {
 		builder.buildPartBeams([top, bottom]);
 
 		expect(noteA.stemDirections).toEqual([Stem.DOWN]);
-		expect(noteB.stemDirections).toEqual([Stem.DOWN]);
-		expect(spanners.beamCalls[0]?.stem).toBe('down');
-		// The bottom note's stem points away from the top stave, so it still needs room.
-		expect([...builder.crossStaveNotes()]).toEqual([noteA]);
+		expect(noteB.stemDirections).toEqual([Stem.UP]);
+		expect(spanners.beamCalls[0]?.stem).toBeUndefined();
+		expect([...builder.crossStaveNotes()]).toEqual([noteA, noteB]);
 	});
 
-	it('stems a cross-staff group up when most of its chords sit on the bottom stave', () => {
+	it('stems a single-voice cross-staff group inward regardless of which stave holds more chords', () => {
 		const a = lead();
 		const b = lead();
 		const c = lead();
@@ -471,10 +470,10 @@ describe('VoiceBuilder', () => {
 		]);
 
 		expect(noteA.stemDirections).toEqual([Stem.UP]);
-		expect(noteB.stemDirections).toEqual([Stem.UP]);
-		expect(spanners.beamCalls[0]?.stem).toBe('up');
-		// The top note's stem points away from the bottom stave, so it still needs room.
-		expect([...builder.crossStaveNotes()]).toEqual([noteA, noteC]);
+		expect(noteB.stemDirections).toEqual([Stem.DOWN]);
+		expect(noteC.stemDirections).toEqual([Stem.UP]);
+		expect(spanners.beamCalls[0]?.stem).toBeUndefined();
+		expect([...builder.crossStaveNotes()]).toEqual([noteA, noteB, noteC]);
 	});
 
 	it('sides a split chord with the stave holding most of its noteheads', () => {
@@ -513,7 +512,7 @@ describe('VoiceBuilder', () => {
 		const a = lead();
 		const b = lead();
 		const noteA = staveNote([], 1, Stem.DOWN);
-		const noteB = staveNote([], 1, Stem.DOWN);
+		const noteB = staveNote([], 1, Stem.UP);
 		const builder = makeBuilder({
 			spanners,
 			byLead: new Map([
@@ -526,10 +525,10 @@ describe('VoiceBuilder', () => {
 			pendingStave({ row: 1, staveNotes: [noteB] }),
 		]);
 
-		// Already pointing the beam's way: a re-stem would only rebuild the noteheads.
+		// Already pointing inward: a re-stem would only rebuild the noteheads.
 		expect(noteA.stemDirections).toEqual([]);
 		expect(noteB.stemDirections).toEqual([]);
-		expect(spanners.beamCalls[0]?.stem).toBe('down');
+		expect(spanners.beamCalls[0]?.stem).toBeUndefined();
 	});
 
 	it('plans a cross-staff group’s stems before either staff is built', () => {
@@ -559,6 +558,103 @@ describe('VoiceBuilder', () => {
 			'up',
 			'up',
 		]);
+	});
+
+	it('stems an unplaced cross-staff beamed tuplet upward even when most notes sit on the upper stave', () => {
+		const a = lead({
+			staff: '2',
+			beams: [{ number: '1', text: 'begin' }],
+			tuplets: [{ number: '1', tupletType: 'start', placement: null }],
+		});
+		const b = lead({
+			staff: '1',
+			beams: [{ number: '1', text: 'continue' }],
+		});
+		const c = lead({
+			staff: '1',
+			beams: [{ number: '1', text: 'end' }],
+			tuplets: [{ number: '1', tupletType: 'stop', placement: null }],
+		});
+		const noteA = staveNote();
+		const noteB = staveNote();
+		const noteC = staveNote();
+		const chordA = chordOf(a, 0);
+		const chordB = chordOf(b, 1);
+		const chordC = chordOf(c, 2);
+		const chords = [chordA, chordB, chordC];
+		const translator = fakeTranslator();
+		const planBuilder = makeBuilder({
+			translator,
+			staffVoices: (staff) =>
+				staff === '1' ? [staffVoice([chordB, chordC], chords)] : [],
+		});
+		planBuilder.planStems({} as Measure, ['1', '2']);
+		buildNotes(planBuilder, [staffVoice([chordB, chordC])]);
+		const stemOf = translator.calls[0]?.opts.stemOf;
+		expect([a, b, c].map((note) => stemOf?.(note))).toEqual(['up', 'up', 'up']);
+
+		const builder = makeBuilder({
+			spanners,
+			byLead: new Map([
+				[a, noteA],
+				[b, noteB],
+				[c, noteC],
+			]),
+		});
+		builder.buildPartBeams([
+			pendingStave({
+				staveNotes: [noteB, noteC],
+				beamPlans: [beamPlan([a, b, c])],
+				tupletChords: [chords],
+			}),
+			pendingStave({ row: 1, staveNotes: [noteA] }),
+		]);
+		expect(spanners.beamCalls[0]?.stem).toBe('up');
+		expect(noteA.stemDirections).toEqual([Stem.UP]);
+		expect(noteB.stemDirections).toEqual([Stem.UP]);
+		expect(noteC.stemDirections).toEqual([Stem.UP]);
+		expect([...builder.crossStaveNotes()]).toEqual([noteA]);
+	});
+
+	it('does not force upward stems on a cross-staff beamed tuplet with explicit placement="below"', () => {
+		const a = lead({
+			staff: '2',
+			beams: [{ number: '1', text: 'begin' }],
+			tuplets: [{ number: '1', tupletType: 'start', placement: 'below' }],
+		});
+		const b = lead({
+			staff: '1',
+			beams: [{ number: '1', text: 'continue' }],
+		});
+		const c = lead({
+			staff: '1',
+			beams: [{ number: '1', text: 'end' }],
+			tuplets: [{ number: '1', tupletType: 'stop', placement: null }],
+		});
+		const noteA = staveNote();
+		const noteB = staveNote();
+		const noteC = staveNote();
+		const chords = [chordOf(a, 0), chordOf(b, 1), chordOf(c, 2)];
+		const builder = makeBuilder({
+			spanners,
+			byLead: new Map([
+				[a, noteA],
+				[b, noteB],
+				[c, noteC],
+			]),
+		});
+		builder.buildPartBeams([
+			pendingStave({
+				staveNotes: [noteB, noteC],
+				beamPlans: [beamPlan([a, b, c])],
+				tupletChords: [chords],
+			}),
+			pendingStave({ row: 1, staveNotes: [noteA] }),
+		]);
+		expect(spanners.beamCalls[0]?.stem).toBeUndefined();
+		expect(noteA.stemDirections).toEqual([Stem.UP]);
+		expect(noteB.stemDirections).toEqual([Stem.DOWN]);
+		expect(noteC.stemDirections).toEqual([Stem.DOWN]);
 	});
 
 	it('hands the translator a lone voice’s same-staff unstemmed beam groups', () => {

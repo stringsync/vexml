@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_score-divided-strings-barlines.png",
+	"width": 932,
+	"height": 482,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 23,
+				"y": 79
+			},
+			"to": {
+				"x": 42,
+				"y": 235
+			},
+			"label": "Vln I bracket",
+			"note": "Vln I bracket",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 23,
+				"y": 239
+			},
+			"to": {
+				"x": 42,
+				"y": 395
+			},
+			"label": "Vln II bracket",
+			"note": "Vln II bracket",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 521,
+				"y": 96
+			},
+			"to": {
+				"x": 523,
+				"y": 216
+			},
+			"label": "Vln I barline",
+			"note": "Vln I barline",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 521,
+				"y": 256
+			},
+			"to": {
+				"x": 523,
+				"y": 376
+			},
+			"label": "Vln II barline",
+			"note": "Vln II barline",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

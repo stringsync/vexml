@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_guitar-golpe-crossed-notehead.png",
 	"width": 932,
-	"height": 419,
+	"height": 474,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 206.1,
-				"y": 258
+				"y": 313
 			},
 			"to": {
 				"x": 218.1,
-				"y": 268
+				"y": 323
 			},
 			"label": "Crossed head",
 			"note": "Crossed head",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 240.8,
-				"y": 258
+				"y": 313
 			},
 			"to": {
 				"x": 252.8,
-				"y": 268
+				"y": 323
 			},
 			"label": "Crossed head",
 			"note": "Crossed head",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 275.5,
-				"y": 318
+				"y": 373
 			},
 			"to": {
 				"x": 287.5,
-				"y": 328
+				"y": 383
 			},
 			"label": "Crossed head",
 			"note": "Crossed head",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 310.2,
-				"y": 318
+				"y": 373
 			},
 			"to": {
 				"x": 322.2,
-				"y": 328
+				"y": 383
 			},
 			"label": "Crossed head",
 			"note": "Crossed head",
@@ -127,11 +127,11 @@
 			"kind": "box",
 			"from": {
 				"x": 207,
-				"y": 218
+				"y": 273
 			},
 			"to": {
 				"x": 246,
-				"y": 235
+				"y": 290
 			},
 			"label": "Golpe",
 			"note": "Golpe",

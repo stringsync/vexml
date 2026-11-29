@@ -16,6 +16,7 @@ import {
 	type StaveNote,
 	Stroke,
 } from 'vexflow/core';
+import { BuzzRoll } from './buzz-roll';
 import { ACCIDENTAL_CODES } from './chord-translator';
 import { FERMATA_GLYPHS, NORMAL_FERMATA_GLYPHS } from './fermata-glyphs';
 import { FingeringAnnotation } from './fingering-annotation';
@@ -24,17 +25,21 @@ import { fontScaleOf } from './font-scale';
 import { FootnoteAnnotation } from './footnote-annotation';
 import { harmonicPitchOf } from './harmonic-kind';
 import { LyricAnnotation } from './lyric-annotation';
+import { LyricExtendAnnotation } from './lyric-extend-annotation';
 import type { LyricJustify } from './lyric-mark';
 import { NonArpeggioBracket } from './non-arpeggio-bracket';
 import { NoteheadArticulation } from './notehead-articulation';
 import { PauseMark } from './pause-mark';
-import type { ScoreReader } from './score-reader';
+import { colorOf, type ScoreReader } from './score-reader';
 import { smuflGlyph } from './smufl';
 import { StaveArticulation, type TieClearance } from './stave-articulation';
 import { StaveOrnament } from './stave-ornament';
 import { StaveTremolo } from './stave-tremolo';
 import { StringNumberAnnotation } from './string-number-annotation';
+import { bendLabel, TabBend } from './tab-bend';
+import { TechnicalArrow } from './technical-arrow';
 import { UnbrokenArpeggio } from './unbroken-arpeggio';
+import { WoodwindHole } from './woodwind-hole';
 
 /*
  * Translates an mdom chord's marks to the vexflow modifiers that hang off the StaveNote built
@@ -60,20 +65,51 @@ export class NotationTranslator {
 		// <notations print-object="no"> hides every mark it holds; the lyrics are a sibling.
 		if (!this.hidesNotations(lead)) {
 			this.addArticulations(staveNote, chord);
-			this.addTechnicals(staveNote, chord);
+			const bowings = this.addTechnicals(staveNote, chord);
 			this.addOrnaments(staveNote, chord);
 			this.addAccidentalMarks(staveNote, lead);
 			this.addFermata(staveNote, lead);
-			this.addArpeggio(staveNote, lead);
+			// Behind Bars p. 427 (string-symbol-stack-order): bowing marks sit outermost,
+			// above articulations, open-string/harmonic circles, fingerings, string numbers,
+			// and fermatas.
+			for (const { articulation, index } of bowings) {
+				staveNote.addModifier(articulation, index);
+			}
+			this.addArpeggio(staveNote, chord);
 			this.addNonArpeggiate(staveNote, chord);
 			this.addOtherNotations(staveNote, lead);
 		}
-		const footnote = lead.child('footnote')?.text?.trim();
+		const footnoteEl =
+			lead.child('footnote') ??
+			lead
+				.childrenNamed('notations')
+				.flatMap((n) => n.childrenNamed('footnote'))[0] ??
+			null;
+		const footnote = footnoteEl?.text?.trim();
 		if (footnote) {
-			staveNote.addModifier(new FootnoteAnnotation(footnote), 0);
+			staveNote.addModifier(
+				applyMarkColor(new FootnoteAnnotation(footnote), footnoteEl),
+				0,
+			);
+		}
+		for (const notations of lead.childrenNamed('notations')) {
+			const level = notations.child('level');
+			const levelText = level?.text?.trim();
+			if (level && levelText) {
+				let wrapped = levelText;
+				if (level.getAttribute('parentheses') === 'yes') {
+					wrapped = `(${levelText})`;
+				} else if (level.getAttribute('bracket') === 'yes') {
+					wrapped = `[${levelText}]`;
+				}
+				staveNote.addModifier(
+					applyMarkColor(new FootnoteAnnotation(wrapped), level),
+					0,
+				);
+			}
 		}
 		if (lead.getAttribute('print-lyric') !== 'no') {
-			this.addLyrics(staveNote, lead);
+			this.addLyrics(staveNote, chord);
 		}
 	}
 
@@ -118,7 +154,7 @@ export class NotationTranslator {
 				if (brush.glyph) {
 					ornament.setText(brush.glyph);
 				}
-				staveNote.addModifier(ornament);
+				staveNote.addModifier(applyMarkColor(ornament, mark));
 				continue;
 			}
 			if (name === 'breath-mark' || name === 'caesura') {
@@ -128,68 +164,66 @@ export class NotationTranslator {
 						? 'breath-tick'
 						: name;
 				staveNote.addModifier(
-					new PauseMark(kind, mark.placement === 'below' ? 'below' : 'above'),
+					applyMarkColor(
+						new PauseMark(kind, mark.placement === 'below' ? 'below' : 'above'),
+						mark,
+					),
 				);
 				continue;
 			}
 			if (name === 'strong-accent') {
 				// Behind Bars p. 117 (artic-strong-above): strong accents sit upright above
-				// the stave regardless of stem direction unless MusicXML asks for below.
+				// the stave regardless of stem direction unless MusicXML asks for below or
+				// a downward-pointing marcato (<strong-accent type="down">).
+				const strongType = mark.strongAccentType;
 				const position =
-					mark.placement === 'below'
+					mark.placement === 'below' ||
+					(mark.placement === null && strongType === 'down')
 						? Modifier.Position.BELOW
 						: Modifier.Position.ABOVE;
+				let glyph = 'a^';
+				if (strongType === 'down') {
+					glyph = '\uE4AD'; // articMarcatoBelow
+				} else if (strongType === 'up') {
+					glyph = '\uE4AC'; // articMarcatoAbove
+				}
 				staveNote.addModifier(
-					this.styleGraceArticulation(
-						new StaveArticulation('a^')
-							.setPosition(position)
-							.clearTie(tieSides)
-							.clearSlur(slurClearance()),
-						staveNote,
-						isGrace,
-					),
-				);
-				continue;
-			}
-			if (
-				name === 'tenuto' &&
-				(mark.placement === 'above' || mark.placement === 'below')
-			) {
-				// Behind Bars p. 122 (slur-tenuto-centre-head): honour explicit
-				// tenuto placement so stem-side tenutos sit between stem and slur.
-				const position =
-					mark.placement === 'above'
-						? Modifier.Position.ABOVE
-						: Modifier.Position.BELOW;
-				staveNote.addModifier(
-					this.styleGraceArticulation(
-						new StaveArticulation('a-')
-							.setPosition(position)
-							.clearTie(tieSides),
-						staveNote,
-						isGrace,
+					applyMarkColor(
+						this.styleGraceArticulation(
+							new StaveArticulation(glyph)
+								.setPosition(position)
+								.clearTie(tieSides)
+								.clearSlur(slurClearance()),
+							staveNote,
+							isGrace,
+						),
+						mark,
 					),
 				);
 				continue;
 			}
 			const code = ARTICULATION_CODES[name];
 			if (code) {
-				const articulation = new NoteheadArticulation(code)
-					.setSide(staveNote)
-					.clearTie(tieSides);
-				if (isGrace) {
-					if (mark.placement === 'above' || mark.placement === 'below') {
-						articulation.setPosition(
-							mark.placement === 'above'
-								? Modifier.Position.ABOVE
-								: Modifier.Position.BELOW,
-						);
-						if (Array.isArray(code)) {
-							articulation.setText(
-								mark.placement === 'above' ? code[0] : code[1],
-							);
-						}
+				let articulation: StaveArticulation;
+				if (mark.placement === 'above' || mark.placement === 'below') {
+					const above = mark.placement === 'above';
+					let glyph: string;
+					if (Array.isArray(code)) {
+						glyph = above ? code[0] : code[1];
+					} else {
+						glyph = code;
 					}
+					articulation = new StaveArticulation(glyph)
+						.setPosition(
+							above ? Modifier.Position.ABOVE : Modifier.Position.BELOW,
+						)
+						.clearTie(tieSides);
+				} else {
+					articulation = new NoteheadArticulation(code)
+						.setSide(staveNote)
+						.clearTie(tieSides);
+				}
+				if (isGrace) {
 					this.styleGraceArticulation(articulation, staveNote, true);
 				} else if (name === 'staccato') {
 					articulation.setBetweenLines();
@@ -202,11 +236,12 @@ export class NotationTranslator {
 					// outside the stave rather than colliding with stave lines.
 					articulation.setBetweenLines(false);
 				}
-				staveNote.addModifier(articulation);
+				staveNote.addModifier(applyMarkColor(articulation, mark));
 			}
 		}
-		// <other-articulation>: its smufl glyph on the notehead side like any articulation,
-		// both faces when the font has the name's Above/Below twin, else its text.
+		// <other-articulation>: its smufl glyph on its explicit placement side or the
+		// notehead side like any articulation, both faces when the font has the name's
+		// Above/Below twin, else its text.
 		for (const other of notationMarks(
 			note,
 			'articulations',
@@ -214,16 +249,27 @@ export class NotationTranslator {
 		)) {
 			const glyph = smuflGlyph(other.getAttribute('smufl'));
 			if (glyph) {
-				staveNote.addModifier(
-					this.styleGraceArticulation(
-						new NoteheadArticulation(
-							mirroredPair(other.getAttribute('smufl') ?? '') ?? glyph,
+				const placement = other.getAttribute('placement');
+				const pair = mirroredPair(other.getAttribute('smufl') ?? '');
+				let articulation: StaveArticulation;
+				if (placement === 'above' || placement === 'below') {
+					const above = placement === 'above';
+					let chosen = glyph;
+					if (pair) {
+						chosen = above ? pair[0] : pair[1];
+					}
+					articulation = new StaveArticulation(chosen)
+						.setPosition(
+							above ? Modifier.Position.ABOVE : Modifier.Position.BELOW,
 						)
-							.setSide(staveNote)
-							.clearTie(tieSides),
-						staveNote,
-						isGrace,
-					),
+						.clearTie(tieSides);
+				} else {
+					articulation = new NoteheadArticulation(pair ?? glyph)
+						.setSide(staveNote)
+						.clearTie(tieSides);
+				}
+				staveNote.addModifier(
+					this.styleGraceArticulation(articulation, staveNote, isGrace),
 				);
 				continue;
 			}
@@ -335,9 +381,12 @@ export class NotationTranslator {
 		const text = mark.text?.trim();
 		if (text) {
 			staveNote.addModifier(
-				new FingeringAnnotation(
-					text,
-					mark.getAttribute('placement') === 'below',
+				applyMarkColor(
+					new FingeringAnnotation(
+						text,
+						mark.getAttribute('placement') === 'below',
+					),
+					mark,
 				),
 				0,
 			);
@@ -426,8 +475,15 @@ export class NotationTranslator {
 					) {
 						continue;
 					}
-					const marks = ornament.tremoloMarks || 1;
-					staveNote.addModifier(new StaveTremolo(marks));
+					// type="unmeasured" is a buzz roll: one Z through the stem, its count ignored.
+					const unmeasured = ornament.tremoloType === 'unmeasured';
+					const marks = unmeasured ? 1 : ornament.tremoloMarks || 1;
+					staveNote.addModifier(
+						applyMarkColor(
+							unmeasured ? new BuzzRoll() : new StaveTremolo(marks),
+							ornament,
+						),
+					);
 					if (note.beams.length === 0) {
 						StaveTremolo.extendStem(staveNote, marks);
 					}
@@ -448,7 +504,7 @@ export class NotationTranslator {
 					ornament.placement === 'above' || ornament.placement === 'below'
 						? ornament.placement
 						: null;
-				last = new StaveOrnament(type, placement);
+				last = applyMarkColor(new StaveOrnament(type, placement), ornament);
 				lastType = ornament.ornamentType;
 				hasUpper = false;
 				hasLower = false;
@@ -488,7 +544,7 @@ export class NotationTranslator {
 		if (mark.getAttribute('placement') === 'below') {
 			ornament.setPosition(Modifier.Position.BELOW);
 		}
-		staveNote.addModifier(ornament);
+		staveNote.addModifier(applyMarkColor(ornament, mark));
 	}
 
 	/*
@@ -532,16 +588,35 @@ export class NotationTranslator {
 	 * Bowed-string parts conventionally take Roman numerals instead (OSMD picks those), which
 	 * needs its own glyph and a way to know the instrument family. Add it if a fixture asks.
 	 */
-	private addTechnicals(staveNote: StaveNote, chord: Chord): void {
+	private addTechnicals(
+		staveNote: StaveNote,
+		chord: Chord,
+	): { articulation: StaveArticulation; index: number }[] {
 		const lowerOnlyCircle = this.isLowerOnlyChordCircle(staveNote, chord);
+		const bowings: { articulation: StaveArticulation; index: number }[] = [];
 		const strings: {
 			index: number;
 			number: string;
 			below: boolean;
 			explicitPlacement: boolean;
+			source: MElement;
 		}[] = [];
-		const fingerings: { index: number; text: string; below: boolean }[] = [];
-		const plucks: { index: number; text: string; below: boolean }[] = [];
+		const fingerings: {
+			index: number;
+			text: string;
+			below: boolean;
+			explicitPlacement: boolean;
+			lowerVoiceBelow: boolean;
+			source: MElement | undefined;
+		}[] = [];
+		const plucks: {
+			index: number;
+			text: string;
+			below: boolean;
+			explicitPlacement: boolean;
+			lowerVoiceBelow: boolean;
+			source: MElement | undefined;
+		}[] = [];
 		chord.notes.forEach((note, index) => {
 			const fingeringMarks: Technical[] = [];
 			const pluckMarks: Technical[] = [];
@@ -588,9 +663,71 @@ export class NotationTranslator {
 							number,
 							below,
 							explicitPlacement,
+							source: mark,
 						});
 					}
 					continue;
+				}
+				if (mark.technicalType === 'other-technical') {
+					const glyph = smuflGlyph(mark.smufl);
+					if (glyph) {
+						staveNote.addModifier(
+							applyMarkColor(
+								new StaveArticulation(glyph).setPosition(
+									mark.placement === 'below'
+										? Modifier.Position.BELOW
+										: Modifier.Position.ABOVE,
+								),
+								mark,
+							),
+							index,
+						);
+					} else {
+						this.addTextMark(staveNote, mark);
+					}
+					continue;
+				}
+				if (mark.technicalType === 'hole') {
+					const hole = mark.hole;
+					const shape = hole?.shape?.trim().toLowerCase() ?? '';
+					const needsCanvas =
+						hole !== null &&
+						((shape !== '' && shape !== 'circle') ||
+							Boolean(hole.holeType?.trim()) ||
+							(hole.closed === 'half' &&
+								hole.location !== null &&
+								hole.location !== 'left'));
+					if (needsCanvas && hole) {
+						staveNote.addModifier(
+							applyMarkColor(
+								new WoodwindHole(hole).setPosition(
+									mark.placement === 'below'
+										? Modifier.Position.BELOW
+										: Modifier.Position.ABOVE,
+								),
+								mark,
+							),
+							index,
+						);
+						continue;
+					}
+				}
+				if (mark.technicalType === 'arrow') {
+					const arrow = mark.arrow;
+					if (arrow && TechnicalArrow.handles(arrow)) {
+						staveNote.addModifier(
+							applyMarkColor(
+								new TechnicalArrow(arrow).setPosition(
+									mark.placement === 'below'
+										? Modifier.Position.BELOW
+										: Modifier.Position.ABOVE,
+								),
+								mark,
+							),
+							index,
+						);
+						continue;
+					}
 				}
 				const code = technicalCode(mark);
 				if (code) {
@@ -600,10 +737,13 @@ export class NotationTranslator {
 					// circle, place the circle below the stave.
 					const defaultBelow =
 						!explicitPlacement && code === 'ah' && lowerOnlyCircle;
-					const articulation = new StaveArticulation(code).setPosition(
-						mark.placement === 'below' || defaultBelow
-							? Modifier.Position.BELOW
-							: Modifier.Position.ABOVE,
+					const articulation = applyMarkColor(
+						new StaveArticulation(code).setPosition(
+							mark.placement === 'below' || defaultBelow
+								? Modifier.Position.BELOW
+								: Modifier.Position.ABOVE,
+						),
+						mark,
 					);
 					if (
 						mark.technicalType === 'open-string' ||
@@ -626,6 +766,8 @@ export class NotationTranslator {
 						articulation.markBowing(
 							mark.technicalType === 'up-bow' ? '\uE613' : '\uE611',
 						);
+						bowings.push({ articulation, index });
+						continue;
 					}
 					staveNote.addModifier(articulation, index);
 				}
@@ -643,6 +785,13 @@ export class NotationTranslator {
 					index,
 				);
 			}
+			const bend = this.reader.bendOf(note);
+			if (bend) {
+				staveNote.addModifier(
+					new TabBend(bendLabel(bend.semitones), bend),
+					index,
+				);
+			}
 			const fingeringText = this.fingeringLabel(fingeringMarks);
 			if (fingeringText) {
 				// Behind Bars p. 309 (kbd-fingering-side-default): on a two-stave keyboard
@@ -655,7 +804,14 @@ export class NotationTranslator {
 					(fingeringPlacement === null &&
 						hasFingering &&
 						this.reader.isLowerGrandStaff(note));
-				fingerings.push({ index, text: fingeringText, below });
+				fingerings.push({
+					index,
+					text: fingeringText,
+					below,
+					explicitPlacement: fingeringPlacement !== null,
+					lowerVoiceBelow: hasFingering,
+					source: fingeringMarks[0],
+				});
 			}
 			const pluckText = this.fingeringLabel(pluckMarks);
 			if (pluckText) {
@@ -663,6 +819,9 @@ export class NotationTranslator {
 					index,
 					text: pluckText,
 					below: pluckPlacement === 'below',
+					explicitPlacement: pluckPlacement !== null,
+					lowerVoiceBelow: false,
+					source: pluckMarks[0],
 				});
 			}
 		});
@@ -678,20 +837,37 @@ export class NotationTranslator {
 				if (side) {
 					column.reverse();
 				}
-				for (const { index, text } of column) {
+				for (const {
+					index,
+					text,
+					explicitPlacement,
+					lowerVoiceBelow,
+					source,
+				} of column) {
 					staveNote.addModifier(
-						new FingeringAnnotation(text, side, { italic }),
+						applyMarkColor(
+							new FingeringAnnotation(text, side, {
+								italic,
+								explicitPlacement,
+								lowerVoiceBelow,
+							}),
+							source,
+						),
 						index,
 					);
 				}
 			}
 		}
-		for (const { index, number, below, explicitPlacement } of strings) {
+		for (const { index, number, below, explicitPlacement, source } of strings) {
 			staveNote.addModifier(
-				new StringNumberAnnotation(number, below, explicitPlacement),
+				applyMarkColor(
+					new StringNumberAnnotation(number, below, explicitPlacement),
+					source,
+				),
 				index,
 			);
 		}
+		return bowings;
 	}
 
 	/*
@@ -763,37 +939,93 @@ export class NotationTranslator {
 		articulation.setPosition(
 			inverted ? Modifier.Position.BELOW : Modifier.Position.ABOVE,
 		);
-		staveNote.addModifier(articulation);
+		staveNote.addModifier(applyMarkColor(articulation, fermataElement));
 	}
 
 	/*
 	 * A <notations><arpeggiate>: the wavy vertical line rolled down the left of a chord.
-	 * Drawn as a vexflow Stroke spanning every notehead (it reads the note's full y-range,
-	 * so attaching at index 0 covers the whole chord). MusicXML's direction is the arrow's
-	 * heading; vexflow names its roll types by the opposite end, so "up" (arrowhead up, at
-	 * the top) is ROLL_DOWN and "down" (arrowhead down, at the bottom) is ROLL_UP. An
+	 * Drawn as a vexflow Stroke spanning every notehead (or each distinct `number` group's
+	 * notehead range when a chord carries multiple numbered arpeggios). MusicXML's direction is
+	 * the arrow's heading; vexflow names its roll types by the opposite end, so "up" (arrowhead
+	 * up, at the top) is ROLL_DOWN and "down" (arrowhead down, at the bottom) is ROLL_UP. An
 	 * undirected arpeggiate is a plain wiggle with no arrow (ARPEGGIO_DIRECTIONLESS).
 	 */
-	private addArpeggio(staveNote: StaveNote, note: Note): void {
-		const arpeggiate = note.arpeggiate;
-		if (!arpeggiate) {
+	private addArpeggio(staveNote: StaveNote, chord: Chord): void {
+		const groups = new Map<
+			number,
+			{
+				low: number;
+				high: number;
+				direction: 'up' | 'down' | null;
+				unbroken: boolean;
+			}
+		>();
+		chord.notes.forEach((note, index) => {
+			const arpeggiate = note.arpeggiate;
+			if (!arpeggiate) {
+				return;
+			}
+			const number = arpeggiate.number ?? 1;
+			// unbroken="yes" is raw-only in mdom; DrawPass joins the staves' strokes once built.
+			const unbroken =
+				note
+					.child('notations')
+					?.child('arpeggiate')
+					?.getAttribute('unbroken') === 'yes';
+			const existing = groups.get(number);
+			if (existing) {
+				existing.high = index;
+				existing.direction = existing.direction ?? arpeggiate.direction;
+				existing.unbroken = existing.unbroken || unbroken;
+			} else {
+				groups.set(number, {
+					low: index,
+					high: index,
+					direction: arpeggiate.direction,
+					unbroken,
+				});
+			}
+		});
+		if (groups.size === 0) {
 			return;
 		}
-		const direction = arpeggiate.direction;
-		let type = Stroke.Type.ARPEGGIO_DIRECTIONLESS;
-		if (direction === 'up') {
-			type = Stroke.Type.ROLL_DOWN;
-		} else if (direction === 'down') {
-			type = Stroke.Type.ROLL_UP;
+		const multiple = groups.size > 1;
+		for (const [number, group] of groups) {
+			let type = Stroke.Type.ARPEGGIO_DIRECTIONLESS;
+			if (group.direction === 'up') {
+				type = Stroke.Type.ROLL_DOWN;
+			} else if (group.direction === 'down') {
+				type = Stroke.Type.ROLL_UP;
+			}
+			if (multiple) {
+				staveNote.addModifier(
+					applyMarkColor(
+						new UnbrokenArpeggio(type, number, group.unbroken, {
+							low: group.low,
+							high: group.high,
+						}),
+						chord.notes[group.low]?.child('notations')?.child('arpeggiate'),
+					),
+					group.low,
+				);
+			} else if (group.unbroken) {
+				staveNote.addModifier(
+					applyMarkColor(
+						new UnbrokenArpeggio(type, number, true),
+						chord.notes[group.low]?.child('notations')?.child('arpeggiate'),
+					),
+					0,
+				);
+			} else {
+				staveNote.addModifier(
+					applyMarkColor(
+						new Stroke(type),
+						chord.notes[group.low]?.child('notations')?.child('arpeggiate'),
+					),
+					0,
+				);
+			}
 		}
-		// unbroken="yes" is raw-only in mdom; DrawPass joins the staves' strokes once built.
-		const unbroken =
-			note.child('notations')?.child('arpeggiate')?.getAttribute('unbroken') ===
-			'yes';
-		staveNote.addModifier(
-			unbroken ? new UnbrokenArpeggio(type) : new Stroke(type),
-			0,
-		);
 	}
 
 	/*
@@ -839,41 +1071,223 @@ export class NotationTranslator {
 	 * rests or system breaks) rather than appended to the syllable text. The melisma
 	 * <extend/> flag is passed through for LyricPlacer.pin to draw.
 	 */
-	private addLyrics(staveNote: StaveNote, lead: Note): void {
-		const verses = [...this.reader.lyricsOf(lead)].sort(
-			(a, b) => Number(a.verse) - Number(b.verse),
-		);
-		const lyricFont = lead.measure.part.score
-			.child('defaults')
-			?.child('lyric-font');
+	private addLyrics(staveNote: StaveNote, chord: Chord): void {
+		const lead = chord.lead;
+		const verses = [...this.reader.lyricsOf(lead)].sort((a, b) => {
+			const diff = Number(a.verse) - Number(b.verse);
+			if (diff !== 0) {
+				return diff;
+			}
+			return (a.getAttribute('time-only') ?? '').localeCompare(
+				b.getAttribute('time-only') ?? '',
+			);
+		});
+		const prevChord = this.prevSoundingChord(chord);
+		const prevLyrics = prevChord ? this.reader.lyricsOf(prevChord.lead) : [];
+		const fonts = this.lyricFontsOf(verses[0] ?? null);
+		const baseLyricFont =
+			fonts.find(
+				(font) => !font.getAttribute('number') && !font.getAttribute('name'),
+			) ??
+			fonts[0] ??
+			null;
 		verses.forEach((verse, index) => {
+			const matchedFont =
+				this.matchedLyricFontOf(verse, fonts) ?? baseLyricFont;
+			const textEl = verse.child('text');
 			const scale = fontScaleOf(
-				verse.child('text')?.getAttribute('font-size') ?? null,
-				lyricFont?.getAttribute('font-size') ?? null,
+				textEl?.getAttribute('font-size') ??
+					matchedFont?.getAttribute('font-size') ??
+					null,
+				baseLyricFont?.getAttribute('font-size') ?? null,
 			);
 			const syllabic = verse.syllabic;
 			const hyphenated = syllabic === 'begin' || syllabic === 'middle';
 			const continues = syllabic === 'middle' || syllabic === 'end';
-			const text = this.syllableOf(verse) || this.soundOf(verse);
+			const fontStyle =
+				textEl?.getAttribute('font-style') ??
+				matchedFont?.getAttribute('font-style');
+			const fontWeight =
+				textEl?.getAttribute('font-weight') ??
+				matchedFont?.getAttribute('font-weight');
+			const rawText = this.syllableOf(verse) || this.soundOf(verse);
+			const timeOnly = verse.getAttribute('time-only')?.trim() ?? '';
+			const startsTimeOnlyRun =
+				timeOnly !== '' &&
+				!prevLyrics.some(
+					(prev) =>
+						prev.verse === verse.verse &&
+						(prev.getAttribute('time-only')?.trim() ?? '') === timeOnly,
+				);
+			const text =
+				rawText && startsTimeOnlyRun && !rawText.startsWith(`${timeOnly}.`)
+					? `${timeOnly}. ${rawText}`
+					: rawText;
 			if (text) {
 				staveNote.addModifier(
 					new LyricAnnotation(text, index, verse.extend, {
 						family: this.lyricFaceOf(verse),
-						justify: this.justifyOf(verse),
+						italic: fontStyle === 'italic',
+						bold: fontWeight === 'bold',
+						justify: this.justifyOf(verse, chord),
 						scale,
+						extendType: verse.extendType,
 						hyphenated,
 						continues,
 						documentPosition: this.reader.positionOf(verse),
+						color: colorOf(textEl) ?? colorOf(verse),
 					}),
+				);
+			} else if (
+				verse.extend &&
+				(verse.extendType === 'stop' || verse.extendType === 'continue')
+			) {
+				const parsed = Number(verse.verse);
+				const verseIndex =
+					Number.isInteger(parsed) && parsed >= 1 ? parsed - 1 : index;
+				staveNote.addModifier(
+					new LyricExtendAnnotation(verseIndex, verse.extendType),
 				);
 			}
 		});
 	}
 
-	/* `<lyric justify>`: which edge of the note the syllable lines up with; anything else is centered. */
-	private justifyOf(verse: Lyric): LyricJustify {
+	/*
+	 * `<lyric justify>`: which edge of the note the syllable lines up with. Explicit
+	 * attributes always win; when unset, a syllable spanning multiple notes (via `<extend/>`,
+	 * tied notes, or a slurred melisma) defaults to left under its first notehead, and a
+	 * single-note syllable defaults to centered (Behind Bars pp. 439–440).
+	 */
+	private justifyOf(verse: Lyric, chord: Chord): LyricJustify {
 		const justify = verse.getAttribute('justify');
-		return justify === 'left' || justify === 'right' ? justify : 'center';
+		if (justify === 'left' || justify === 'center' || justify === 'right') {
+			return justify;
+		}
+		return this.spansMultipleNotes(verse, chord) ? 'left' : 'center';
+	}
+
+	/*
+	 * Whether `verse` on `chord` is sung across more than one note: an extender line
+	 * (`<extend/>`), a tie start, or a slur start whose following note in the same voice
+	 * carries no new syllable in this verse.
+	 */
+	private spansMultipleNotes(verse: Lyric, chord: Chord): boolean {
+		if (verse.extend && verse.extendType !== 'stop') {
+			return true;
+		}
+		const startsTie = chord.notes.some(
+			(note) =>
+				this.reader
+					.tiesOf(note)
+					.some(
+						(tie) => tie.tieType === 'start' || tie.tieType === 'continue',
+					) || note.playbackTies.includes('start'),
+		);
+		const startsSlur = chord.notes.some((note) =>
+			note.slurs.some((slur) => slur.slurType === 'start'),
+		);
+		if (!startsTie && !startsSlur) {
+			return false;
+		}
+		const next = this.nextSoundingChord(chord);
+		if (!next) {
+			return false;
+		}
+		const nextHasSyllable = this.reader
+			.lyricsOf(next.lead)
+			.some(
+				(lyric) =>
+					lyric.verse === verse.verse &&
+					Boolean(this.syllableOf(lyric) || this.soundOf(lyric)),
+			);
+		return !nextHasSyllable;
+	}
+
+	/* The next non-grace event in the same voice as `chord`, or null when a rest or end follows. */
+	private nextSoundingChord(chord: Chord): Chord | null {
+		const lead = chord.lead;
+		const voice = lead.voice;
+		const measure = lead.measure;
+		const chords = measure.chords;
+		const startIdx = chords.findIndex((c) => c.lead === lead);
+		if (startIdx >= 0) {
+			for (let i = startIdx + 1; i < chords.length; i++) {
+				const candidate = chords[i];
+				if (
+					candidate &&
+					candidate.lead.voice === voice &&
+					!candidate.lead.isGrace
+				) {
+					return candidate.lead.isRest ? null : candidate;
+				}
+			}
+		}
+		const nextMeasure = measure.part.measures[measure.index + 1];
+		if (nextMeasure) {
+			for (const candidate of nextMeasure.chords) {
+				if (candidate.lead.voice === voice && !candidate.lead.isGrace) {
+					return candidate.lead.isRest ? null : candidate;
+				}
+			}
+		}
+		return null;
+	}
+
+	/* The previous non-grace sounding event in the same voice as `chord`, or null. */
+	private prevSoundingChord(chord: Chord): Chord | null {
+		const lead = chord.lead;
+		const voice = lead.voice;
+		const measure = lead.measure;
+		const chords = measure.chords;
+		const startIdx = chords.findIndex((c) => c.lead === lead);
+		for (let i = startIdx - 1; i >= 0; i--) {
+			const candidate = chords[i];
+			if (
+				candidate &&
+				candidate.lead.voice === voice &&
+				!candidate.lead.isGrace
+			) {
+				return candidate.lead.isRest ? null : candidate;
+			}
+		}
+		const prevMeasure = measure.part.measures[measure.index - 1];
+		if (prevMeasure) {
+			for (let i = prevMeasure.chords.length - 1; i >= 0; i--) {
+				const candidate = prevMeasure.chords[i];
+				if (
+					candidate &&
+					candidate.lead.voice === voice &&
+					!candidate.lead.isGrace
+				) {
+					return candidate.lead.isRest ? null : candidate;
+				}
+			}
+		}
+		return null;
+	}
+
+	/*
+	 * The `<defaults><lyric-font>` matching `verse`'s `number` or `name`, else the unnamed
+	 * default `<lyric-font>`.
+	 */
+	private matchedLyricFontOf(
+		verse: Lyric,
+		fonts: readonly MElement[],
+	): MElement | null {
+		const number = verse.getAttribute('number');
+		const name = verse.getAttribute('name');
+		return (
+			fonts.find(
+				(f) =>
+					(number !== null && f.getAttribute('number') === number) ||
+					(name !== null && f.getAttribute('name') === name),
+			) ??
+			fonts.find(
+				(f) =>
+					f.getAttribute('number') === null && f.getAttribute('name') === null,
+			) ??
+			null
+		);
 	}
 
 	/*
@@ -887,18 +1301,7 @@ export class NotationTranslator {
 			return undefined;
 		}
 		const fonts = this.lyricFontsOf(verse);
-		const number = verse.getAttribute('number');
-		const name = verse.getAttribute('name');
-		const font =
-			fonts.find(
-				(f) =>
-					(number !== null && f.getAttribute('number') === number) ||
-					(name !== null && f.getAttribute('name') === name),
-			) ??
-			fonts.find(
-				(f) =>
-					f.getAttribute('number') === null && f.getAttribute('name') === null,
-			);
+		const font = this.matchedLyricFontOf(verse, fonts);
 		const family =
 			verse.child('text')?.getAttribute('font-family') ??
 			font?.getAttribute('font-family') ??
@@ -906,7 +1309,10 @@ export class NotationTranslator {
 		return FontFamilies.documentStack(family, documentFonts.textFont);
 	}
 
-	private lyricFontsOf(verse: Lyric): MElement[] {
+	private lyricFontsOf(verse: Lyric | null): MElement[] {
+		if (!verse) {
+			return [];
+		}
 		const score = verse.closest(Score);
 		if (!score) {
 			return [];
@@ -935,14 +1341,24 @@ export class NotationTranslator {
 	/*
 	 * A lyric's text with its <elision> separators kept. Lyric.syllable joins the <text> runs
 	 * with nothing between them, so an elided two-syllable lyric comes out "de" rather than
-	 * "d e". An empty <elision/> leaves the symbol to the renderer; a space is the conventional
-	 * pick and makes it read the same as the equivalent "d e" single-<text> spelling. An elision
-	 * carrying its own text (an undertie, an underscore) uses that instead.
+	 * "d‿e". An empty <elision/> leaves the symbol to the renderer: an explicit `smufl`
+	 * attribute picks that SMuFL glyph, otherwise Behind Bars p. 446 draws a curved undertie
+	 * beneath the text (U+203F). An elision carrying its own text uses that instead.
 	 */
 	private syllableOf(verse: Lyric): string {
-		// U+00A0, not a plain space: it must not be a line-break opportunity or collapse.
+		const elisions = verse.childrenNamed('elision');
+		let elisionIndex = 0;
 		return verse.runs
-			.map((run) => run.text || (run.kind === 'elision' ? ' ' : ''))
+			.map((run) => {
+				if (run.kind !== 'elision') {
+					return run.text;
+				}
+				const elisionEl = elisions[elisionIndex++];
+				if (run.text) {
+					return run.text;
+				}
+				return smuflGlyph(elisionEl?.getAttribute('smufl')) ?? '\u203F';
+			})
 			.join('');
 	}
 }
@@ -1176,11 +1592,12 @@ function technicalCode(mark: Technical): string | undefined {
 }
 
 /*
- * A woodwind <hole>: its <hole-closed> picks the filled, empty or half-filled circle.
- * <hole-type> (a label like "thumb") and <hole-shape> are not drawn.
+ * A woodwind <hole>: its <hole-closed> picks the filled, empty, or default half-filled
+ * circle SMuFL glyph. Custom <hole-shape>, <hole-type>, and explicit right/top/bottom
+ * half-closed locations are drawn by WoodwindHole instead.
  */
 function holeCode(mark: Technical): string | undefined {
-	switch (mark.childrenNamed('hole-closed')[0]?.text?.trim()) {
+	switch (mark.hole?.closed) {
 		case 'yes':
 			return '\uE5F4'; // windClosedHole
 		case 'no':
@@ -1291,4 +1708,24 @@ export interface NotationTranslatorOptions {
 	/** Type lyrics in the faces their document names (Config.documentFonts), over `textFont`,
 	 * the configured text stack. Absent means vexml's own face. */
 	documentFonts?: { textFont: string };
+}
+
+/*
+ * Apply an explicit MusicXML `@color` from `element` (or its enclosing `<articulations>` /
+ * `<ornaments>` / `<technical>` / `<notations>` group) to a VexFlow modifier, leaving theme
+ * ink untouched when absent.
+ */
+function applyMarkColor<T extends Modifier>(
+	modifier: T,
+	// vet-ignore noop-objects-over-null: an absent optional element is XML data, passed straight in from child(), not a missing collaborator.
+	element: MElement | null | undefined,
+): T {
+	const color =
+		colorOf(element) ??
+		colorOf(element?.parent ?? null) ??
+		colorOf(element?.parent?.parent ?? null);
+	if (color) {
+		modifier.setStyle({ fillStyle: color, strokeStyle: color });
+	}
+	return modifier;
 }

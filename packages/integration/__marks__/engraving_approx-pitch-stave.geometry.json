@@ -1,0 +1,25 @@
+{
+	"screenshot": "engraving_approx-pitch-stave.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 31, "w": 552.05 },
+		{ "index": 1, "system": 0, "x": 583.05, "w": 317.95 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 31,
+			"w": 552.05
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 583.05,
+			"w": 317.95
+		}
+	]
+}

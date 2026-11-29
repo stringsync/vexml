@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_choral-two-stave-satb.png",
 	"measures": [
-		{ "index": 0, "system": 0, "x": 31, "w": 411.91 },
+		{ "index": 0, "system": 0, "x": 20, "w": 422.91 },
 		{ "index": 1, "system": 0, "x": 442.91, "w": 458.09 }
 	],
 	"staves": [

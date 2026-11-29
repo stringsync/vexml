@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_string-harmonic-diamond-hollow.png",
+	"width": 932,
+	"height": 1050,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 88,
+				"y": 754
+			},
+			"to": {
+				"x": 98,
+				"y": 764
+			},
+			"label": "Diamond 1",
+			"note": "Diamond 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 178.5,
+				"y": 759
+			},
+			"to": {
+				"x": 188.5,
+				"y": 769
+			},
+			"label": "Diamond 2",
+			"note": "Diamond 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 246.3,
+				"y": 764
+			},
+			"to": {
+				"x": 256.3,
+				"y": 774
+			},
+			"label": "Diamond 3",
+			"note": "Diamond 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 314.2,
+				"y": 769
+			},
+			"to": {
+				"x": 324.2,
+				"y": 779
+			},
+			"label": "Diamond 4",
+			"note": "Diamond 4",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

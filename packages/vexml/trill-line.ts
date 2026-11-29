@@ -35,7 +35,7 @@ export class TrillLine extends VibratoBracket {
 	private vibratoCode = DEFAULT_VIBRATO_CODE;
 
 	constructor(
-		private readonly startNote: StaveNote,
+		readonly startNote: StaveNote,
 		stopNote: StaveNote,
 		readonly end: TrillLineEnd,
 	) {

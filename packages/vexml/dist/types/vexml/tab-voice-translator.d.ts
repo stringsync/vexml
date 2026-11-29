@@ -17,7 +17,6 @@ export declare class TabVoiceTranslator {
     private midiOf;
     private addTabModifiers;
     private tabAnnotation;
-    private bendLabel;
     private styleFrets;
     private styleHarmonicFret;
     private harmonicBracket;

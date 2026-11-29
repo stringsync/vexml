@@ -8,7 +8,10 @@ describe('BarlineTranslator', () => {
 
 	// The repeat rows a ScoreReader would have read, canned: decorations only translates
 	// them, so nothing here needs a parsed score.
-	const decorations = (repeats: Partial<MeasureRepeat>[]) =>
+	const decorations = (
+		repeats: Partial<MeasureRepeat>[],
+		multiRestLeads?: ReadonlyMap<number, number>,
+	) =>
 		translator.decorations(
 			repeats.map((repeat) => ({
 				repeatBegin: false,
@@ -18,6 +21,7 @@ describe('BarlineTranslator', () => {
 				geometry: NO_BARLINE_GEOMETRY,
 				...repeat,
 			})),
+			multiRestLeads,
 		);
 
 	it('maps a plain measure to no decoration', () => {
@@ -122,6 +126,24 @@ describe('BarlineTranslator', () => {
 		).toBe('1. 2.');
 	});
 
+	it('prints custom ending text verbatim and carries ending system scope', () => {
+		const [decoration] = decorations([
+			{
+				ending: {
+					number: '1,2',
+					text: '1st & 2nd times',
+					system: 'also-top',
+					first: true,
+					last: true,
+					open: false,
+					hidden: false,
+				},
+			},
+		]);
+		expect(decoration?.volta?.label).toBe('1st & 2nd times');
+		expect(decoration?.volta?.system).toBe('also-top');
+	});
+
 	it('carries the jogs, label offset and wings through', () => {
 		const [decoration] = decorations([
 			{
@@ -150,5 +172,85 @@ describe('BarlineTranslator', () => {
 			endJog: 20,
 			textX: 8,
 		});
+	});
+
+	it('inherits closing repeat, wings, and volta end from a multi-rest run final measure', () => {
+		const [lead, swallowed, nextLead] = decorations(
+			[
+				{
+					repeatBegin: true,
+					ending: {
+						number: '1',
+						first: true,
+						last: false,
+						open: false,
+						hidden: false,
+					},
+					geometry: {
+						...NO_BARLINE_GEOMETRY,
+						beginWinged: 'straight',
+						startJog: 25,
+						textX: 6,
+					},
+				},
+				{
+					repeatEnd: true,
+					repeatTimes: 3,
+					ending: {
+						number: '1',
+						first: false,
+						last: true,
+						open: false,
+						hidden: false,
+					},
+					geometry: {
+						...NO_BARLINE_GEOMETRY,
+						endWinged: 'curved',
+						endJog: 18,
+					},
+				},
+				{
+					ending: {
+						number: '2',
+						first: true,
+						last: false,
+						open: false,
+						hidden: false,
+					},
+				},
+				{
+					ending: {
+						number: '2',
+						first: false,
+						last: true,
+						open: true,
+						hidden: false,
+					},
+				},
+			],
+			new Map([
+				[0, 2],
+				[2, 2],
+			]),
+		);
+		expect(lead).toEqual({
+			repeatBegin: true,
+			repeatEnd: true,
+			repeatTimesLabel: '3x',
+			beginWinged: 'straight',
+			endWinged: 'curved',
+			volta: {
+				type: Volta.type.BEGIN_END,
+				label: '1.',
+				startJog: 25,
+				endJog: 18,
+				textX: 6,
+			},
+		});
+		// The swallowed final measure keeps its own repeatEnd so the measure after it
+		// can still see prevRepeatEnd / suppressBegRepeat.
+		expect(swallowed?.repeatEnd).toBe(true);
+		// Discontinued 2nd ending stays open on the right.
+		expect(nextLead?.volta?.type).toBe(Volta.type.BEGIN);
 	});
 });

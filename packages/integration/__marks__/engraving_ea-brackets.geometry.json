@@ -1,0 +1,46 @@
+{
+	"screenshot": "engraving_ea-brackets.png",
+	"measures": [{ "index": 0, "system": 0, "x": 20, "w": 881 }],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 41,
+			"w": 860
+		},
+		{
+			"part": 1,
+			"measure": 0,
+			"staff": 1,
+			"lines": [176, 186, 196, 206, 216],
+			"x": 41,
+			"w": 860
+		},
+		{
+			"part": 2,
+			"measure": 0,
+			"staff": 1,
+			"lines": [256, 266, 276, 286, 296],
+			"x": 41,
+			"w": 860
+		},
+		{
+			"part": 3,
+			"measure": 0,
+			"staff": 1,
+			"lines": [336, 346, 356, 366, 376],
+			"x": 41,
+			"w": 860
+		},
+		{
+			"part": 4,
+			"measure": 0,
+			"staff": 1,
+			"lines": [416, 426, 436, 446, 456],
+			"x": 41,
+			"w": 860
+		}
+	]
+}

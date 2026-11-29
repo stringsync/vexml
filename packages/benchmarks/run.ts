@@ -5,6 +5,14 @@ import { InkMap } from '@vexml/vex/ink-map';
 import { locate } from '@vexml/vex/measure-locator';
 import { MeasureMap } from '@vexml/vex/measure-map';
 import { MeasureSlicer } from '@vexml/vex/measure-slicer';
+import {
+	buildDirectTelemetry,
+	EXCLUSIVE_ACTIVE_ENV,
+	formatExclusiveReport,
+	isInsideExclusive,
+	runExclusive,
+	writeReportWithTelemetry,
+} from '@vexml/vex/perf-exclusive';
 import { RenderLint } from '@vexml/vex/render-lint';
 import { cli } from 'core/cmd';
 import { NodeFs, NodePs } from 'core/system';
@@ -31,6 +39,8 @@ app
 	.option('measures', z.string().regex(/^[0-9,-]*$/), { default: '' })
 	.option('renderer', z.enum(['all', ...engines]), { default: 'all' })
 	.option('output', z.string(), { default: '/tmp/vexml-complete-scores' })
+	.option('direct', z.boolean(), { default: false })
+	.option('dev', z.string(), { default: '' })
 	.action(async (opts, { log }) => {
 		const entries: Entry[] = JSON.parse(
 			await fs.read(resolve(base, 'manifest.json')),
@@ -41,12 +51,58 @@ app
 		if (selected.length === 0) {
 			throw new Error(`unknown score: ${opts.score}`);
 		}
+		const selectedEngines = engines.filter(
+			(value) => opts.renderer === 'all' || value === opts.renderer,
+		);
 		const output = resolve(opts.output);
+		const resultsPath = resolve(output, 'results.json');
+		const cellPaths = selected.flatMap((entry) =>
+			selectedEngines.map(
+				(engine) =>
+					`${resolve(
+						output,
+						`${entry.id}-${engine}${opts.measures ? `-m${opts.measures}` : ''}`,
+					)}.json`,
+			),
+		);
+
+		if (!opts.direct && !(await isInsideExclusive(ps))) {
+			const innerArgv = [
+				...ps.self,
+				'run',
+				'--score',
+				opts.score,
+				...(opts.measures ? ['--measures', opts.measures] : []),
+				'--renderer',
+				opts.renderer,
+				'--output',
+				output,
+				'--direct',
+			];
+			const outcome = await runExclusive(innerArgv, {
+				label: `vexml complete-scores (${opts.score}/${opts.renderer})`,
+				dev: opts.dev || undefined,
+				ps,
+				log,
+			});
+			await writeReportWithTelemetry(resultsPath, outcome.telemetry, fs);
+			for (const cellPath of cellPaths) {
+				if (await fs.exists(cellPath)) {
+					await writeReportWithTelemetry(cellPath, outcome.telemetry, fs);
+				}
+			}
+			log.info(`\n${formatExclusiveReport(outcome.telemetry)}`);
+			if (outcome.exitCode !== 0) {
+				ps.exit(outcome.exitCode);
+			}
+			return;
+		}
+
+		const started = Date.now();
 		await fs.mkdir(output);
+		const results: unknown[] = [];
 		for (const entry of selected) {
-			for (const engine of engines.filter(
-				(value) => opts.renderer === 'all' || value === opts.renderer,
-			)) {
+			for (const engine of selectedEngines) {
 				const stem = resolve(
 					output,
 					`${entry.id}-${engine}${opts.measures ? `-m${opts.measures}` : ''}`,
@@ -77,8 +133,22 @@ app
 						`${JSON.stringify({ exitCode: result.exitCode, log: `${stem}.log` }, null, '\t')}\n`,
 					);
 				}
+				if (await fs.exists(`${stem}.json`)) {
+					results.push(JSON.parse(await fs.read(`${stem}.json`)));
+				}
 				log.info(`  exit ${result.exitCode}; ${stem}.json`);
 			}
+		}
+		await fs.write(resultsPath, `${JSON.stringify(results, null, 2)}\n`);
+		if (opts.direct && ps.env(EXCLUSIVE_ACTIVE_ENV) !== '1') {
+			const telemetry = buildDirectTelemetry(Date.now() - started, 0);
+			await writeReportWithTelemetry(resultsPath, telemetry, fs);
+			for (const cellPath of cellPaths) {
+				if (await fs.exists(cellPath)) {
+					await writeReportWithTelemetry(cellPath, telemetry, fs);
+				}
+			}
+			log.info(`\n${formatExclusiveReport(telemetry)}`);
 		}
 	});
 

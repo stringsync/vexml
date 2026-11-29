@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Cello</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>F</sign><line>4</line></clef>
+      </attributes>
+      <direction placement="above">
+        <direction-type><rehearsal enclosure="square">S</rehearsal></direction-type>
+      </direction>
+      <direction placement="above">
+        <direction-type><words font-weight="bold">Lento</words></direction-type>
+      </direction>
+      <direction placement="below">
+        <direction-type><dynamics><mf/></dynamics></direction-type>
+      </direction>
+      <note>
+        <pitch><step>G</step><octave>3</octave></pitch>
+        <duration>4</duration>
+        <type>half</type>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>3</octave></pitch>
+        <duration>4</duration>
+        <type>half</type>
+      </note>
+    </measure>
+    <measure number="2">
+      <direction placement="above">
+        <direction-type><words enclosure="rectangle">Prog. 2</words></direction-type>
+      </direction>
+      <direction placement="above">
+        <direction-type><words>(gliss. + reverb.)</words></direction-type>
+      </direction>
+      <note>
+        <pitch><step>E</step><octave>3</octave></pitch>
+        <duration>8</duration>
+        <type>whole</type>
+      </note>
+    </measure>
+    <measure number="3">
+      <direction placement="above">
+        <direction-type><words enclosure="rectangle">Prog. 3</words></direction-type>
+      </direction>
+      <direction placement="above">
+        <direction-type><words>(sampled vc.)</words></direction-type>
+      </direction>
+      <direction placement="below">
+        <direction-type><words enclosure="rectangle">Fader: pp</words></direction-type>
+      </direction>
+      <note>
+        <pitch><step>C</step><octave>3</octave></pitch>
+        <duration>4</duration>
+        <type>half</type>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>3</octave></pitch>
+        <duration>4</duration>
+        <type>half</type>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

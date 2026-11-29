@@ -1,0 +1,97 @@
+{
+	"screenshot": "engraving_string-harmonic-artificial-chord.png",
+	"width": 932,
+	"height": 1050,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 514,
+				"y": 754
+			},
+			"to": {
+				"x": 524,
+				"y": 764
+			},
+			"label": "C1 Diamond",
+			"note": "C1 Diamond",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 514,
+				"y": 769
+			},
+			"to": {
+				"x": 526,
+				"y": 779
+			},
+			"label": "C1 Stopped",
+			"note": "C1 Stopped",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 603.2,
+				"y": 749
+			},
+			"to": {
+				"x": 613.2,
+				"y": 759
+			},
+			"label": "C2 Diamond",
+			"note": "C2 Diamond",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 603.2,
+				"y": 764
+			},
+			"to": {
+				"x": 615.2,
+				"y": 774
+			},
+			"label": "C2 Stopped",
+			"note": "C2 Stopped",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 722,
+				"y": 749
+			},
+			"to": {
+				"x": 732,
+				"y": 759
+			},
+			"label": "C3 Diamond",
+			"note": "C3 Diamond",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 722,
+				"y": 764
+			},
+			"to": {
+				"x": 734,
+				"y": 774
+			},
+			"label": "C3 Stopped",
+			"note": "C3 Stopped",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

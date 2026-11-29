@@ -1,5 +1,6 @@
-import type { Chord, Note } from '@stringsync/mdom';
+import type { Chord, Note, Slur } from '@stringsync/mdom';
 import {
+	colorOf,
 	curveSegmentOf,
 	type DocumentBezier,
 	lineDashOf,
@@ -47,7 +48,9 @@ export class CurveConnectors {
 				.map((tie) => {
 					const letRing = tie.tieType === 'let-ring';
 					const segment =
-						!letRing && this.documentCurves ? curveSegmentOf(tie) : null;
+						!letRing && this.documentCurves
+							? curveSegmentOf(tie, (m) => this.reader.bezierScaleOf(m))
+							: null;
 					return {
 						partner: letRing
 							? null
@@ -55,7 +58,11 @@ export class CurveConnectors {
 						bezier: segment?.bezier ?? null,
 						dash: lineDashOf(tie),
 						orientation: tie.getAttribute('orientation'),
+						placement:
+							tie.getAttribute('placement') ??
+							placementOfBezier(segment?.bezier ?? null),
 						letRing,
+						color: colorOf(tie),
 					};
 				});
 			this.ties.set(note, ties);
@@ -87,7 +94,7 @@ export class CurveConnectors {
 						(this.documentCurves && s.slurType === 'continue'),
 				)
 				.map((s) => {
-					const found = curveSegmentOf(s);
+					const found = curveSegmentOf(s, (m) => this.reader.bezierScaleOf(m));
 					const segment = this.documentCurves ? found : null;
 					const partner = segment?.end.note ?? s.partner?.note ?? null;
 					return {
@@ -99,6 +106,8 @@ export class CurveConnectors {
 							placementOfOrientation(s) ??
 							placementOfBezier(found?.bezier ?? null),
 						dash: lineDashOf(s),
+						source: s,
+						color: colorOf(s),
 					};
 				}),
 			techniques: [
@@ -210,8 +219,11 @@ export type TieEnd = {
 	dash: number[] | null;
 	/* <tied orientation>: "over" bows the tie up, "under" down. */
 	orientation: string | null;
+	/* <tied placement>: "above" bows the tie up, "below" down when orientation is absent. */
+	placement?: string | null;
 	/* <tied type="let-ring">: short open tie extending to the right with no partner. */
 	letRing: boolean;
+	color?: string | null;
 };
 
 /*
@@ -232,6 +244,9 @@ export type SlurConnector = {
 	/* The canvas dash array from <slur line-type>, or null for a solid curve. A
 	 * hammer-on/pull-off has no line-type, so it is always solid. */
 	dash: number[] | null;
+	/* Underlying mdom <slur> element; absent for hammer-on/pull-off arcs. */
+	source?: Slur;
+	color?: string | null;
 };
 
 /* <slur orientation> as the placement it implies, for a slur that states no placement. */

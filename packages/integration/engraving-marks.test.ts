@@ -1,4 +1,13 @@
 import { describe, expect, it } from 'bun:test';
+import {
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	utimesSync,
+} from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { PNG } from 'pngjs';
 import type { RawEngraving } from './engraving-collect';
 import {
@@ -6,7 +15,7 @@ import {
 	formatSpaces,
 	renderMarkedImage,
 } from './engraving-marks';
-import { applyPassFlags } from './engraving-matcher';
+import { applyPassFlags, writeEngravingMarks } from './engraving-matcher';
 import { Engraving, stemLength } from './engraving-model';
 
 describe('engraving marks', () => {
@@ -132,6 +141,22 @@ describe('engraving marks', () => {
 				note: 'D/5 down-stem: 3 spaces (expected 3½)',
 			},
 		]);
+
+		const objTagged = applyPassFlags(
+			[
+				{
+					kind: 'box',
+					role: 'measure',
+					from: { x: 10, y: 10 },
+					to: { x: 50, y: 20 },
+					label: 'Scordatura',
+				},
+			],
+			{ aboveStave: true, startsNearOpening: true },
+			{ aboveStave: true, startsNearOpening: true },
+			true,
+		);
+		expect(objTagged[0]?.pass).toBe(true);
 	});
 
 	it('draws passing marks in green, failing marks in red, and reference lines in blue', () => {
@@ -169,6 +194,57 @@ describe('engraving marks', () => {
 		expect(dominantChannel(pixelAt(marked, 20, 60))).toBe('b');
 		expect(dominantChannel(pixelAt(marked, 40, 55))).toBe('g');
 		expect(dominantChannel(pixelAt(marked, 100, 55))).toBe('r');
+	});
+
+	it('writes missing marks.json on normal runs, leaves existing marks.json untouched, and refreshes in update mode', () => {
+		const dir = mkdtempSync(path.join(os.tmpdir(), 'vexml-marks-'));
+		try {
+			const image = blankPng(160, 120);
+			const engraving = new Engraving(syntheticRaw({ shiftX: 0, shiftY: 0 }), {
+				rule: 'stem-length',
+				image,
+			});
+			const passingMark = {
+				kind: 'bracket' as const,
+				role: 'measure' as const,
+				from: { x: 40, y: 40 },
+				to: { x: 40, y: 80 },
+				label: '3½',
+				pass: true,
+			};
+			const failingMark = {
+				...passingMark,
+				label: '3',
+				pass: false,
+			};
+
+			// Missing baseline: created even without update mode.
+			const initial = writeEngravingMarks(engraving, [passingMark], dir, false);
+			expect(initial).not.toBeNull();
+			if (!initial) {
+				return;
+			}
+			const past = new Date('2020-01-01T00:00:00.000Z');
+			utimesSync(initial.jsonPath, past, past);
+			const beforeMtime = statSync(initial.jsonPath).mtimeMs;
+
+			// Normal run with different (failing) marks: JSON stays untouched, PNG updates for diagnostics.
+			writeEngravingMarks(engraving, [failingMark], dir, false);
+			expect(statSync(initial.jsonPath).mtimeMs).toBe(beforeMtime);
+			expect(JSON.parse(readFileSync(initial.jsonPath, 'utf8')).marks).toEqual([
+				passingMark,
+			]);
+			const diagnosticPng = PNG.sync.read(readFileSync(initial.pngPath));
+			expect(dominantChannel(pixelAt(diagnosticPng, 40, 55))).toBe('r');
+
+			// Update mode: JSON is overwritten with the new marks.
+			writeEngravingMarks(engraving, [failingMark], dir, true);
+			expect(JSON.parse(readFileSync(initial.jsonPath, 'utf8')).marks).toEqual([
+				failingMark,
+			]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 

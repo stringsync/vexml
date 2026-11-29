@@ -6,6 +6,7 @@ export interface PagePlan {
     cropTop: number;
     pageCount: number;
     pageHeights: number[];
+    pageNumbers?: (string | null)[];
 }
 export interface DocumentPages {
     lines: readonly SystemExtent[];

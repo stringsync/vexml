@@ -584,11 +584,57 @@ describe('Behind Bars strings pizzicato and harmonics (pp. 407–423)', () => {
 		).toMatchMeasurements([true, true]);
 	});
 
-	// fix: #4752
-	it.todo('string-harmonic-diamond-hollow (pp. 418-419): hollow');
+	it.concurrent('string-harmonic-diamond-hollow (pp. 418-419): keeps touched-pitch harmonic diamond noteheads hollow across all durations with no harmonic circle', async () => {
+		const e = await engrave(
+			'strings-pizz-harmonics',
+			'string-harmonic-diamond-hollow',
+		);
+		const heads = e.headsIn(8).sort((a, b) => a.head.x - b.head.x);
+		expect(heads).toHaveLength(4);
+		const noteheads = e.inMeasure('notehead', 8);
+		const circles = marks(e, 'harmonic-circle', 8);
+		const hollow = heads.map((h, i) => {
+			markBox(e, h.head, `Diamond ${i + 1}`);
+			return isHollowHead(h.head, noteheads);
+		});
+		expect(e.check([...hollow, circles.length === 0])).toMatchMeasurements([
+			true,
+			true,
+			true,
+			true,
+			true,
+		]);
+	});
 
-	// fix: #4752
-	it.todo('string-harmonic-artificial-chord (p. 420): hollow diamond');
+	it.concurrent('string-harmonic-artificial-chord (p. 420): pairs an ordinary stopped fundamental with a hollow diamond on the same stem with dots, ties, and no circle', async () => {
+		const e = await engrave(
+			'strings-pizz-harmonics',
+			'string-harmonic-artificial-chord',
+		);
+		const heads = e.headsIn(9);
+		expect(heads).toHaveLength(6);
+		const noteheads = e.inMeasure('notehead', 9);
+		const circles = marks(e, 'harmonic-circle', 9);
+		const ties = onStave(e, 'tie', 9, 4, 4);
+		const pairs = chordPairs(heads);
+		expect(pairs).toHaveLength(3);
+		const chordsOk = pairs.map(([upper, lower], i) => {
+			markBox(e, upper.head, `C${i + 1} Diamond`);
+			markBox(e, lower.head, `C${i + 1} Stopped`);
+			const sameStem =
+				upper.stem !== null &&
+				lower.stem !== null &&
+				Math.abs(centre(upper.stem.box) - centre(lower.stem.box)) <= 2;
+			return (
+				isHollowHead(upper.head, noteheads) &&
+				!isHollowHead(lower.head, noteheads) &&
+				sameStem
+			);
+		});
+		expect(
+			e.check([...chordsOk, ties.length >= 2, circles.length === 0]),
+		).toMatchMeasurements([true, true, true, true, true]);
+	});
 
 	it.concurrent('string-harmonic-double-stop-align (p. 421): vertically aligns each fundamental with its diamond in double-stopped artificial harmonics', async () => {
 		const e = await engrave(
@@ -660,4 +706,41 @@ function aboveStaveBox(mark: Ink, topLine: number): Box | null {
 	const minY = must(ys[0], 'top row');
 	const maxY = must(ys[ys.length - 1], 'bottom row') + 1;
 	return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+/** Whether a notehead box has an open white interior across its middle band (hollow vs solid). */
+function isHollowHead(head: Box, noteheads: Ink[]): boolean {
+	const ink = noteheads.find(
+		(m) =>
+			m.box.x <= head.x + head.w &&
+			m.box.x + m.box.w >= head.x &&
+			m.box.y <= head.y + head.h &&
+			m.box.y + m.box.h >= head.y,
+	);
+	if (!ink) {
+		return false;
+	}
+	const midTop = head.y + head.h * 0.35;
+	const midBot = head.y + head.h * 0.65;
+	const x0 = head.x - 1;
+	const x1 = head.x + head.w + 1;
+	return ink.rowYs().some((y) => {
+		if (y < midTop || y > midBot) {
+			return false;
+		}
+		const segs = ink.segmentsAt(y).filter(([a, b]) => b >= x0 && a <= x1);
+		return segs.length >= 2;
+	});
+}
+
+/** Group two-note chords left-to-right, each ordered [upper, lower]. */
+function chordPairs<T extends { head: Box }>(heads: T[]): [T, T][] {
+	const sorted = [...heads].sort((a, b) => a.head.x - b.head.x);
+	const pairs: [T, T][] = [];
+	for (let i = 0; i + 1 < sorted.length; i += 2) {
+		const a = must(sorted[i], `pair ${i} a`);
+		const b = must(sorted[i + 1], `pair ${i} b`);
+		pairs.push(a.head.y < b.head.y ? [a, b] : [b, a]);
+	}
+	return pairs;
 }

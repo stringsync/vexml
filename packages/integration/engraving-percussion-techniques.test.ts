@@ -185,9 +185,27 @@ describe('Behind Bars percussion layouts, rolls, timpani, drums, and cymbals (pp
 	});
 
 	// Rim shots use differentiated circled and circled-cross noteheads distinct from normal and x heads.
-	// fix: #4747
-	it.todo('perc-rim-shot-noteheads (p. 295): draws circled notehead distinct from oval head', async () => {
-		await engrave('percussion-rimshots', 'perc-rim-shot-noteheads');
+	it.concurrent('perc-rim-shot-noteheads (p. 295): draws circled notehead distinct from oval head', async () => {
+		const e = await engrave('percussion-rimshots', 'perc-rim-shot-noteheads');
+		const heads = e
+			.inMeasure('notehead', 0, 0)
+			.sort((a, b) => a.box.x - b.box.x);
+		const labels = ['normal', 'x', 'circle-x', 'circled'];
+		heads.forEach((h, i) => {
+			markBox(e, h.box, labels[i] ?? `head ${i + 1}`);
+		});
+		const normal = must(heads[0], 'beat 1 normal head');
+		const circled = must(heads[3], 'beat 4 circled head');
+		expect(
+			e.check({
+				headCount: heads.length,
+				circledLargerThanNormal:
+					circled.box.w > normal.box.w && circled.box.h > normal.box.h,
+			}),
+		).toMatchMeasurements({
+			headCount: 4,
+			circledLargerThanNormal: true,
+		});
 	});
 
 	// Timpani glissandos pair glissando lines with slurs (struck) or tremolo strokes (rolled).

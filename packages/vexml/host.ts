@@ -5,6 +5,7 @@ import type { LoupeHost } from './loupe';
 import type { MarkerHost } from './marker';
 import type { Scroller } from './scroller';
 import type { Viewport } from './viewport';
+import type { VoiceFocus } from './voice-focus';
 
 /* What the host raises. `resize` fires whenever the container, the base canvas, or a caller's
  * scrollContainer changes size, and carries the scrolling element's visible (client) box: see Stage
@@ -51,4 +52,8 @@ export interface Host
 	relayoutLayers(): void;
 	/* Change the container's vertical cap live (px, or null to remove it). */
 	setMaxHeight(px: number | null): void;
+	/* Dim non-active voices at paint time without re-engraving, or null to restore full ink. */
+	setVoiceFocus(focus: VoiceFocus | null): void;
+	/* The current paint-time voice focus, or null when every voice paints at full ink. */
+	getVoiceFocus(): VoiceFocus | null;
 }

@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { PNG } from 'pngjs';
 import {
@@ -44,7 +44,7 @@ export function applyPassFlags(
 		}
 		const got = actualLeaves[idx];
 		const want = expectedLeaves[idx];
-		const pass = Object.is(got, want);
+		const pass = Bun.deepEquals(got, want);
 		if (!pass && typeof want === 'number' && mark.note) {
 			return {
 				...mark,
@@ -56,11 +56,16 @@ export function applyPassFlags(
 	});
 }
 
-/** Writes `engraving_<rule>.marks.json` and `engraving_<rule>.marked.png` into `dir`. */
+/**
+ * Writes `engraving_<rule>.marked.png` into `dir`, and writes `engraving_<rule>.marks.json`
+ * only when missing or when `update` (`UPDATE_SCREENSHOTS=1`) is enabled so normal test runs
+ * never dirty committed mark files.
+ */
 export function writeEngravingMarks(
 	engraving: Engraving,
 	marks: EngravingMark[],
 	dir = MARKS_DIR,
+	update = process.env.UPDATE_SCREENSHOTS === '1',
 ): { jsonPath: string; pngPath: string } | null {
 	if (!engraving.rule || !engraving.image) {
 		return null;
@@ -76,7 +81,9 @@ export function writeEngravingMarks(
 	mkdirSync(dir, { recursive: true });
 	const jsonPath = path.join(dir, `${base}.marks.json`);
 	const pngPath = path.join(dir, `${base}.marked.png`);
-	writeFileSync(jsonPath, `${JSON.stringify(payload, null, '\t')}\n`);
+	if (update || !existsSync(jsonPath)) {
+		writeFileSync(jsonPath, `${JSON.stringify(payload, null, '\t')}\n`);
+	}
 	writeFileSync(pngPath, renderMarkedImage(engraving.image, marks));
 	return { jsonPath, pngPath };
 }

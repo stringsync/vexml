@@ -1,6 +1,127 @@
 {
 	"screenshot": "engraving_kbd-cross-staff-articulation.png",
 	"width": 932,
-	"height": 342,
-	"marks": []
+	"height": 602,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 799,
+				"y": 110
+			},
+			"to": {
+				"x": 802,
+				"y": 113
+			},
+			"label": "Articulation",
+			"note": "Articulation",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 857,
+				"y": 100
+			},
+			"to": {
+				"x": 860,
+				"y": 103
+			},
+			"label": "Articulation",
+			"note": "Articulation",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 741,
+				"y": 247
+			},
+			"to": {
+				"x": 744,
+				"y": 250
+			},
+			"label": "Articulation",
+			"note": "Articulation",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 837,
+				"y": 230
+			},
+			"to": {
+				"x": 840,
+				"y": 233
+			},
+			"label": "Articulation",
+			"note": "Articulation",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 755,
+				"y": 81
+			},
+			"to": {
+				"x": 768,
+				"y": 91
+			},
+			"label": "Articulation",
+			"note": "Articulation",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 774,
+				"y": 241
+			},
+			"to": {
+				"x": 787,
+				"y": 251
+			},
+			"label": "Articulation",
+			"note": "Articulation",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 813,
+				"y": 120
+			},
+			"to": {
+				"x": 826,
+				"y": 122
+			},
+			"label": "Articulation",
+			"note": "Articulation",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 870,
+				"y": 246
+			},
+			"to": {
+				"x": 883,
+				"y": 248
+			},
+			"label": "Articulation",
+			"note": "Articulation",
+			"role": "measure",
+			"pass": true
+		}
+	]
 }

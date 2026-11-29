@@ -1,7 +1,8 @@
-import type { Chord, Harmony, Barline as MBarline, Note as MNote } from '@stringsync/mdom';
+import type { Chord, Harmony, Barline as MBarline, MElement, Note as MNote } from '@stringsync/mdom';
 import { Rect } from '../core/geometry/index.js';
 import { type StaveNote, type TabNote, type TabStave } from 'vexflow/core';
 import type { ChordFrame } from './chord-diagram-glyph.js';
+import type { MarkingCurve, MarkingKind } from './marking.js';
 import type { TextOutline } from './text-outline.js';
 export interface NoteGlyph {
     readonly text: string;
@@ -26,11 +27,13 @@ export interface GeometryMark {
     notes: number;
     measures: number;
     chordDiagrams: number;
+    markings: number;
 }
 export declare class GeometryCollector {
     private readonly rawNotes;
     private readonly rawMeasures;
     private readonly rawChordDiagrams;
+    private readonly rawMarkings;
     mark(): GeometryMark;
     rewind(mark: GeometryMark): void;
     collectTabNotes(measureIndex: number, tabStave: TabStave, chords: ReadonlyArray<{
@@ -40,17 +43,23 @@ export declare class GeometryCollector {
     collectStaveNotes(measureIndex: number, chords: ReadonlyArray<{
         note: StaveNote;
         chord: Chord;
-    }>): void;
+    }>, owner?: {
+        part: string;
+        staff: number;
+    }): void;
+    private collectNoteFermatas;
     private inkOf;
     private modifierInk;
     addMeasure(measure: RawMeasure): void;
     addChordDiagram(diagram: RawChordDiagram): void;
+    addMarking(marking: RawMarking): void;
     decoratedMeasures(tops: {
         decorationTopOf(system: number): number | undefined;
     }): RawMeasure[];
     notes(): RawNote[];
     measures(): RawMeasure[];
     chordDiagrams(): RawChordDiagram[];
+    markings(): RawMarking[];
 }
 export interface RawMeasure {
     rect: Rect;
@@ -90,4 +99,14 @@ export interface RawChordDiagram {
     measureIndex: number;
     frame: ChordFrame;
     title: string | null;
+}
+export interface RawMarking {
+    kind: MarkingKind;
+    rect: Rect;
+    part: string;
+    staff: number;
+    measureIndex: number;
+    source: MElement | null;
+    curve?: MarkingCurve | null;
+    glyph?: NoteGlyph | null;
 }

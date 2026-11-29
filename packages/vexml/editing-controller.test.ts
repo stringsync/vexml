@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
-import { MDocument } from '@stringsync/mdom';
+import { MDOMParser, MDocument } from '@stringsync/mdom';
 import { disposables } from 'core/disposable';
 import { Rect } from 'core/geometry';
 import { DefaultEditingBindings } from './default-editing-bindings';
@@ -367,6 +367,8 @@ describe('EditingController', () => {
 			measures: [],
 			barline: null,
 			structuralFocus: null,
+			markings: [],
+			marking: null,
 			position: null,
 		});
 		expect(host.scroller.calls).toHaveLength(0);
@@ -766,6 +768,122 @@ describe('EditingController', () => {
 		);
 		stage.dom.dispatchEvent(new FakeKeyEvent('ArrowLeft', { shiftKey: true }));
 		expect(view.renders.at(-1)?.measures).toEqual(fresh.slice(0, 3));
+	});
+
+	it('selects and highlights clicked markings (box markings and slurs), supports Escape/toggle, and drives desktop hover halos', async () => {
+		const doc =
+			new MDOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Part 1</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>1</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <direction placement="below">
+        <direction-type><dynamics><mf/></dynamics></direction-type>
+      </direction>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><slur type="start" number="1" placement="above"/></notations>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><slur type="stop" number="1"/></notations>
+      </note>
+      <note>
+        <rest/>
+        <duration>2</duration><voice>1</voice><type>half</type>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`);
+
+		const s = await structural(doc, {
+			allowDeselect: true,
+			toggleOnClick: true,
+			selection: {},
+			view: undefined,
+		});
+		const dynamic = required(
+			s.score
+				.getElements()
+				.markings()
+				.find((m) => m.getKind() === 'dynamic'),
+			'dynamic marking',
+		);
+		const slur = required(
+			s.score
+				.getElements()
+				.markings()
+				.find((m) => m.getKind() === 'slur'),
+			'slur marking',
+		);
+		const curve = required(slur.getCurve(), 'slur curve');
+		const slurMid = {
+			x: 0.125 * (curve.p0.x + 3 * curve.cp1.x + 3 * curve.cp2.x + curve.p1.x),
+			y: 0.125 * (curve.p0.y + 3 * curve.cp1.y + 3 * curve.cp2.y + curve.p1.y),
+		};
+
+		// Desktop pointer hover turns on shape-aware halo by default for highlightable elements.
+		s.stage.dom.dispatchEvent(
+			new FakePointerEvent(
+				'pointermove',
+				dynamic.rect.x + dynamic.rect.w / 2,
+				dynamic.rect.y + dynamic.rect.h / 2,
+			),
+		);
+		expect(dynamic.halo.active).toBe(true);
+
+		// Moving pointer onto the slur transfers hover halo cleanly.
+		s.stage.dom.dispatchEvent(
+			new FakePointerEvent('pointermove', slurMid.x, slurMid.y),
+		);
+		expect(dynamic.halo.active).toBe(false);
+		expect(slur.halo.active).toBe(true);
+
+		// Leaving the score clears hover halo.
+		s.stage.dom.dispatchEvent(new FakePointerEvent('pointerleave', 0, 0));
+		expect(slur.halo.active).toBe(false);
+
+		// Clicking the dynamic selects it in session and presentation.
+		s.click(dynamic.rect);
+		expect(s.editor.getSelectedMarking()?.kind).toBe('dynamic');
+		expect(s.controller.getPresentation().marking).toBe(dynamic);
+		expect(s.controller.getPresentation().markings).toEqual([dynamic]);
+		expect(s.controller.getPresentation().position).toEqual(dynamic.rect);
+
+		// Clicking again with toggleOnClick clears selection.
+		s.click(dynamic.rect);
+		expect(s.editor.getSelectedMarking()).toBeNull();
+		expect(s.controller.getPresentation().marking).toBeNull();
+
+		// Clicking the slur arc selects the slur; Escape clears it.
+		s.stage.dom.dispatchEvent(new FakeClickEvent(slurMid.x, slurMid.y));
+		expect(s.editor.getSelectedMarking()?.kind).toBe('slur');
+		expect(s.controller.getPresentation().marking).toBe(slur);
+		s.key('Escape');
+		expect(s.editor.getSelectedMarking()).toBeNull();
+
+		// Disabling hover leaves hover halos off.
+		s.controller.dispose();
+		const quiet = s.score.createEditingController(s.editor, { hover: false });
+		s.stage.dom.dispatchEvent(
+			new FakePointerEvent(
+				'pointermove',
+				dynamic.rect.x + dynamic.rect.w / 2,
+				dynamic.rect.y + dynamic.rect.h / 2,
+			),
+		);
+		expect(dynamic.halo.active).toBe(false);
+		quiet.dispose();
 	});
 });
 

@@ -7,6 +7,7 @@ import { FakeScroller } from './fake-scroller';
 import type { Host, HostEventMap } from './host';
 import type { Layer, LayerKind } from './layer';
 import type { LoupeOptions } from './loupe';
+import type { VoiceFocus } from './voice-focus';
 
 /* Fake fulfilling the Host seam (preferred over mocks); records the layers it made, the listeners
  * it was given and the relayouts/disposal it was told about. Client coords are score coords
@@ -37,6 +38,8 @@ export class FakeHost implements Host {
 	scroll = { left: 0, top: 0 };
 	relayoutLayersCalls = 0;
 	maxHeight: number | null = null;
+	voiceFocus: VoiceFocus | null = null;
+	voiceFocusCalls: Array<VoiceFocus | null> = [];
 	disposed = false;
 
 	private count(type: keyof HostEventMap, delta: number): void {
@@ -96,6 +99,15 @@ export class FakeHost implements Host {
 
 	setMaxHeight(px: number | null): void {
 		this.maxHeight = px;
+	}
+
+	setVoiceFocus(focus: VoiceFocus | null): void {
+		this.voiceFocus = focus;
+		this.voiceFocusCalls.push(focus);
+	}
+
+	getVoiceFocus(): VoiceFocus | null {
+		return this.voiceFocus;
 	}
 
 	dispose(): void {

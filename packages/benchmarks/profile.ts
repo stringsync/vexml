@@ -6,6 +6,14 @@ import { AlphatabRenderer } from '@vexml/renderer/alphatab-renderer';
 import { OsmdRenderer } from '@vexml/renderer/osmd-renderer';
 import { VexmlRenderer } from '@vexml/renderer/vexml-renderer';
 import { MeasureSlicer } from '@vexml/vex/measure-slicer';
+import {
+	buildDirectTelemetry,
+	EXCLUSIVE_ACTIVE_ENV,
+	formatExclusiveReport,
+	isInsideExclusive,
+	runExclusive,
+	writeReportWithTelemetry,
+} from '@vexml/vex/perf-exclusive';
 import { cli } from 'core/cmd';
 import { NodeFs, NodePs } from 'core/system';
 import { Stopwatch, SystemClock } from 'core/time';
@@ -54,8 +62,45 @@ app
 			default: '',
 		},
 	)
+	.option('direct', z.boolean(), { default: false })
+	.option('dev', z.string(), { default: '' })
 	.action(async (opts, { log }) => {
-		await fs.mkdir(opts.output);
+		const outputDir = resolve(opts.output);
+		const resultsPath = resolve(outputDir, 'results.json');
+		if (!opts.direct && !(await isInsideExclusive(ps))) {
+			const innerArgv = [
+				...ps.self,
+				'run',
+				'--output',
+				outputDir,
+				'--samples',
+				String(opts.samples),
+				'--mount-samples',
+				String(opts['mount-samples']),
+				'--revision',
+				opts.revision,
+				'--score',
+				opts.score,
+				'--renderer',
+				opts.renderer,
+				...(opts.ranges ? ['--ranges', opts.ranges] : []),
+				'--direct',
+			];
+			const outcome = await runExclusive(innerArgv, {
+				label: `vexml profile (${opts.score}/${opts.renderer})`,
+				dev: opts.dev || undefined,
+				ps,
+				log,
+			});
+			await writeReportWithTelemetry(resultsPath, outcome.telemetry, fs);
+			log.info(`\n${formatExclusiveReport(outcome.telemetry)}`);
+			if (outcome.exitCode !== 0) {
+				ps.exit(outcome.exitCode);
+			}
+			return;
+		}
+		const started = Date.now();
+		await fs.mkdir(outputDir);
 		const entries: { id: string; file: string }[] = JSON.parse(
 			await fs.read(resolve(import.meta.dir, 'manifest.json')),
 		);
@@ -88,7 +133,7 @@ app
 						.update(musicXML)
 						.digest('hex');
 					for (const engine of selectedEngines) {
-						const stem = resolve(opts.output, `${entry.id}-${range}-${engine}`);
+						const stem = resolve(outputDir, `${entry.id}-${range}-${engine}`);
 						const target = renderer(engine, musicXML);
 						const samples: {
 							ms: number;
@@ -207,10 +252,7 @@ app
 							evidence: diagnostic.evidence,
 						};
 						results.push(row);
-						await fs.write(
-							resolve(opts.output, 'results.json'),
-							JSON.stringify(results, null, 2),
-						);
+						await fs.write(resultsPath, JSON.stringify(results, null, 2));
 						log.info(
 							`${entry.id} ${range} ${engine}: mount ${Math.round(row.mountMs)}ms; capture ${row.captureError ?? Math.round(row.captureMs ?? 0)}`,
 						);
@@ -220,6 +262,11 @@ app
 		} finally {
 			timer.dispose();
 			await renderers.disposeAsync();
+		}
+		if (opts.direct && ps.env(EXCLUSIVE_ACTIVE_ENV) !== '1') {
+			const telemetry = buildDirectTelemetry(Date.now() - started, 0);
+			await writeReportWithTelemetry(resultsPath, telemetry, fs);
+			log.info(`\n${formatExclusiveReport(telemetry)}`);
 		}
 	});
 

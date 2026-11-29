@@ -1,5 +1,10 @@
+import type { Direction, Note } from '@stringsync/mdom';
 import { Element, type RenderContext } from 'vexflow/core';
-import type { DocumentPosition } from './score-reader';
+import type {
+	DocumentPosition,
+	SubBeatAnchor,
+	TextFormat,
+} from './score-reader';
 
 /*
  * The <metronome-note> form of a metronome mark: a note GROUP either side of a relation, e.g.
@@ -33,7 +38,20 @@ export class MetronomeGlyph {
 	private readonly glyph = new Element('StaveTempo.glyph');
 	private readonly text = new Element('StaveTempo');
 
-	constructor(modulation: TempoModulation) {
+	constructor(modulation: TempoModulation, textFont?: string) {
+		if (
+			textFont ||
+			modulation.format?.bold != null ||
+			modulation.format?.italic != null
+		) {
+			const info = this.text.fontInfo;
+			this.text.setFont(
+				textFont ?? info.family,
+				info.size,
+				modulation.format?.bold ? 'bold' : info.weight,
+				modulation.format?.italic ? 'italic' : info.style,
+			);
+		}
 		// One note's metrics, which every note here borrows: the met* glyphs are within a couple
 		// of pixels of each other at this size, so the stems reach the same height and the beams
 		// between them come out level. A stemless whole note just reserves more air than it needs.
@@ -55,7 +73,11 @@ export class MetronomeGlyph {
 		this.putGroup(modulation.left);
 		this.x += GAP;
 		const equalsLeft = this.x;
-		this.putText('=');
+		const rel =
+			modulation.relation && modulation.relation !== 'equals'
+				? modulation.relation
+				: '=';
+		this.putText(rel);
 		this.equalsCenter = (equalsLeft + this.x) / 2;
 		this.x += GAP;
 		if (modulation.rate !== null) {
@@ -353,7 +375,12 @@ const NOTE_GLYPHS: Record<string, string> = {
 
 /** SMuFL metronome note glyph for a MusicXML beat-unit or VexFlow duration code. */
 export function metronomeNoteGlyph(duration: string): string {
-	return NOTE_GLYPHS[duration] ?? BEAMED_GLYPH;
+	return noteValueGlyph(duration) ?? BEAMED_GLYPH;
+}
+
+/** The SMuFL metNote*Up glyph for a note value, or undefined for one it does not name. */
+export function noteValueGlyph(duration: string): string | undefined {
+	return NOTE_GLYPHS[duration];
 }
 
 /*
@@ -416,6 +443,8 @@ export type ModulationNote = {
  * `TempoMark`) cannot express it: a beat unit is one note, never a beamed pair or a triplet.
  */
 export type TempoModulation = {
+	/** Underlying mdom `<direction>` element carrying this modulation. */
+	direction?: Direction;
 	left: ModulationNote[];
 	right: ModulationNote[];
 	/** Text for the right side instead of notes: the bpm, when a `<beat-unit>` mark is drawn here. */
@@ -423,10 +452,18 @@ export type TempoModulation = {
 	parenthesis: boolean;
 	/** `<metronome-arrows>`: an arrow either side of the mark. */
 	arrows: boolean;
+	/** Custom `<metronome-relation>` text when other than `equals`/`=`. */
+	relation?: string;
+	/** Optional font/color formatting on `<metronome>` or its `<direction>`. */
+	format?: TextFormat;
 	/** `justify`: which part of the mark sits at its anchor. */
 	justify: 'left' | 'center' | 'right' | null;
 	/** The `<metronome>`'s document position (see ScoreReader.positionOf). */
 	position?: DocumentPosition | null;
+	/** Offset-shifted anchor note when `<direction><offset>` moves the mark off beat 0. */
+	lead?: Note;
+	/** Sub-beat interpolation when `<direction><offset>` lands between notes. */
+	subBeat?: SubBeatAnchor;
 };
 
 /**

@@ -48,6 +48,7 @@ export interface LayoutRules {
 	indentOf(systemIndex: number, first: number): number;
 	rightIndentOf(first: number): number;
 	usableOf(systemIndex: number, first: number): number;
+	measureDistanceOf?(m: number): number;
 }
 
 /*
@@ -458,9 +459,13 @@ export class LazyLayoutPlan implements LayoutPlan {
 		const leads = measures.map((m, i) =>
 			rules.leadOf(m, i === start, i === end && !opts.isLast),
 		);
+		const gaps = measures.map((m, i) =>
+			i > start && !rules.edgeOf(m) ? (rules.measureDistanceOf?.(m) ?? 0) : 0,
+		);
+		const gapSum = gaps.reduce((sum, g) => sum + g, 0);
 		const areas = measures.map((m, i) => opts.areaOf(m, i === start));
 		const areaSum = areas.reduce((sum, a) => sum + a.ideal, 0);
-		const intrinsic = leads.reduce((sum, l) => sum + l, 0) + areaSum;
+		const intrinsic = leads.reduce((sum, l) => sum + l, 0) + gapSum + areaSum;
 		const first = measures[0] ?? 0;
 		const cap =
 			rules.layoutMode === 'standard'
@@ -498,7 +503,7 @@ export class LazyLayoutPlan implements LayoutPlan {
 		// A width the document fixed holds; the flexible areas share what is left.
 		const fixed = areas.reduce((sum, a) => sum + (a.fixed ? a.ideal : 0), 0);
 		const flexibleSum = areaSum - fixed;
-		const areaTarget = target - leads.reduce((sum, l) => sum + l, 0);
+		const areaTarget = target - leads.reduce((sum, l) => sum + l, 0) - gapSum;
 		const give = areaSum - areas.reduce((sum, a) => sum + a.min, 0);
 		const squeeze = give > 0 ? Math.min(1, (areaSum - areaTarget) / give) : 1;
 		const stretch = flexibleSum > 0 ? (areaTarget - fixed) / flexibleSum : 1;
@@ -514,6 +519,8 @@ export class LazyLayoutPlan implements LayoutPlan {
 		const indent = start === 0 ? rules.indentOf(systemIndex, first) : 0;
 		let cx = rules.left + indent;
 		measures.forEach((m, i) => {
+			const gap = gaps[i] ?? 0;
+			cx += gap;
 			const area = areas[i];
 			const edge = rules.edgeOf(m);
 			const w = edge
@@ -527,6 +534,7 @@ export class LazyLayoutPlan implements LayoutPlan {
 				systemIndex,
 				isSystemStart: i === start && !edge,
 				isSystemEnd: i === end && !edge,
+				hasLeadingGap: gap > 0,
 				edge,
 			};
 			cx +=

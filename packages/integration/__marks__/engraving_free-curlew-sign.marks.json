@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_free-curlew-sign.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 578,
+				"y": 83
+			},
+			"to": {
+				"x": 606,
+				"y": 91
+			},
+			"label": "M4 note curlew",
+			"note": "M4 note curlew",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 685,
+				"y": 83
+			},
+			"to": {
+				"x": 713,
+				"y": 91
+			},
+			"label": "M5 rest curlew",
+			"note": "M5 rest curlew",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

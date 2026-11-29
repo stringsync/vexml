@@ -1,5 +1,6 @@
 import type { Rect } from 'core/geometry';
 import type { Barline } from './barline';
+import type { Marking } from './marking';
 import type { Measure } from './measure';
 import type { Note } from './note';
 
@@ -16,7 +17,11 @@ export interface EditingPresentation {
 	readonly barline: Barline | null;
 	/** The measure a range last moved to, or the selected barline. */
 	readonly structuralFocus: Measure | Barline | null;
-	/** The caret, focus glyph, its measure box if it has no indexed glyph, or the structural focus. */
+	/** Selected marking(s) to highlight (more than one when a slur wraps across a system break). */
+	readonly markings: readonly Marking[];
+	/** Primary focused marking; null when none is selected or it is not drawn. */
+	readonly marking: Marking | null;
+	/** The caret, focus glyph, its measure box if it has no indexed glyph, the structural focus, or the marking. */
 	readonly position: Rect | null;
 }
 

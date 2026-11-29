@@ -2,6 +2,7 @@ import { type Chord, MElement, type Note } from '@stringsync/mdom';
 import {
 	Accidental,
 	Dot,
+	type Element,
 	GraceNote,
 	Modifier,
 	Parenthesis,
@@ -14,14 +15,23 @@ import { AlteredUnisonNote } from './altered-unison-note';
 import { Appearance } from './appearance';
 import { ChordDot } from './chord-dot';
 import { STAVE_LINE_DISTANCE } from './constants';
-import { isCueSized } from './cue-note';
+import {
+	CUE_HEAD_SCALE,
+	GRACE_CUE_HEAD_SCALE,
+	isCueSized,
+	isGraceCueSized,
+	isLargeNote,
+	LARGE_HEAD_SCALE,
+} from './cue-note';
 import type { DurationTranslator } from './duration-translator';
-import { isDiamondHarmonic } from './harmonic-kind';
+import { extraFlagStemPx } from './flag-stem';
+import { isDiamondHarmonic, isTouchingPitchHarmonic } from './harmonic-kind';
 import { InvisibleStaveNote } from './invisible-stave-note';
 import { LowerVoiceDot } from './lower-voice-dot';
-import { stemFromKeyLines } from './middle-line-stem';
+import { staffMiddleLine, stemFromKeyLines } from './middle-line-stem';
 import type { NotationTranslator } from './notation-translator';
-import { NoteheadText } from './notehead-text';
+import { resolveCustomNoteheadGlyph } from './notehead-glyphs';
+import { NoteheadText, type NoteheadTextRun } from './notehead-text';
 import type { NoteStyle, ScoreReader } from './score-reader';
 import { UnisonAccidental } from './unison-accidental';
 import { VexmlGraceNote } from './vexml-grace-note';
@@ -80,9 +90,25 @@ export class ChordTranslator {
 			const struct = this.struct(chord, clef, opts);
 			const rest = cue ? new VexmlGraceNote(struct) : new NoteClass(struct);
 			this.dressRest(rest);
+			if (rest instanceof VexmlGraceNote) {
+				const customScale = this.appearance.noteSize(
+					isGraceCueSized(lead) ? 'grace-cue' : 'cue',
+				);
+				if (customScale !== null) {
+					rest.applyCustomScale(customScale);
+				}
+			} else if (visible && isLargeNote(lead)) {
+				const largeScale =
+					this.appearance.noteSize('large') ?? LARGE_HEAD_SCALE;
+				for (const head of rest.noteHeads) {
+					head.setFontSize(rest.fontSizeInPoints * largeScale);
+				}
+			}
 			this.hideSpacing(rest, lead);
 			this.attachSign(rest, opts);
-			this.addDots(rest, lead);
+			if (!lead.isMeasureRest) {
+				this.addDots(rest, lead);
+			}
 			this.notations.attachRest(rest, chord);
 			return rest;
 		}
@@ -92,7 +118,7 @@ export class ChordTranslator {
 			// (via defaultStem). An explicit <stem> in the MusicXML still wins.
 			const direction = this.stemOf(lead, opts.defaultStem);
 			const grace = new VexmlGraceNote({
-				keys: chord.notes.map((note) => this.vexflowKey(note)),
+				keys: chord.notes.map((note) => this.vexflowKey(note, opts.staffLines)),
 				duration: this.durations.code(lead),
 				// Without this vexflow falls back to 'treble' and a grace on any other stave
 				// lands at the wrong staff position: a bass-clef G3 grace drops below the
@@ -104,16 +130,26 @@ export class ChordTranslator {
 				slash: lead.graceSlash,
 				stemDirection: direction ? STEM[direction] : Stem.UP,
 			});
-			this.addAccidentals(grace, chord);
 			this.hideNoneNoteheads(grace, chord);
+			this.applyCustomNoteheads(grace, chord);
+			const graceScale = this.appearance.noteSize(
+				isGraceCueSized(lead) ? 'grace-cue' : 'grace',
+			);
+			if (graceScale !== null) {
+				grace.applyCustomScale(graceScale);
+			}
+			this.addAccidentals(grace, chord);
 			this.notations.attachGrace(grace, chord);
 			return grace;
 		}
 		// A cue note is a GraceNote that keeps its duration: vexflow sizes the head, stem,
 		// flag, dots and accidentals of that category at two thirds, and a grace group is
-		// only formed by VoiceTranslator for notes mdom calls grace.
+		// only formed by VoiceTranslator for notes mdom calls grace. When only some members
+		// of a chord are cue-sized (e.g. an inline ossia alternative pitch sharing a stem
+		// with a full-sized preferred pitch), keep a full-sized StaveNote and scale only
+		// the cue-sized noteheads and their modifiers.
 		const struct = this.struct(chord, clef, opts);
-		const cue = visible && isCueSized(lead);
+		const cue = visible && chord.notes.every(isCueSized);
 		const stemless =
 			lead.stem === 'none' || !StaveNote.getGlyphProps(struct.duration).stem;
 		const groups =
@@ -126,13 +162,35 @@ export class ChordTranslator {
 		} else {
 			staveNote = new NoteClass(struct);
 		}
+		if (
+			lead.stem === 'double' &&
+			!stemless &&
+			staveNote instanceof VexmlStaveNote
+		) {
+			staveNote.doubleStem = true;
+		}
 		this.hideSpacing(staveNote, lead);
 		this.attachSign(staveNote, opts);
 		if (opts.slashed) {
 			// Rhythmic slash notation: one slash on the middle line, carrying no pitch to spell.
-			staveNote.noteHeads[0]?.setText(this.slashGlyph(chord));
+			const slash = this.slashGlyph(chord);
+			if (staveNote.keyProps[0]) {
+				staveNote.keyProps[0].code = slash;
+			}
+			staveNote.noteHeads[0]?.setText(slash);
 		} else {
 			staveNote.keyAlters = chord.notes.map((note) => note.pitch?.alter);
+			this.applyCustomNoteheads(staveNote, chord);
+			if (cue && staveNote instanceof VexmlGraceNote) {
+				const cueScale = this.appearance.noteSize(
+					isGraceCueSized(lead) ? 'grace-cue' : 'cue',
+				);
+				if (cueScale !== null) {
+					staveNote.applyCustomScale(cueScale);
+				}
+			} else if (!cue) {
+				this.applyNoteHeadScales(staveNote, chord);
+			}
 			this.addAccidentals(staveNote, chord, groups, opts);
 			if (staveNote instanceof AlteredUnisonNote) {
 				staveNote.calcNoteDisplacements();
@@ -170,7 +228,6 @@ export class ChordTranslator {
 		this.extendTiedFlaggedStem(staveNote, chord);
 		if (!opts.slashed) {
 			this.hideNoneNoteheads(staveNote, chord);
-			this.addSlashNoteheads(staveNote, chord);
 		}
 		this.notations.attach(staveNote, chord);
 		return staveNote;
@@ -241,7 +298,13 @@ export class ChordTranslator {
 		clef: string,
 		opts: VexflowChordOptions,
 	): StaveNoteStruct & { keys: string[]; clef?: string } {
-		const { alignCenter = false, octaveShift = 0, defaultStem, stem } = opts;
+		const {
+			alignCenter = false,
+			octaveShift = 0,
+			defaultStem,
+			stem,
+			staffLines = 5,
+		} = opts;
 		const lead = chord.lead;
 		const duration = this.durations.code(lead);
 		// Pass `dots` to the constructor so vexflow counts the dot(s) in the note's ticks
@@ -251,16 +314,17 @@ export class ChordTranslator {
 		if (lead.isRest) {
 			const restKey = this.pitchedRestKey(lead);
 			// A whole rest hangs from the fourth line (d/5 in vexflow's clef-independent
-			// default treble coordinates), while a half rest sits on the middle line (b/4)
-			// and a breve rest fills the space above it (Behind Bars pp. 34-35).
+			// default treble coordinates), except on a three-line stave where it hangs from
+			// the middle line (b/4, Behind Bars p. 284). A half rest sits on the middle line
+			// (b/4) and a breve rest fills the space above it (Behind Bars pp. 34-35).
 			return {
 				keys: [
 					restKey ??
 						(defaultStem ? VOICE_REST_KEY[defaultStem] : undefined) ??
-						(duration === 'w' ? 'd/5' : 'b/4'),
+						(duration === 'w' && staffLines !== 3 ? 'd/5' : 'b/4'),
 				],
 				duration: `${duration}r`,
-				dots: this.reader.dotsOf(lead),
+				dots: lead.isMeasureRest ? 0 : this.reader.dotsOf(lead),
 				// Only a display position resolves against the clef. The 'b/4' default and the
 				// voice offsets around it are vexflow's centered line and must stay
 				// clef-independent, or every bass-stave rest would jump to where B4 sits in
@@ -282,13 +346,23 @@ export class ChordTranslator {
 		// middle line, where vexflow's own rule would turn it down.
 		const keys = opts.slashed
 			? [this.middleKey(clef)]
-			: chord.notes.map((note) => this.vexflowKey(note));
+			: chord.notes.map((note) => this.vexflowKey(note, staffLines));
 		let direction = opts.slashed
 			? (this.stemOf(lead, defaultStem) ?? 'up')
 			: (stem ?? this.stemOf(lead, defaultStem));
-		// A majority can only break the tie with at least three heads.
-		if (!direction && !lead.stem && keys.length >= 3) {
-			direction = stemFromKeyLines(keyLines(keys, clef, octaveShift));
+		// Single-line percussion staves default to upward stems (Behind Bars p. 283);
+		// reduced multi-line staves (2–4 lines) stem toward the centre of their visible
+		// lines instead of VexFlow's hardcoded 5-line middle (line 3). On 5-line staves,
+		// a majority can only break the tie with at least three heads.
+		if (!direction && !lead.stem) {
+			if (staffLines === 1) {
+				direction = 'up';
+			} else if (staffLines < 5 || keys.length >= 3) {
+				direction = stemFromKeyLines(
+					keyLines(keys, clef, octaveShift),
+					staffMiddleLine(staffLines),
+				);
+			}
 		}
 		return {
 			keys,
@@ -362,24 +436,31 @@ export class ChordTranslator {
 	 * appends its code (see NOTEHEAD_SUFFIX), which is how those three rows also get their own
 	 * head shapes. Rests have neither; callers handle them.
 	 */
-	private vexflowKey(note: Note): string {
+	private vexflowKey(note: Note, staffLines = 5): string {
+		if (staffLines === 1 && !note.pitch) {
+			return this.spellKey(note, staffLines);
+		}
 		let key = this.keys.get(note);
 		if (key === undefined) {
-			key = this.spellKey(note);
+			key = this.spellKey(note, staffLines);
 			this.keys.set(note, key);
 		}
 		return key;
 	}
 
-	private spellKey(note: Note): string {
+	private spellKey(note: Note, staffLines = 5): string {
 		const pitch = note.pitch;
 		const key = pitch
 			? `${pitch.step.toLowerCase()}/${pitch.octave}`
-			: this.displayKey(note.unpitched);
+			: this.unpitchedDisplayKey(note.unpitched, staffLines);
 		if (!key) {
 			return 'b/4';
 		}
 		if (isDiamondHarmonic(note, this.reader)) {
+			if (isTouchingPitchHarmonic(note, this.reader)) {
+				const code = this.durations.code(note);
+				return code === 'w' || code === '1/2' ? `${key}/H` : `${key}/D1`;
+			}
 			return `${key}/H`;
 		}
 		const notehead = note.notehead;
@@ -407,6 +488,38 @@ export class ChordTranslator {
 			}
 		}
 		return NOTEHEAD_SUFFIX[value];
+	}
+
+	/*
+	 * The vexflow key an `<unpitched>` `<display-step>/<display-octave>` pair names.
+	 * On a single-line stave, StaveFactory draws the sole visible line at the 5-line middle
+	 * (B4). Exporters encode on-the-line notes as either B4 (5-line middle, with A4/C5 either
+	 * side) or E4 (line 1, with D4/F4 either side); shift line-1 coordinates up two lines
+	 * (+4 diatonic steps: D4→A4, E4→B4, F4→C5) so both conventions sit on and around the line.
+	 */
+	private unpitchedDisplayKey(
+		at: { step: string; octave: number } | null,
+		staffLines: number,
+	): string | null {
+		if (!at) {
+			return null;
+		}
+		const lower = at.step.toLowerCase();
+		if (staffLines === 1) {
+			const idx = DIATONIC_STEPS.indexOf(
+				lower as (typeof DIATONIC_STEPS)[number],
+			);
+			if (idx >= 0) {
+				const diatonic = at.octave * 7 + idx;
+				if (diatonic <= SINGLE_LINE_BOTTOM_MAX_DIATONIC) {
+					const shifted = diatonic + SINGLE_LINE_SHIFT_STEPS;
+					const step = DIATONIC_STEPS[shifted % 7];
+					const octave = Math.floor(shifted / 7);
+					return `${step}/${octave}`;
+				}
+			}
+		}
+		return `${lower}/${at.octave}`;
 	}
 
 	/*
@@ -483,6 +596,11 @@ export class ChordTranslator {
 				pitch.alter !== (opts.keyAlters?.get(pitch.step) ?? 0)
 			) {
 				code = UNISON_ACCIDENTALS[pitch.alter];
+			} else if (!held && pitch && !Number.isInteger(pitch.alter)) {
+				// A quarter-tone alter prints its sign even when <accidental> is omitted, as
+				// MuseScore does: vexml never infers the plain signs, but a microtone would
+				// otherwise read as its natural.
+				code ??= UNISON_ACCIDENTALS[pitch.alter];
 			}
 			if (!code) {
 				return;
@@ -504,8 +622,84 @@ export class ChordTranslator {
 			if (!bracket && (printed?.cautionary || printed?.parentheses)) {
 				accidental.setAsCautionary();
 			}
+			const fullAccidentalPt = accidental.fontSizeInPoints;
 			staveNote.addModifier(accidental, i);
+			const explicitScale = this.accidentalSizeScale(printed?.size ?? null);
+			if (explicitScale !== null) {
+				accidental.setFontSize(fullAccidentalPt * explicitScale);
+			} else if (
+				staveNote instanceof VexmlStaveNote &&
+				staveNote.noteHeadScales.has(i)
+			) {
+				accidental.setFontSize(
+					fullAccidentalPt * (staveNote.noteHeadScales.get(i) ?? 1),
+				);
+			} else if (
+				staveNote instanceof VexmlGraceNote &&
+				staveNote.customScale !== null
+			) {
+				accidental.setFontSize(fullAccidentalPt * staveNote.customScale);
+			}
 		});
+	}
+
+	private accidentalSizeScale(
+		size: 'full' | 'cue' | 'grace-cue' | 'large' | null,
+	): number | null {
+		switch (size) {
+			case 'full':
+				return 1;
+			case 'cue':
+				return this.appearance.noteSize('cue') ?? CUE_HEAD_SCALE;
+			case 'grace-cue':
+				return this.appearance.noteSize('grace-cue') ?? GRACE_CUE_HEAD_SCALE;
+			case 'large':
+				return this.appearance.noteSize('large') ?? LARGE_HEAD_SCALE;
+			default:
+				return null;
+		}
+	}
+
+	/*
+	 * Scale cue-sized members inside a mixed full/cue chord and `<type size="large">` members.
+	 * When every member of the chord is large, also scale the stem and flag proportionally.
+	 */
+	private applyNoteHeadScales(staveNote: VexmlNote, chord: Chord): void {
+		if (!(staveNote instanceof VexmlStaveNote)) {
+			return;
+		}
+		const cueHeads = new Set<number>();
+		const scales = new Map<number, number>();
+		chord.notes.forEach((note, i) => {
+			if (isCueSized(note)) {
+				cueHeads.add(i);
+				const scale =
+					this.appearance.noteSize(
+						isGraceCueSized(note) ? 'grace-cue' : 'cue',
+					) ?? CUE_HEAD_SCALE;
+				scales.set(i, scale);
+			} else if (isLargeNote(note)) {
+				const scale = this.appearance.noteSize('large') ?? LARGE_HEAD_SCALE;
+				scales.set(i, scale);
+			}
+		});
+		if (scales.size > 0) {
+			staveNote.cueNoteHeads = cueHeads;
+			staveNote.noteHeadScales = scales;
+			staveNote.applyNoteHeadScales();
+		}
+		if (chord.notes.length > 0 && chord.notes.every(isLargeNote)) {
+			const largeScale = this.appearance.noteSize('large') ?? LARGE_HEAD_SCALE;
+			staveNote.flagScale = largeScale;
+			const flag = (staveNote as unknown as { flag?: Element }).flag;
+			if (flag) {
+				flag.setFontSize(flag.fontSizeInPoints * largeScale);
+			}
+			if (staveNote.hasStem()) {
+				staveNote.setStemLength(Stem.HEIGHT * largeScale);
+				staveNote.getStem()?.setExtension(staveNote.getStemExtension());
+			}
+		}
 	}
 
 	/*
@@ -513,10 +707,19 @@ export class ChordTranslator {
 	 * accidentals) rather than Parenthesis.buildAndAttach, which brackets every notehead.
 	 */
 	private addParentheses(staveNote: StaveNote, chord: Chord): void {
+		const scales =
+			staveNote instanceof VexmlStaveNote ? staveNote.noteHeadScales : null;
 		chord.notes.forEach((note, i) => {
 			if (note.notehead?.parentheses) {
-				staveNote.addModifier(new Parenthesis(Modifier.Position.LEFT), i);
-				staveNote.addModifier(new Parenthesis(Modifier.Position.RIGHT), i);
+				const left = new Parenthesis(Modifier.Position.LEFT);
+				const right = new Parenthesis(Modifier.Position.RIGHT);
+				staveNote.addModifier(left, i);
+				staveNote.addModifier(right, i);
+				const headScale = scales?.get(i);
+				if (headScale !== undefined) {
+					left.setFontSize(left.fontSizeInPoints * headScale);
+					right.setFontSize(right.fontSizeInPoints * headScale);
+				}
 			}
 		});
 	}
@@ -566,24 +769,42 @@ export class ChordTranslator {
 	 */
 	private addNoteheadText(staveNote: StaveNote, chord: Chord): void {
 		chord.notes.forEach((note, i) => {
-			const runs = note.child('notehead-text')?.children ?? [];
-			const text = runs
+			const elements = note.child('notehead-text')?.children ?? [];
+			const runs = elements
 				.filter((run): run is MElement => run instanceof MElement)
 				.map((run) => this.noteheadRun(run))
-				.join('');
-			if (text) {
-				staveNote.addModifier(new NoteheadText(text), i);
+				.filter((run): run is NoteheadTextRun => run.text.length > 0);
+			if (runs.length > 0) {
+				staveNote.addModifier(
+					new NoteheadText(runs, note.notehead?.filled ?? null),
+					i,
+				);
 			}
 		});
 	}
 
-	/* A run's text: <display-text> as written, <accidental-text> (a MusicXML accidental name)
-	 * as the sign it names, or the name itself when it has no plain text sign. */
-	private noteheadRun(run: MElement): string {
+	/*
+	 * A run's text and font kind: <display-text> as written; <accidental-text> keeps the crisp
+	 * Unicode sign for sharp/flat/natural, and resolves every other MusicXML accidental (plus
+	 * `other` with `@smufl`) to its Bravura SMuFL glyph via ACCIDENTAL_CODES.
+	 */
+	private noteheadRun(run: MElement): NoteheadTextRun {
 		const text = run.text ?? '';
-		return run.tag === 'accidental-text'
-			? (ACCIDENTAL_SIGNS[text] ?? text)
-			: text;
+		if (run.tag !== 'accidental-text') {
+			return { kind: 'text', text };
+		}
+		const plain = ACCIDENTAL_SIGNS[text];
+		if (plain) {
+			return { kind: 'text', text: plain };
+		}
+		const code =
+			text === 'other'
+				? smuflGlyph(run.getAttribute('smufl'))
+				: ACCIDENTAL_CODES[text];
+		if (code) {
+			return { kind: 'glyph', text: new Accidental(code).getText() };
+		}
+		return { kind: 'text', text };
 	}
 
 	private addDots(
@@ -669,7 +890,7 @@ export class ChordTranslator {
 	/*
 	 * Behind Bars pp. 15-16 (with the ledger-line house-style decision in ledger/decisions.md):
 	 * eighth and sixteenth stems stay 3½ spaces while each further tail lengthens the stem by
-	 * glyphProps.stemBeamExtension. StaveNote.getStemExtension() adds the beyond-middle-line
+	 * extraFlagStemPx. StaveNote.getStemExtension() adds the beyond-middle-line
 	 * reach on top of this override, so ledger-line 8th/16th stems stop at the middle line and
 	 * 32nd/64th extend past it by the extra-flag increment.
 	 */
@@ -682,7 +903,7 @@ export class ChordTranslator {
 		) {
 			return;
 		}
-		const extraFlagPx = staveNote.glyphProps.stemBeamExtension ?? 0;
+		const extraFlagPx = extraFlagStemPx(staveNote);
 		if (extraFlagPx <= 0) {
 			return;
 		}
@@ -717,7 +938,7 @@ export class ChordTranslator {
 		const tieClearSpaces = Number.isInteger(outerLine)
 			? TIED_FLAG_LINE_EXTENSION_SPACES
 			: TIED_FLAG_SPACE_EXTENSION_SPACES;
-		const extraFlagPx = staveNote.glyphProps.stemBeamExtension ?? 0;
+		const extraFlagPx = extraFlagStemPx(staveNote);
 		const targetLength =
 			Stem.HEIGHT +
 			extraFlagPx +
@@ -796,21 +1017,34 @@ export class ChordTranslator {
 		}
 	}
 
-	private addSlashNoteheads(staveNote: StaveNote, chord: Chord): void {
-		const byDuration = this.slashGlyph(chord);
+	/*
+	 * Apply custom SMuFL notehead glyphs (shapes VexFlow's key-suffix table lacks, `@filled`
+	 * overrides on shapes VexFlow doesn't split, and `@smufl` overrides) by writing both
+	 * `keyProps[i].code` (so any later `buildNoteHeads()` rebuild keeps the glyph) and
+	 * `noteHeads[i].setText(...)` (so the current head's text and measured width update at once).
+	 */
+	private applyCustomNoteheads(staveNote: StaveNote, chord: Chord): void {
+		const durationCode = this.durations.code(chord.lead);
 		const noteHeads = staveNote.noteHeads;
 		chord.notes.forEach((note, i) => {
-			if (note.notehead?.value !== 'slash') {
+			const notehead = note.notehead;
+			if (!notehead || isDiamondHarmonic(note, this.reader)) {
 				return;
 			}
-			const filled = note.notehead?.filled ?? null;
-			let text = byDuration;
-			if (filled === true) {
-				text = SLASH_GLYPH_FILLED;
-			} else if (filled === false) {
-				text = SLASH_GLYPH_OPEN;
+			const smufl = note.child('notehead')?.getAttribute('smufl') ?? null;
+			const glyph = resolveCustomNoteheadGlyph(
+				notehead.value,
+				durationCode,
+				notehead.filled,
+				smufl,
+			);
+			if (!glyph) {
+				return;
 			}
-			noteHeads[i]?.setText(text);
+			if (staveNote.keyProps[i]) {
+				staveNote.keyProps[i].code = glyph;
+			}
+			noteHeads[i]?.setText(glyph);
 		});
 	}
 }
@@ -928,6 +1162,8 @@ interface VexflowChordOptions {
 	alignCenter?: boolean;
 	/* Space between staff lines, in pixels, for both width planning and drawing. */
 	staffSpace?: number;
+	/* Number of visible staff lines on this notation stave (1–5; default 5). */
+	staffLines?: number;
 	/* Voices sharing this staff need their dots placed in relation to one another. */
 	multipleVoices?: boolean;
 	/* <clef-octave-change>: shifts every notehead's staff position by that many octaves
@@ -954,6 +1190,11 @@ interface VexflowChordOptions {
 }
 
 const STEM = { up: Stem.UP, down: Stem.DOWN } as const;
+const DIATONIC_STEPS = ['c', 'd', 'e', 'f', 'g', 'a', 'b'] as const;
+// F4 (space above line 1 in treble/percussion coordinates): the upper bound of bottom-line
+// 1-line unpitched coordinates (D4/E4/F4) shifted +4 diatonic steps onto A4/B4/C5.
+const SINGLE_LINE_BOTTOM_MAX_DIATONIC = 4 * 7 + 3;
+const SINGLE_LINE_SHIFT_STEPS = 4;
 
 function keyLines(
 	keys: readonly string[],
@@ -991,56 +1232,37 @@ const ACCIDENTAL_BRACKET_RIGHT = '\uE26D';
 
 // Slash noteheads (see NoteReader.isSlashNotehead) follow the notehead convention: a whole or
 // half is hollow (noteheadSlashWhiteWhole, noteheadSlashWhiteHalf) and anything shorter solid
-// (noteheadSlashVerticalEnds). filled="no" borrows the hollow half head, since SMuFL has no
-// hollow slash for the shorter values.
+// (noteheadSlashVerticalEnds).
 export const SLASH_GLYPHS: Record<string, string> = {
+	'1/2': '\uE10A',
 	w: '\uE102',
 	h: '\uE103',
 };
 export const SLASH_GLYPH_FILLED = '\uE100';
-const SLASH_GLYPH_OPEN = '\uE103';
 
 /*
- * MusicXML <notehead> value -> vexflow key-suffix glyph code, appended to the key so vexflow
- * draws the alternate head (see vexflowKey). These codes go through vexflow's codeNoteHead, which
- * picks the duration-appropriate variant (open for half/whole, filled for quarter and shorter),
- * except 'x' (cross heads): black values take the bare X2, while half and whole values are routed
- * to the circled cross X3 in noteheadSuffix. Values vexflow has no
- * glyph for (cross, the plus-shaped head) are absent and keep the default oval; `none` is
- * omitted by hideNoneNoteheads, and `slash` is redrawn post-build by addSlashNoteheads.
+ * MusicXML <notehead> values handled directly by VexFlow's key-suffix glyph codes (see vexflowKey).
+ * Every other MusicXML shape, `@smufl` override, and `@filled` variant is resolved in
+ * `notehead-glyphs.ts` and applied by `applyCustomNoteheads`; `none` is omitted by
+ * `hideNoneNoteheads`.
  */
 const NOTEHEAD_SUFFIX: Record<string, string> = {
-	x: 'X2', // cross
+	x: 'X2', // cross (half/whole routed to X3 in noteheadSuffix)
 	diamond: 'DI',
 	triangle: 'TU', // point-up triangle
-	'inverted triangle': 'TD',
 	square: 'SQ',
-	rectangle: 'SQ', // vexflow draws no separate rectangle; a square is the nearest reading
-	'circle-x': 'CX',
-	slashed: 'SF',
-	'back slashed': 'SB',
-	// The shape-note heads, one glyph each (vexflow gives these no duration variants).
-	do: 'DO',
-	re: 'RE',
-	mi: 'MI',
-	fa: 'FA',
-	'fa up': 'FAUP',
-	so: 'SO',
-	la: 'LA',
-	ti: 'TI',
 };
 
 /*
- * The heads whose open and filled glyphs vexflow codes separately, so a `filled` attribute can
- * override the duration's default. Values not listed here have only the
- * duration-driven code in NOTEHEAD_SUFFIX and ignore the attribute.
+ * Open and filled VexFlow key-suffix codes for the four shapes in NOTEHEAD_SUFFIX so an
+ * explicit `filled` attribute overrides the duration's default. All other shapes' `@filled`
+ * variants live in `notehead-glyphs.ts`.
  */
 const NOTEHEAD_FILL_SUFFIX: Record<string, { open: string; filled: string }> = {
 	x: { open: 'X1', filled: 'X2' },
 	diamond: { open: 'D1', filled: 'D2' },
 	triangle: { open: 'T1', filled: 'T2' },
 	square: { open: 'S1', filled: 'S2' },
-	rectangle: { open: 'S1', filled: 'S2' },
 };
 
 /*

@@ -5,6 +5,7 @@ import type { ChordTranslator } from './chord-translator.js';
 import { CollisionResolver } from './collision-resolver.js';
 import type { ConnectorDrawer } from './connector-drawer.js';
 import type { LyricPlacer } from './lyric-placer.js';
+import type { PaintVoice } from './paint-op.js';
 import type { ScoreReader } from './score-reader.js';
 import type { SpannerBuilder } from './spanner-builder.js';
 import type { SpillTracker } from './spill-tracker.js';
@@ -14,10 +15,12 @@ export type PendingStave = {
     row: number;
     isTab: boolean;
     vexVoices: Voice[];
+    voiceTags?: readonly (PaintVoice | null)[];
     beams: ReturnType<SpannerBuilder['buildBeams']>;
     beamPlans: Array<{
         groups: BeamRun[];
         defaultStem?: 'up' | 'down';
+        staffLines?: number;
     }>;
     tuplets: ReturnType<SpannerBuilder['buildTuplets']>;
     tremolos: ReturnType<SpannerBuilder['buildTremolos']>;
@@ -64,10 +67,12 @@ export declare class SystemFormatter {
     private readonly softmaxFactor;
     private readonly notationColor;
     private readonly byLead;
+    private readonly noteVoices;
     private readonly crossStaveNotes;
     private readonly shrunk;
     private readonly articulationPlacer;
     constructor(opts: SystemFormatterOptions);
+    private voiceOfNote;
     alignBegModifiers(staves: readonly Stave[]): number | null;
     private voiceTieEnds;
     private shrinkNoteheads;
@@ -141,5 +146,7 @@ export interface SystemFormatterOptions {
     softmaxFactor: number;
     notationColor: string;
     byLead: ReadonlyMap<Note, StaveNote>;
+    /** Musical voice tag for each drawn note, for tagging beams, tuplets and tremolos. */
+    noteVoices?: ReadonlyMap<StaveNote | TabNote, PaintVoice>;
     crossStaveNotes: ReadonlySet<StaveNote>;
 }

@@ -1,3 +1,4 @@
+import type { Slur } from '@stringsync/mdom';
 import type { Curve, Stave, StaveNote } from 'vexflow/core';
 import type { Appearance } from './appearance.js';
 import type { SlurConnector } from './curve-connectors.js';
@@ -5,6 +6,7 @@ import type { SlurBow } from './slur-bow.js';
 import type { SlurShape } from './slur-shape.js';
 export type SlurCurve = {
     curve: Curve;
+    anchor?: StaveNote;
     stave: Stave | undefined;
     top: number;
     bottom: number;
@@ -12,6 +14,7 @@ export type SlurCurve = {
     right: number;
     crossStave: boolean;
     bulgeUp: boolean;
+    source?: Slur;
 };
 export type SlurCurveEnds = {
     from: StaveNote | undefined;

@@ -1,0 +1,52 @@
+{
+	"screenshot": "engraving_part-multirest-divided-events.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 318,
+				"y": 226
+			},
+			"to": {
+				"x": 341,
+				"y": 249
+			},
+			"label": "Rehearsal A",
+			"note": "Rehearsal A",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 498,
+				"y": 230
+			},
+			"to": {
+				"x": 540,
+				"y": 242
+			},
+			"label": "ritard.",
+			"note": "ritard.",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 660,
+				"y": 230
+			},
+			"to": {
+				"x": 687,
+				"y": 242
+			},
+			"label": "G.P.",
+			"note": "G.P.",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -1,11 +1,13 @@
 import type { RenderContext } from 'vexflow/core';
 import { LYRIC_FONT_SIZE } from './constants';
-import type { LyricJustify, LyricMark } from './lyric-mark';
+import type { LyricExtendType, LyricJustify, LyricMark } from './lyric-mark';
 import type { DocumentPosition } from './score-reader';
 
 export interface FakeLyricMarkOptions {
 	/** Whether a melisma line trails the syllable. Default false. */
 	extend?: boolean;
+	/** Explicit `<extend type="...">` when present. Default null. */
+	extendType?: LyricExtendType | null;
 	position?: DocumentPosition;
 	/** The width the syllable reports. Default 20. */
 	width?: number;
@@ -28,6 +30,7 @@ export class FakeLyricMark implements LyricMark {
 	/** The fill the placer inked this syllable with, or undefined until it does. */
 	fillStyle: string | undefined;
 	readonly extend: boolean;
+	readonly extendType: LyricExtendType | null;
 	readonly hyphenated: boolean;
 	readonly continues: boolean;
 	/** The x of each hyphen the placer drew, in order. */
@@ -44,6 +47,7 @@ export class FakeLyricMark implements LyricMark {
 	) {
 		this.documentPosition = opts.position ?? null;
 		this.extend = opts.extend ?? false;
+		this.extendType = opts.extendType ?? null;
 		this.hyphenated = opts.hyphenated ?? false;
 		this.continues = opts.continues ?? false;
 		this.width = opts.width ?? 20;

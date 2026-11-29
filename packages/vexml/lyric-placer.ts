@@ -1,12 +1,17 @@
 import { Rect } from 'core/geometry';
-import type { RenderContext, Stave, StaveNote } from 'vexflow/core';
+import type { RenderContext, Stave, StaveNote, TabNote } from 'vexflow/core';
 import type { CollisionResolver } from './collision-resolver';
-import { LYRIC_LINE_HEIGHT, LYRIC_PADDING } from './constants';
+import { LYRIC_LINE_HEIGHT } from './constants';
 import {
 	drawSystemHyphens as drawHyphensForSystem,
 	type RestSpan,
 } from './lyric-hyphens';
 import { isLyricMark, type LyricMark } from './lyric-mark';
+import {
+	drawSystemMelismas as drawMelismasForSystem,
+	type PinnedMeasure,
+} from './lyric-melismas';
+import type { PaintVoice } from './paint-op';
 import type { VoiceTranslator } from './voice-translator';
 
 export interface LyricPlacerOptions {
@@ -22,6 +27,8 @@ export interface LyricPlacerOptions {
 	/** The most room between a word's hyphens (`<distance type="hyphen">`): a wider gap to
 	 * the next syllable gets more. Absent means one hyphen whatever the gap. */
 	hyphenDistance?: number | null;
+	/** Musical voice tag for each drawn note, for tagging melisma lines and hyphens. */
+	noteVoices?: ReadonlyMap<StaveNote | TabNote, PaintVoice>;
 }
 
 /* One pinned lyric syllable, as the spill report needs it (see LyricPlacer.rowDrop). */
@@ -35,6 +42,7 @@ export interface PinnedSyllable {
 	readonly verseIndex: number;
 	readonly textSize: number;
 	readonly lyric: LyricMark;
+	readonly voice?: PaintVoice;
 	melismaEndX?: number;
 }
 
@@ -42,6 +50,11 @@ type PinOptions = {
 	/** The system the row sits in; the first when absent. */
 	system?: number;
 };
+
+export interface DrawSystemMelismasOptions {
+	/** Whether `system` is the final system of the score. */
+	isLastSystem?: boolean;
+}
 
 /*
  * Hangs each stave row's lyric verses on one shared baseline and remembers how far below
@@ -55,6 +68,9 @@ export class LyricPlacer {
 	private readonly notationColor: string;
 	private readonly hyphenDistance: number | null;
 	private readonly documentPositions: 'follow' | 'strict' | undefined;
+	private readonly noteVoices:
+		| ReadonlyMap<StaveNote | TabNote, PaintVoice>
+		| undefined;
 	// Verse baseline feedback, keyed by `<systemIndex>:<staveRow>`: how far below the bottom
 	// staff line this pass hung the row's lyrics, and whether the row's measure columns
 	// disagreed (see recordDrop).
@@ -62,6 +78,11 @@ export class LyricPlacer {
 	private readonly steppedSystems = new Set<number>();
 	private readonly pinned: PinnedSyllable[] = [];
 	private readonly rests = new Map<number, Map<number, RestSpan[]>>();
+	private readonly systemMeasures = new Map<
+		number,
+		Map<number, PinnedMeasure[]>
+	>();
+	private readonly openMelismasAfter = new Map<number, Set<string>>();
 
 	constructor(
 		private readonly translator: VoiceTranslator,
@@ -74,6 +95,7 @@ export class LyricPlacer {
 		this.documentPositions = opts.documentPositions;
 		this.extendWidth = opts.extendWidth ?? 1;
 		this.hyphenDistance = opts.hyphenDistance ?? null;
+		this.noteVoices = opts.noteVoices;
 	}
 
 	/** Key for one stave row of one system, the scope a verse's baseline is shared over. */
@@ -140,6 +162,7 @@ export class LyricPlacer {
 	): void {
 		const { system = 0 } = opts;
 		this.recordRests(system, row, notes);
+		this.recordMeasure(system, row, notes, baseline);
 		const lyricNotes = notes
 			.map((note) => ({ note, lyrics: this.lyricsOf(note) }))
 			.filter(({ lyrics }) => lyrics.length > 0);
@@ -198,6 +221,7 @@ export class LyricPlacer {
 					lyric.textSize,
 				);
 				this.collisionResolver.add({ rect, kind: 'lyric', band: row });
+				const voice = this.noteVoices?.get(note);
 				this.pinned.push({
 					stave: note.checkStave(),
 					system,
@@ -208,10 +232,33 @@ export class LyricPlacer {
 					verseIndex: lyric.verseIndex,
 					textSize: lyric.textSize,
 					lyric,
+					...(voice ? { voice } : {}),
 				});
 			}
 		}
-		this.drawMelismas(notes, row, baseline, system);
+	}
+
+	private recordMeasure(
+		system: number,
+		row: number,
+		notes: StaveNote[],
+		baseline: number,
+	): void {
+		const stave = notes[0]?.checkStave();
+		if (!stave) {
+			return;
+		}
+		let byRow = this.systemMeasures.get(system);
+		if (!byRow) {
+			byRow = new Map();
+			this.systemMeasures.set(system, byRow);
+		}
+		let list = byRow.get(row);
+		if (!list) {
+			list = [];
+			byRow.set(row, list);
+		}
+		list.push({ stave, notes, baseline });
 	}
 
 	private recordRests(system: number, row: number, notes: StaveNote[]): void {
@@ -278,79 +325,53 @@ export class LyricPlacer {
 		);
 	}
 
-	/*
-	 * Melisma extenders: a `<lyric><extend/>` draws a horizontal line on the verse's own row
-	 * from just past its syllable to the last note the syllable is held over: the note before
-	 * the next syllable in that same verse, or the stave's last note when none follows. Drawn
-	 * here rather than as a modifier because the line spans notes, and pin is the point
-	 * where every syllable's row and every note's x are final.
-	 *
-	 * ponytail: the line stops at the end of the stave, so a melisma that runs past a barline
-	 * or a system break draws only its first segment. Make it a real spanner (the
-	 * pairing in tie-builder.ts is the model) if a fixture needs the continuation.
-	 */
-	private drawMelismas(
-		notes: StaveNote[],
-		row: number,
-		baseline: number,
+	/* Draw melisma extenders for all verses of `system`, carrying open spans across systems. */
+	drawSystemMelismas(
 		system: number,
+		opts: DrawSystemMelismasOptions = {},
 	): void {
-		for (const [i, note] of notes.entries()) {
-			for (const lyric of this.lyricsOf(note)) {
-				if (!lyric.extend) {
-					continue;
-				}
-				const next = notes.findIndex(
-					(n, j) =>
-						j > i &&
-						this.lyricsOf(n).some((l) => l.verseIndex === lyric.verseIndex),
-				);
-				const last = notes[(next === -1 ? notes.length : next) - 1];
-				if (!last || last === note) {
-					continue;
-				}
-				const y = this.baselineOf(
-					lyric,
-					note.checkStave(),
-					row,
-					system,
-					baseline,
-				);
-				const x1 =
-					lyric.boxLeft(note.getNoteHeadBeginX(), note.getNoteHeadEndX()) +
-					lyric.getWidth() -
-					LYRIC_PADDING;
-				const x2 = last.getAbsoluteX() + this.translator.noteheadHalfWidth();
-				if (x2 <= x1) {
-					continue;
-				}
-				this.context.save();
-				this.context.setStrokeStyle(this.notationColor);
-				this.context.setLineWidth(this.extendWidth);
-				// Half-pixel offset so a 1px line lands on one device row instead of straddling
-				// two and coming out gray next to the black staff lines.
-				const crisp = Math.round(y) + 0.5;
-				this.context.beginPath();
-				this.context.moveTo(x1, crisp);
-				this.context.lineTo(x2, crisp);
-				this.context.stroke();
-				this.context.restore();
-				this.collisionResolver.add({
-					rect: new Rect(
-						x1,
-						y - Math.max(1, this.extendWidth / 2),
-						x2 - x1,
-						Math.max(2, this.extendWidth),
-					),
-					kind: 'lyric',
-					band: row,
-				});
-				const pinned = this.pinned.find((p) => p.lyric === lyric);
-				if (pinned) {
-					pinned.melismaEndX = x2;
-				}
-			}
+		const outgoing = drawMelismasForSystem({
+			isLastSystem: opts.isLastSystem ?? false,
+			measuresByRow: this.systemMeasures.get(system),
+			incomingOpen: this.openMelismasAfter.get(system - 1),
+			pinned: this.pinned,
+			extendWidth: this.extendWidth,
+			notationColor: this.notationColor,
+			noteheadHalfWidth: this.translator.noteheadHalfWidth(),
+			context: this.context,
+			collisionResolver: this.collisionResolver,
+			noteVoices: this.noteVoices,
+			baselineOf: (lyric, stave, row, baseline) =>
+				this.baselineOf(lyric, stave, row, system, baseline),
+			verseBaselineOf: (verseIndex, stave, row, baseline) =>
+				this.verseBaselineOf(verseIndex, stave, row, system, baseline),
+		});
+		this.openMelismasAfter.set(system, outgoing);
+	}
+
+	/* Verse baseline for a resumed extender on `system` when no syllable starts it here. */
+	private verseBaselineOf(
+		verseIndex: number,
+		stave: Stave,
+		row: number,
+		system: number,
+		baseline: number,
+	): number {
+		const drop = this.rowDrop(system, row);
+		const rowBaseline =
+			drop > 0 ? Math.max(baseline, stave.getBottomLineY() + drop) : baseline;
+		const automatic = rowBaseline + verseIndex * LYRIC_LINE_HEIGHT;
+		if (!this.documentPositions) {
+			return automatic;
 		}
+		const key = `${system}:${row}:${verseIndex}`;
+		const docDrop =
+			this.lyricDrops.get(key) ?? this.observedLyricDrops.get(key);
+		const document =
+			docDrop === undefined ? automatic : stave.getBottomLineY() + docDrop;
+		return this.documentPositions === 'strict'
+			? document
+			: Math.max(automatic, document);
 	}
 
 	/* Draw centred and rest-aware hyphens for all verses of `system`. */
@@ -359,6 +380,7 @@ export class LyricPlacer {
 			system,
 			pinned: this.pinned,
 			restsByRow: this.rests.get(system),
+			measuresByRow: this.systemMeasures.get(system),
 			hyphenDistance: this.hyphenDistance,
 			notationColor: this.notationColor,
 			context: this.context,
@@ -407,6 +429,8 @@ export class LyricPlacer {
 	forgetSystem(system: number): void {
 		this.steppedSystems.delete(system);
 		this.rests.delete(system);
+		this.systemMeasures.delete(system);
+		this.openMelismasAfter.delete(system);
 		for (const key of this.observedDropsOf(system).keys()) {
 			this.observedLyricDrops.delete(key);
 		}

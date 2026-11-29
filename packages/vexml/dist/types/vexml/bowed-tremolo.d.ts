@@ -6,8 +6,8 @@ export interface BowedTremoloOptions {
     levelDistance?: number;
 }
 export declare class BowedTremolo extends Element {
-    private readonly from;
-    private readonly to;
+    readonly from: StaveNote;
+    readonly to: StaveNote;
     private readonly marks;
     private readonly beamWidth;
     private readonly levelDistance;

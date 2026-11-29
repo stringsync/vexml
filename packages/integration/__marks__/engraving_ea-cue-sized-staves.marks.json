@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_ea-cue-sized-staves.png",
+	"width": 932,
+	"height": 385,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 103
+			},
+			"to": {
+				"x": 901,
+				"y": 133
+			},
+			"label": "Sounding cue stave",
+			"note": "Sounding cue stave",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 263
+			},
+			"to": {
+				"x": 901,
+				"y": 293
+			},
+			"label": "Delay cue stave",
+			"note": "Delay cue stave",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

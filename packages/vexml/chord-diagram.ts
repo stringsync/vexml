@@ -1,7 +1,12 @@
 import type { Harmony } from '@stringsync/mdom';
 import type { Rect } from 'core/geometry';
 import type { ChordFrame } from './chord-diagram-glyph';
-import type { Decorations } from './decoration';
+import {
+	PILL_HALO_PAD_X,
+	PILL_HALO_PAD_Y,
+	PILL_HALO_RADIUS,
+} from './constants';
+import type { Decorations, HaloShape } from './decoration';
 import { Element, type Highlightable } from './element';
 import { Toggle } from './toggle';
 import type { Viewport } from './viewport';
@@ -32,6 +37,15 @@ export class ChordDiagram extends Element implements Highlightable {
 		super(rect, viewport);
 		this.color = new Toggle(this, opts.decorations.color);
 		this.halo = new Toggle(this, opts.decorations.halo);
+	}
+
+	override getHaloShape(): HaloShape {
+		return {
+			kind: 'pill',
+			padX: PILL_HALO_PAD_X,
+			padY: PILL_HALO_PAD_Y,
+			radius: PILL_HALO_RADIUS,
+		};
 	}
 
 	getSources(): readonly Harmony[] {

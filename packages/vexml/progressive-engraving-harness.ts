@@ -244,6 +244,10 @@ export class ProgressiveFakeStage extends FakeHost implements RenderStage {
 		this.folds.push(fold);
 	}
 
+	clearFold(): void {
+		this.folds.length = 0;
+	}
+
 	paperColor(): string {
 		return '#ffffff';
 	}

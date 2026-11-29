@@ -1,0 +1,30 @@
+{
+	"screenshot": "engraving_approx-pitch-lines.png",
+	"measures": [{ "index": 0, "system": 0, "x": 31, "w": 870 }],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 31,
+			"w": 870
+		},
+		{
+			"part": 1,
+			"measure": 0,
+			"staff": 1,
+			"lines": [207.5, 217.5, 227.5, 237.5, 247.5],
+			"x": 31,
+			"w": 870
+		},
+		{
+			"part": 2,
+			"measure": 0,
+			"staff": 1,
+			"lines": [309, 319, 329, 339, 349],
+			"x": 31,
+			"w": 870
+		}
+	]
+}

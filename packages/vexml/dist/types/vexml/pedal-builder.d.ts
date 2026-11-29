@@ -1,6 +1,7 @@
 import type { Chord, Note } from '@stringsync/mdom';
 import type { PedalMarking, Stave, StaveNote } from 'vexflow/core';
 import type { Appearance } from './appearance.js';
+import type { PaintVoice } from './paint-op.js';
 import type { PedalMark } from './score-reader.js';
 import { type SpanScope } from './span-scope.js';
 export type PedalOptions = {
@@ -12,13 +13,16 @@ export type PedalOptions = {
     /** The right barline x of the system row `stave` sits on, for open-ended continuation segments. */
     systemEndX?: (stave: Stave) => number;
 };
+export type BuiltPedal = {
+    marking: PedalMarking;
+    notes: StaveNote[];
+    sostenuto?: boolean;
+    voice?: PaintVoice;
+};
 export declare class PedalBuilder {
     private readonly appearance;
     constructor(appearance: Appearance);
-    build(markers: PedalMark[], byLead: Map<Note, StaveNote>, chords: Chord[], { scope, systemOf, rowOf, systemEndX }?: PedalOptions): {
-        marking: PedalMarking;
-        notes: StaveNote[];
-    }[];
+    build(markers: PedalMark[], byLead: Map<Note, StaveNote>, chords: Chord[], { scope, systemOf, rowOf, systemEndX }?: PedalOptions): BuiltPedal[];
     private splitBySystem;
     private pedalSpan;
 }

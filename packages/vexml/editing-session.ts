@@ -12,6 +12,7 @@ import type { EditingCaret } from './editing-caret';
 import { EditingNavigator } from './editing-navigator';
 import type { Element } from './element';
 import type { ElementIndex } from './element-index';
+import type { MarkingKind } from './marking';
 import type { Note } from './note';
 import { PitchEdit, type PitchInput } from './pitch-edit';
 import { TabPositionEdit, type TabPositionInput } from './tab-position-edit';
@@ -34,6 +35,13 @@ export interface EditingBarline {
 	readonly measure: MMeasure;
 	readonly location: BarlineLocation;
 	readonly barline: MBarline | null;
+}
+
+export interface EditingMarking {
+	readonly kind: MarkingKind;
+	readonly measure: MMeasure;
+	readonly staff: number;
+	readonly source: MElement;
 }
 
 export type EditingStructuralTarget = MMeasure | EditingBarline;
@@ -62,6 +70,7 @@ export class EditingSession
 	private structuralAnchor: EditingStructuralTarget | null = null;
 	private selectedMeasures: MMeasure[] = [];
 	private selectedBarline: EditingBarline | null = null;
+	private selectedMarking: EditingMarking | null = null;
 	private caret: EditingCaret | null = null;
 
 	constructor(readonly document: MDocument) {
@@ -144,10 +153,12 @@ export class EditingSession
 				this.structuralFocus ||
 				this.structuralAnchor ||
 				this.selectedMeasures.length ||
-				this.selectedBarline,
+				this.selectedBarline ||
+				this.selectedMarking,
 		);
 		this.clearNoteSelection();
 		this.clearStructuralSelection();
+		this.selectedMarking = null;
 		this.caret = { ...caret };
 		if (hadSelection) {
 			this.selectionChanged();
@@ -222,6 +233,31 @@ export class EditingSession
 			: null;
 	}
 
+	getSelectedMarking(): EditingMarking | null {
+		return this.selectedMarking &&
+			this.contains(this.selectedMarking.measure) &&
+			this.contains(this.selectedMarking.source)
+			? this.selectedMarking
+			: null;
+	}
+
+	/** Select a non-note marking by kind, measure, staff, and underlying mdom element. */
+	selectMarking(target: EditingMarking): void {
+		this.requireElement(target.measure);
+		this.requireElement(target.source);
+		const selected = Object.freeze({
+			kind: target.kind,
+			measure: target.measure,
+			staff: target.staff,
+			source: target.source,
+		});
+		this.clearNoteSelection();
+		this.clearStructuralSelection();
+		this.clearCaret();
+		this.selectedMarking = selected;
+		this.selectionChanged();
+	}
+
 	/** Select a measure or extend the fixed measure anchor within one part. */
 	selectMeasure(measure: MMeasure, opts: SelectionOptions = {}): void {
 		this.requireElement(measure);
@@ -243,6 +279,7 @@ export class EditingSession
 		}
 		this.clearNoteSelection();
 		this.clearCaret();
+		this.selectedMarking = null;
 		this.selectedBarline = null;
 		this.structuralFocus = measure;
 		this.selectionChanged();
@@ -273,6 +310,7 @@ export class EditingSession
 		});
 		this.clearNoteSelection();
 		this.clearCaret();
+		this.selectedMarking = null;
 		this.structuralFocus = selected;
 		this.structuralAnchor = selected;
 		this.selectedMeasures = [];
@@ -301,6 +339,7 @@ export class EditingSession
 			this.selected = [note];
 		}
 		this.clearStructuralSelection();
+		this.selectedMarking = null;
 		this.focus = note;
 		this.clearCaret();
 		this.selectionChanged();
@@ -312,6 +351,7 @@ export class EditingSession
 			this.requireNote(note);
 		}
 		this.clearStructuralSelection();
+		this.selectedMarking = null;
 		this.selected = [...new Set(notes)];
 		this.focus = this.selected.at(-1) ?? null;
 		this.anchor = this.focus;

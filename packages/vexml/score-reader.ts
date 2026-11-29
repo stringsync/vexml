@@ -3,9 +3,10 @@ import {
 	type Barline,
 	type BeamRun,
 	Chord,
-	type Clef,
+	Clef,
 	Dashes,
-	type Direction,
+	Direction,
+	type EndingSystem,
 	type Harmony,
 	type Key,
 	MElement,
@@ -16,6 +17,7 @@ import {
 	type Part,
 	type PartGroupSpan,
 	type Score,
+	Sound,
 	type Time,
 } from '@stringsync/mdom';
 import { Appearance } from './appearance';
@@ -30,6 +32,7 @@ import {
 import type { DynamicGlyphs } from './dynamic-glyphs';
 import { fontScaleOf } from './font-scale';
 import type { ModulationNote, TempoModulation } from './metronome-glyph';
+import type { PaintVoice } from './paint-op';
 import {
 	BEATER_GLYPHS,
 	PERCUSSION_GLYPHS,
@@ -37,9 +40,10 @@ import {
 	TIMPANI_GLYPH,
 	TIP_INDEX,
 } from './percussion-glyphs';
-import type { Jump } from './sequence';
+import type { Jump, TempoChange } from './sequence';
 import { smuflGlyph } from './smufl';
 import { ENCLOSURE_SHAPES, type EnclosureShape } from './text-enclosure';
+import { theoreticalKeySpec } from './theoretical-key';
 
 interface NoteReads {
 	beams: Note['beams'];
@@ -63,6 +67,14 @@ export class ScoreReader {
 		Measure,
 		Map<string, { beat: number; clef: Clef }[]>
 	>();
+	private readonly midKeyCache = new WeakMap<
+		Measure,
+		Map<string, { beat: number; key: Key }[]>
+	>();
+	private readonly midTimeCache = new WeakMap<
+		Measure,
+		Map<string, { beat: number; time: Time }[]>
+	>();
 	private readonly staffVoiceCache = new WeakMap<
 		Measure,
 		Map<string, StaffVoice[]>
@@ -75,6 +87,8 @@ export class ScoreReader {
 		Map<string, StaffStyle[]>
 	>();
 	private readonly wordFonts = new WeakMap<Score, MElement | null>();
+	// Staves of a part that carry lyrics anywhere in the score, walked once per part.
+	private readonly lyricStavesByPart = new WeakMap<Part, Set<string>>();
 
 	// Only to answer whether a dynamic marking can be drawn as music (see dynamicsOf). The
 	// spelling itself belongs to the draw pass, not to a read.
@@ -232,7 +246,9 @@ export class ScoreReader {
 	}
 
 	lyricsOf(note: Note): Note['lyrics'] {
-		return this.readNote(note, 'lyrics', () => note.lyrics);
+		return this.readNote(note, 'lyrics', () =>
+			note.lyrics.filter((lyric) => isPrinted(lyric)),
+		);
 	}
 
 	ornamentsOf(note: Note): Note['ornaments'] {
@@ -383,13 +399,18 @@ export class ScoreReader {
 	 * measure's to spot a mid-piece key change, and the test for "does this staff draw a
 	 * signature at all" (null when it draws nothing).
 	 *
-	 * A traditional key is identified by its tonic. A non-traditional one (<key-step>/
+	 * A traditional key is identified by its tonic, a theoretical one past ±7 by its count
+	 * ('flats_8', which has no tonic to name it). A non-traditional one (<key-step>/
 	 * <key-alter> instead of <fifths>) has no tonic, so it's identified by the alterations it
 	 * lists, read positionally the way the drawing side reads them.
 	 */
 	keyIdentity(key: Key | null): string | null {
 		if (key?.rootNote) {
 			return key.rootNote;
+		}
+		const theoretical = theoreticalKeySpec(key?.fifths ?? null);
+		if (theoretical && (key?.alterations.length ?? 0) === 0) {
+			return theoretical;
 		}
 		const alterations = key?.alterations ?? [];
 		if (alterations.length === 0) {
@@ -551,10 +572,16 @@ export class ScoreReader {
 	 */
 	midBarlinesOf(measure: Measure): MidBarline[] {
 		return measure.barlines
-			.filter((barline) => barline.location === 'middle')
+			.filter(
+				(barline) =>
+					barline.location === 'middle' &&
+					isPrinted(barline) &&
+					isPrinted(barline.child('bar-style')),
+			)
 			.map((barline) => ({
 				beat: barline.measureBeat ?? 0,
 				style: barline.barStyle ?? 'regular',
+				color: barlineColorOf(barline),
 				source: barline,
 			}));
 	}
@@ -566,34 +593,75 @@ export class ScoreReader {
 		);
 	}
 
+	private barlineLocationOf(barline: Barline): 'left' | 'right' | 'middle' {
+		if (barline.location === 'left') {
+			return 'left';
+		}
+		if (barline.location === 'middle') {
+			return 'middle';
+		}
+		return 'right';
+	}
+
 	/*
-	 * The fermatas a measure's edge `<barline>`s carry: a hold over the bar line itself,
-	 * usually a final one. mdom's Barline has no getter for them, so each `<fermata>` child
-	 * is read off the element: its text is the shape (empty means normal) and type="inverted"
-	 * puts it below. A barline may carry two, one upright and one inverted.
-	 * ponytail: a middle barline's fermata is dropped; it would need the BarNote's x, and no
-	 * fixture asks for one.
+	 * The fermatas a measure's `<barline>`s carry: a hold over a left, right, or middle bar
+	 * line. mdom's Barline has no getter for them, so each `<fermata>` child is read off the
+	 * element: its text is the shape (empty means normal) and type="inverted" puts it below.
+	 * A barline may carry two, one upright and one inverted.
 	 */
 	barlineFermatasOf(measure: Measure): BarlineFermata[] {
-		return measure.barlines
-			.filter((barline) => barline.location !== 'middle')
-			.flatMap((barline) =>
-				barline.childrenNamed('fermata').map((fermata) => ({
-					location: barline.location === 'left' ? 'left' : 'right',
-					shape: fermata.text?.trim() || 'normal',
-					inverted: fermata.getAttribute('type') === 'inverted',
-				})),
-			);
+		return measure.barlines.flatMap((barline) => {
+			if (!isPrinted(barline)) {
+				return [];
+			}
+			const location = this.barlineLocationOf(barline);
+			return barline
+				.childrenNamed('fermata')
+				.filter((fermata) => isPrinted(fermata))
+				.map((fermata) => {
+					const color = colorOf(fermata) ?? colorOf(barline);
+					return {
+						location,
+						shape: fermata.text?.trim() || 'normal',
+						inverted: fermata.getAttribute('type') === 'inverted',
+						fermata,
+						...(color ? { color } : {}),
+						...(location === 'middle' ? { source: barline } : {}),
+					};
+				});
+		});
+	}
+
+	/*
+	 * The `<wavy-line>` marks a measure's `<barline>`s carry (MusicXML 4.0 `<barline><wavy-line>`).
+	 * Drawn at the barline's edge or middle divider, above the part's top stave (or below its
+	 * bottom stave when `placement="below"`).
+	 */
+	barlineWavyLinesOf(measure: Measure): BarlineWavyLine[] {
+		return measure.barlines.flatMap((barline) => {
+			if (!isPrinted(barline)) {
+				return [];
+			}
+			const location = this.barlineLocationOf(barline);
+			return barline
+				.childrenNamed('wavy-line')
+				.filter((wavy) => isPrinted(wavy))
+				.map((wavy) => ({
+					location,
+					placement:
+						wavy.getAttribute('placement') === 'below' ? 'below' : 'above',
+					glyph: smuflGlyph(wavy.getAttribute('smufl')) ?? '\uEAB0',
+					color: colorOf(wavy) ?? colorOf(barline),
+					position: this.positionOf(wavy),
+					...(location === 'middle' ? { source: barline } : {}),
+				}));
+		});
 	}
 
 	/*
 	 * A measure's mid-measure <clef> changes for one staff: Measure.clefChanges, minus any
-	 * landing at beat 0.
-	 * ponytail: a change landing at beat 0 is dropped rather than drawn inline; it is the
-	 * staff's OPENING clef. Measure.getClef doesn't look past the measure's first note, so
-	 * such a staff still opens in the previous clef and switches at the next barline
-	 * (navigation.musicxml's bass staff documents exactly that). Closing that gap means
-	 * teaching the STAVE clef to see past the first note, not drawing a second glyph here.
+	 * landing at beat 0 (which Measure.getClef already resolves as the staff's opening clef,
+	 * including a post-<backup> beat-0 clef on a grand staff's lower staff).
 	 */
 	midClefsOf(
 		measure: Measure,
@@ -614,6 +682,60 @@ export class ScoreReader {
 					(change) =>
 						change.beat > EPSILON &&
 						change.clef.getAttribute('after-barline') !== 'yes',
+				);
+			byStaff.set(staffNumber, changes);
+		}
+		return changes;
+	}
+
+	/*
+	 * A measure's mid-measure <key> changes for one staff: Measure.keyChanges, minus beat-0
+	 * declarations and hidden keys (`print-object="no"`).
+	 */
+	midKeysOf(
+		measure: Measure,
+		staffNumber: string,
+	): { beat: number; key: Key }[] {
+		let byStaff = this.midKeyCache.get(measure);
+		if (!byStaff) {
+			byStaff = new Map();
+			this.midKeyCache.set(measure, byStaff);
+		}
+		let changes = byStaff.get(staffNumber);
+		if (!changes) {
+			changes = measure
+				.keyChanges(staffNumber)
+				.filter(
+					(change) =>
+						change.beat > EPSILON &&
+						change.key.getAttribute('print-object') !== 'no',
+				);
+			byStaff.set(staffNumber, changes);
+		}
+		return changes;
+	}
+
+	/*
+	 * A measure's mid-measure <time> changes for one staff: Measure.timeChanges, minus beat-0
+	 * declarations and hidden times (`print-object="no"`).
+	 */
+	midTimesOf(
+		measure: Measure,
+		staffNumber: string,
+	): { beat: number; time: Time }[] {
+		let byStaff = this.midTimeCache.get(measure);
+		if (!byStaff) {
+			byStaff = new Map();
+			this.midTimeCache.set(measure, byStaff);
+		}
+		let changes = byStaff.get(staffNumber);
+		if (!changes) {
+			changes = measure
+				.timeChanges(staffNumber)
+				.filter(
+					(change) =>
+						change.beat > EPSILON &&
+						change.time.getAttribute('print-object') !== 'no',
 				);
 			byStaff.set(staffNumber, changes);
 		}
@@ -947,14 +1069,105 @@ export class ScoreReader {
 		if (!measure) {
 			return null;
 		}
-		// Not Measure.clefAtEnd: that counts a change landing at beat 0, which midClefsOf
-		// deliberately drops. Counting it here would tell the next measure the clef is already
-		// in effect, so nothing would ever print it and the staff would silently stay in the
-		// old clef (navigation.musicxml's bass staff). The two have to agree.
 		return (
 			this.midClefsOf(measure, staffNumber).at(-1)?.clef ??
 			measure.getClef(staffNumber)
 		);
+	}
+
+	/*
+	 * The <key> in effect at the END of a measure for one staff: its last mid-measure change
+	 * if it has one, else the key it opened with. Prevents the next measure from reprinting
+	 * a key signature that was already drawn mid-measure.
+	 */
+	keyAtEndOf(measure: Measure | undefined, staffNumber: string): Key | null {
+		if (!measure) {
+			return null;
+		}
+		return (
+			this.midKeysOf(measure, staffNumber).at(-1)?.key ??
+			measure.getKey(staffNumber)
+		);
+	}
+
+	/*
+	 * The <time> in effect at the END of a measure for one staff: its last mid-measure change
+	 * if it has one, else the time signature it opened with. Prevents the next measure from
+	 * reprinting a time signature that was already drawn mid-measure.
+	 */
+	timeAtEndOf(measure: Measure | undefined, staffNumber: string): Time | null {
+		if (!measure) {
+			return null;
+		}
+		return (
+			this.midTimesOf(measure, staffNumber).at(-1)?.time ??
+			measure.getTime(staffNumber)
+		);
+	}
+
+	/*
+	 * The player's own opening <clef> at `measureIndex` for `staffNumber`, ignoring any
+	 * `additional="yes"` cue clef so a system opening retains the player's full-sized clef
+	 * and positions its key signature against it (Behind Bars pp. 573–574).
+	 */
+	openingClefOf(
+		part: Part,
+		measureIndex: number,
+		staffNumber: string,
+	): Clef | null {
+		const measure = part.measures[measureIndex];
+		if (!measure) {
+			return null;
+		}
+		const current = measure.getClef(staffNumber);
+		if (current?.getAttribute('additional') !== 'yes') {
+			return current;
+		}
+		const leadingNonAdditional = (target: Measure): Clef | null => {
+			const children = target.children;
+			const firstNote = target.notes[0];
+			const limit = firstNote ? children.indexOf(firstNote) : children.length;
+			for (let i = limit - 1; i >= 0; i--) {
+				const node = children[i];
+				if (!(node instanceof MElement) || node.tag !== 'attributes') {
+					continue;
+				}
+				const clefs = node.childrenOfType(Clef);
+				for (let j = clefs.length - 1; j >= 0; j--) {
+					const clef = clefs[j];
+					if (
+						clef &&
+						clef.staff === staffNumber &&
+						clef.getAttribute('additional') !== 'yes'
+					) {
+						return clef;
+					}
+				}
+			}
+			return null;
+		};
+		const own = leadingNonAdditional(measure);
+		if (own) {
+			return own;
+		}
+		for (let k = measureIndex - 1; k >= 0; k--) {
+			const prev = part.measures[k];
+			if (!prev) {
+				continue;
+			}
+			const mid = this.midClefsOf(prev, staffNumber);
+			for (let j = mid.length - 1; j >= 0; j--) {
+				const clef = mid[j]?.clef;
+				if (clef && clef.getAttribute('additional') !== 'yes') {
+					return clef;
+				}
+			}
+			const leading = leadingNonAdditional(prev);
+			if (leading) {
+				return leading;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -998,11 +1211,23 @@ export class ScoreReader {
 	 */
 	tempoOf(measure: Measure): TempoMark | null {
 		for (const direction of measure.directions) {
+			if (!isPrinted(direction)) {
+				continue;
+			}
 			for (const metronome of direction.metronomes) {
+				if (!isPrinted(metronome)) {
+					continue;
+				}
 				const [first, second] = metronome.beatUnits;
 				if (!first) {
 					continue;
 				}
+				const shifted = this.offsetAnchorOf(direction, measure);
+				const format = this.optionalFormatOf(
+					metronome,
+					this.wordFontOf(measure),
+					direction,
+				);
 				return {
 					direction,
 					duration: first.type,
@@ -1015,10 +1240,154 @@ export class ScoreReader {
 					parenthesis: metronome.parentheses,
 					justify: this.justifyOf(metronome),
 					position: this.positionOf(metronome),
+					...(format ? { format } : {}),
+					...(shifted.lead ? { lead: shifted.lead } : {}),
+					...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
 				};
 			}
 		}
 		return null;
+	}
+
+	/*
+	 * All metronome mark groups in `measure` (one per `<direction>` carrying `<metronome>`),
+	 * supporting multiple metronomes per measure, `<metronome-arrows/>` on `<beat-unit>` forms,
+	 * non-`=` `<metronome-relation>` text, and `<metronome>` font/color styling.
+	 */
+	temposOf(measure: Measure): TempoGroup[] {
+		const groups: TempoGroup[] = [];
+		const seen = new Set<string>();
+		const wordFont = this.wordFontOf(measure);
+		const firstNote = this.notesOf(measure).find((n) => !n.isGrace) ?? null;
+		for (const direction of measure.directions) {
+			if (!isPrinted(direction)) {
+				continue;
+			}
+			const visible = direction.metronomes.filter((m) => isPrinted(m));
+			if (visible.length === 0) {
+				continue;
+			}
+			const shifted = this.offsetAnchorOf(direction, measure);
+			const nextNote = direction.nextNote;
+			const midMeasureLead =
+				shifted.lead ??
+				(nextNote && firstNote && nextNote !== firstNote
+					? nextNote
+					: undefined);
+			let tempo: TempoMark | null = null;
+			const modulations: TempoModulation[] = [];
+			let justify: 'left' | 'center' | 'right' | null = null;
+			let position: DocumentPosition | null = null;
+			let groupFormat: TextFormat | undefined;
+
+			for (const metronome of visible) {
+				const format =
+					this.optionalFormatOf(metronome, wordFont, direction) ?? undefined;
+				groupFormat ??= format;
+				justify ??= this.justifyOf(metronome);
+				position ??= this.positionOf(metronome);
+				const hasArrows = metronome.child('metronome-arrows') !== null;
+				const units = this.tiedUnitsOf(metronome);
+				const [firstUnit, secondUnit] = units;
+				if (firstUnit) {
+					const hasTied = units.some((u) => u.length > 1);
+					const bpm =
+						Number(metronome.perMinute ?? direction.soundTempo) ||
+						DEFAULT_TEMPO_BPM;
+					if (hasTied || hasArrows) {
+						modulations.push({
+							left: this.unitNotesOf(firstUnit),
+							right: secondUnit ? this.unitNotesOf(secondUnit) : [],
+							rate: secondUnit ? null : String(bpm),
+							parenthesis: metronome.parentheses,
+							arrows: hasArrows,
+							justify: this.justifyOf(metronome),
+							position: this.positionOf(metronome),
+							...(format ? { format } : {}),
+							...(midMeasureLead ? { lead: midMeasureLead } : {}),
+							...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+						});
+					} else if (!tempo) {
+						const [first, second] = metronome.beatUnits;
+						if (first) {
+							tempo = {
+								direction,
+								duration: first.type,
+								dots: first.dots,
+								bpm,
+								duration2: second?.type ?? null,
+								dots2: second?.dots ?? 0,
+								parenthesis: metronome.parentheses,
+								justify: this.justifyOf(metronome),
+								position: this.positionOf(metronome),
+								...(format ? { format } : {}),
+								...(midMeasureLead ? { lead: midMeasureLead } : {}),
+								...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+							};
+						}
+					}
+					continue;
+				}
+				const relation = metronome.relation;
+				if (!relation) {
+					continue;
+				}
+				const left = this.modulationNotesOf(relation.left);
+				const right = this.modulationNotesOf(relation.right);
+				if (left.length === 0 || right.length === 0) {
+					continue;
+				}
+				const relText =
+					metronome.child('metronome-relation')?.text?.trim() ?? '';
+				modulations.push({
+					left,
+					right,
+					rate: null,
+					parenthesis: metronome.parentheses,
+					arrows: hasArrows,
+					...(relText && relText !== 'equals' && relText !== '='
+						? { relation: relText }
+						: {}),
+					...(format ? { format } : {}),
+					justify: this.justifyOf(metronome),
+					position: this.positionOf(metronome),
+					...(midMeasureLead ? { lead: midMeasureLead } : {}),
+					...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+				});
+			}
+
+			if (tempo || modulations.length > 0) {
+				// Exporters routinely duplicate the same `<metronome>` back-to-back on the
+				// same beat (e.g. once per voice or staff); keep only one copy per anchor.
+				const anchorKey = midMeasureLead
+					? `${this.measureBeatOf(midMeasureLead)}:${shifted.subBeat?.fraction ?? ''}`
+					: `0:${shifted.subBeat?.fraction ?? ''}`;
+				const tempoKey = tempo
+					? `${tempo.duration}:${tempo.dots}:${tempo.bpm}:${tempo.duration2 ?? ''}:${tempo.dots2}:${tempo.parenthesis ? 1 : 0}`
+					: '';
+				const modKey = modulations
+					.map(
+						(m) =>
+							`${m.left.map((n) => `${n.type}.${n.dots}`).join('+')}=${m.right.map((n) => `${n.type}.${n.dots}`).join('+')}:${m.rate ?? ''}:${m.relation ?? ''}:${m.arrows ? 1 : 0}`,
+					)
+					.join('|');
+				const dedupKey = `${anchorKey}#${tempoKey}#${modKey}`;
+				if (!seen.has(dedupKey)) {
+					seen.add(dedupKey);
+					groups.push({
+						direction,
+						tempo,
+						modulations,
+						justify,
+						position,
+						...(groupFormat ? { format: groupFormat } : {}),
+						...(midMeasureLead ? { lead: midMeasureLead } : {}),
+						...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+					});
+				}
+			}
+		}
+		return groups;
 	}
 
 	/*
@@ -1036,7 +1405,13 @@ export class ScoreReader {
 	 */
 	modulationOf(measure: Measure): TempoModulation | null {
 		for (const direction of measure.directions) {
+			if (!isPrinted(direction)) {
+				continue;
+			}
 			for (const metronome of direction.metronomes) {
+				if (!isPrinted(metronome)) {
+					continue;
+				}
 				// <metronome-relation> splits the notes into the two sides of the equation. With
 				// no relation there is nothing to equate, so the mark states nothing and is skipped.
 				const relation = metronome.relation;
@@ -1048,14 +1423,23 @@ export class ScoreReader {
 				if (left.length === 0 || right.length === 0) {
 					continue;
 				}
+				const shifted = this.offsetAnchorOf(direction, measure);
+				const relText =
+					metronome.child('metronome-relation')?.text?.trim() ?? '';
 				return {
+					direction,
 					left,
 					right,
 					rate: null,
 					parenthesis: metronome.parentheses,
 					arrows: metronome.child('metronome-arrows') !== null,
+					...(relText && relText !== 'equals' && relText !== '='
+						? { relation: relText }
+						: {}),
 					justify: this.justifyOf(metronome),
 					position: this.positionOf(metronome),
+					...(shifted.lead ? { lead: shifted.lead } : {}),
+					...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
 				};
 			}
 		}
@@ -1064,29 +1448,39 @@ export class ScoreReader {
 
 	/*
 	 * The <beat-unit> form as note glyphs, for a mark StaveTempo cannot draw: one whose units
-	 * carry <beat-unit-tied>. Null for every other mark, which {@link tempoOf} hands to
-	 * StaveTempo. A tied unit is the unit followed by the units tied
-	 * to it, in a row, each tying to the next; the right side is the second unit, or the bpm.
+	 * carry <beat-unit-tied> or <metronome-arrows>. Null for every other mark, which
+	 * {@link tempoOf} hands to StaveTempo.
 	 */
 	rateModulationOf(measure: Measure): TempoModulation | null {
 		for (const direction of measure.directions) {
+			if (!isPrinted(direction)) {
+				continue;
+			}
 			for (const metronome of direction.metronomes) {
+				if (!isPrinted(metronome)) {
+					continue;
+				}
 				const units = this.tiedUnitsOf(metronome);
 				const [first, second] = units;
-				if (!first || !units.some((unit) => unit.length > 1)) {
+				const hasArrows = metronome.child('metronome-arrows') !== null;
+				if (!first || (!units.some((unit) => unit.length > 1) && !hasArrows)) {
 					continue;
 				}
 				const bpm =
 					Number(metronome.perMinute ?? direction.soundTempo) ||
 					DEFAULT_TEMPO_BPM;
+				const shifted = this.offsetAnchorOf(direction, measure);
 				return {
+					direction,
 					left: this.unitNotesOf(first),
 					right: second ? this.unitNotesOf(second) : [],
 					rate: second ? null : String(bpm),
 					parenthesis: metronome.parentheses,
-					arrows: false,
+					arrows: hasArrows,
 					justify: this.justifyOf(metronome),
 					position: this.positionOf(metronome),
+					...(shifted.lead ? { lead: shifted.lead } : {}),
+					...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
 				};
 			}
 		}
@@ -1168,6 +1562,85 @@ export class ScoreReader {
 	}
 
 	/*
+	 * All playback tempo changes in `measure`, in document order, each positioned at its
+	 * quarter-note beat offset (`sound.playbackBeat` / `direction.playbackBeat`, honoring
+	 * `<sound><offset>` and `<direction><offset sound="yes">`) and carrying any `time-only`
+	 * pass filter. A `<metronome>` mark wins over a co-located `<sound tempo>` in the same
+	 * `<direction>`; standalone `<sound tempo>` elements and `<direction>`s without a
+	 * `<metronome>` emit their own tempo changes.
+	 */
+	playbackTempoChangesOf(measure: Measure): TempoChange[] {
+		const changes: TempoChange[] = [];
+		for (const child of measure.children) {
+			if (child instanceof Direction) {
+				const metronome = child.metronomes.find(
+					(m) => m.beatUnits[0] !== undefined,
+				);
+				const sound = child.sound;
+				const passes = sound?.passes ?? undefined;
+				if (metronome) {
+					const first = metronome.beatUnits[0];
+					if (first) {
+						const rawBpm =
+							Number(metronome.perMinute ?? child.soundTempo) ||
+							DEFAULT_TEMPO_BPM;
+						const unit = QUARTERS_PER_BEAT_UNIT[first.type] ?? 1;
+						const dotScale = first.dots > 0 ? 2 - 0.5 ** first.dots : 1;
+						const beat = sound
+							? this.soundPlaybackBeatOf(sound)
+							: (child.playbackBeat ?? 0);
+						changes.push({
+							beat,
+							bpm: rawBpm * unit * dotScale,
+							...(passes && passes.length > 0 ? { passes } : {}),
+						});
+					}
+					continue;
+				}
+				if (sound?.tempo != null && sound.tempo > 0) {
+					changes.push({
+						beat: this.soundPlaybackBeatOf(sound),
+						bpm: sound.tempo,
+						...(passes && passes.length > 0 ? { passes } : {}),
+					});
+				}
+			} else if (child instanceof Sound) {
+				if (child.tempo != null && child.tempo > 0) {
+					const passes = child.passes ?? undefined;
+					changes.push({
+						beat: this.soundPlaybackBeatOf(child),
+						bpm: child.tempo,
+						...(passes && passes.length > 0 ? { passes } : {}),
+					});
+				}
+			}
+		}
+		return changes;
+	}
+
+	/*
+	 * Where in its measure playback takes `sound`, in quarter-note beats. Per MusicXML 4.0,
+	 * when `<sound>` is inside a `<direction>` and carries its own `<offset>`, that offset
+	 * overrides `<direction><offset sound="yes">` rather than adding to it.
+	 */
+	private soundPlaybackBeatOf(sound: Sound): number {
+		const beat = sound.playbackBeat;
+		if (beat === null) {
+			return 0;
+		}
+		const parent = sound.parent;
+		if (
+			sound.offset !== null &&
+			parent instanceof Direction &&
+			parent.offset?.sound &&
+			parent.offset.beats != null
+		) {
+			return beat - parent.offset.beats;
+		}
+		return beat;
+	}
+
+	/*
 	 * A measure's <sound><swing> performance instruction, or null when it carries none, in
 	 * which case the swing already in force carries forward, like tempo. This is the ONLY
 	 * thing that makes playback swing; a <metronome> "two eighths = triplet quarter-eighth"
@@ -1214,10 +1687,12 @@ export class ScoreReader {
 	wordsOf(measure: Measure): {
 		text: string;
 		glyph: boolean;
+		source?: MElement;
 		dynamicDirection?: Direction;
 		tempoDirection?: Direction;
 		staffNumber: string;
 		lead: Note | null;
+		subBeat?: SubBeatAnchor;
 		placement: Placement;
 		opensBar: boolean;
 		closesBar: boolean;
@@ -1226,19 +1701,26 @@ export class ScoreReader {
 		explicitSize: boolean;
 		format: TextFormat;
 		position: DocumentPosition | null;
+		voice?: PaintVoice;
 	}[] {
 		const wordFont = this.wordFontOf(measure);
 		const written = measure.directions.flatMap((d) => {
+			if (!isPrinted(d)) {
+				return [];
+			}
 			const staffNumber = d.staff;
+			const voice = this.directionVoiceOf(d, measure.part);
 			const placement = this.placementOf(d, 'above');
-			const offset = this.offsetBeatsOf(d, measure);
-			const beat = d.measureBeat === null ? null : d.measureBeat + offset;
+			const shifted = this.offsetAnchorOf(d, measure);
+			const beat = shifted.beat;
 			const opensBar = beat !== null && Math.abs(beat) < EPSILON;
 			const closesBar =
 				beat !== null && !opensBar && beat > measure.endBeat - EPSILON;
 			let lead = closesBar ? null : d.nextNote;
-			if (!closesBar && offset !== 0 && beat !== null) {
-				lead = this.leadAtBeat(measure, beat);
+			let subBeat: SubBeatAnchor | undefined;
+			if (!closesBar && shifted.offset !== 0 && beat !== null) {
+				lead = shifted.lead;
+				subBeat = shifted.subBeat;
 			}
 			const directive = d.getAttribute('directive') === 'yes';
 			const tempo = d.soundTempo !== null || d.metronomes.length > 0;
@@ -1255,18 +1737,32 @@ export class ScoreReader {
 						)
 					: null;
 			const at = {
+				source: d as MElement,
 				staffNumber,
 				lead,
+				...(subBeat ? { subBeat } : {}),
 				placement,
 				opensBar,
 				closesBar,
 				directive,
+				...(voice ? { voice } : {}),
 			};
+			const levelEl = d.child('level');
+			let levelWrap: readonly [string, string] | null = null;
+			if (levelEl && !levelEl.text?.trim()) {
+				if (levelEl.getAttribute('parentheses') === 'yes') {
+					levelWrap = ['(', ')'];
+				} else if (levelEl.getAttribute('bracket') === 'yes') {
+					levelWrap = ['[', ']'];
+				}
+			}
 			const words = d.wordsElements
-				.filter((words) => words.text)
+				.filter((words) => isPrinted(words) && words.text)
 				.map((words) => ({
 					...at,
-					text: words.text,
+					text: levelWrap
+						? `${levelWrap[0]}${words.text}${levelWrap[1]}`
+						: words.text,
 					glyph: false,
 					tempo,
 					explicitSize: words.getAttribute('font-size') !== null,
@@ -1274,12 +1770,13 @@ export class ScoreReader {
 						? d
 						: undefined,
 					tempoDirection: beforeMetronome?.has(words) ? d : undefined,
-					format: this.formatOf(words, tempo ? null : wordFont, wordFont),
+					format: this.formatOf(words, tempo ? null : wordFont, wordFont, d),
 					position: this.positionOf(words, d),
 				}));
 			const others = d
 				.childrenNamed('direction-type')
 				.flatMap((type) => type.childrenNamed('other-direction'))
+				.filter((other) => isPrinted(other))
 				.flatMap((other) => {
 					const glyph = smuflGlyph(other.getAttribute('smufl'));
 					const text = glyph ?? other.text?.trim();
@@ -1291,7 +1788,7 @@ export class ScoreReader {
 									glyph: glyph !== undefined,
 									tempo: false,
 									explicitSize: other.getAttribute('font-size') !== null,
-									format: this.formatOf(other, wordFont, wordFont),
+									format: this.formatOf(other, wordFont, wordFont, d),
 									position: this.positionOf(other, d),
 								},
 							]
@@ -1301,7 +1798,7 @@ export class ScoreReader {
 		});
 		// An <attributes><directive> is text above the staff at the measure's start, like a
 		// tempo word, so it reads as a words direction opening the bar.
-		const lead = this.leadAtBeat(measure, 0);
+		const lead = this.leadAtBeat(measure, 0, '1');
 		const attributed = measure.childrenNamed('attributes').flatMap((attrs) =>
 			attrs
 				.childrenNamed('directive')
@@ -1309,6 +1806,7 @@ export class ScoreReader {
 				.map((el) => ({
 					text: el.text ?? '',
 					glyph: false,
+					source: el,
 					staffNumber: '1',
 					lead,
 					placement: 'above' as Placement,
@@ -1324,18 +1822,60 @@ export class ScoreReader {
 		return [...attributed, ...written];
 	}
 
-	/*
-	 * A direction's or harmony's <offset>, in beats: how far its mark sits from where it was
-	 * written. The element counts divisions, so the part's divisions in effect at the
-	 * measure turn it into beats. 0 when absent.
-	 */
-	private offsetBeatsOf(element: MElement, measure: Measure): number {
-		const offset = Number(element.child('offset')?.text);
-		if (!Number.isFinite(offset) || offset === 0) {
-			return 0;
+	private directionVoiceOf(
+		direction: Direction,
+		part: Part,
+	): PaintVoice | undefined {
+		const voiceId = direction.child('voice')?.text?.trim();
+		if (!voiceId) {
+			return undefined;
 		}
-		const divisions = this.divisionsAt(measure);
-		return divisions > 0 ? offset / divisions : 0;
+		return {
+			partId: part.id,
+			staff: Number(direction.staff) || 1,
+			voiceId,
+		};
+	}
+
+	/*
+	 * A direction's or harmony's `<offset>` in quarter-note beats, resolved against the
+	 * `<divisions>` active at the element's position via mdom. 0 when absent or non-finite.
+	 */
+	private offsetBeatsOf(element: Direction | Harmony): number {
+		const beats = element.offset?.beats;
+		return beats != null && Number.isFinite(beats) ? beats : 0;
+	}
+
+	/*
+	 * Resolve a `<direction>`'s offset beat, staff-aware anchor note, and optional sub-beat
+	 * interpolation. When `<offset>` is absent or 0, `lead` is null so callers keep their
+	 * native document-order binding (`nextNote` / `previousNote`).
+	 */
+	private offsetAnchorOf(
+		direction: Direction,
+		measure: Measure,
+	): {
+		offset: number;
+		beat: number | null;
+		lead: Note | null;
+		subBeat?: SubBeatAnchor;
+	} {
+		const offset = this.offsetBeatsOf(direction);
+		const beat =
+			direction.measureBeat === null ? null : direction.measureBeat + offset;
+		if (offset === 0 || beat === null) {
+			return { offset, beat, lead: null };
+		}
+		const anchor = this.anchorAtBeat(measure, beat, direction.staff);
+		return { offset, beat, ...anchor };
+	}
+
+	/* Divisions per quarter and total beats in `measure`, for converting `bezier-offset` divisions. */
+	bezierScaleOf(measure: Measure): { divisions: number; beats: number } {
+		return {
+			divisions: this.divisionsAt(measure),
+			beats: this.meterBeats(measure.getTime('1')),
+		};
 	}
 
 	private divisionsAt(measure: Measure): number {
@@ -1360,27 +1900,92 @@ export class ScoreReader {
 	}
 
 	/*
-	 * The note a mark shifted to `beat` binds to: the lead of the last chord starting at or
-	 * before it, or the measure's first when it lands before them all. null in an empty measure.
+	 * The note a mark shifted to `beat` binds to, preferring `staffNumber` when provided and
+	 * falling back to any staff in the measure: the lead of the last chord starting at or
+	 * before `beat`, or the first chord when `beat` precedes them all. Also returns `subBeat`
+	 * interpolation when `beat` lands strictly between that chord and the next (or `measure.endBeat`).
 	 */
-	private leadAtBeat(measure: Measure, beat: number): Note | null {
-		let found: Note | null = null;
-		let foundBeat = Number.NEGATIVE_INFINITY;
-		for (const { lead } of measure.chords) {
-			const at = this.measureBeatOf(lead);
-			if (at === null) {
-				continue;
-			}
-			if (
-				at <= beat + EPSILON
-					? at >= foundBeat
-					: found === null && foundBeat === Number.NEGATIVE_INFINITY
-			) {
-				found = lead;
-				foundBeat = at;
+	private anchorAtBeat(
+		measure: Measure,
+		beat: number,
+		staffNumber?: string,
+	): { lead: Note | null; subBeat?: SubBeatAnchor } {
+		const allChords = measure.chords
+			.map(({ lead }) => ({ lead, at: this.measureBeatOf(lead) }))
+			.filter((entry): entry is { lead: Note; at: number } => entry.at !== null)
+			.sort((a, b) => a.at - b.at);
+		if (allChords.length === 0) {
+			return { lead: null };
+		}
+		const staffChords =
+			staffNumber !== undefined
+				? allChords.filter((entry) => entry.lead.staff === staffNumber)
+				: allChords;
+		const pool = staffChords.length > 0 ? staffChords : allChords;
+		let chosen = pool[0];
+		if (!chosen) {
+			return { lead: null };
+		}
+		let next: { lead: Note; at: number } | null = null;
+		for (const entry of pool) {
+			if (entry.at <= beat + EPSILON) {
+				chosen = entry;
+				next = null;
+			} else if (next === null) {
+				next = entry;
+				break;
 			}
 		}
-		return found;
+		if (beat > chosen.at + EPSILON) {
+			const endBeat = next ? next.at : measure.endBeat;
+			if (endBeat > chosen.at + EPSILON) {
+				const fraction = Math.max(
+					0,
+					Math.min(1, (beat - chosen.at) / (endBeat - chosen.at)),
+				);
+				if (fraction > EPSILON) {
+					return {
+						lead: chosen.lead,
+						subBeat: { nextLead: next?.lead ?? null, fraction },
+					};
+				}
+			}
+		}
+		return { lead: chosen.lead };
+	}
+
+	/*
+	 * The note a mark shifted to `beat` binds to: the lead of the last chord starting at or
+	 * before it on `staffNumber` (falling back to any staff), or the first when it lands before
+	 * them all. null in an empty measure.
+	 */
+	private leadAtBeat(
+		measure: Measure,
+		beat: number,
+		staffNumber?: string,
+	): Note | null {
+		return this.anchorAtBeat(measure, beat, staffNumber).lead;
+	}
+
+	/*
+	 * Whether `staffNumber` in `part` carries lyrics anywhere in the part. Vocal staves default
+	 * unplaced dynamics and hairpins above the stave so the space below stays clear for lyrics
+	 * (Behind Bars p. 434).
+	 */
+	staffHasLyrics(part: Part, staffNumber: string): boolean {
+		let staves = this.lyricStavesByPart.get(part);
+		if (!staves) {
+			staves = new Set<string>();
+			for (const measure of part.measures) {
+				for (const note of this.notesOf(measure)) {
+					if (this.lyricsOf(note).length > 0) {
+						staves.add(note.staff);
+					}
+				}
+			}
+			this.lyricStavesByPart.set(part, staves);
+		}
+		return staves.has(staffNumber);
 	}
 
 	/*
@@ -1394,8 +1999,9 @@ export class ScoreReader {
 	 * `staffNumber` and `lead` bind it the same way {@link wordsOf} binds a directive, and
 	 * `format` is the <dynamics> element's own (see {@link TextFormat}), `position` its
 	 * document position (see {@link positionOf}).
-	 * Dynamics engrave BELOW the staff by convention, so that's the placement default here;
-	 * an explicit placement="above" still wins.
+	 * Dynamics engrave BELOW the staff by convention, except on vocal staves carrying lyrics
+	 * where they default ABOVE the staff (Behind Bars p. 434); an explicit placement or
+	 * default-y side still wins.
 	 */
 	dynamicsOf(measure: Measure): {
 		text: string;
@@ -1403,31 +2009,54 @@ export class ScoreReader {
 		direction: Direction;
 		staffNumber: string;
 		lead: Note | null;
+		subBeat?: SubBeatAnchor;
 		placement: Placement;
 		format: TextFormat;
 		position: DocumentPosition | null;
+		voice?: PaintVoice;
 	}[] {
 		const wordFont = this.wordFontOf(measure);
 		const musicFont =
 			measure.part.score.child('defaults')?.child('music-font') ?? null;
 		return measure.directions.flatMap((d) => {
+			if (!isPrinted(d)) {
+				return [];
+			}
 			const staffNumber = d.staff;
-			const lead = d.nextNote;
-			const placement = this.placementOf(d, 'below');
-			return d.dynamics.flatMap((dynamics) => {
-				const base = (text: string) =>
-					this.dynamics.canSpell(text) ? musicFont : wordFont;
-				return dynamics.marks.filter(Boolean).map((text) => ({
-					text,
-					direction: d,
-					glyph: this.dynamics.canSpell(text),
-					format: this.formatOf(dynamics, null, base(text)),
-					staffNumber,
-					lead,
-					placement,
-					position: this.positionOf(dynamics, d),
-				}));
-			});
+			const voice = this.directionVoiceOf(d, measure.part);
+			const shifted = this.offsetAnchorOf(d, measure);
+			const lead =
+				shifted.offset !== 0 && shifted.beat !== null
+					? (shifted.lead ?? d.nextNote)
+					: d.nextNote;
+			const subBeat =
+				shifted.offset !== 0 && shifted.beat !== null
+					? shifted.subBeat
+					: undefined;
+			const hasLyrics = this.staffHasLyrics(measure.part, staffNumber);
+			return d.dynamics
+				.filter((dynamics) => isPrinted(dynamics))
+				.flatMap((dynamics) => {
+					const base = (text: string) =>
+						this.dynamics.canSpell(text) ? musicFont : wordFont;
+					const position = this.positionOf(dynamics, d);
+					const placement = this.placementOf(
+						d,
+						hasLyrics ? (position?.side ?? 'above') : 'below',
+					);
+					return dynamics.marks.filter(Boolean).map((text) => ({
+						text,
+						direction: d,
+						glyph: this.dynamics.canSpell(text),
+						format: this.formatOf(dynamics, null, base(text), d),
+						staffNumber,
+						lead,
+						...(subBeat ? { subBeat } : {}),
+						placement,
+						position,
+						...(voice ? { voice } : {}),
+					}));
+				});
 		});
 	}
 
@@ -1437,35 +2066,74 @@ export class ScoreReader {
 	 * <staff-divide>, <principal-voice> and the generic <symbol> (a SMuFL glyph name).
 	 * `staffNumber`, `lead` and `placement` bind it like {@link wordsOf}; they engrave above
 	 * the staff unless the direction says otherwise.
-	 * ponytail: <principal-voice> draws its start sign (the Hauptstimme/Nebenstimme letter
-	 * and the opening hook) and its stop hook, with no line between them; <image> is not
-	 * drawn, the canvas context loads no images.
+	 * ponytail: <principal-voice> draws its start sign (the Hauptstimme/Nebenstimme glyph
+	 * or plain opening hook) and its stop hook anchored to the end of the phrase, with no
+	 * line between them; <image> is not drawn, the canvas context loads no images.
 	 */
 	symbolsOf(measure: Measure): {
 		glyph: string;
 		staffNumber: string;
 		lead: Note | null;
+		subBeat?: SubBeatAnchor;
 		placement: Placement | null;
 		isDamp: boolean;
 		opensBar: boolean;
+		anchorEnd: boolean;
+		flipBelow: boolean;
+		voice?: PaintVoice;
+		color: string | null;
 	}[] {
 		return measure.directions.flatMap((d) => {
-			const offset = this.offsetBeatsOf(d, measure);
-			const beat = d.measureBeat === null ? null : d.measureBeat + offset;
+			if (!isPrinted(d)) {
+				return [];
+			}
+			const voice = this.directionVoiceOf(d, measure.part);
+			const shifted = this.offsetAnchorOf(d, measure);
+			const beat = shifted.beat;
 			const opensBar = beat !== null && Math.abs(beat) < EPSILON;
-			const bind = {
-				staffNumber: d.staff,
-				lead: d.nextNote,
-				placement: d.placement ?? null,
-				opensBar,
-			};
+			const hasOffset = shifted.offset !== 0 && beat !== null;
 			return d.childrenNamed('direction-type').flatMap((type) =>
 				type.children
-					.filter((child): child is MElement => child instanceof MElement)
+					.filter(
+						(child): child is MElement =>
+							child instanceof MElement && isPrinted(child),
+					)
 					.flatMap((child) => {
 						const glyph = this.directionSymbolOf(child);
+						if (!glyph) {
+							return [];
+						}
 						const isDamp = child.tag === 'damp' || child.tag === 'damp-all';
-						return glyph ? [{ glyph, isDamp, ...bind }] : [];
+						const isPrincipalVoice = child.tag === 'principal-voice';
+						const pvType = isPrincipalVoice
+							? (child.getAttribute('type') ?? '')
+							: '';
+						const pvSymbol = isPrincipalVoice
+							? (child.getAttribute('symbol') ?? '')
+							: '';
+						const isStop = pvType === 'stop';
+						const stopLead = isStop ? d.previousNote : null;
+						const nativeLead = isStop ? (stopLead ?? d.nextNote) : d.nextNote;
+						const lead = hasOffset ? (shifted.lead ?? nativeLead) : nativeLead;
+						const subBeat = hasOffset ? shifted.subBeat : undefined;
+						return [
+							{
+								glyph,
+								isDamp,
+								staffNumber: d.staff,
+								lead,
+								...(subBeat ? { subBeat } : {}),
+								placement: d.placement ?? null,
+								opensBar,
+								anchorEnd: !hasOffset && stopLead !== null,
+								flipBelow:
+									isPrincipalVoice &&
+									(isStop ||
+										(pvType === 'start' && pvSymbol !== 'Nebenstimme')),
+								...(voice ? { voice } : {}),
+								color: colorOf(child) ?? colorOf(d),
+							},
+						];
 					}),
 			);
 		});
@@ -1499,18 +2167,22 @@ export class ScoreReader {
 					}[name] ?? ''
 				);
 			case 'principal-voice': {
+				const symbol = child.getAttribute('symbol') ?? '';
+				if (symbol === 'none') {
+					return '';
+				}
 				if (name === 'stop') {
 					return glyph('analyticsEndStimme');
 				}
 				if (name !== 'start') {
 					return '';
 				}
-				const letter =
+				return (
 					{
 						Hauptstimme: glyph('analyticsHauptstimme'),
 						Nebenstimme: glyph('analyticsNebenstimme'),
-					}[child.getAttribute('symbol') ?? ''] ?? '';
-				return letter + glyph('analyticsStartStimme');
+					}[symbol] || glyph('analyticsStartStimme')
+				);
 			}
 			case 'symbol':
 				return glyph(child.text?.trim());
@@ -1531,14 +2203,31 @@ export class ScoreReader {
 		glyphs: string;
 		staffNumber: string;
 		lead: Note | null;
+		subBeat?: SubBeatAnchor;
 		placement: Placement | null;
 		position: DocumentPosition | null;
+		voice?: PaintVoice;
+		color: string | null;
 	}[] {
-		return measure.directions.flatMap((d) =>
-			d.children
+		return measure.directions.flatMap((d) => {
+			if (!isPrinted(d)) {
+				return [];
+			}
+			const voice = this.directionVoiceOf(d, measure.part);
+			const shifted = this.offsetAnchorOf(d, measure);
+			const lead =
+				shifted.offset !== 0 && shifted.beat !== null
+					? (shifted.lead ?? d.nextNote)
+					: d.nextNote;
+			const subBeat =
+				shifted.offset !== 0 && shifted.beat !== null
+					? shifted.subBeat
+					: undefined;
+			return d.children
 				.filter((node): node is MElement => node instanceof MElement)
 				.filter((node) => node.tag === 'direction-type')
 				.flatMap((type) => type.childrenNamed('harp-pedals'))
+				.filter((pedals) => isPrinted(pedals))
 				.map((pedals) => {
 					const settings = new Map<string, string>();
 					for (const tuning of pedals.childrenNamed('pedal-tuning')) {
@@ -1559,12 +2248,15 @@ export class ScoreReader {
 							HARP_PEDAL_DIVIDER +
 							['E', 'F', 'G', 'A'].map(glyph).join(''),
 						staffNumber: d.staff,
-						lead: d.nextNote,
+						lead,
+						...(subBeat ? { subBeat } : {}),
 						placement: d.placement ?? null,
 						position: this.positionOf(pedals, d),
+						...(voice ? { voice } : {}),
+						color: colorOf(pedals) ?? colorOf(d),
 					};
-				}),
-		);
+				});
+		});
 	}
 
 	/*
@@ -1578,91 +2270,304 @@ export class ScoreReader {
 		text: string;
 		format: TextFormat;
 		position: DocumentPosition | null;
+		lead?: Note;
+		subBeat?: SubBeatAnchor;
 	}[] {
 		const wordFont = this.wordFontOf(measure);
-		return measure.directions.flatMap((d) =>
-			d.rehearsals
-				.filter((rehearsal) => rehearsal.text)
+		return measure.directions.flatMap((d) => {
+			if (!isPrinted(d)) {
+				return [];
+			}
+			const shifted = this.offsetAnchorOf(d, measure);
+			return d.rehearsals
+				.filter((rehearsal) => isPrinted(rehearsal) && rehearsal.text)
 				.map((rehearsal) => ({
 					text: rehearsal.text,
-					format: this.formatOf(rehearsal, null, wordFont),
+					format: this.formatOf(rehearsal, null, wordFont, d),
 					position: this.positionOf(rehearsal),
-				})),
-		);
+					...(shifted.lead ? { lead: shifted.lead } : {}),
+					...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+				}));
+		});
 	}
 
 	/*
-	 * A measure's `<figured-bass>` stacks (the numerals a continuo player reads under the bass
-	 * line), each bound to the note it sits under (the next non-`<chord/>` note, the binding a
-	 * `<harmony>` uses). One string per `<figure>`, top of the stack first, each its
-	 * `<prefix>` sign + `<figure-number>` + `<suffix>` sign; `parentheses="yes"` on the
-	 * `<figured-bass>` wraps every figure of that stack.
+	 * A measure's `<figured-bass>` stacks (the numerals a continuo player reads under or over
+	 * the bass line), each bound to the first regular note that follows it in score order.
+	 * Consecutive stacks sharing the same bound note advance by the previous stack's
+	 * `<duration>` so figure changes over a sustained bass note space across its beats.
+	 * One entry per `<figure>`, top of the stack first, with its `<prefix>` sign +
+	 * `<figure-number>` + `<suffix>` sign (wrapped in parentheses when `parentheses="yes"`)
+	 * and its optional `<extend>` continuation marker (`start` | `continue` | `stop` | `bare`).
 	 *
-	 * A stack with no printable figure at all (the empty `<figured-bass>` that lilypond_74a
-	 * writes on purpose to see what breaks) is dropped rather than reserving a blank row.
-	 * ponytail: `<extend>` is ignored; it draws the dash that carries a figure over the notes
-	 * that follow it, and neither fixture in tmp/ writes one (74a says so in its own
-	 * description). It would hang off this same lead note when one does.
+	 * Stacks with `print-object="no"` are omitted after advancing the running beat offset, and
+	 * stacks with no printable figure or extender at all (such as the empty `<figured-bass>`
+	 * that lilypond_74a writes on purpose) are dropped rather than reserving a blank row.
 	 */
-	figuredBassesOf(measure: Measure): {
-		lead: Note;
-		figures: string[];
-		/* The stack's document position (see positionOf), which its top figure takes. */
-		position: DocumentPosition | null;
-	}[] {
-		const out: {
-			lead: Note;
-			figures: string[];
-			position: DocumentPosition | null;
-		}[] = [];
+	figuredBassesOf(measure: Measure): FiguredBassStack[] {
+		const out: FiguredBassStack[] = [];
+		const divisions = this.divisionsAt(measure);
+		let prevBaseLead: Note | null = null;
+		let runningOffsetBeats = 0;
+
 		for (const stack of measure.figuredBasses) {
-			const lead = stack.nextNote;
-			if (!lead) {
+			const baseLead = stack.nextNote;
+			if (!baseLead) {
 				continue;
 			}
-			const figures = stack.figures
+			if (baseLead !== prevBaseLead) {
+				prevBaseLead = baseLead;
+				runningOffsetBeats = 0;
+			}
+
+			const durationText = stack.child('duration')?.text?.trim();
+			const durationDivs = durationText
+				? Number.parseFloat(durationText)
+				: Number.NaN;
+			const durationBeats =
+				Number.isFinite(durationDivs) && durationDivs > 0 && divisions > 0
+					? durationDivs / divisions
+					: null;
+
+			const startOffsetBeats = runningOffsetBeats;
+			if (durationBeats !== null) {
+				runningOffsetBeats += durationBeats;
+			}
+
+			if (stack.getAttribute('print-object') === 'no') {
+				continue;
+			}
+
+			const figures: FiguredBassFigure[] = stack.figures
 				.map((figure) => {
-					const text =
+					const raw =
 						(FIGURE_SIGN[figure.prefix ?? ''] ?? '') +
 						(figure.number ?? '') +
 						(FIGURE_SIGN[figure.suffix ?? ''] ?? '');
-					return text && stack.parentheses ? `(${text})` : text;
+					const text = raw && stack.parentheses ? `(${raw})` : raw;
+					const extend: FiguredBassExtend | null = figure.extend
+						? (figure.extendType ?? 'bare')
+						: null;
+					return { text, extend };
 				})
-				.filter(Boolean);
-			if (figures.length > 0) {
-				out.push({ lead, figures, position: this.positionOf(stack) });
+				.filter((f) => f.text.length > 0 || f.extend !== null);
+
+			if (figures.length === 0) {
+				continue;
 			}
+
+			const staffNumber = stack.child('staff')?.text?.trim() || baseLead.staff;
+			const baseBeat = this.measureBeatOf(baseLead);
+			let lead = baseLead;
+			let subBeat: SubBeatAnchor | undefined;
+			if (startOffsetBeats > EPSILON && baseBeat !== null) {
+				const anchored = this.anchorAtBeat(
+					measure,
+					baseBeat + startOffsetBeats,
+					staffNumber,
+				);
+				if (anchored.lead) {
+					lead = anchored.lead;
+					subBeat = anchored.subBeat;
+				}
+			}
+
+			let extendEnd: FiguredBassExtendEnd | undefined;
+			if (figures.some((f) => f.extend === 'bare') && baseBeat !== null) {
+				const spanBeats = durationBeats ?? this.beatsOf(baseLead);
+				if (spanBeats !== null && spanBeats > EPSILON) {
+					const endBeat = baseBeat + startOffsetBeats + spanBeats;
+					if (endBeat >= measure.endBeat - EPSILON) {
+						extendEnd = { lead: null };
+					} else {
+						const anchoredEnd = this.anchorAtBeat(
+							measure,
+							endBeat,
+							staffNumber,
+						);
+						if (anchoredEnd.lead) {
+							extendEnd = {
+								lead: anchoredEnd.lead,
+								...(anchoredEnd.subBeat
+									? { subBeat: anchoredEnd.subBeat }
+									: {}),
+								beforeLead: !anchoredEnd.subBeat,
+							};
+						}
+					}
+				}
+			}
+
+			const wordFont = this.wordFontOf(measure);
+			const format = this.optionalFormatOf(stack, wordFont);
+			out.push({
+				lead,
+				...(subBeat ? { subBeat } : {}),
+				staffNumber,
+				placement: stack.placement,
+				figures,
+				...(extendEnd ? { extendEnd } : {}),
+				durationBeats,
+				position: this.positionOf(stack),
+				color: colorOf(stack),
+				...(format ? { format } : {}),
+			});
 		}
 		return out;
 	}
 
 	/*
-	 * A measure's navigation signs: <direction><direction-type><segno/> and <coda/>, in
-	 * document order. These are the landmarks a D.S./D.C. jumps to. The words that drive them
-	 * ("D.S. al Coda", "Fine") are ordinary <words> and already print via {@link wordsOf}; only
-	 * the two GLYPHS are here.
+	 * Non-note editorial `<footnote>` and `<level>` marks on `<measure>`, `<direction>`, and
+	 * `<barline>` elements. Drawn as small editorial annotations above their anchor.
+	 */
+	editorialMarksOf(measure: Measure): EditorialMark[] {
+		const wordFont = this.wordFontOf(measure);
+		const marks: EditorialMark[] = [];
+		const pushFrom = (
+			parent: MElement,
+			anchor: {
+				staffNumber?: string;
+				lead?: Note | null;
+				subBeat?: SubBeatAnchor;
+				barline?: Barline;
+				location?: 'left' | 'right' | 'middle';
+			},
+		) => {
+			for (const footnote of parent.childrenNamed('footnote')) {
+				if (!isPrinted(footnote)) {
+					continue;
+				}
+				const text = footnote.text?.trim();
+				if (!text) {
+					continue;
+				}
+				const format = this.optionalFormatOf(footnote, wordFont, parent);
+				marks.push({
+					text,
+					...anchor,
+					...(format ? { format } : {}),
+				});
+			}
+			for (const level of parent.childrenNamed('level')) {
+				const raw = level.text?.trim();
+				const parens = level.getAttribute('parentheses') === 'yes';
+				const bracket = level.getAttribute('bracket') === 'yes';
+				if (!raw && !parens && !bracket) {
+					continue;
+				}
+				if (!raw && parent.tag === 'direction') {
+					// Handled by wrapping the direction's own text/dynamics when empty.
+					continue;
+				}
+				const label = raw || 'ed.';
+				let text = label;
+				if (parens) {
+					text = `(${label})`;
+				} else if (bracket) {
+					text = `[${label}]`;
+				}
+				marks.push({ text, ...anchor });
+			}
+		};
+		pushFrom(measure, { location: 'left' });
+		for (const direction of measure.directions) {
+			if (!isPrinted(direction)) {
+				continue;
+			}
+			const shifted = this.offsetAnchorOf(direction, measure);
+			const lead =
+				shifted.offset !== 0 && shifted.beat !== null
+					? (shifted.lead ?? direction.nextNote)
+					: direction.nextNote;
+			pushFrom(direction, {
+				staffNumber: direction.staff,
+				lead,
+				...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+			});
+		}
+		for (const barline of measure.barlines) {
+			if (!isPrinted(barline)) {
+				continue;
+			}
+			const location = this.barlineLocationOf(barline);
+			pushFrom(barline, {
+				location,
+				...(location === 'middle' ? { barline } : {}),
+			});
+		}
+		return marks;
+	}
+
+	/*
+	 * A measure's navigation signs: `<direction><direction-type><segno|coda>` and
+	 * `<barline><segno|coda>`, in document order. These are the landmarks a D.S./D.C. jumps
+	 * to. The words that drive them ("D.S. al Coda", "Fine") are ordinary `<words>` and
+	 * already print via {@link wordsOf}; only the two GLYPHS are here.
 	 * `position` is the sign's document position (see {@link positionOf}), null when it sets
 	 * none.
-	 * ponytail: the sign's placement is ignored; MusicXML lets a segno hang under the staff,
-	 * but every one in tmp/ stands over its measure's start, which is where a player looks
-	 * for it.
 	 */
-	navigationsOf(
-		measure: Measure,
-	): { kind: 'segno' | 'coda'; position: DocumentPosition | null }[] {
-		return measure.directions.flatMap((d) =>
-			d
+	navigationsOf(measure: Measure): NavigationMark[] {
+		const fromDirections: NavigationMark[] = measure.directions.flatMap((d) => {
+			if (!isPrinted(d)) {
+				return [];
+			}
+			const shifted = this.offsetAnchorOf(d, measure);
+			const hasOffset = shifted.offset !== 0 && shifted.beat !== null;
+			const closesBar =
+				hasOffset &&
+				shifted.beat !== null &&
+				shifted.beat > measure.endBeat - EPSILON;
+			const midBar =
+				hasOffset &&
+				!closesBar &&
+				shifted.beat !== null &&
+				shifted.beat > EPSILON;
+			return d
 				.childrenNamed('direction-type')
 				.flatMap((type) => [
 					...type
 						.childrenNamed('segno')
+						.filter((sign) => isPrinted(sign))
 						.map((sign) => ({ kind: 'segno' as const, sign })),
 					...type
 						.childrenNamed('coda')
+						.filter((sign) => isPrinted(sign))
 						.map((sign) => ({ kind: 'coda' as const, sign })),
 				])
-				.map(({ kind, sign }) => ({ kind, position: this.positionOf(sign) })),
+				.map(({ kind, sign }) => ({
+					kind,
+					location: closesBar ? ('right' as const) : ('left' as const),
+					position: this.positionOf(sign),
+					color: colorOf(sign) ?? colorOf(d),
+					...(midBar && shifted.lead ? { lead: shifted.lead } : {}),
+					...(midBar && shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+				}));
+		});
+		const fromBarlines: NavigationMark[] = measure.barlines.flatMap(
+			(barline) => {
+				if (!isPrinted(barline)) {
+					return [];
+				}
+				const location = this.barlineLocationOf(barline);
+				return [
+					...barline
+						.childrenNamed('segno')
+						.filter((sign) => isPrinted(sign))
+						.map((sign) => ({ kind: 'segno' as const, sign })),
+					...barline
+						.childrenNamed('coda')
+						.filter((sign) => isPrinted(sign))
+						.map((sign) => ({ kind: 'coda' as const, sign })),
+				].map(({ kind, sign }) => ({
+					kind,
+					location,
+					position: this.positionOf(sign),
+					color: colorOf(sign) ?? colorOf(barline),
+					...(location === 'middle' ? { source: barline } : {}),
+				}));
+			},
 		);
+		return [...fromDirections, ...fromBarlines];
 	}
 
 	/*
@@ -1680,22 +2585,49 @@ export class ScoreReader {
 		symbol: Pictogram;
 		staffNumber: string;
 		lead: Note | null;
+		subBeat?: SubBeatAnchor;
 		placement: Placement;
+		voice?: PaintVoice;
+		color: string | null;
 	}[] {
 		return measure.directions.flatMap((d) => {
+			if (!isPrinted(d)) {
+				return [];
+			}
+			const voice = this.directionVoiceOf(d, measure.part);
 			const placement = this.placementOf(d, 'above');
+			const shifted = this.offsetAnchorOf(d, measure);
+			const lead =
+				shifted.offset !== 0 && shifted.beat !== null
+					? (shifted.lead ?? d.nextNote)
+					: d.nextNote;
+			const subBeat =
+				shifted.offset !== 0 && shifted.beat !== null
+					? shifted.subBeat
+					: undefined;
 			return d
 				.childrenNamed('direction-type')
 				.flatMap((type) => type.children)
-				.filter((child) => child instanceof MElement)
-				.map((child) => this.pictogramElementOf(child))
-				.filter((symbol) => symbol !== null)
-				.map((symbol) => ({
-					symbol,
-					staffNumber: d.staff,
-					lead: d.nextNote,
-					placement,
-				}));
+				.filter(
+					(child): child is MElement =>
+						child instanceof MElement && isPrinted(child),
+				)
+				.flatMap((child) => {
+					const symbol = this.pictogramElementOf(child);
+					return symbol
+						? [
+								{
+									symbol,
+									staffNumber: d.staff,
+									lead,
+									...(subBeat ? { subBeat } : {}),
+									placement,
+									...(voice ? { voice } : {}),
+									color: colorOf(child) ?? colorOf(d),
+								},
+							]
+						: [];
+				});
 		});
 	}
 
@@ -1713,24 +2645,36 @@ export class ScoreReader {
 	pedalsOf(measure: Measure): PedalMark[] {
 		const out: PedalMark[] = [];
 		for (const direction of measure.directions) {
+			if (!isPrinted(direction)) {
+				continue;
+			}
+			const voice = this.directionVoiceOf(direction, measure.part);
+			const shifted = this.offsetAnchorOf(direction, measure);
+			const hasOffset = shifted.offset !== 0 && shifted.beat !== null;
 			for (const pedal of direction.pedals) {
+				if (!isPrinted(pedal)) {
+					continue;
+				}
 				const raw = pedal.getAttribute('type');
 				const type = PEDAL_TYPES[raw ?? ''];
 				if (!type) {
 					continue;
 				}
-				const lead =
+				const nativeLead =
 					type === 'stop'
 						? direction.previousNote
 						: (direction.nextNote ??
 							(type === 'change' ? direction.previousNote : null));
+				const lead = hasOffset ? (shifted.lead ?? nativeLead) : nativeLead;
 				if (!lead) {
 					continue;
 				}
+				const subBeat = hasOffset ? shifted.subBeat : undefined;
 				const line = pedal.line;
 				const sign = pedal.getAttribute('sign');
 				out.push({
 					lead,
+					...(subBeat ? { subBeat } : {}),
 					type,
 					number: pedal.number,
 					line,
@@ -1739,6 +2683,8 @@ export class ScoreReader {
 					abbreviated: pedal.getAttribute('abbreviated') === 'yes',
 					sostenuto: raw === 'sostenuto',
 					unmarked: raw === 'resume' || raw === 'discontinue',
+					...(voice ? { voice } : {}),
+					color: colorOf(pedal) ?? colorOf(direction),
 				});
 			}
 		}
@@ -1802,25 +2748,64 @@ export class ScoreReader {
 	wedgesOf(measure: Measure): WedgeMark[] {
 		const out: WedgeMark[] = [];
 		for (const direction of measure.directions) {
+			if (!isPrinted(direction)) {
+				continue;
+			}
+			const voice = this.directionVoiceOf(direction, measure.part);
+			const shifted = this.offsetAnchorOf(direction, measure);
+			const hasOffset = shifted.offset !== 0 && shifted.beat !== null;
 			for (const wedge of direction.wedges) {
+				if (!isPrinted(wedge)) {
+					continue;
+				}
 				const wedgeType = wedge.wedgeType;
 				if (wedgeType === 'continue') {
 					continue;
 				}
 				const type = wedgeType === 'stop' ? 'stop' : 'start';
-				const next = this.onStaffOf(
-					measure,
-					direction.staff,
-					direction.nextNote ??
-						(type === 'stop' ? direction.previousNote : null),
-				);
-				// A stop trailing its staff's last note, with only the other staff's notes
-				// after it, closes on its own staff's last note, not on the other hand's.
-				const last =
-					type === 'stop' && next && next.staff !== direction.staff
-						? this.lastOnStaff(measure, direction.staff, direction.previousNote)
-						: null;
-				const lead = last ?? next;
+				let lead: Note | null;
+				let trailing: boolean;
+				let subBeat: SubBeatAnchor | undefined;
+				let downbeat: boolean;
+				if (hasOffset && shifted.beat !== null) {
+					const closesBar =
+						type === 'stop' && shifted.beat >= measure.endBeat - EPSILON;
+					trailing = closesBar;
+					lead = closesBar
+						? (this.lastOnStaff(
+								measure,
+								direction.staff,
+								direction.previousNote,
+							) ?? shifted.lead)
+						: shifted.lead;
+					subBeat = closesBar ? undefined : shifted.subBeat;
+					downbeat =
+						type === 'stop' && !trailing && Math.abs(shifted.beat) < EPSILON;
+				} else {
+					const next = this.onStaffOf(
+						measure,
+						direction.staff,
+						direction.nextNote ??
+							(type === 'stop' ? direction.previousNote : null),
+					);
+					// A stop trailing its staff's last note, with only the other staff's notes
+					// after it, closes on its own staff's last note, not on the other hand's.
+					const last =
+						type === 'stop' && next && next.staff !== direction.staff
+							? this.lastOnStaff(
+									measure,
+									direction.staff,
+									direction.previousNote,
+								)
+							: null;
+					lead = last ?? next;
+					trailing = last !== null;
+					downbeat =
+						type === 'stop' &&
+						last === null &&
+						lead !== null &&
+						this.measureBeatOf(lead) === 0;
+				}
 				if (!lead) {
 					continue;
 				}
@@ -1832,19 +2817,25 @@ export class ScoreReader {
 						: (wedge.members.find((m) => m.wedgeType !== 'stop')?.wedgeType ??
 							'crescendo');
 				const pos = this.positionOf(wedge, direction);
+				const hasLyrics = this.staffHasLyrics(measure.part, direction.staff);
 				out.push({
 					lead,
+					...(subBeat ? { subBeat } : {}),
 					type,
 					number: wedge.number,
 					crescendo: opener === 'crescendo',
-					placement: this.placementOf(direction, 'below'),
+					placement: this.placementOf(
+						direction,
+						hasLyrics ? (pos?.side ?? 'above') : 'below',
+					),
 					dash: lineDashOf(wedge),
 					niente: wedge.getAttribute('niente') === 'yes',
 					spread: Number.parseFloat(wedge.getAttribute('spread') ?? '') || null,
-					trailing: last !== null,
-					downbeat:
-						type === 'stop' && last === null && this.measureBeatOf(lead) === 0,
+					trailing,
+					downbeat,
 					positioned: pos !== null && (pos.x !== null || pos.dx !== 0),
+					...(voice ? { voice } : {}),
+					color: colorOf(wedge) ?? colorOf(direction),
 				});
 			}
 		}
@@ -1874,20 +2865,44 @@ export class ScoreReader {
 		const spans: OctaveShiftSpan[] = [];
 		const open = new Map<
 			string,
-			{ from: Note; size: number; down: boolean; staff: string }
+			{
+				from: Note;
+				size: number;
+				down: boolean;
+				staff: string;
+				voice?: PaintVoice;
+				color: string | null;
+			}
 		>();
 		for (const measure of part.measures) {
 			for (const direction of measure.directions) {
+				if (!isPrinted(direction)) {
+					continue;
+				}
+				const voice = this.directionVoiceOf(direction, part);
+				const shifted = this.offsetAnchorOf(direction, measure);
+				const hasOffset = shifted.offset !== 0 && shifted.beat !== null;
 				for (const marker of direction.octaveShifts) {
+					if (!isPrinted(marker)) {
+						continue;
+					}
 					const type = marker.octaveShiftType;
 					if (type === 'up' || type === 'down') {
-						const from = direction.nextNote;
+						// Pitch transposition only follows `<offset>` when `sound="yes"` (or a
+						// positive forward offset); a negative print-only offset (as Finale
+						// writes on 1-note ottavas) leaves the preceding note untransposed.
+						const from =
+							hasOffset && (direction.offset?.sound || shifted.offset > 0)
+								? (shifted.lead ?? direction.nextNote)
+								: direction.nextNote;
 						if (from) {
 							open.set(marker.number, {
 								from,
 								size: marker.size,
 								down: type === 'down',
 								staff: direction.staff,
+								...(voice ? { voice } : {}),
+								color: colorOf(marker) ?? colorOf(direction),
 							});
 						}
 						continue;
@@ -1897,7 +2912,9 @@ export class ScoreReader {
 					}
 					const opened = open.get(marker.number);
 					open.delete(marker.number);
-					const to = direction.previousNote;
+					const to = hasOffset
+						? (shifted.lead ?? direction.previousNote)
+						: direction.previousNote;
 					if (!opened || !to) {
 						continue;
 					}
@@ -1923,6 +2940,8 @@ export class ScoreReader {
 						label: String(opened.size),
 						suffix,
 						above: opened.down,
+						...(opened.voice ? { voice: opened.voice } : {}),
+						color: opened.color,
 					});
 				}
 			}
@@ -1957,11 +2976,43 @@ export class ScoreReader {
 				above: boolean;
 				dash: number[] | null;
 				startEnd: LineEnd;
+				startEndLength: number | null;
+				voice?: PaintVoice;
+				color: string | null;
 			}
 		>();
+		const readEndLength = (element: MElement): number | null => {
+			const value = Number(element.getAttribute('end-length'));
+			return Number.isFinite(value) && value > 0 ? value : null;
+		};
+		const readBracketEnd = (mark: {
+			getAttribute(name: string): string | null;
+			lineEnd: LineEnd;
+		}): LineEnd => {
+			const raw = mark.getAttribute('line-end');
+			if (
+				raw === 'up' ||
+				raw === 'down' ||
+				raw === 'both' ||
+				raw === 'arrow' ||
+				raw === 'none'
+			) {
+				return raw;
+			}
+			return mark.lineEnd;
+		};
 		for (const measure of part.measures) {
 			for (const direction of measure.directions) {
+				if (!isPrinted(direction)) {
+					continue;
+				}
+				const voice = this.directionVoiceOf(direction, part);
+				const shifted = this.offsetAnchorOf(direction, measure);
+				const hasOffset = shifted.offset !== 0 && shifted.beat !== null;
 				for (const mark of [...direction.brackets, ...direction.dashes]) {
+					if (!isPrinted(mark)) {
+						continue;
+					}
 					// A <dashes> is the degenerate bracket: dashed, hookless, and typed
 					// separately by mdom, so flatten the two into one shape here.
 					const spec =
@@ -1970,21 +3021,29 @@ export class ScoreReader {
 									kind: 'dashes' as const,
 									type: mark.dashesType,
 									lineEnd: 'none' as LineEnd,
-									dash: [5, 5] as number[] | null,
+									endLength: null as number | null,
+									dash: lineDashOf(mark, 'dashed'),
 								}
 							: {
 									kind: 'bracket' as const,
 									type: mark.bracketType,
-									lineEnd: mark.lineEnd,
+									lineEnd: readBracketEnd(mark),
+									endLength: readEndLength(mark),
 									dash: lineDashOf(mark),
 								};
 					const key = `${spec.kind}:${mark.number}`;
 					if (spec.type === 'stop') {
 						const opened = open.get(key);
 						open.delete(key);
-						const to = direction.nextNote ?? direction.previousNote;
+						const nativeTo = direction.nextNote ?? direction.previousNote;
+						const to = hasOffset ? (shifted.lead ?? nativeTo) : nativeTo;
 						if (opened && to && opened.from !== to) {
-							spans.push({ ...opened, to, stopEnd: spec.lineEnd });
+							spans.push({
+								...opened,
+								to,
+								stopEnd: spec.lineEnd,
+								stopEndLength: spec.endLength,
+							});
 						}
 						continue;
 					}
@@ -1992,7 +3051,9 @@ export class ScoreReader {
 					if (spec.type !== 'start') {
 						continue;
 					}
-					const from = direction.nextNote;
+					const from = hasOffset
+						? (shifted.lead ?? direction.nextNote)
+						: direction.nextNote;
 					if (!from) {
 						continue;
 					}
@@ -2002,6 +3063,9 @@ export class ScoreReader {
 						above: this.placementOf(direction, 'above') === 'above',
 						dash: spec.dash,
 						startEnd: spec.lineEnd,
+						startEndLength: spec.endLength,
+						...(voice ? { voice } : {}),
+						color: colorOf(mark) ?? colorOf(direction),
 					});
 				}
 			}
@@ -2025,6 +3089,8 @@ export class ScoreReader {
 	 */
 	harmoniesOf(measure: Measure): {
 		lead: Note;
+		subBeat?: SubBeatAnchor;
+		staff: string;
 		text: string;
 		symbol: HarmonySymbol;
 		frame: ChordFrame | null;
@@ -2032,9 +3098,14 @@ export class ScoreReader {
 		placement: Placement;
 		source: Harmony;
 		position: DocumentPosition | null;
+		color: string | null;
+		format: TextFormat;
 	}[] {
+		const wordFont = this.wordFontOf(measure);
 		const harmonies: {
 			lead: Note;
+			subBeat?: SubBeatAnchor;
+			staff: string;
 			text: string;
 			symbol: HarmonySymbol;
 			frame: ChordFrame | null;
@@ -2042,16 +3113,40 @@ export class ScoreReader {
 			placement: Placement;
 			source: Harmony;
 			position: DocumentPosition | null;
+			color: string | null;
+			format: TextFormat;
 		}[] = [];
 		const seen = new Set<string>();
 		for (const harmony of measure.harmonies) {
-			const offset = this.offsetBeatsOf(harmony, measure);
+			if (!isPrinted(harmony)) {
+				continue;
+			}
+			const staff = harmony.staff;
+			const offset = this.offsetBeatsOf(harmony);
 			const written = harmony.nextNote;
-			const at = written ? this.measureBeatOf(written) : null;
-			const lead =
-				offset === 0 || at === null
-					? written
-					: (this.leadAtBeat(measure, at + offset) ?? written);
+			const writtenBeat = written ? this.measureBeatOf(written) : null;
+			const at =
+				offset !== 0 ? (harmony.measureBeat ?? writtenBeat) : writtenBeat;
+			const targetBeat = at === null ? null : at + offset;
+			let lead: Note | null;
+			let subBeat: SubBeatAnchor | undefined;
+			if (offset !== 0 && targetBeat !== null) {
+				const anchored = this.anchorAtBeat(measure, targetBeat, staff);
+				lead = anchored.lead ?? written;
+				subBeat = anchored.subBeat;
+			} else {
+				const staffMatch =
+					targetBeat === null
+						? null
+						: (measure.chords.find(
+								({ lead: candidate }) =>
+									candidate.staff === staff &&
+									Math.abs(
+										(this.measureBeatOf(candidate) ?? -1) - targetBeat,
+									) <= EPSILON,
+							)?.lead ?? null);
+				lead = staffMatch ?? written;
+			}
 			if (!lead) {
 				continue;
 			}
@@ -2063,7 +3158,11 @@ export class ScoreReader {
 			if (!text && !frame) {
 				continue;
 			}
-			const key = `${this.measureBeatOf(lead) ?? 0}|${text}|${JSON.stringify(frame)}`;
+			const beatKey =
+				targetBeat !== null
+					? targetBeat.toFixed(4)
+					: String(this.measureBeatOf(lead) ?? 0);
+			const key = `${staff}|${beatKey}|${text}|${JSON.stringify(frame)}`;
 			if (seen.has(key)) {
 				continue;
 			}
@@ -2071,6 +3170,8 @@ export class ScoreReader {
 			const placement = harmony.placement ?? (analysis ? 'below' : 'above');
 			harmonies.push({
 				lead,
+				...(subBeat ? { subBeat } : {}),
+				staff,
 				text,
 				symbol,
 				frame,
@@ -2078,6 +3179,8 @@ export class ScoreReader {
 				placement,
 				source: harmony,
 				position: this.positionOf(harmony, harmony),
+				color: colorOf(harmony),
+				format: this.formatOf(harmony, null, wordFont),
 			});
 		}
 		return harmonies;
@@ -2123,7 +3226,10 @@ export class ScoreReader {
 		const broken = new Set<number>();
 		for (const group of score.partGroups) {
 			for (let at = group.fromPartIndex; at < group.toPartIndex; at++) {
-				(group.barline === 'no' ? broken : joined).add(at);
+				(group.barline === 'no' || group.barline === 'Mensurstrich'
+					? broken
+					: joined
+				).add(at);
 			}
 		}
 		const breaks = new Set<number>();
@@ -2133,6 +3239,23 @@ export class ScoreReader {
 			}
 		}
 		return breaks;
+	}
+
+	/*
+	 * The `<part-group>` spans that declare `<group-barline>Mensurstrich</group-barline>`:
+	 * ordinary barlines draw only in the gaps between staves, never through the staff lines.
+	 */
+	mensurstrichSpans(score: Score): Array<{ fromPart: number; toPart: number }> {
+		return score.partGroups
+			.filter(
+				(group) =>
+					group.barline === 'Mensurstrich' &&
+					group.toPartIndex >= group.fromPartIndex,
+			)
+			.map((group) => ({
+				fromPart: group.fromPartIndex,
+				toPart: group.toPartIndex,
+			}));
 	}
 
 	/*
@@ -2182,10 +3305,10 @@ export class ScoreReader {
 	 * The `<part-group>` spans that draw a connector, outermost first.
 	 *
 	 * Groups whose `<group-symbol>` is absent or 'none' draw nothing: they exist only to carry
-	 * a name or a barline rule (see barlineBreaks). Single-part groups have nothing to connect
-	 * except a `brace`, which distinguishes a single-stave organ manual from an unbraced pedal
-	 * stave below it (Behind Bars p. 343). 'square' falls back to 'bracket' (vexflow draws no
-	 * squared bracket).
+	 * a name or a barline rule (see barlineBreaks). Single-part groups draw when they declare
+	 * a `brace` (single-stave organ manual, Behind Bars p. 343), `bracket` (single-stave
+	 * orchestral or electronic section, pp. 516, 597), or `square`; a single-part `line` is
+	 * redundant with the stave's own left barline.
 	 *
 	 * Names resolve through the display override and print-object (see labelOf), and
 	 * the abbreviation is the short name later systems carry.
@@ -2200,7 +3323,7 @@ export class ScoreReader {
 				const marker = starts.get(group.fromPartIndex)?.[k] ?? null;
 				const symbol = this.groupSymbol(group.symbol);
 				return symbol &&
-					(group.toPartIndex > group.fromPartIndex || symbol === 'brace')
+					(group.toPartIndex > group.fromPartIndex || symbol !== 'line')
 					? [
 							{
 								fromPart: group.fromPartIndex,
@@ -2248,6 +3371,77 @@ export class ScoreReader {
 		};
 	}
 
+	partLabelFormat(
+		part: Part,
+		kind: 'name' | 'abbreviation',
+	): TextFormat | null {
+		const entry = part.score
+			.child('part-list')
+			?.childrenNamed('score-part')
+			.find((scorePart) => scorePart.getAttribute('id') === part.id);
+		const tag = kind === 'name' ? 'part-name' : 'part-abbreviation';
+		const display = entry?.child(`${tag}-display`);
+		const displayText = display?.childrenNamed('display-text')[0] ?? null;
+		const el = displayText ?? entry?.child(tag) ?? null;
+		if (!el) {
+			return null;
+		}
+		const wordFont = part.score.child('defaults')?.child('word-font') ?? null;
+		return this.optionalFormatOf(el, wordFont);
+	}
+
+	/*
+	 * A part's printed labels in effect at `measureIndex`, folding in any mid-score `<print>`
+	 * `<part-name-display>` and `<part-abbreviation-display>` overrides up to that measure.
+	 * `nameHere` is true when `measureIndex` itself declares `<part-name-display>` on its `<print>`.
+	 */
+	partLabelsAt(
+		part: Part,
+		measureIndex: number,
+	): { name: string | null; abbreviation: string | null; nameHere: boolean } {
+		const base = this.partLabels(part);
+		let name = base.name;
+		let abbreviation = base.abbreviation;
+		let nameHere = false;
+		const limit = Math.min(measureIndex, part.measures.length - 1);
+		for (let m = 0; m <= limit; m++) {
+			const print = part.measures[m]?.print;
+			if (!print) {
+				continue;
+			}
+			const nameDisplay = print.child('part-name-display');
+			if (nameDisplay) {
+				name = this.labelOf(null, nameDisplay, null);
+				if (m === measureIndex) {
+					nameHere = true;
+				}
+			}
+			const abbrevDisplay = print.child('part-abbreviation-display');
+			if (abbrevDisplay) {
+				abbreviation = this.labelOf(null, abbrevDisplay, null);
+			}
+		}
+		return { name, abbreviation, nameHere };
+	}
+
+	/*
+	 * Extra horizontal gap before `measureIndex` from `<print><measure-layout><measure-distance>`,
+	 * in tenths (= px). The first part that specifies a positive distance wins; 0 when unset.
+	 */
+	measureDistanceOf(score: Score, measureIndex: number): number {
+		for (const part of score.parts) {
+			const text = part.measures[measureIndex]?.print
+				?.child('measure-layout')
+				?.child('measure-distance')
+				?.text?.trim();
+			const value = text ? Number(text) : Number.NaN;
+			if (Number.isFinite(value) && value > 0) {
+				return value;
+			}
+		}
+		return 0;
+	}
+
 	/*
 	 * The page, system and staff layout the document asks for (see DocumentLayout): its
 	 * `<defaults>`, and the `<print>` layout each part leads a measure with.
@@ -2278,6 +3472,55 @@ export class ScoreReader {
 	}
 
 	/*
+	 * Whether diagonal system dividers print between consecutive systems on a page
+	 * (`<system-dividers>` in `<defaults><system-layout>` and `<print><system-layout>`).
+	 * A `<print>` override affects only the system it starts; omitted sides fall back to
+	 * `<defaults>`, and `print-object` defaults to `"yes"` when omitted on a divider element.
+	 */
+	systemDividersOf(score: Score): SystemDividersPlan {
+		const read = (
+			parent: MElement | null | undefined,
+		): { left?: boolean; right?: boolean } | null => {
+			const dividers = parent?.child('system-layout')?.child('system-dividers');
+			if (!dividers) {
+				return null;
+			}
+			const leftEl = dividers.child('left-divider');
+			const rightEl = dividers.child('right-divider');
+			return {
+				left: leftEl ? leftEl.getAttribute('print-object') !== 'no' : undefined,
+				right: rightEl
+					? rightEl.getAttribute('print-object') !== 'no'
+					: undefined,
+			};
+		};
+		const defaults = read(score.child('defaults'));
+		const defaultLeft = defaults?.left ?? false;
+		const defaultRight = defaults?.right ?? false;
+		const overrides = new Map<number, { left?: boolean; right?: boolean }>();
+		for (const part of score.parts) {
+			part.measures.forEach((measure, m) => {
+				if (overrides.has(m)) {
+					return;
+				}
+				const override = read(measure.print);
+				if (override) {
+					overrides.set(m, override);
+				}
+			});
+		}
+		return {
+			forMeasure(measureIndex: number): SystemDividers {
+				const override = overrides.get(measureIndex);
+				return {
+					left: override?.left ?? defaultLeft,
+					right: override?.right ?? defaultRight,
+				};
+			},
+		};
+	}
+
+	/*
 	 * The engraving sizes and glyphs the document's `<defaults><appearance>` sets (see
 	 * Appearance), tenths read as px. A size that is no positive number is left out.
 	 */
@@ -2302,7 +3545,12 @@ export class ScoreReader {
 				glyphs.set(type, name);
 			}
 		}
-		return new Appearance(sizes('line-width'), sizes('distance'), glyphs);
+		return new Appearance(
+			sizes('line-width'),
+			sizes('distance'),
+			glyphs,
+			sizes('note-size'),
+		);
 	}
 
 	// The layout children of a `<defaults>` or `<print>`, tenths read as px (see DocumentLayout).
@@ -2336,6 +3584,11 @@ export class ScoreReader {
 				staffDistances.set(staff.getAttribute('number') ?? ANY_STAFF, distance);
 			}
 		}
+		const rawPageNumber = element?.getAttribute('page-number')?.trim() ?? '';
+		const measureDistance = number(
+			element?.child('measure-layout'),
+			'measure-distance',
+		);
 		return {
 			pageWidth: number(page, 'page-width'),
 			pageHeight: number(page, 'page-height'),
@@ -2346,8 +3599,13 @@ export class ScoreReader {
 			systemDistance: number(system, 'system-distance'),
 			topSystemDistance: number(system, 'top-system-distance'),
 			staffDistances,
+			measureDistance:
+				measureDistance !== null && measureDistance > 0
+					? measureDistance
+					: null,
 			newPage,
 			blankPages,
+			pageNumber: rawPageNumber || null,
 		};
 	}
 
@@ -2386,7 +3644,21 @@ export class ScoreReader {
 	 * images).
 	 */
 	headerOf(score: Score): ScoreHeader | null {
-		const header = this.creditHeader(score) ?? this.catalogHeader(score);
+		const { header } = this.readHeader(score);
+		return header;
+	}
+
+	/** Per-line `<credit-words>` styling and document coordinates for `score`'s header, or null. */
+	headerStylesOf(score: Score): ScoreHeaderStyles | null {
+		return this.readHeader(score).styles;
+	}
+
+	private readHeader(score: Score): {
+		header: ScoreHeader | null;
+		styles: ScoreHeaderStyles | null;
+	} {
+		const credit = this.creditHeader(score);
+		const header = credit?.header ?? this.catalogHeader(score);
 		if (header.footer.length === 0) {
 			header.footer = this.identificationRights(score);
 		}
@@ -2397,44 +3669,106 @@ export class ScoreReader {
 			header.right.length === 0 &&
 			header.symbols.length === 0 &&
 			header.footer.length === 0;
-		return empty ? null : header;
+		return empty
+			? { header: null, styles: null }
+			: { header, styles: credit?.styles ?? null };
 	}
 
-	private creditHeader(score: Score): ScoreHeader | null {
+	private creditHeader(score: Score): {
+		header: ScoreHeader;
+		styles: ScoreHeaderStyles | null;
+	} | null {
+		const wordFont = score.child('defaults')?.child('word-font') ?? null;
 		const layout = score
 			.childrenNamed('defaults')[0]
 			?.childrenNamed('page-layout')[0];
 		const pageWidth = Number(layout?.childrenNamed('page-width')[0]?.text);
 		const pageHeight = Number(layout?.childrenNamed('page-height')[0]?.text);
+		const styleOfWord = (el: MElement): CreditStyle | null => {
+			const x = Number(el.getAttribute('default-x'));
+			const y = Number(el.getAttribute('default-y'));
+			const rawSize = Number(el.getAttribute('font-size'));
+			const fontSize =
+				Number.isFinite(rawSize) && rawSize > 0 ? rawSize : undefined;
+			const rawWeight = el.getAttribute('font-weight');
+			let explicitBold: boolean | undefined;
+			if (rawWeight === 'bold') {
+				explicitBold = true;
+			} else if (rawWeight === 'normal') {
+				explicitBold = false;
+			}
+			const format = this.optionalFormatOf(el, wordFont);
+			const docX = Number.isFinite(x) ? x : null;
+			const docY = Number.isFinite(y) ? y : null;
+			return format ||
+				fontSize !== undefined ||
+				explicitBold !== undefined ||
+				docX !== null ||
+				docY !== null
+				? {
+						...(format ? { format } : {}),
+						...(fontSize !== undefined ? { fontSize } : {}),
+						...(explicitBold !== undefined ? { explicitBold } : {}),
+						...(docX !== null ? { defaultX: docX } : {}),
+						...(docY !== null ? { defaultY: docY } : {}),
+					}
+				: null;
+		};
 		const credits = score
 			.childrenNamed('credit')
 			.filter((credit) => (credit.getAttribute('page') ?? '1') === '1')
 			.map((credit) => {
-				const words = credit.childrenNamed('credit-words');
+				const words = credit
+					.childrenNamed('credit-words')
+					.filter((el) => isPrinted(el));
 				const first = words[0];
 				const symbols = credit
 					.childrenNamed('credit-symbol')
+					.filter((el) => isPrinted(el))
 					.map((symbol) => smuflGlyph(symbol.text?.trim() ?? '') || undefined)
 					.filter((glyph): glyph is string => glyph !== undefined);
 				const y = Number(first?.getAttribute('default-y'));
+				const docY = Number.isFinite(y) ? y : null;
+				// Track the `<credit-words>` element that starts each output line so sibling
+				// runs with different font-size/color inside one `<credit>` keep their own style.
+				const styledLines: { text: string; style: CreditStyle | null }[] = [];
+				let currentText = '';
+				let currentStyle: CreditStyle | null = null;
+				const flushLine = () => {
+					const trimmed = currentText.trim();
+					if (trimmed && !/^\d+$/.test(trimmed)) {
+						styledLines.push({ text: trimmed, style: currentStyle });
+					}
+					currentText = '';
+					currentStyle = null;
+				};
+				for (const run of words) {
+					const runStyle = styleOfWord(run);
+					const raw = run.text?.trim() ? run.text : '\n';
+					const parts = raw.split('\n');
+					parts.forEach((part, idx) => {
+						if (idx > 0) {
+							flushLine();
+						}
+						if (currentText.trim() === '' && part.trim() !== '') {
+							currentStyle = runStyle;
+						}
+						currentText += part;
+					});
+				}
+				flushLine();
 				return {
 					type: credit.childrenNamed('credit-type')[0]?.text?.trim() ?? null,
-					lines: words
-						// A run of bare whitespace can only be a line break: the parser keeps
-						// no whitespace-only text, so its newline reads back empty.
-						.map((run) => (run.text?.trim() ? run.text : '\n'))
-						.join('')
-						.split('\n')
-						.map((line) => line.trim())
-						.filter((line) => line && !/^\d+$/.test(line)),
+					lines: styledLines.map((item) => item.text),
+					lineStyles: styledLines.map((item) => item.style),
 					symbols,
 					side: this.creditSide(first, pageWidth),
-					y: Number.isFinite(y) ? y : null,
+					y: docY,
 				};
 			});
-		const footer = credits
-			.filter((credit) => credit.type === 'rights')
-			.flatMap((credit) => credit.lines);
+		const footerCredits = credits.filter((credit) => credit.type === 'rights');
+		const footer = footerCredits.flatMap((credit) => credit.lines);
+		const footerStyles = footerCredits.flatMap((credit) => credit.lineStyles);
 		const placed = credits
 			.filter(
 				(credit) =>
@@ -2463,7 +3797,11 @@ export class ScoreReader {
 			symbols: [],
 			footer,
 		};
-		const centered: string[] = [];
+		let titleStyle: CreditStyle | null = null;
+		const subtitleStyles: (CreditStyle | null)[] = [];
+		const leftStyles: (CreditStyle | null)[] = [];
+		const rightStyles: (CreditStyle | null)[] = [];
+		const centered: { text: string; style: CreditStyle | null }[] = [];
 		for (const credit of placed) {
 			header.symbols.push(...credit.symbols);
 			const role = CREDIT_ROLES.get(credit.type ?? '') ?? null;
@@ -2472,28 +3810,67 @@ export class ScoreReader {
 			}
 			switch (role ?? credit.side) {
 				case 'title':
-					header.title ??= credit.lines[0] ?? null;
-					header.subtitles.push(...credit.lines.slice(1));
+					if (header.title === null && credit.lines[0] !== undefined) {
+						header.title = credit.lines[0];
+						titleStyle = credit.lineStyles[0] ?? null;
+					}
+					credit.lines.slice(1).forEach((line, idx) => {
+						header.subtitles.push(line);
+						subtitleStyles.push(credit.lineStyles[idx + 1] ?? null);
+					});
 					break;
 				case 'subtitle':
-					header.subtitles.push(...credit.lines);
+					credit.lines.forEach((line, idx) => {
+						header.subtitles.push(line);
+						subtitleStyles.push(credit.lineStyles[idx] ?? null);
+					});
 					break;
 				case 'center':
-					centered.push(...credit.lines);
+					credit.lines.forEach((line, idx) => {
+						centered.push({
+							text: line,
+							style: credit.lineStyles[idx] ?? null,
+						});
+					});
 					break;
 				case 'left':
-					header.left.push(...credit.lines);
+					credit.lines.forEach((line, idx) => {
+						header.left.push(line);
+						leftStyles.push(credit.lineStyles[idx] ?? null);
+					});
 					break;
 				case 'right':
-					header.right.push(...credit.lines);
+					credit.lines.forEach((line, idx) => {
+						header.right.push(line);
+						rightStyles.push(credit.lineStyles[idx] ?? null);
+					});
 					break;
 			}
 		}
-		if (header.title === null) {
-			header.title = centered.shift() ?? null;
+		if (header.title === null && centered.length > 0) {
+			const first = centered.shift();
+			header.title = first?.text ?? null;
+			titleStyle = first?.style ?? null;
 		}
-		header.subtitles.unshift(...centered);
-		return placed.length > 0 || footer.length > 0 ? header : null;
+		header.subtitles.unshift(...centered.map((item) => item.text));
+		subtitleStyles.unshift(...centered.map((item) => item.style));
+		const hasStyle =
+			titleStyle !== null ||
+			subtitleStyles.some((s) => s !== null) ||
+			leftStyles.some((s) => s !== null) ||
+			rightStyles.some((s) => s !== null) ||
+			footerStyles.some((s) => s !== null);
+		const styles: ScoreHeaderStyles | null = hasStyle
+			? {
+					title: titleStyle,
+					subtitles: subtitleStyles,
+					left: leftStyles,
+					right: rightStyles,
+					footer: footerStyles,
+					...(Number.isFinite(pageHeight) ? { pageHeight } : {}),
+				}
+			: null;
+		return placed.length > 0 || footer.length > 0 ? { header, styles } : null;
 	}
 
 	private creditSide(
@@ -2522,10 +3899,11 @@ export class ScoreReader {
 			.flatMap((identification) => identification.childrenNamed('creator'))
 			.flatMap((creator) => {
 				const text = creator.text?.trim();
+				if (!text) {
+					return [];
+				}
 				const role = CREDIT_ROLES.get(creator.getAttribute('type') ?? '');
-				return text && (role === 'left' || role === 'right')
-					? [{ text, role }]
-					: [];
+				return [{ text, role: role === 'left' ? 'left' : 'right' }];
 			});
 		// A movement of a larger work prints under the work's title; either alone is the title.
 		const work =
@@ -2625,9 +4003,13 @@ export class ScoreReader {
 		const read = measures.map((measure) => this.readBarlines(measure));
 		const out: MeasureRepeat[] = [];
 		let open: string | null = null;
+		let text: string | null = null;
+		let system: EndingSystem | null = null;
 		let hidden = false;
 		for (const [i, r] of read.entries()) {
 			if (r.started !== null) {
+				text = r.startText;
+				system = r.startSystem;
 				hidden = r.startHidden;
 			}
 			// A measure with no `start` of its own inherits the run already open over it.
@@ -2641,12 +4023,15 @@ export class ScoreReader {
 				repeatBegin: r.repeatBegin,
 				repeatEnd: r.repeatEnd,
 				repeatTimes: r.repeatTimes,
+				repeatAfterJump: r.repeatAfterJump,
 				geometry: r.geometry,
 				ending:
 					number === null
 						? null
 						: {
 								number,
+								text,
+								system,
 								first,
 								last,
 								hidden,
@@ -2670,13 +4055,15 @@ export class ScoreReader {
 	 * repeat: the iterator drives the back-jump off the ending instead. */
 	measureJumps(measures: readonly Measure[]): Jump[][] {
 		return this.measureRepeats(measures).map(
-			({ repeatBegin, repeatEnd, repeatTimes, ending }, i) => {
+			({ repeatBegin, repeatEnd, repeatTimes, repeatAfterJump, ending }, i) => {
 				const jumps: Jump[] = [];
 				const measure = measures[i];
 				if (measure) {
 					jumps.push(...this.navigationJumps(measure));
 				}
-				if (repeatBegin) {
+				const impliedForwardRepeat =
+					measure?.sounds.some((sound) => sound.forwardRepeat) ?? false;
+				if (repeatBegin || impliedForwardRepeat) {
 					jumps.push({ type: 'repeatstart' });
 				}
 				if (ending) {
@@ -2685,11 +4072,13 @@ export class ScoreReader {
 						times: this.endingPasses(ending.number),
 						last: ending.last,
 						number: this.endingFirstPass(ending.number),
+						...(repeatEnd && repeatAfterJump ? { afterJump: true } : {}),
 					});
 				} else if (repeatEnd) {
 					jumps.push({
 						type: 'repeatend',
 						times: Math.max(0, (repeatTimes ?? 2) - 1),
+						...(repeatAfterJump ? { afterJump: true } : {}),
 					});
 				}
 				return jumps;
@@ -2698,11 +4087,14 @@ export class ScoreReader {
 	}
 
 	/* The `<sound>` navigation attributes of a measure: landmarks (`segno`, `coda`), the jumps
-	 * (`dacapo`, `dalsegno`, `tocoda`) and `fine`. Words like "D.C. al Fine" are not read: the
-	 * attributes are what drive playback, and exporters that write the words write these too. */
+	 * (`dacapo`, `dalsegno`, `tocoda`) and `fine`, with any `time-only` pass filters and numeric
+	 * `fine` final-note durations. Words like "D.C. al Fine" are not read: the attributes are
+	 * what drive playback, and exporters that write the words write these too. */
 	private navigationJumps(measure: Measure): Jump[] {
 		const jumps: Jump[] = [];
 		for (const sound of measure.sounds) {
+			const passes = sound.passes;
+			const passOpt = passes && passes.length > 0 ? { passes } : {};
 			const segno = sound.getAttribute('segno');
 			if (segno !== null) {
 				jumps.push({ type: 'segno', id: segno });
@@ -2713,18 +4105,34 @@ export class ScoreReader {
 			}
 			const fine = sound.getAttribute('fine');
 			if (fine !== null && fine !== 'no') {
-				jumps.push({ type: 'fine' });
+				const numeric = Number(fine);
+				if (Number.isFinite(numeric) && numeric > 0) {
+					const divisions = sound.divisions ?? (this.divisionsAt(measure) || 1);
+					const durationBeats = numeric / divisions;
+					const beat =
+						sound.playbackBeat !== null
+							? this.soundPlaybackBeatOf(sound)
+							: undefined;
+					jumps.push({
+						type: 'fine',
+						...passOpt,
+						durationBeats,
+						...(beat !== undefined ? { beat } : {}),
+					});
+				} else {
+					jumps.push({ type: 'fine', ...passOpt });
+				}
 			}
 			const tocoda = sound.getAttribute('tocoda');
 			if (tocoda !== null) {
-				jumps.push({ type: 'tocoda', id: tocoda });
+				jumps.push({ type: 'tocoda', id: tocoda, ...passOpt });
 			}
 			if (sound.getAttribute('dacapo') === 'yes') {
-				jumps.push({ type: 'dacapo' });
+				jumps.push({ type: 'dacapo', ...passOpt });
 			}
 			const dalsegno = sound.getAttribute('dalsegno');
 			if (dalsegno !== null) {
-				jumps.push({ type: 'dalsegno', id: dalsegno });
+				jumps.push({ type: 'dalsegno', id: dalsegno, ...passOpt });
 			}
 		}
 		return jumps;
@@ -2934,10 +4342,35 @@ export class ScoreReader {
 	 * font-size, the document's default text size, so vexml keeps its own text sizes and a
 	 * size the document raises or lowers scales them by the same ratio.
 	 */
+	private optionalFormatOf(
+		element: MElement,
+		sizeBase: MElement | null,
+		colorFallback: MElement | null = null,
+	): TextFormat | null {
+		const format = this.formatOf(element, null, sizeBase, colorFallback);
+		if (
+			format.family !== null ||
+			format.italic !== null ||
+			format.bold !== null ||
+			format.scale !== 1 ||
+			format.underline > 0 ||
+			(format.overline ?? 0) > 0 ||
+			(format.lineThrough ?? 0) > 0 ||
+			format.letterSpacing !== undefined ||
+			format.lineHeight !== undefined ||
+			format.dir !== undefined ||
+			format.color !== undefined
+		) {
+			return format;
+		}
+		return null;
+	}
+
 	private formatOf(
 		element: MElement,
 		fallback: MElement | null,
 		sizeBase: MElement | null,
+		colorFallback: MElement | null = null,
 	): TextFormat {
 		const attr = (name: string) =>
 			element.getAttribute(name) ?? fallback?.getAttribute(name) ?? null;
@@ -2948,7 +4381,25 @@ export class ScoreReader {
 			element.getAttribute('halign') ?? element.getAttribute('justify');
 		const valign = element.getAttribute('valign');
 		const underline = Number(element.getAttribute('underline') ?? 0);
+		const overline = Number(element.getAttribute('overline') ?? 0);
+		const lineThrough = Number(element.getAttribute('line-through') ?? 0);
+		const rawSpacing = element.getAttribute('letter-spacing');
+		const letterSpacing =
+			rawSpacing && rawSpacing !== 'normal' ? Number(rawSpacing) : Number.NaN;
+		const rawLineHeight = element.getAttribute('line-height');
+		const lineHeightPct =
+			rawLineHeight && rawLineHeight !== 'normal'
+				? Number(rawLineHeight)
+				: Number.NaN;
+		const dir = element.getAttribute('dir');
 		const rotation = Number(element.getAttribute('rotation') ?? 0);
+		const color = colorOf(element) ?? colorOf(colorFallback);
+		const clampedOverline = Number.isInteger(overline)
+			? Math.min(Math.max(overline, 0), MAX_UNDERLINES)
+			: 0;
+		const clampedLineThrough = Number.isInteger(lineThrough)
+			? Math.min(Math.max(lineThrough, 0), MAX_UNDERLINES)
+			: 0;
 		return {
 			valign:
 				valign === 'top' ||
@@ -2969,6 +4420,17 @@ export class ScoreReader {
 			underline: Number.isInteger(underline)
 				? Math.min(Math.max(underline, 0), MAX_UNDERLINES)
 				: 0,
+			...(clampedOverline > 0 ? { overline: clampedOverline } : {}),
+			...(clampedLineThrough > 0 ? { lineThrough: clampedLineThrough } : {}),
+			...(Number.isFinite(letterSpacing) && letterSpacing !== 0
+				? { letterSpacing }
+				: {}),
+			...(Number.isFinite(lineHeightPct) && lineHeightPct > 0
+				? { lineHeight: lineHeightPct / 100 }
+				: {}),
+			...(dir === 'ltr' || dir === 'rtl' || dir === 'lro' || dir === 'rlo'
+				? { dir }
+				: {}),
 			rotation: Number.isFinite(rotation)
 				? Math.min(Math.max(rotation, -180), 180)
 				: 0,
@@ -2976,6 +4438,7 @@ export class ScoreReader {
 				align === 'left' || align === 'center' || align === 'right'
 					? align
 					: null,
+			...(color ? { color } : {}),
 		};
 	}
 
@@ -3003,31 +4466,103 @@ export class ScoreReader {
 	 * chord tone in the bass instead, e.g. "C/E".
 	 */
 	private harmonySymbol(harmony: Harmony): HarmonySymbol {
-		const root = harmony.root;
+		const chords = harmony.chords;
+		if (chords.length > 1) {
+			const parts = chords.map((chord, idx) =>
+				this.harmonyChordSymbol(harmony, chord, idx),
+			);
+			const first = parts[0] as HarmonySymbol;
+			return {
+				...first,
+				text: parts.map((p) => p.text).join('/'),
+				polychord: parts,
+			};
+		}
+		return this.harmonyChordSymbol(harmony, chords[0] ?? null, 0);
+	}
+
+	private harmonyChordSymbol(
+		harmony: Harmony,
+		chord: Harmony['chords'][number] | null,
+		chordIndex: number,
+	): HarmonySymbol {
+		const root = chord?.root ?? harmony.root;
 		const step = root?.text ?? root?.step ?? '';
-		const alter = this.harmonyAlter(harmony.child('root')?.child('root-alter'));
-		const kindEl = harmony.child('kind');
-		const kindValue = harmony.kind?.value ?? '';
+		const rootEl = harmony.childrenNamed('root')[chordIndex];
+		const alter = this.harmonyAlter(rootEl?.child('root-alter'));
+		const kindEl = harmony.childrenNamed('kind')[chordIndex] ?? null;
+		const kindValue = chord?.kind?.value ?? harmony.kind?.value ?? '';
 		const symbols = kindEl?.getAttribute('use-symbols') === 'yes';
 		const kind = this.harmonyExtensionSigns(
 			(symbols ? HARMONY_KIND_SYMBOLS[kindValue] : undefined) ??
-				harmony.kind?.text ??
+				chord?.kind?.text ??
 				(kindEl ? (HARMONY_KIND_SUFFIX[kindValue] ?? '') : ''),
 		);
-		const degrees = this.degreeTexts(harmony);
+		const degrees =
+			chordIndex === 0
+				? this.degreeTexts(harmony)
+				: (chord?.degrees ?? [])
+						.filter((d) => d.printObject !== false)
+						.map((d) => {
+							const sign = this.alterSign(d.alter);
+							let prefix = '';
+							if (d.type === 'subtract') {
+								prefix = 'no';
+							} else if (d.type === 'add' && !sign) {
+								prefix = 'add';
+							}
+							return `${prefix}${sign}${d.value}`;
+						});
 		const [open, close] = this.degreeBrackets(kindEl, degrees.length > 0);
 		const stacked =
 			degrees.length > 0 && kindEl?.getAttribute('stack-degrees') === 'yes';
 		const inline = degrees.join(open ? ',' : '');
+		let bass = '';
+		if (chordIndex === 0) {
+			bass = this.bassText(harmony);
+		} else if (chord?.bass) {
+			bass = `${chord.bass.separator ?? '/'}${chord.bass.text ?? chord.bass.step}${this.alterSign(chord.bass.alter)}`;
+		}
 		const head = step + alter + kind + open;
-		const tail = close + this.bassText(harmony);
+		const tail = close + bass;
+		const rawValign = kindEl?.getAttribute('valign');
+		const rawHalign = kindEl?.getAttribute('halign');
+		const kindValign: 'top' | 'middle' | 'bottom' | 'baseline' | null =
+			rawValign === 'top' ||
+			rawValign === 'middle' ||
+			rawValign === 'bottom' ||
+			rawValign === 'baseline'
+				? rawValign
+				: null;
+		const kindHalign: 'left' | 'center' | 'right' | null =
+			rawHalign === 'left' || rawHalign === 'center' || rawHalign === 'right'
+				? rawHalign
+				: null;
+		const kindPart =
+			kind && (kindValign || kindHalign)
+				? {
+						root: step + alter,
+						kind,
+						rest: stacked ? open : open + inline + tail,
+						halign: kindHalign,
+						valign: kindValign,
+					}
+				: undefined;
 		return {
 			text: head + inline + tail,
 			head: stacked ? head : head + inline + tail,
 			stack: stacked ? degrees : [],
 			tail: stacked ? tail : '',
 			hang: false,
+			...(kindPart ? { kindPart } : {}),
 		};
+	}
+
+	private alterSign(alter: number | null | undefined): string {
+		if (!alter) {
+			return '';
+		}
+		return alter > 0 ? '♯'.repeat(alter) : '♭'.repeat(-alter);
 	}
 
 	/*
@@ -3348,9 +4883,9 @@ export class ScoreReader {
 			case 'brace':
 				return 'brace';
 			case 'bracket':
-			// vexflow has no squared-bracket connector; a bracket is the nearest reading.
-			case 'square':
 				return 'bracket';
+			case 'square':
+				return 'square';
 			case 'line':
 				return 'line';
 			default:
@@ -3365,7 +4900,10 @@ export class ScoreReader {
 			repeatBegin: false,
 			repeatEnd: false,
 			repeatTimes: null,
+			repeatAfterJump: false,
 			started: null,
+			startText: null,
+			startSystem: null,
 			startHidden: false,
 			closed: null,
 			geometry: { ...NO_BARLINE_GEOMETRY },
@@ -3378,6 +4916,7 @@ export class ScoreReader {
 			} else if (barline.repeat === 'backward') {
 				read.repeatEnd = true;
 				read.repeatTimes = barline.repeatTimes;
+				read.repeatAfterJump = barline.afterJump;
 				read.geometry.endWinged = winged;
 			}
 			const ending = barline.ending;
@@ -3385,6 +4924,9 @@ export class ScoreReader {
 			const jog = this.tenthsOf(endingElement, 'end-length');
 			if (ending?.type === 'start') {
 				read.started = ending.number;
+				const rawText = endingElement?.text?.trim() ?? '';
+				read.startText = rawText === '' ? null : rawText;
+				read.startSystem = ending.system;
 				read.startHidden = endingElement?.getAttribute('print-object') === 'no';
 				read.geometry.startJog = jog;
 				read.geometry.textX = this.tenthsOf(endingElement, 'text-x');
@@ -3425,6 +4967,16 @@ export type HarmonySymbol = {
 	stack: string[];
 	tail: string;
 	hang: boolean;
+	/** Stacked sub-chords of a polychord (`harmony.chords[0..]`), top chord first. */
+	polychord?: HarmonySymbol[];
+	/** Split root/kind when `<kind halign/valign>` positions the suffix separately. */
+	kindPart?: {
+		root: string;
+		kind: string;
+		rest: string;
+		halign: 'left' | 'center' | 'right' | null;
+		valign: 'top' | 'middle' | 'bottom' | 'baseline' | null;
+	};
 };
 
 /**
@@ -3452,6 +5004,17 @@ const SYSTEM_RELATIONS = [
 	'none',
 ] as const;
 
+/**
+ * Sub-beat interpolation when a `<direction>` or `<harmony>` `<offset>` lands strictly
+ * between two note onsets (or between the last note and the barline).
+ */
+export type SubBeatAnchor = {
+	/** The next chord's lead note in the measure, or null to interpolate to the measure's end. */
+	nextLead: Note | null;
+	/** Position between the anchor note (0) and `nextLead` / measure end (1). */
+	fraction: number;
+};
+
 export type TempoMark = {
 	/** The `<direction>` holding this metronome, used to place it inline after preceding
 	 * tempo `<words>` in the same direction. */
@@ -3465,6 +5028,35 @@ export type TempoMark = {
 	justify?: 'left' | 'center' | 'right' | null;
 	/** The `<metronome>`'s document position (see ScoreReader.positionOf). */
 	position?: DocumentPosition | null;
+	/** Offset-shifted anchor note when `<direction><offset>` moves the mark off beat 0. */
+	lead?: Note;
+	/** Sub-beat interpolation when `<direction><offset>` lands between notes. */
+	subBeat?: SubBeatAnchor;
+	/** Optional font/color formatting on `<metronome>` or its `<direction>`. */
+	format?: TextFormat;
+};
+
+/** One `<direction>`'s metronome marks (rate and/or note-group modulations). */
+export type TempoGroup = {
+	direction: Direction;
+	tempo: TempoMark | null;
+	modulations: TempoModulation[];
+	justify: 'left' | 'center' | 'right' | null;
+	position: DocumentPosition | null;
+	format?: TextFormat;
+	lead?: Note;
+	subBeat?: SubBeatAnchor;
+};
+
+/** A non-note editorial `<footnote>` or `<level>` mark on a measure, direction, or barline. */
+export type EditorialMark = {
+	text: string;
+	staffNumber?: string;
+	lead?: Note | null;
+	subBeat?: SubBeatAnchor;
+	location?: 'left' | 'right' | 'middle';
+	barline?: Barline;
+	format?: TextFormat;
 };
 
 /**
@@ -3497,6 +5089,41 @@ export type StaffVoice = {
 
 /** Which side of the staff a `<direction>` prints on. */
 export type Placement = 'above' | 'below';
+
+/** Continuation line marker on a `<figured-bass><figure><extend>`. */
+export type FiguredBassExtend = 'start' | 'continue' | 'stop' | 'bare';
+
+/** One row of a `<figured-bass>` stack. */
+export type FiguredBassFigure = {
+	/** Printed text (prefix sign + numeral + suffix sign), or empty for an extend-only row. */
+	text: string;
+	/** Continuation line marker, or null when absent. */
+	extend: FiguredBassExtend | null;
+};
+
+/** Where a bare `<extend/>` line stops within its measure. */
+export type FiguredBassExtendEnd = {
+	/** Anchor note at or before the end beat, or null to run to the stave's noteEndX. */
+	lead: Note | null;
+	/** Sub-beat interpolation past `lead` when the end beat falls between chords. */
+	subBeat?: SubBeatAnchor;
+	/** True when the end beat lands at `lead`'s onset (stop just before its notehead). */
+	beforeLead?: boolean;
+};
+
+/** One `<figured-bass>` stack read from a measure. */
+export type FiguredBassStack = {
+	lead: Note;
+	subBeat?: SubBeatAnchor;
+	staffNumber: string;
+	placement: Placement | null;
+	figures: FiguredBassFigure[];
+	extendEnd?: FiguredBassExtendEnd;
+	durationBeats: number | null;
+	position: DocumentPosition | null;
+	color?: string | null;
+	format?: TextFormat;
+};
 
 /**
  * Where a document puts a mark, from its position attributes (see ScoreReader.positionOf):
@@ -3534,10 +5161,22 @@ export type TextFormat = {
 	enclosure: EnclosureShape | 'none' | null;
 	/** How many lines run under the text; 0 for none. */
 	underline: number;
+	/** How many lines run over the text; absent means 0. */
+	overline?: number;
+	/** How many strike-through lines run through the text; absent means 0. */
+	lineThrough?: number;
+	/** Extra character spacing in ems; absent means normal. */
+	letterSpacing?: number;
+	/** Multi-line height multiplier; absent means normal. */
+	lineHeight?: number;
+	/** MusicXML `@dir` text directionality. */
+	dir?: 'ltr' | 'rtl' | 'lro' | 'rlo';
 	/** Degrees clockwise the text turns, -180 to 180; 0 for upright. */
 	rotation: number;
 	/** Where the text sits on its anchor x, from halign, else justify. */
 	align: 'left' | 'center' | 'right' | null;
+	/** Explicit MusicXML `@color` (CSS-normalized), or null to use the theme ink role. */
+	color?: string | null;
 };
 
 // SMuFL harpPedalRaised, harpPedalCentered, harpPedalLowered, indexed by the sign of the
@@ -3574,6 +5213,7 @@ export type Pictogram =
 // `unmarked` an end drawn with no sign or hook: a resume's start or a discontinue's stop.
 export type PedalMark = {
 	lead: Note;
+	subBeat?: SubBeatAnchor;
 	type: 'start' | 'change' | 'stop';
 	number: string;
 	line: boolean;
@@ -3581,6 +5221,8 @@ export type PedalMark = {
 	abbreviated: boolean;
 	sostenuto: boolean;
 	unmarked: boolean;
+	voice?: PaintVoice;
+	color?: string | null;
 };
 
 // Each MusicXML <pedal type> as the end of a span it marks.
@@ -3599,6 +5241,7 @@ const PEDAL_TYPES: Record<string, PedalMark['type'] | undefined> = {
 // side of the staff.
 export type WedgeMark = {
 	lead: Note;
+	subBeat?: SubBeatAnchor;
 	type: 'start' | 'stop';
 	number: string;
 	crescendo: boolean;
@@ -3616,6 +5259,8 @@ export type WedgeMark = {
 	downbeat?: boolean;
 	// True when the wedge sets an explicit horizontal position (default-x or relative-x).
 	positioned?: boolean;
+	voice?: PaintVoice;
+	color?: string | null;
 };
 
 /*
@@ -3629,10 +5274,12 @@ export type OctaveShiftSpan = {
 	label: string;
 	suffix: string;
 	above: boolean;
+	voice?: PaintVoice;
+	color?: string | null;
 };
 
 /** How a <bracket> terminates at one of its ends. */
-export type LineEnd = 'up' | 'down' | 'arrow' | 'none';
+export type LineEnd = 'up' | 'down' | 'both' | 'arrow' | 'none';
 
 /*
  * One <direction-type><bracket> or <dashes> span: the notes it runs between, the side of the
@@ -3649,6 +5296,10 @@ export type DirectionLineSpan = {
 	dash: number[] | null;
 	startEnd: LineEnd;
 	stopEnd: LineEnd;
+	startEndLength?: number | null;
+	stopEndLength?: number | null;
+	voice?: PaintVoice;
+	color?: string | null;
 };
 
 /* A `line-type` attribute (<bracket>, <slur>, …) -> the canvas dash array to stroke it
@@ -3666,10 +5317,13 @@ export const LINE_TYPE_DASH: Record<string, number[] | null> = {
  * or null for a solid line. The lengths are in tenths of a staff space, drawn at one pixel
  * each (a staff space is ten). dash-length shapes only a dashed line; space-length the gap
  * of a dashed or dotted one. */
-export function lineDashOf(element: {
-	getAttribute(name: string): string | null;
-}): number[] | null {
-	const lineType = element.getAttribute('line-type') ?? 'solid';
+export function lineDashOf(
+	element: {
+		getAttribute(name: string): string | null;
+	},
+	defaultLineType = 'solid',
+): number[] | null {
+	const lineType = element.getAttribute('line-type') ?? defaultLineType;
 	const base = LINE_TYPE_DASH[lineType] ?? null;
 	if (!base) {
 		return null;
@@ -3914,13 +5568,52 @@ export type PartGroup = {
 	/** Index into the rendered `parts` array of the group's first and last part. */
 	fromPart: number;
 	toPart: number;
-	symbol: 'brace' | 'bracket' | 'line';
+	symbol: 'brace' | 'bracket' | 'square' | 'line';
 	/** Nesting depth: 0 is outermost, and each level draws further left of the system. */
 	depth: number;
 	/** The group's `<group-name>`, printed left of its symbol; null when it declares none. */
 	name: string | null;
 	/** The group's `<group-abbreviation>`, printed in its place on systems after the first. */
 	abbreviation: string | null;
+};
+
+/** How many nested `<part-group>` levels sit inside `group` (0 when it wraps no inner group). */
+export function partGroupInnerDepth(
+	group: PartGroup,
+	groups: readonly PartGroup[],
+): number {
+	let maxInner = 0;
+	for (const other of groups) {
+		if (
+			other.depth > group.depth &&
+			other.fromPart <= group.toPart &&
+			other.toPart >= group.fromPart
+		) {
+			maxInner = Math.max(maxInner, other.depth - group.depth);
+		}
+	}
+	return maxInner;
+}
+
+/** Styling and document position carried by a `<credit-words>` element. */
+export type CreditStyle = {
+	format?: TextFormat;
+	/** Explicit numeric `font-size` in points from `<credit-words font-size>`, when set. */
+	fontSize?: number;
+	/** Explicit `font-weight` (`bold` / `normal`) when declared on `<credit-words>`. */
+	explicitBold?: boolean;
+	defaultX?: number;
+	defaultY?: number;
+};
+
+/** Per-line `<credit-words>` styling and document coordinates for a `ScoreHeader`. */
+export type ScoreHeaderStyles = {
+	title: CreditStyle | null;
+	subtitles: (CreditStyle | null)[];
+	left: (CreditStyle | null)[];
+	right: (CreditStyle | null)[];
+	footer: (CreditStyle | null)[];
+	pageHeight?: number;
 };
 
 /** The heading above the first system (see ScoreReader.headerOf). */
@@ -3939,10 +5632,11 @@ export type ScoreHeader = {
 };
 
 /* Where a `<credit-type>` or `<creator type>` prints in the header; a type missing here
- * (rights, page number, part name) prints nothing. */
+ * (rights, page number) prints nothing (rights prints as the footer). */
 const CREDIT_ROLES = new Map<string, 'title' | 'subtitle' | 'left' | 'right'>([
 	['title', 'title'],
 	['subtitle', 'subtitle'],
+	['part name', 'left'],
 	['composer', 'right'],
 	['arranger', 'right'],
 	['lyricist', 'left'],
@@ -3953,14 +5647,45 @@ const CREDIT_ROLES = new Map<string, 'title' | 'subtitle' | 'left' | 'right'>([
 export interface MidBarline {
 	beat: number;
 	style: string;
+	color?: string | null;
 	source: Barline;
 }
 
-/** A `<barline><fermata>`: the edge it sits on, its shape, and whether it hangs below. */
+/** A `<barline><fermata>`: the edge or divider it sits on, its shape, and whether it hangs below. */
 export type BarlineFermata = {
-	location: 'left' | 'right';
+	location: 'left' | 'right' | 'middle';
 	shape: string;
 	inverted: boolean;
+	/** The `<fermata>` element inside the `<barline>`. */
+	fermata?: MElement;
+	color?: string | null;
+	/** Explicit middle barline, used to anchor on its formatted BarNote x. */
+	source?: Barline;
+};
+
+/** A `<barline><wavy-line>`: the edge or divider it sits on, placement, glyph, color, and position. */
+export type BarlineWavyLine = {
+	location: 'left' | 'right' | 'middle';
+	placement: Placement;
+	glyph: string;
+	color: string | null;
+	position: DocumentPosition | null;
+	/** Explicit middle barline, used to anchor on its formatted BarNote x. */
+	source?: Barline;
+};
+
+/** A navigation landmark (`<segno>` or `<coda>`) from a `<direction>` or `<barline>`. */
+export type NavigationMark = {
+	kind: 'segno' | 'coda';
+	location?: 'left' | 'right' | 'middle';
+	/** Explicit middle barline, used to anchor on its formatted BarNote x. */
+	source?: Barline;
+	/** Offset-shifted anchor note when `<direction><offset>` moves the sign mid-bar. */
+	lead?: Note;
+	/** Sub-beat interpolation when `<direction><offset>` lands between notes. */
+	subBeat?: SubBeatAnchor;
+	position: DocumentPosition | null;
+	color?: string | null;
 };
 
 export type MeasureRepeat = {
@@ -3970,6 +5695,8 @@ export type MeasureRepeat = {
 	repeatEnd: boolean;
 	/** How many times a backward repeat plays the block; null when there is no repeat end. */
 	repeatTimes: number | null;
+	/** Whether a backward repeat replays after a D.C./D.S. jump (`after-jump="yes"`). */
+	repeatAfterJump?: boolean;
 	/** The ending (volta) run covering this measure, or null when it's outside one. */
 	ending: MeasureEnding | null;
 	/** How this measure's own repeat signs and ending bracket are shaped. */
@@ -4014,6 +5741,10 @@ export const NO_BARLINE_GEOMETRY: BarlineGeometry = {
 export type MeasureEnding = {
 	/** The raw `<ending number>`: a list or range like `"1"`, `"1,2"`, `"1-3"`. */
 	number: string;
+	/** Custom printed text from `<ending>` element content, or null to format `number`. */
+	text?: string | null;
+	/** Which staves in a multi-part system display this ending (`system` attribute), or null. */
+	system?: EndingSystem | null;
 	/** Whether the run starts here (its bracket's left hook). */
 	first: boolean;
 	/** Whether the run ends here (its bracket's right hook, and where playback jumps). */
@@ -4028,11 +5759,31 @@ type BarlineRead = {
 	repeatBegin: boolean;
 	repeatEnd: boolean;
 	repeatTimes: number | null;
+	repeatAfterJump: boolean;
 	started: string | null;
+	/** Custom text content of the starting `<ending>`, or null when empty. */
+	startText: string | null;
+	/** The `system` attribute of the starting `<ending>`, or null when absent. */
+	startSystem: EndingSystem | null;
 	/** The starting `<ending print-object="no">`: the bracket is not drawn. */
 	startHidden: boolean;
 	closed: 'stop' | 'discontinue' | null;
 	geometry: BarlineGeometry;
+};
+
+// MusicXML <beat-unit> (a note type) -> quarter notes, for normalizing metronome marks to quarter BPM.
+const QUARTERS_PER_BEAT_UNIT: Record<string, number> = {
+	whole: 4,
+	half: 2,
+	quarter: 1,
+	eighth: 0.5,
+	'16th': 0.25,
+	'32nd': 0.125,
+	'64th': 0.0625,
+	'128th': 0.03125,
+	'256th': 0.015625,
+	'512th': 0.0078125,
+	'1024th': 0.00390625,
 };
 
 /* The sign a beat-level span draws on a beat, in place of that beat's notes (see noteStyleOf). */
@@ -4209,36 +5960,54 @@ function beatsAcross(length: number, unit: number): number[] {
 }
 
 /* Offsets from each endpoint, right and up in tenths (px at the document's staff
- * scale). Only a continuation's outgoing point uses x2/y2. */
-export type BezierPoint = { x: number | null; y: number | null };
+ * scale). Only a continuation's outgoing point uses x2/y2/offset2. */
+export type BezierPoint = {
+	x: number | null;
+	y: number | null;
+	offsetFraction?: number | null;
+};
 export type DocumentBezier = { start: BezierPoint; end: BezierPoint };
 
 export function bezierPointOf(
 	element: MElement,
 	outgoing = false,
+	scale?: (() => { divisions: number; beats: number } | null) | null,
 ): BezierPoint {
 	const suffix =
 		outgoing &&
-		element.tag === 'slur' &&
+		(element.tag === 'slur' || element.tag === 'tied') &&
 		element.getAttribute('type') === 'continue'
 			? '2'
 			: '';
-	const read = (axis: string): number | null => {
-		const value = element.getAttribute(`bezier-${axis}${suffix}`);
+	const read = (name: string): number | null => {
+		const value = element.getAttribute(name);
 		return value !== null &&
 			value.trim() !== '' &&
 			Number.isFinite(Number(value))
 			? Number(value)
 			: null;
 	};
-	return { x: read('x'), y: read('y') };
+	const x = read(`bezier-x${suffix}`);
+	const y = read(`bezier-y${suffix}`);
+	let offsetFraction: number | null = null;
+	if (x === null) {
+		const rawOffset = read(`bezier-offset${suffix}`);
+		if (rawOffset !== null && scale) {
+			const resolved = scale();
+			if (resolved && resolved.divisions > 0 && resolved.beats > 0) {
+				offsetFraction = rawOffset / (resolved.divisions * resolved.beats);
+			}
+		}
+	}
+	return offsetFraction !== null ? { x, y, offsetFraction } : { x, y };
 }
 
 /* mdom owns pairing and onset order, including across backup and system breaks. */
 export function curveSegmentOf<
-	T extends MElement & { members: T[]; partner: T | null },
+	T extends MElement & { members: T[]; partner: T | null; note?: Note },
 >(
 	marker: T,
+	scaleOf?: (measure: Measure) => { divisions: number; beats: number },
 ): {
 	end: T;
 	bezier: DocumentBezier | null;
@@ -4260,12 +6029,70 @@ export function curveSegmentOf<
 	if (!end) {
 		return null;
 	}
-	const startPoint = bezierPointOf(marker, true);
-	const endPoint = bezierPointOf(end);
-	const bezier = [startPoint.x, startPoint.y, endPoint.x, endPoint.y].some(
-		(v) => v !== null,
-	)
+	const startScale =
+		scaleOf && marker.note
+			? () => scaleOf((marker.note as Note).measure)
+			: null;
+	const endScale =
+		scaleOf && end.note ? () => scaleOf((end.note as Note).measure) : null;
+	const startPoint = bezierPointOf(marker, true, startScale);
+	const endPoint = bezierPointOf(end, false, endScale);
+	const bezier = [
+		startPoint.x,
+		startPoint.y,
+		startPoint.offsetFraction ?? null,
+		endPoint.x,
+		endPoint.y,
+		endPoint.offsetFraction ?? null,
+	].some((v) => v !== null)
 		? { start: startPoint, end: endPoint }
 		: null;
 	return { end, bezier };
+}
+
+/** Whether diagonal system dividers print at the left and/or right margins above a system. */
+export interface SystemDividers {
+	left: boolean;
+	right: boolean;
+}
+
+/** Score-wide `<defaults>` and per-measure `<print>` overrides for `<system-dividers>`. */
+export interface SystemDividersPlan {
+	forMeasure(measureIndex: number): SystemDividers;
+}
+
+/**
+ * Normalize a MusicXML `@color` attribute (`#RRGGBB` or `#AARRGGBB`, alpha first) to a CSS
+ * color string, or null when absent. Preserves paint-time Ink roles when callers fall back on null.
+ */
+export function colorOf(
+	// vet-ignore noop-objects-over-null: an absent optional child is XML data, passed straight in from child(), not a missing collaborator.
+	element: MElement | null | undefined,
+): string | null {
+	const raw = element?.getAttribute('color')?.trim();
+	if (!raw) {
+		return null;
+	}
+	if (/^#[0-9a-fA-F]{8}$/.test(raw)) {
+		const alpha = raw.slice(1, 3);
+		const rgb = raw.slice(3);
+		return alpha.toUpperCase() === 'FF' ? `#${rgb}` : `#${rgb}${alpha}`;
+	}
+	return raw;
+}
+
+/** True unless `element` explicitly sets `print-object="no"`. */
+export function isPrinted(
+	// vet-ignore noop-objects-over-null: an absent optional child is XML data, passed straight in from child(), not a missing collaborator.
+	element: MElement | null | undefined,
+): boolean {
+	return element?.getAttribute('print-object') !== 'no';
+}
+
+/** Color of a `<barline>` or its `<bar-style>` child, CSS-normalized, or null. */
+export function barlineColorOf(
+	// vet-ignore noop-objects-over-null: an absent optional child is XML data, passed straight in from child(), not a missing collaborator.
+	barline: Barline | null | undefined,
+): string | null {
+	return colorOf(barline?.child('bar-style')) ?? colorOf(barline);
 }

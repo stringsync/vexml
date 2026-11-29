@@ -1,6 +1,12 @@
 import type { Note as MNote } from '@stringsync/mdom';
 import type { Rect } from 'core/geometry';
-import type { Decorations } from './decoration';
+import {
+	FRET_HALF_W,
+	FRET_HALO_PAD_Y,
+	FRET_HALO_RADIUS,
+	PILL_HALO_PAD_X,
+} from './constants';
+import type { Decorations, HaloShape } from './decoration';
 import { Element, type Highlightable } from './element';
 import type { NoteGlyph } from './geometry-collector';
 import type { Note } from './note';
@@ -58,6 +64,20 @@ export class TabPosition extends Element implements Highlightable {
 		if (this.glyph) {
 			this.stampGlyph(ctx, this.glyph, color);
 		}
+	}
+
+	override getHaloShape(): HaloShape {
+		// Multi-digit or ornamented frets ("12", "<15>", "(10)") widen past the single-digit
+		// box; wrap them in a compact horizontal pill that stays clear of adjacent tab strings.
+		if (this.rect.w > 2 * FRET_HALF_W + 0.5) {
+			return {
+				kind: 'pill',
+				padX: PILL_HALO_PAD_X,
+				padY: FRET_HALO_PAD_Y,
+				radius: FRET_HALO_RADIUS,
+			};
+		}
+		return { kind: 'circle' };
 	}
 
 	getString(): number {

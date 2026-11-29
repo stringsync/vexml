@@ -21,8 +21,9 @@ interface BarConnectorOptions {
 export declare function drawBarConnector(ctx: RenderContext, opts: BarConnectorOptions): void;
 export declare function openingRepeatLeftOffset(): number;
 export declare function thinDoubleGap(staveSpace: number): number;
-export declare function drawsFinalBarline(style: string | null, last: boolean, repeatEnd: boolean, connected: boolean): boolean;
+export declare function drawsFinalBarline(style: string | null, last: boolean, repeatEnd: boolean): boolean;
 export declare function finalBarlineInset(spacing: number, appearance: Appearance): number;
+export declare function repeatEndInset(spacing: number, appearance: Appearance): number;
 export declare function repeatEndPadding(spacing: number, appearance: Appearance): number;
 export declare function closingBarRects(spacing: number): Array<[offset: number, width: number]>;
 export declare function fillBars(stave: Stave, x: number, rects: Array<[offset: number, width: number]>): void;

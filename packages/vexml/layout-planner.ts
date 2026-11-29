@@ -18,6 +18,7 @@ import { tuckChordAccidentals } from './chord-accidental-overlap';
 import type { Config, Gap, PanoramicLayout, StandardLayout } from './config';
 import {
 	BASE_VOICE_WIDTH,
+	CONNECTOR_LEFT_PADDING,
 	DEFAULT_WIDTH,
 	EPSILON,
 	GAP_LABEL_FONT_SIZE,
@@ -32,10 +33,12 @@ import {
 	LEAD_CLEF,
 	LEAD_CLEF_CHANGE,
 	LEAD_KEY,
+	LEAD_KEY_DOUBLE_FLAT,
 	LEAD_REPEAT_BEGIN,
 	LEAD_TIME,
 	LOG_SPACING_RATIO,
 	MIN_LOG_FACTOR,
+	MULTI_REST_COUNT_RATIO,
 	MULTI_REST_MIN_WIDTH,
 	PAGE_MARGIN_BOTTOM,
 	PAGE_MARGIN_TOP,
@@ -54,11 +57,14 @@ import type { Gaps } from './gaps';
 import { HeaderPlan } from './header-plan';
 import type { LayoutPlan } from './layout-plan';
 import { type LayoutRules, LazyLayoutPlan } from './lazy-layout-plan';
+import { MidKeyNote, type MidKeySpec } from './mid-key-note';
+import { MidTimeNote, type MidTimeSpec } from './mid-time-note';
 import type { ScoreReader, StaffVoice } from './score-reader';
 import type { MidClefSpec, SignatureTranslator } from './signature-translator';
 import { StaveFactory } from './stave-factory';
 import type { StavePlan } from './stave-plan';
 import type { TabVoiceTranslator } from './tab-voice-translator';
+import { doubleFlatCount } from './theoretical-key';
 import { crossStaffStems, voiceStems } from './voice-builder';
 import { offsetAdjacentVoices, type VoiceTieEnds } from './voice-note-offset';
 import type {
@@ -124,7 +130,10 @@ export class LayoutPlanner {
 			tuning,
 			barlines,
 			midClefs,
+			midKeys,
+			midTimes,
 			staffSpace,
+			staffLines,
 			stemOf,
 		} of staves) {
 			// Match drawNotes: pad underfull measures to the meter so the measured width
@@ -168,8 +177,11 @@ export class LayoutPlanner {
 					// voice only, but the clef changes re-aim every voice's notes.
 					barlines: voiceIndex === 0 ? barlines : [],
 					midClefs,
+					midKeys: voiceIndex === 0 ? midKeys : [],
+					midTimes: voiceIndex === 0 ? midTimes : [],
 					drawMidClefs: voiceIndex === 0,
 					staffSpace,
+					staffLines,
 					multipleVoices: voices.length > 1,
 				});
 			});
@@ -207,6 +219,10 @@ export class LayoutPlanner {
 			for (const tickables of perVoice) {
 				let w = 0;
 				for (const t of tickables) {
+					if (t instanceof MidKeyNote || t instanceof MidTimeNote) {
+						w += t.getWidth();
+						continue;
+					}
 					w +=
 						this.noteLogWidth(t.getTicks().value(), noteSpacing) +
 						this.graceWidthOf(t);
@@ -481,6 +497,8 @@ export class LayoutPlanner {
 				height: documentPage.height ?? layout.pageHeight,
 				marginTop: documentPage.margins.top,
 				marginBottom: documentPage.margins.bottom,
+				marginLeft: documentPage.margins.left,
+				marginRight: documentPage.margins.right,
 				// The planner lays the page out at the document's own margins.
 				offsetX: 0,
 				evenShift: documentPage.evenShift,
@@ -491,6 +509,8 @@ export class LayoutPlanner {
 			height: layout.pageHeight,
 			marginTop: layout.margin,
 			marginBottom: layout.margin,
+			marginLeft: layout.margin,
+			marginRight: layout.margin,
 			// Laid out with PAGE_MARGIN_X at the sides, then shifted onto the page's margin.
 			offsetX: layout.margin - PAGE_MARGIN_X,
 			evenShift: 0,
@@ -536,7 +556,7 @@ export class LayoutPlanner {
 		document: DocumentLayout,
 		strict: boolean,
 	): (DocumentSystem & { staveOffsets: number[] })[] {
-		const factory = new StaveFactory(this.signatures, this.staves, this.reader);
+		const factory = new StaveFactory(this.signatures, this.staves);
 		const rows = parts.flatMap((part, partIndex) =>
 			this.staves
 				.visibleNumbers(part)
@@ -577,6 +597,7 @@ export class LayoutPlanner {
 				lineTop: lines[0]?.top ?? 0,
 				startsPage: document.startsPage(first),
 				blankPages: document.blankPages(first),
+				pageNumber: document.pageNumber(first),
 				page: document.pageSize(first),
 				strict,
 				fixedGaps,
@@ -662,7 +683,11 @@ export class LayoutPlanner {
 		});
 		// The score header (showHeader) stacks above the first system, so it moves down by the
 		// header's height and the gap under it; the draw pass hangs the header off its ink.
-		const header = HeaderPlan.of(config, this.reader.headerOf(score));
+		const header = HeaderPlan.of(
+			config,
+			this.reader.headerOf(score),
+			this.reader.headerStylesOf(score),
+		);
 		const y =
 			(hasTopTempo ? PAGE_MARGIN_TOP_WITH_TEMPO : PAGE_MARGIN_TOP) +
 			(header && header.height(width) > 0
@@ -708,7 +733,7 @@ export class LayoutPlanner {
 			? Math.max(
 					0,
 					...parts.map(
-						(part) => this.reader.partLabels(part).name?.length ?? 0,
+						(part) => this.reader.partLabelsAt(part, 0).name?.length ?? 0,
 					),
 				)
 			: 0;
@@ -728,14 +753,25 @@ export class LayoutPlanner {
 		const labelIndent =
 			partLabelIndent +
 			(groupChars > 0 ? groupChars * LABEL_CHAR_WIDTH + LABEL_GAP : 0);
-		// Systems after the first carry the abbreviations instead, in the same two columns.
+		// Systems after the first carry the abbreviations (or mid-score <print> part-name-display /
+		// part-abbreviation-display overrides) in the same two columns.
+		const maxLaterPartChars = (part: Part): number => {
+			let max = this.reader.partLabels(part).abbreviation?.length ?? 0;
+			for (let m = 1; m < part.measures.length; m++) {
+				if (!part.measures[m]?.print) {
+					continue;
+				}
+				const at = this.reader.partLabelsAt(part, m);
+				max = Math.max(
+					max,
+					at.abbreviation?.length ?? 0,
+					at.nameHere ? (at.name?.length ?? 0) : 0,
+				);
+			}
+			return max;
+		};
 		const abbreviationChars = config.showPartLabels
-			? Math.max(
-					0,
-					...parts.map(
-						(part) => this.reader.partLabels(part).abbreviation?.length ?? 0,
-					),
-				)
+			? Math.max(0, ...parts.map(maxLaterPartChars))
 			: 0;
 		const groupAbbreviationChars = config.showPartLabels
 			? Math.max(
@@ -754,12 +790,21 @@ export class LayoutPlanner {
 			(groupAbbreviationChars > 0
 				? groupAbbreviationChars * LABEL_CHAR_WIDTH + LABEL_GAP
 				: 0);
+		// Nested part-group brackets can reach further left than the default page margin;
+		// reserve just enough extra indent so the outermost bracket never clips off the left edge.
+		const systemOverhang = this.staves.systemOverhang(
+			parts,
+			this.reader.partGroups(score),
+		);
+		const connectorIndent =
+			systemOverhang > x ? systemOverhang + CONNECTOR_LEFT_PADDING - x : 0;
 		// A system the document indents by its <system-margins> gives its labels that room,
-		// widened only when the labels need more. `first` is the system's first measure.
+		// widened only when the labels or nested brackets need more. `first` is the system's first measure.
 		const indentOf = (systemIndex: number, first: number) =>
 			Math.max(
 				systemIndex === 0 ? labelIndent : laterLabelIndent,
 				document?.systemMargins(first).left ?? 0,
+				connectorIndent,
 			);
 		const rightIndentOf = (first: number) =>
 			document?.systemMargins(first).right ?? 0;
@@ -798,10 +843,6 @@ export class LayoutPlanner {
 		// The last leading box butts against whatever opens the system: the part labels, or
 		// the bracket/brace reaching left of the staves, whichever is wider. That room replaces
 		// the first system's label indent, so it counts here only by what it adds to it.
-		const systemOverhang = this.staves.systemOverhang(
-			parts,
-			this.reader.partGroups(score),
-		);
 		const lastLeading = firstMusic === undefined ? -1 : firstMusic - 1;
 		const edgeLeadOf = (m: number) =>
 			edgeWidthOf(m) +
@@ -853,20 +894,38 @@ export class LayoutPlanner {
 					const clef = measure.getClef(staffNumber);
 					const voices = this.reader.staffVoices(measure, staffNumber);
 					if (voices.length > 0) {
+						const clefName = clef ? this.signatures.clefName(clef) : 'treble';
+						const midClefs = this.signatures.midClefSpecs(
+							this.reader.midClefsOf(measure, staffNumber),
+						);
 						staves.push({
 							voices,
 							stemOf,
-							clef: clef ? this.signatures.clefName(clef) : 'treble',
+							clef: clefName,
 							meterFloor: this.reader.meterFloor(measure, staffNumber),
 							isTab: this.staves.isTab(part, staffNumber),
-							tuning: this.staves.tuningOf(part, staffNumber),
+							tuning: this.staves.tuningAt(part, measure, staffNumber),
 							barlines: this.reader.midBarlinesOf(measure),
 							staffSpace:
 								(STAVE_LINE_DISTANCE *
 									StaveFactory.staffSizing(measure, staffNumber).size) /
 								100,
-							midClefs: this.signatures.midClefSpecs(
-								this.reader.midClefsOf(measure, staffNumber),
+							staffLines: StaveFactory.effectiveStaveLines(
+								measure,
+								staffNumber,
+							),
+							midClefs,
+							midKeys: this.signatures.midKeySpecs(
+								this.reader.midKeysOf(measure, staffNumber),
+								{
+									initialKey: measure.getKey(staffNumber),
+									initialClef: clefName,
+									midClefs,
+									keyIdentity: (k) => this.reader.keyIdentity(k),
+								},
+							),
+							midTimes: this.signatures.midTimeSpecs(
+								this.reader.midTimesOf(measure, staffNumber),
 							),
 						});
 					}
@@ -874,10 +933,26 @@ export class LayoutPlanner {
 			}
 			return staves;
 		};
-		// A multirest lead holds one whole rest, which would size it like any empty bar: floor it
-		// so the consolidated bar and its count have room to read as a multirest.
+		// A multirest lead holds one whole rest, which would size it like any empty bar: floor its
+		// minimum at MULTI_REST_MIN_WIDTH so tight systems stay compact, and scale its ideal width
+		// gently with bar count so longer rests read wider than shorter ones when space allows
+		// (Behind Bars p. 565).
 		const floorOf = (m: number) =>
 			multiRestLeads.has(m) ? MULTI_REST_MIN_WIDTH : BASE_VOICE_WIDTH;
+		const multiRestIdealOf = (m: number): number => {
+			const count = multiRestLeads.get(m);
+			if (count === undefined) {
+				return 0;
+			}
+			return (
+				MULTI_REST_MIN_WIDTH *
+				(1 + MULTI_REST_COUNT_RATIO * Math.log2(Math.max(2, count) / 2))
+			);
+		};
+		const withMultiRestIdeal = (m: number, area: NoteArea): NoteArea => {
+			const ideal = multiRestIdealOf(m);
+			return ideal > area.ideal ? { min: area.min, ideal } : area;
+		};
 		// What a rule reads off the document for measure `m`, read once: the forecast asks again
 		// for every measure past the draw after each system (see LazyLayoutPlan.forecast).
 		const perMeasure = <T>(read: (m: number) => T) => {
@@ -912,16 +987,22 @@ export class LayoutPlanner {
 			};
 		};
 		const measuredAreaOf = memoized((m) =>
-			this.measureNoteArea(staveSpecsOf(m), {
-				floor: floorOf(m),
-				noteSpacing,
-				softmaxFactor,
-			}),
+			withMultiRestIdeal(
+				m,
+				this.measureNoteArea(staveSpecsOf(m), {
+					floor: floorOf(m),
+					noteSpacing,
+					softmaxFactor,
+				}),
+			),
 		);
 		// The same, estimated from the beats alone (see estimateNoteArea), for the forecast of
 		// the measures the plan has not reached.
 		const estimateOf = memoized((m) =>
-			this.estimateNoteArea(staveSpecsOf(m), floorOf(m), noteSpacing),
+			withMultiRestIdeal(
+				m,
+				this.estimateNoteArea(staveSpecsOf(m), floorOf(m), noteSpacing),
+			),
 		);
 		// Following the document, a measure the document gives a width takes it, fixed: the
 		// requested width less its lead (so a system-starting measure's clef and key come out of
@@ -955,14 +1036,14 @@ export class LayoutPlanner {
 		// the note area is squeezed to its minimum.
 		const lastDrawn = music.findLast((m) => !multiRestHidden.has(m));
 		const closingPadOf = (m: number): number => {
-			const bars = parts[0]?.measures[m]?.barlines ?? [];
+			const count = multiRestLeads.get(m);
+			const end =
+				count && count > 1 ? Math.min(m + count - 1, measureCount - 1) : m;
+			const bars = parts[0]?.measures[end]?.barlines ?? [];
 			const style =
 				bars.find((bar) => bar.location === 'right')?.barStyle ?? null;
 			const repeatEnd = bars.some((bar) => bar.repeat === 'backward');
-			if (
-				!repeatEnd &&
-				!drawsFinalBarline(style, m === lastDrawn, repeatEnd, totalStaves > 1)
-			) {
+			if (!repeatEnd && !drawsFinalBarline(style, m === lastDrawn, repeatEnd)) {
 				return 0;
 			}
 			const spacings = parts.flatMap((part) => {
@@ -1020,7 +1101,10 @@ export class LayoutPlanner {
 						}
 						const time = part.measures[m]?.getTime(staffNumber) ?? null;
 						const spec = this.signatures.timeSignatureSpec(time);
-						const prev = part.measures[m - 1]?.getTime(staffNumber) ?? null;
+						const prev = this.reader.timeAtEndOf(
+							part.measures[m - 1],
+							staffNumber,
+						);
 						const prevSpec =
 							this.signatures.timeSignatureSpec(prev) ??
 							(m - 1 === (firstMusic ?? 0) && !prev ? '4/4' : null);
@@ -1048,14 +1132,28 @@ export class LayoutPlanner {
 					}
 					const extended = this.signatures.extendedTimeSpec(time);
 					if (extended) {
-						max = Math.max(
-							max,
-							new ExtendedTimeSignature(extended).getWidth() + 12,
-						);
+						const measure = part.measures[m];
+						const ratio = measure
+							? StaveFactory.staffSizing(measure, staffNumber).scaling / 100
+							: 1;
+						const sig = new ExtendedTimeSignature(extended);
+						sig.applyScale(ratio);
+						max = Math.max(max, sig.getWidth() + 12);
 					}
 				}
 			}
 			return max;
+		});
+		// A theoretical key's double flats are wider than the flats LEAD_KEY budgets for.
+		const keyExtraAt = perMeasure((m) => {
+			let doubles = 0;
+			for (const part of parts) {
+				for (const staffNumber of this.staves.visibleNumbers(part)) {
+					const key = part.measures[m]?.getKey(staffNumber) ?? null;
+					doubles = Math.max(doubles, doubleFlatCount(key?.fifths ?? null));
+				}
+			}
+			return doubles * LEAD_KEY_DOUBLE_FLAT;
 		});
 		const leadFull = perMeasure((m) => {
 			// Per STAVE, not per part: the staves of one part can carry different keys
@@ -1074,7 +1172,7 @@ export class LayoutPlanner {
 			return (
 				LEAD_BARLINE +
 				LEAD_CLEF +
-				(hasKey ? LEAD_KEY : 0) +
+				(hasKey ? LEAD_KEY + keyExtraAt(m) : 0) +
 				(m === (firstMusic ?? 0) || hasTimeChangeAt(m)
 					? Math.max(LEAD_TIME, extendedTimeWidthAt(m))
 					: 0)
@@ -1093,7 +1191,10 @@ export class LayoutPlanner {
 						if (key?.getAttribute('print-object') === 'no') {
 							return false;
 						}
-						const prevKey = part.measures[m - 1]?.getKey(staffNumber) ?? null;
+						const prevKey = this.reader.keyAtEndOf(
+							part.measures[m - 1],
+							staffNumber,
+						);
 						return (
 							this.reader.keyIdentity(key) !== this.reader.keyIdentity(prevKey)
 						);
@@ -1143,6 +1244,20 @@ export class LayoutPlanner {
 				}),
 			);
 		const afterBarlineClefAt = perMeasure((m) => hasClefChange(m, true));
+		const openingCueClefAt = perMeasure((m) =>
+			parts.some((part) =>
+				this.staves.visibleNumbers(part).some((staffNumber) => {
+					if (this.staves.isTab(part, staffNumber)) {
+						return false;
+					}
+					const clef = part.measures[m]?.getClef(staffNumber) ?? null;
+					return (
+						clef?.getAttribute('additional') === 'yes' &&
+						clef.getAttribute('print-object') !== 'no'
+					);
+				}),
+			),
+		);
 		const trailingClefChangeAt = perMeasure(
 			(m) => !gaps.has(m + 1) && hasClefChange(m + 1, false),
 		);
@@ -1152,14 +1267,35 @@ export class LayoutPlanner {
 			}
 			return Math.max(LEAD_TIME, extendedTimeWidthAt(m + 1));
 		});
+		// Behind Bars p. 447: when a melisma extender starts on the last note of a system,
+		// reserve room before the closing barline so the beginning of the extender is visible.
+		const systemEndExtenderPadAt = perMeasure((m) => {
+			for (const part of parts) {
+				const measure = part.measures[m];
+				if (!measure) {
+					continue;
+				}
+				const notes = measure.notes.filter((n) => !n.isRest && !n.isGrace);
+				const last = notes.at(-1);
+				if (
+					last &&
+					this.reader
+						.lyricsOf(last)
+						.some((l) => l.extend && l.extendType === 'start')
+				) {
+					return 18;
+				}
+			}
+			return 0;
+		});
 		// The measure's fixed width: everything that isn't note area. Lead glyphs at the front,
 		// trailing-directive, before-barline clef, and system-end cautionary time room at the back.
 		const leadGlyphs = (m: number, systemStart: boolean) =>
 			(systemStart
-				? leadFull(m)
+				? leadFull(m) + (openingCueClefAt(m) ? LEAD_CLEF_CHANGE : 0)
 				: LEAD_BARLINE +
 					(afterBarlineClefAt(m) ? LEAD_CLEF_CHANGE : 0) +
-					(hasKeyChangeAt(m) ? LEAD_KEY : 0) +
+					(hasKeyChangeAt(m) ? LEAD_KEY + keyExtraAt(m) : 0) +
 					(hasTimeChangeAt(m)
 						? Math.max(LEAD_TIME, extendedTimeWidthAt(m))
 						: 0)) +
@@ -1174,9 +1310,12 @@ export class LayoutPlanner {
 				? leadGlyphs(m, systemStart) +
 					padOf(m) +
 					(trailingClefChangeAt(m) ? LEAD_CLEF_CHANGE : 0) +
-					(systemEnd ? cautionaryTimePadAt(m) : 0) +
+					(systemEnd ? cautionaryTimePadAt(m) + systemEndExtenderPadAt(m) : 0) +
 					leadingPadOf(m, systemStart)
 				: edgeLeadOf(m);
+
+		const measureDistanceOf = (m: number) =>
+			this.reader.measureDistanceOf(score, m);
 
 		// A system's width at each of the two note-area sizes, for 'widen' below: `ideal` is what
 		// it wants. Leads are fixed glyph widths.
@@ -1187,6 +1326,7 @@ export class LayoutPlanner {
 				(sum, m, i) =>
 					sum +
 					leadOf(m, i === start, i === end && !isLast) +
+					(i > start && !edgeOf(m) ? measureDistanceOf(m) : 0) +
 					areaOf(m, i === start).ideal,
 				0,
 			);
@@ -1251,6 +1391,7 @@ export class LayoutPlanner {
 			indentOf,
 			rightIndentOf,
 			usableOf,
+			measureDistanceOf,
 		};
 		// Planned whole when the plan rests on what only the whole score tells: a panoramic line
 		// is one system, 'widen' re-breaks everything at the width the systems ask for, and a
@@ -1332,6 +1473,8 @@ export type DocumentSystem = {
 	startsPage: boolean;
 	/** Blank pages the document leaves before the page this system starts. */
 	blankPages: number;
+	/** Explicit `<print page-number="...">` label on this system's page, or null when unset. */
+	pageNumber?: string | null;
 	/** The page this system opens, where its `<print>` page-layout sets the page's own height or
 	 * vertical margins (paged layouts only); null otherwise. */
 	page: PageSize | null;
@@ -1349,6 +1492,8 @@ export type PageFrame = {
 	height: number;
 	marginTop: number;
 	marginBottom: number;
+	marginLeft?: number;
+	marginRight?: number;
 	/** How far right the drawing shifts to sit on the page. */
 	offsetX: number;
 	/** How far right an even page's systems sit from an odd page's, when the document gives
@@ -1372,6 +1517,8 @@ export type MeasureBox = {
 	/** First / last measure of its system that is music: a leading or trailing gap is not. */
 	isSystemStart: boolean;
 	isSystemEnd: boolean;
+	/** True when `<print><measure-layout><measure-distance>` separated this measure from the previous one. */
+	hasLeadingGap?: boolean;
 	/** A gap before the score's first measure ('leading') or after its last ('trailing'):
 	 * drawn as a box outside the staves, `x`/`width` being exactly that box. Null for every
 	 * other measure, gaps between measures included. */
@@ -1455,5 +1602,10 @@ type StaveSpec = {
 	/** Mid-measure clef changes (see ScoreReader.midClefsOf): the small ClefNotes they insert
 	 * take horizontal room too, and they re-aim the notes after them. */
 	midClefs: MidClefSpec[];
+	/** Mid-measure key changes (see ScoreReader.midKeysOf). */
+	midKeys: MidKeySpec[];
+	/** Mid-measure time changes (see ScoreReader.midTimesOf). */
+	midTimes: MidTimeSpec[];
 	staffSpace: number;
+	staffLines: number;
 };

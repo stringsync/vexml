@@ -106,14 +106,19 @@ export class TupletBuilder {
 			}
 		});
 		// Resolve locations outer-first so nested tuplets without explicit placement
-		// sit on the opposite side of their enclosing tuplet (Behind Bars p. 214).
+		// sit on the opposite side of their enclosing tuplet (Behind Bars p. 214),
+		// except on single-voice vocal staves where unplaced tuplets sit above clear
+		// of lyrics (p. 437); two-voice vocal staves keep each voice on its stem side (p. 450).
 		for (const span of [...closed].sort((a, b) => a.depth - b.depth)) {
+			const vocalAbove = this.vocalAboveDefault(span.lead);
 			if (span.placement !== null) {
-				span.location = tupletLocation(span.placement, span.group);
+				span.location = tupletLocation(span.placement, span.group, vocalAbove);
 			} else if (span.parent !== null && span.parent.group.length > 0) {
-				span.location = -span.parent.location;
+				span.location = vocalAbove
+					? Tuplet.LOCATION_TOP
+					: -span.parent.location;
 			} else {
-				span.location = tupletLocation(null, span.group);
+				span.location = tupletLocation(null, span.group, vocalAbove);
 			}
 		}
 		// Compute same-side nesting depth inner-first so opposite-side nested tuplets
@@ -223,7 +228,11 @@ export class TupletBuilder {
 						if (!first || !last || !scope.owns(first, last)) {
 							continue;
 						}
-						const location = tupletLocation(opened.placement, group);
+						const location = tupletLocation(
+							opened.placement,
+							group,
+							this.vocalAboveDefault(opened.lead),
+						);
 						const segments = opts.splitBySystem
 							? opts.splitBySystem(group)
 							: [group];
@@ -267,7 +276,9 @@ export class TupletBuilder {
 		if (group.length === 1 && numNotes == null) {
 			return null;
 		}
-		const location = overrides.location ?? tupletLocation(placement, group);
+		const location =
+			overrides.location ??
+			tupletLocation(placement, group, this.vocalAboveDefault(lead));
 		const sameSideNested = overrides.sameSideNested ?? maxDepth - depth;
 		const isOuter = overrides.isOuter ?? maxDepth > depth;
 		const isInner = overrides.isInner ?? depth > 0;
@@ -316,6 +327,13 @@ export class TupletBuilder {
 			...(numNotes != null &&
 				notesOccupied != null && { numNotes, notesOccupied }),
 		});
+	}
+
+	private vocalAboveDefault(lead: Note): boolean {
+		return (
+			this.reader.staffHasLyrics(lead.part, lead.staff) &&
+			this.reader.staffVoices(lead.measure, lead.staff).length <= 1
+		);
 	}
 
 	private tupletDisplay(marker: MTuplet): TupletDisplay {
@@ -404,18 +422,23 @@ function stemSide(group: StemmableNote[]): number {
 }
 
 /*
- * Default tuplet side when MusicXML leaves `placement` unset: follow the
- * majority stem direction of non-rest notes, defaulting above on a tie or
- * all-rest group (matching MuseScore, Verovio and OSMD on mixed-stem tuplets).
+ * Default tuplet side when MusicXML leaves `placement` unset: above the stave on
+ * vocal staves carrying lyrics (Behind Bars p. 437), otherwise follow the ledger-line
+ * notehead side or majority stem direction of non-rest notes, defaulting above on a
+ * tie or all-rest group (matching MuseScore, Verovio and OSMD on mixed-stem tuplets).
  */
 function tupletLocation(
 	placement: string | null,
 	group: StemmableNote[],
+	vocal = false,
 ): number {
 	if (placement === 'below') {
 		return Tuplet.LOCATION_BOTTOM;
 	}
 	if (placement === 'above') {
+		return Tuplet.LOCATION_TOP;
+	}
+	if (vocal) {
 		return Tuplet.LOCATION_TOP;
 	}
 	const side = ledgerLineSide(group);

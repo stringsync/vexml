@@ -1,0 +1,52 @@
+{
+	"screenshot": "engraving_wind-band-family-brackets-barlines.png",
+	"width": 932,
+	"height": 482,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 23,
+				"y": 79
+			},
+			"to": {
+				"x": 42,
+				"y": 235
+			},
+			"label": "Woodwind bracket",
+			"note": "Woodwind bracket",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 23,
+				"y": 239
+			},
+			"to": {
+				"x": 42,
+				"y": 395
+			},
+			"label": "Brass bracket",
+			"note": "Brass bracket",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 517.9,
+				"y": 218
+			},
+			"to": {
+				"x": 525.9,
+				"y": 254
+			},
+			"label": "Family barline break",
+			"note": "Family barline break",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

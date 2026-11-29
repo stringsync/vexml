@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_prep-technical-instruction-line.png",
+	"width": 932,
+	"height": 242,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 118,
+				"y": 69
+			},
+			"to": {
+				"x": 151,
+				"y": 82
+			},
+			"label": "sul G",
+			"note": "sul G",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 156,
+				"y": 78
+			},
+			"to": {
+				"x": 758,
+				"y": 82
+			},
+			"label": "continuation line",
+			"note": "continuation line",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

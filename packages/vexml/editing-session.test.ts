@@ -632,6 +632,78 @@ describe('EditingSession', () => {
 		expect(editor.getSelectedMeasures()).toEqual([measure]);
 	});
 
+	it('selects markings mutually exclusively with notes, structural targets, and caret, and prunes detached markings until undo', () => {
+		const document = createDocument(['C']);
+		const note = noteAt(document, 0);
+		const measure = note.measure;
+		const direction = measure.addDirection({
+			placement: 'below',
+			dynamics: 'mf',
+		});
+		const foreignMeasure = MDocument.empty().score.addPart().addMeasure();
+		const foreignDirection = foreignMeasure.addDirection({ dynamics: 'p' });
+		const editor = new EditingSession(document);
+
+		editor.select(note);
+		editor.selectMarking({
+			kind: 'dynamic',
+			measure,
+			staff: 1,
+			source: direction,
+		});
+		expect(editor.getFocus()).toBeNull();
+		expect(editor.getSelection()).toEqual([]);
+		expect(editor.getSelectedMarking()).toEqual({
+			kind: 'dynamic',
+			measure,
+			staff: 1,
+			source: direction,
+		});
+
+		// Foreign source is rejected without mutating the current marking selection.
+		expect(() =>
+			editor.selectMarking({
+				kind: 'dynamic',
+				measure,
+				staff: 1,
+				source: foreignDirection,
+			}),
+		).toThrow('this document');
+		expect(editor.getSelectedMarking()?.source).toBe(direction);
+
+		// Removing the direction prunes the selection; undo restores it.
+		editor.history.edit('Remove dynamic', () => direction.remove());
+		expect(editor.getSelectedMarking()).toBeNull();
+		editor.undo();
+		expect(editor.getSelectedMarking()?.source).toBe(direction);
+
+		// Selecting a note, measure, or caret clears the selected marking.
+		editor.select(note);
+		expect(editor.getSelectedMarking()).toBeNull();
+		editor.selectMarking({
+			kind: 'dynamic',
+			measure,
+			staff: 1,
+			source: direction,
+		});
+		editor.selectMeasure(measure);
+		expect(editor.getSelectedMarking()).toBeNull();
+		editor.selectMarking({
+			kind: 'dynamic',
+			measure,
+			staff: 1,
+			source: direction,
+		});
+		editor.setCaret({
+			part: note.part,
+			measure,
+			voice: '1',
+			staff: 1,
+			onset: 0,
+		});
+		expect(editor.getSelectedMarking()).toBeNull();
+	});
+
 	it('keeps note and structural selections mutually exclusive', () => {
 		const document = createDocument(['C']);
 		const note = noteAt(document, 0);

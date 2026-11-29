@@ -51,11 +51,33 @@ describe('Behind Bars glissandos (pp. 140–143)', () => {
 		expect(e.check(results)).toMatchMeasurements([true, true]);
 	});
 
-	// fix: #4513
-	it.todo('gliss-line-clear-of-accidental (p. 141): clear of the sharp');
+	it.concurrent('gliss-line-clear-of-accidental (p. 141): stops the line clear of an accidental on the end note', async () => {
+		const e = await engrave('glissandos', 'gliss-line-clear-of-accidental');
+		const clear = [2, 3, 4].map((m) => {
+			const line = must(e.inMeasure('glissando', m)[0], 'glissando');
+			const [, to] = e.headsIn(m);
+			const target = must(to, 'second note');
+			const ink = must(target.ink, 'target note ink');
+			markBox(e, line.box, 'Glissando');
+			markBox(e, ink, 'Target note + accidental');
+			return ink.x < target.head.x && line.box.x + line.box.w <= ink.x;
+		});
+		expect(e.check(clear)).toMatchMeasurements([true, true, true]);
+	});
 
-	// fix: #4513
-	it.todo('gliss-same-letter-direction (p. 142): tilts to the pitch');
+	it.concurrent('gliss-same-letter-direction (p. 142): tilts toward the raised or lowered same-letter pitch', async () => {
+		const e = await engrave('glissandos', 'gliss-same-letter-direction');
+		const rise = must(e.inMeasure('glissando', 3)[0], 'M4 glissando');
+		const fall = must(e.inMeasure('glissando', 4)[0], 'M5 glissando');
+		markBox(e, rise.box, 'Rising');
+		markBox(e, fall.box, 'Falling');
+		expect(
+			e.check({
+				risesToSharp: slope(e, 3) < -1,
+				fallsToFlat: slope(e, 4) > 1,
+			}),
+		).toMatchMeasurements({ risesToSharp: true, fallsToFlat: true });
+	});
 
 	it.concurrent('gliss-parallel-lines (p. 143): draws parallel lines for parallel chord glissandos', async () => {
 		const e = await engrave('glissandos', 'gliss-parallel-lines');
@@ -83,7 +105,7 @@ function centreAt(ink: Ink, x: number): number {
 }
 
 /** Right end minus left end of a measure's glissando: negative when it rises. */
-function _slope(e: Engraving, measure: number): number {
+function slope(e: Engraving, measure: number): number {
 	const line = must(e.inMeasure('glissando', measure)[0], 'glissando');
 	return (
 		centreAt(line, line.box.x + line.box.w - 2) - centreAt(line, line.box.x + 1)

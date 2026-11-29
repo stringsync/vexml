@@ -223,13 +223,13 @@ describe('cursor', () => {
 	});
 
 	// A grace note plays in its own step, so the playhead lights it as it passes over the grace
-	// rather than as the anchor arrives. Every grace is a 65 ms flick (0.13 beats at the default
-	// 120 BPM), whatever its written value, slash or steal-time percent, never more than half its
-	// note. grace_notes M1 is four C5 quarters, each after one or two graces on the beat. M11's
-	// steal-time-following grace is no longer than any other, and its steal-time-previous grace
-	// plays ahead of the beat at the end of the C5 before it. M12's make-time grace adds its flick
-	// to the bar instead: everything from its beat on waits for it (V1's C5 and rest, V2's second
-	// E4), and V2's first E4 holds through it. Every bar sits left of the next one's.
+	// rather than as the anchor arrives. Unannotated graces are 65 ms flicks (0.13 beats at the
+	// default 120 BPM), never more than half their note. grace_notes M1 is four C5 quarters, each
+	// after one or two plain graces on the beat. M11 honors steal-time-following="25" (0.25 beats
+	// from the first C5) and steal-time-previous="50" (0.5 beats from the end of that C5, ahead of
+	// the second C5). M12's make-time="1" (0.5 beats at divisions=2) inserts its duration into the
+	// bar: everything from its beat on waits for it (V1's C5 and rest, V2's second E4), and V2's
+	// first E4 holds through it. Every bar sits left of the next one's.
 	it.concurrent('a grace note plays in its own step as a fast flick', async () => {
 		const { result } = await testing.eval(
 			'grace_notes.musicxml',
@@ -264,16 +264,16 @@ describe('cursor', () => {
 		]);
 		expect(timing(result.m11)).toEqual([
 			{ beat: 0, active: ['D/5'] },
-			{ beat: 0.13, active: ['C/5'] },
-			{ beat: 0.87, active: ['D/5'] },
+			{ beat: 0.25, active: ['C/5'] },
+			{ beat: 0.5, active: ['D/5'] },
 			{ beat: 1, active: ['C/5'] },
 			{ beat: 2, active: [null] },
 		]);
 		expect(timing(result.m12)).toEqual([
 			{ beat: 0, active: ['C/5', 'E/4'] },
 			{ beat: 1, active: ['D/5', 'E/4'] },
-			{ beat: 1.13, active: ['C/5', 'E/4'] },
-			{ beat: 2.13, active: ['E/4', null] },
+			{ beat: 1.5, active: ['C/5', 'E/4'] },
+			{ beat: 2.5, active: ['E/4', null] },
 		]);
 		const xsOf = (steps: typeof result.m1) => steps.map((step) => step.x);
 		expect([xsOf(result.m1), xsOf(result.m11), xsOf(result.m12)]).toEqual([
@@ -285,8 +285,9 @@ describe('cursor', () => {
 
 	// After-graces close out the note they follow: grace_after M25's trailing G5/A5 pair has no
 	// note left to lead, so it steals the last two flicks (0.13 beats each) of the second E5 half,
-	// sounding just before the barline where it is drawn. The G5/A5/A5 cluster before that E5
-	// carries steal-time-previous, so it plays ahead of the beat, out of the first E5's end.
+	// sounding just before the barline where it is drawn. In the G5/A5/A5 cluster before that E5,
+	// G5 steals 20% (0.4 beats) from the first E5's end, A5 steals 20% (0.4 beats) from the second
+	// E5's start, and the unannotated A5 takes a 65 ms flick (0.13 beats) before the second E5.
 	it.concurrent('after-graces sound at the end of the note they follow', async () => {
 		const { result } = await testing.eval(
 			'grace_after.musicxml',
@@ -304,10 +305,10 @@ describe('cursor', () => {
 
 		expect(result.map(({ beat, active }) => ({ beat, active }))).toEqual([
 			{ beat: 0, active: ['E/5'] },
-			{ beat: 1.61, active: ['G/5'] },
-			{ beat: 1.74, active: ['A/5'] },
-			{ beat: 1.87, active: ['A/5'] },
-			{ beat: 2, active: ['E/5'] },
+			{ beat: 1.6, active: ['G/5'] },
+			{ beat: 2, active: ['A/5'] },
+			{ beat: 2.4, active: ['A/5'] },
+			{ beat: 2.53, active: ['E/5'] },
 			{ beat: 3.74, active: ['G/5'] },
 			{ beat: 3.87, active: ['A/5'] },
 		]);

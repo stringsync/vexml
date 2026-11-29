@@ -11,8 +11,16 @@ import {
 	BRACKET_GLYPH_OVERHANG,
 	BRACKET_X_SHIFT,
 	CONNECTOR_VERTICAL_OVERHANG,
+	DEFAULT_STAFF_LINE_WIDTH,
+	PART_GROUP_STEP,
+	SQUARE_BRACKET_ARM,
+	SQUARE_BRACKET_THICKNESS,
 } from './constants';
-import type { ScoreReader } from './score-reader';
+import {
+	type PartGroup,
+	partGroupInnerDepth,
+	type ScoreReader,
+} from './score-reader';
 import type { StavePlan } from './stave-plan';
 
 describe('ConnectorDrawer', () => {
@@ -78,6 +86,8 @@ describe('ConnectorDrawer', () => {
 			save() {},
 			restore() {},
 			setFillStyle() {},
+			setFont() {},
+			fillText() {},
 			beginPath() {},
 			moveTo() {},
 			bezierCurveTo() {},
@@ -92,7 +102,14 @@ describe('ConnectorDrawer', () => {
 		const drawer = new ConnectorDrawer(
 			context,
 			{} as unknown as ScoreReader,
-			staves as unknown as StavePlan,
+			{
+				partGroupOffset: (
+					group: PartGroup,
+					_parts: readonly Part[],
+					groups: readonly PartGroup[],
+				) => PART_GROUP_STEP * partGroupInnerDepth(group, groups),
+				...staves,
+			} as unknown as StavePlan,
 			{
 				parts: [],
 				partGroups: [],
@@ -162,6 +179,42 @@ describe('ConnectorDrawer', () => {
 		]);
 	});
 
+	it('omits parts whose right barline style is none and splits runs around them', () => {
+		const { drawer } = makeDrawer({ barlineBreaks: new Set() });
+		const p0 = { top: stave(), bottom: stave() };
+		const p1 = { top: stave(), bottom: stave() };
+		const p2 = { top: stave(), bottom: stave() };
+		expect(
+			drawer.barlineRuns(
+				column({
+					systemTop: p0.top,
+					systemBottom: p2.bottom,
+					partStaves: [p0, p1, p2],
+					partBarStyles: [null, 'none', null],
+				}),
+			),
+		).toEqual([
+			{ top: p0.top, bottom: p0.bottom },
+			{ top: p2.top, bottom: p2.bottom },
+		]);
+	});
+
+	it('omits all barline runs when every part sets bar-style none', () => {
+		const { drawer } = makeDrawer({ barlineBreaks: new Set() });
+		const p0 = { top: stave(), bottom: stave() };
+		const p1 = { top: stave(), bottom: stave() };
+		expect(
+			drawer.barlineRuns(
+				column({
+					systemTop: p0.top,
+					systemBottom: p1.bottom,
+					partStaves: [p0, p1],
+					partBarStyles: ['none', 'none'],
+				}),
+			),
+		).toEqual([]);
+	});
+
 	it('paints nothing for a bar style vexflow already draws itself', () => {
 		const { drawer, rects } = makeDrawer();
 		drawer.paintBarStyle(stave(), 500, 'light-heavy');
@@ -199,13 +252,64 @@ describe('ConnectorDrawer', () => {
 		expect(rects.map((r) => r.h)).toEqual([4, 4, 4, 4, 2]);
 	});
 
-	it('draws the custom barline at the stave right edge', () => {
-		const { drawer, rects } = makeDrawer();
+	it('draws the custom barline at the stave right edge on a single-stave system', () => {
+		const { drawer, rects } = makeDrawer({ totalStaves: 1 });
 		drawer.drawCustomBarline(
 			stave({ x: 400, width: 100, lineTop: 100, lineBottom: 140 }),
 			column({ barStyle: 'heavy' }),
 		);
 		expect(rects).toEqual([{ x: 496, y: 100, w: 5, h: 40 }]);
+	});
+
+	it('draws full-height custom barlines continuously across multi-stave runs without overdrawing', () => {
+		const { drawer, rects } = makeDrawer({ totalStaves: 2 });
+		const top = stave({ x: 400, width: 100, lineTop: 100, lineBottom: 140 });
+		const bottom = stave({ x: 400, width: 100, lineTop: 200, lineBottom: 240 });
+		// Per-stave drawCustomBarline defers full-height styles to drawConnectors.
+		drawer.drawCustomBarline(top, column({ barStyle: 'heavy' }));
+		drawer.drawCustomBarline(bottom, column({ barStyle: 'heavy' }));
+		expect(rects).toEqual([]);
+		drawer.drawConnectors(
+			column({
+				barStyle: 'heavy',
+				systemTop: top,
+				systemBottom: bottom,
+			}),
+		);
+		expect(rects).toEqual([{ x: 496, y: 100, w: 5, h: 140 }]);
+	});
+
+	it('draws dotted and dashed connectors across multi-stave runs without solid overdraw', () => {
+		const { drawer, rects } = makeDrawer({ totalStaves: 2 });
+		const top = stave({ x: 400, width: 100, lineTop: 100, lineBottom: 140 });
+		const bottom = stave({ x: 400, width: 100, lineTop: 200, lineBottom: 240 });
+		drawer.drawConnectors(
+			column({
+				barStyle: 'dashed',
+				systemTop: top,
+				systemBottom: bottom,
+			}),
+		);
+		expect(rects.length).toBeGreaterThan(1);
+		expect(rects.every((r) => r.w === 1 && r.h <= 4)).toBe(true);
+	});
+
+	it('leaves tick and short barlines per-stave without bridging across staves', () => {
+		const { drawer, rects } = makeDrawer({ totalStaves: 2 });
+		const top = stave({ x: 400, width: 100, lineTop: 100, lineBottom: 140 });
+		const bottom = stave({ x: 400, width: 100, lineTop: 200, lineBottom: 240 });
+		drawer.drawCustomBarline(top, column({ barStyle: 'tick' }));
+		drawer.drawCustomBarline(bottom, column({ barStyle: 'tick' }));
+		const perStave = rects.length;
+		expect(perStave).toBe(2);
+		drawer.drawConnectors(
+			column({
+				barStyle: 'tick',
+				systemTop: top,
+				systemBottom: bottom,
+			}),
+		);
+		expect(rects.length).toBe(perStave);
 	});
 
 	it('lets a repeat sign at the same edge win over the custom barline', () => {
@@ -361,5 +465,189 @@ describe('ConnectorDrawer', () => {
 			}),
 		);
 		expect(getBraces()).toBe(0);
+	});
+
+	it('draws a single-stave bracket on a lone-stave score wrapped in a bracketed part-group', () => {
+		const flute = stave({ x: 25, lineTop: 100, lineBottom: 140 });
+		const { drawer, rects } = makeDrawer(
+			{
+				totalStaves: 1,
+				partGroups: [
+					{
+						fromPart: 0,
+						toPart: 0,
+						symbol: 'bracket',
+						depth: 0,
+						name: null,
+						abbreviation: null,
+					},
+				],
+			},
+			{ partsPairTabWithNotation: () => false },
+		);
+		drawer.drawConnectors(
+			column({
+				isSystemStart: true,
+				measureX: 25,
+				systemTop: flute,
+				systemBottom: flute,
+				partStaves: [{ top: flute, bottom: flute }],
+			}),
+		);
+		// VexFlow draws the 3px vertical bracket bar at (measureX - BRACKET_X_SHIFT) - 5.
+		expect(rects).toContainEqual(
+			expect.objectContaining({
+				x: 25 - BRACKET_X_SHIFT - 5,
+				w: 3,
+			}),
+		);
+		expect(flute.getX()).toBe(25);
+	});
+
+	it('draws a thin right-angled square secondary bracket inside an outer curved bracket', () => {
+		const solo = stave({ x: 30, lineTop: 100, lineBottom: 140 });
+		const div1 = stave({ x: 30, lineTop: 180, lineBottom: 220 });
+		const div2 = stave({ x: 30, lineTop: 260, lineBottom: 300 });
+		const { drawer, rects } = makeDrawer(
+			{
+				totalStaves: 3,
+				partGroups: [
+					{
+						fromPart: 0,
+						toPart: 2,
+						symbol: 'bracket',
+						depth: 0,
+						name: null,
+						abbreviation: null,
+					},
+					{
+						fromPart: 1,
+						toPart: 2,
+						symbol: 'square',
+						depth: 1,
+						name: null,
+						abbreviation: null,
+					},
+				],
+			},
+			{ partsPairTabWithNotation: () => false },
+		);
+		drawer.drawSystemStart(
+			column({
+				isSystemStart: true,
+				measureX: 30,
+				systemTop: solo,
+				systemBottom: div2,
+				partStaves: [
+					{ top: solo, bottom: solo },
+					{ top: div1, bottom: div1 },
+					{ top: div2, bottom: div2 },
+				],
+			}),
+		);
+		// Outer curved bracket steps left by PART_GROUP_STEP.
+		expect(rects).toContainEqual(
+			expect.objectContaining({
+				x: 30 - BRACKET_X_SHIFT - PART_GROUP_STEP - 5,
+				w: 3,
+			}),
+		);
+		// Inner square bracket draws a thin vertical spine plus top and bottom horizontal arms.
+		const sqLeft = 30 - BRACKET_X_SHIFT - SQUARE_BRACKET_ARM;
+		const sqBot = 300 + DEFAULT_STAFF_LINE_WIDTH;
+		expect(rects).toContainEqual({
+			x: sqLeft,
+			y: 180,
+			w: SQUARE_BRACKET_THICKNESS,
+			h: sqBot - 180,
+		});
+		expect(rects).toContainEqual({
+			x: sqLeft,
+			y: 180,
+			w: SQUARE_BRACKET_ARM,
+			h: SQUARE_BRACKET_THICKNESS,
+		});
+		expect(rects).toContainEqual({
+			x: sqLeft,
+			y: sqBot - SQUARE_BRACKET_THICKNESS,
+			w: SQUARE_BRACKET_ARM,
+			h: SQUARE_BRACKET_THICKNESS,
+		});
+		expect(solo.getX()).toBe(30);
+	});
+
+	it('steps an outer part-group bracket left to clear a member part brace', () => {
+		const marTop = stave({ x: 35, lineTop: 100, lineBottom: 140 });
+		const marBot = stave({ x: 35, lineTop: 180, lineBottom: 220 });
+		const snare = stave({ x: 35, lineTop: 260, lineBottom: 300 });
+		const { drawer, rects } = makeDrawer(
+			{
+				totalStaves: 3,
+				partGroups: [
+					{
+						fromPart: 0,
+						toPart: 1,
+						symbol: 'bracket',
+						depth: 0,
+						name: null,
+						abbreviation: null,
+					},
+				],
+			},
+			{
+				partsPairTabWithNotation: () => false,
+				partGroupOffset: () => BRACE_LEFT_OVERHANG,
+			},
+		);
+		drawer.drawSystemStart(
+			column({
+				isSystemStart: true,
+				measureX: 35,
+				systemTop: marTop,
+				systemBottom: snare,
+				partStaves: [
+					{ top: marTop, bottom: marBot },
+					{ top: snare, bottom: snare },
+				],
+			}),
+		);
+		// Outer bracket bar sits at (measureX - BRACKET_X_SHIFT - BRACE_LEFT_OVERHANG) - 5.
+		expect(rects).toContainEqual(
+			expect.objectContaining({
+				x: 35 - BRACKET_X_SHIFT - BRACE_LEFT_OVERHANG - 5,
+				w: 3,
+			}),
+		);
+		expect(marTop.getX()).toBe(35);
+	});
+
+	it('draws Mensurstrich barlines only in the gaps between staves, not through them', () => {
+		const s1 = stave({ x: 20, width: 100, lineTop: 40, lineBottom: 80 });
+		const s2 = stave({ x: 20, width: 100, lineTop: 120, lineBottom: 160 });
+		const s3 = stave({ x: 20, width: 100, lineTop: 200, lineBottom: 240 });
+		const { drawer, rects } = makeDrawer({
+			totalStaves: 3,
+			barlineBreaks: new Set([0, 1]),
+			mensurstrichSpans: [{ fromPart: 0, toPart: 2 }],
+		});
+		drawer.drawConnectors(
+			column({
+				isSystemStart: false,
+				isLastMeasure: false,
+				systemTop: s1,
+				systemBottom: s3,
+				partStaves: [
+					{ top: s1, bottom: s1 },
+					{ top: s2, bottom: s2 },
+					{ top: s3, bottom: s3 },
+				],
+				partAllStaves: [[s1], [s2], [s3]],
+			}),
+		);
+		// Only two gap strokes: [80..120] and [160..200], nothing inside [40..80], [120..160], or [200..240].
+		expect(rects.map((r) => ({ y: r.y, h: r.h }))).toEqual([
+			{ y: 80, h: 40 },
+			{ y: 160, h: 40 },
+		]);
 	});
 });

@@ -5,6 +5,9 @@ import {
 	StaveModifierPosition,
 	type TimeSignature,
 } from 'vexflow/core';
+import { STAVE_LINE_DISTANCE } from './constants';
+import { DetailedStave } from './detailed-stave';
+import { ExtendedTimeSignature } from './extended-time-signature';
 
 /* The step (C..B) and alter (1 sharp, -1 flat, 0 a natural) a key accidental marks. */
 export interface KeyPitch {
@@ -20,11 +23,12 @@ export interface DrawnKeyAccidental extends KeyPitch {
 	h: number;
 }
 
-/** vexflow's default space between staff lines, in px. */
-const STAVE_LINE_DISTANCE = 10;
-
-/* How much smaller (or larger) than normal a stave draws, read off its line spacing. */
+/* How much smaller (or larger) than normal a stave's notation glyphs draw (`<staff-size scaling>`,
+ * falling back to its line-spacing ratio). */
 export function staveRatio(stave: Stave): number {
+	if (stave instanceof DetailedStave) {
+		return stave.notationScale;
+	}
 	return stave.getSpacingBetweenLines() / STAVE_LINE_DISTANCE;
 }
 
@@ -90,6 +94,10 @@ export abstract class StaffKeySignature extends KeySignature {
 export function scaleTimeSignature(sig: TimeSignature, stave: Stave): void {
 	const ratio = staveRatio(stave);
 	if (ratio === 1) {
+		return;
+	}
+	if (sig instanceof ExtendedTimeSignature) {
+		sig.applyScale(ratio);
 		return;
 	}
 	const inner = sig as unknown as {

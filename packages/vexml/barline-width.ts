@@ -165,13 +165,8 @@ export function drawsFinalBarline(
 	style: string | null,
 	last: boolean,
 	repeatEnd: boolean,
-	connected: boolean,
 ): boolean {
-	return (
-		!repeatEnd &&
-		(style === 'light-heavy' ||
-			(last && (!style || (connected && style !== 'light-light'))))
-	);
+	return !repeatEnd && (style === 'light-heavy' || (last && !style));
 }
 
 export function finalBarlineInset(
@@ -190,15 +185,22 @@ function endBarlineInset(gap: number, appearance: Appearance): number {
 	return thin + thick + gap - LIGHT;
 }
 
+export function repeatEndInset(
+	spacing: number,
+	appearance: Appearance,
+): number {
+	return (
+		endBarlineInset(spacing * REPEAT_STROKE_GAP, appearance) +
+		REPEAT_DOT_OFFSET +
+		DOT_RADIUS
+	);
+}
+
 export function repeatEndPadding(
 	spacing: number,
 	appearance: Appearance,
 ): number {
-	const inset =
-		endBarlineInset(spacing * REPEAT_STROKE_GAP, appearance) +
-		REPEAT_DOT_OFFSET +
-		DOT_RADIUS;
-	return inset - VEXFLOW_REPEAT_END_INSET;
+	return repeatEndInset(spacing, appearance) - VEXFLOW_REPEAT_END_INSET;
 }
 
 export function closingBarRects(

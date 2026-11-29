@@ -299,9 +299,16 @@ moving a cursor onto a system not yet drawn draws through it first, so its posit
 `isFullyVisible()` are exact.
 
 Timing queries on the score: `getDurationMs()`, `getDurationBeats()`,
-`getMeasureIndexAtMs(ms)`, `getSequence()` (steps and `beatsToMs`, for scheduling audio
+`getMeasureIndexAtMs(ms)`, `getSequence()` (steps, `getPedalEvents()`, and `beatsToMs`, for scheduling audio
 yourself), and `getTimeAt({ x, y })`, which maps a score-space point (e.g. a click's
 `e.point`) to `{ ms, beat, stepMs, stepIndex }`, or null on empty space.
+
+Each `Note` exposes `getExpression()` (`NoteExpression`: `velocity`, `gate`, `onsetDelayMs`,
+`attack`, `pitchCurve`, `pitchStepped`, `vibrato`, `letRing`, and `techniques`) covering bends,
+slides, glissandos, scoops/plops/doits/falloffs, hammer-ons, pull-offs, taps, vibrato, palm
+mutes, dead/ghost notes, harmonics, let-ring, standard articulations, dynamics/hairpins,
+arpeggios, and fermatas. The same expressions survive `Score.snapshot()` and appear on every
+`TimelineNote` from `readTimeline`.
 
 ## Gap measures
 
@@ -353,8 +360,9 @@ A timeline also has `getDurationMs()`, `getDurationBeats()`, `beatsToMs(beats)` 
 `getGaps()`, matching the rendered score for the same document and gaps.
 
 `getSteps()` lists every step in playback order, repeats unrolled, as
-`{ startMs, endMs, started, sustained }`: the pitched notes (`{ pitch: "E/4", partId }`) each
-attacks at its start or holds through it (a tied-in note is held, not struck). That is
+`{ startMs, endMs, started, sustained }`: the pitched notes (`{ pitch: "E/4", partId, expression }`) each
+attacks at its start or holds through it (a tied-in note is held, not struck), and
+`getPedalEvents()` lists unrolled sustain/soft/sostenuto pedal changes. That is
 enough to synthesize a score on a server with no DOM.
 
 ## Canvas layers
@@ -419,18 +427,19 @@ Both are disposed with the score.
 ## Editing
 
 `EditingSession` keeps a selection on an mdom document and exposes its history.
-Render that same document and attach a controller for keyboard navigation,
-click/drag selection, highlighting and focus scrolling. Document input requires an
-empty `gaps` configuration.
+Render that same document with `renderLive` and attach a controller for keyboard
+navigation, click/drag selection, highlighting and focus scrolling. Document input
+requires an empty `gaps` configuration.
 
 ```ts
 import { MDOMParser, MusicXMLSerializer } from '@stringsync/mdom';
-import { EditingSession, render } from '@stringsync/vexml';
+import { EditingSession, renderLive } from '@stringsync/vexml';
 
 const document = new MDOMParser().parseFromString(musicXML);
 const editor = new EditingSession(document);
-let score = await render(document, element);
-let editing = score.createEditingController(editor);
+const score = await renderLive(document, element);
+const editing = score.createEditingController(editor);
+const cursor = score.createCursor();
 
 editor.move('next');                    // select the first written note
 editor.move('next', { extend: true });  // extend within its voice
@@ -446,24 +455,35 @@ editor.setTabPosition({
   pitch: { step: 'C', octave: 3 },
 });
 
-// Rerender after a document change, keeping the session.
-score.dispose(); // also disposes the controller, not the session
-score = await render(document, element);
-editing = score.createEditingController(editor);
+// Every edit, undo and redo is shown on the same score before the call returns:
+// the controller and cursor follow, and the scroll position holds.
+score.events.on('render', ({ stepId, cached }) => {
+  // Let go of notes held from the old render; cursor and controller changes follow.
+  // cached: undo/redo back to a step shown before, with no engraving
+});
 
+score.dispose(); // disposes the controller and cursor, not the session
 const xml = new MusicXMLSerializer().serializeToString(document);
 ```
 
 Rules that keep an editor correct:
 
-- Schedule rerenders from the session's `documentchange` event, including after
-  `undo()` and `redo()`, and serialize async renders so an old result cannot replace a
-  newer edit. Selection changes refresh the controller without a rerender.
+- A `renderLive` score follows `document.history` itself: don't rerender on
+  `documentchange`. It keeps the last `LIVE_RENDER_CAPACITY` (8) step renders for undo
+  and redo, engraves whole (`progressive` is ignored), and keeps cursors (at their time)
+  and controllers (at the session's selection) across each swap. Elements read before a
+  `render` event belong to the old render: let go of them in its listener (colors are
+  already off), and the cursor's and controller's `change` events that follow it
+  report the new one. With
+  `render(document)` instead, rerender from `documentchange` (after `undo()` and
+  `redo()` too), serialize async renders so an old result cannot replace a newer edit,
+  and make a new controller per render. Selection changes refresh the controller
+  without a rerender.
 - Creating a session enables mdom history: every later document mutation, by any
   consumer, must run inside `editor.history.edit(label, () => { ... })`. Transactions
   are synchronous and atomic. Read `history.canUndo`, `canRedo`, `undoLabel` and
   `redoLabel` for controls.
-- Use one controller per render. Options: `selection: { color, focusColor, caretColor,
+- Use one controller per score. Options: `selection: { color, focusColor, caretColor,
   caretWidth }`, `follow`, `allowDeselect`, `bindings`, `view`; set `selection`,
   `keyboard`, `pointer` or `follow` to `false` to disable one. `editing.execute(command)`
   lets buttons issue commands and `editing.setEnabled(false)` suspends input and visuals

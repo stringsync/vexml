@@ -26,4 +26,15 @@ describe('TempoMap', () => {
 		expect(tempo.msAt(6)).toBeCloseTo(3000);
 		expect(tempo.beatsAt(3000)).toBeCloseTo(6);
 	});
+
+	it('handles mid-measure rate splits cleanly in both directions', () => {
+		const tempo = new TempoMap([
+			{ startBeat: 0, endBeat: 2, bpm: 60 },
+			{ startBeat: 2, endBeat: 4, bpm: 120 },
+		]);
+		expect(tempo.msAt(2)).toBeCloseTo(2000);
+		expect(tempo.msAt(3)).toBeCloseTo(2500);
+		expect(tempo.msAt(4)).toBeCloseTo(3000);
+		expect(tempo.beatsAt(2500)).toBeCloseTo(3);
+	});
 });

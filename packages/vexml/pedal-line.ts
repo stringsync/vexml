@@ -26,7 +26,9 @@ export type PedalStyle = {
 	confirmed?: boolean;
 	/** The span is dropped rather than released (a discontinue): no release sign or hook. */
 	discontinued: boolean;
-	/** Explicit right edge (e.g. system-end barline) when the line runs open across a break. */
+	/** Explicit left edge when a start `<offset>` lands strictly between note onsets. */
+	startX?: number;
+	/** Explicit right edge (e.g. system-end barline or sub-beat stop offset). */
 	endX?: number;
 };
 
@@ -72,7 +74,7 @@ export class PedalLine extends PedalMarking {
 	private drawLine(y: number): void {
 		const ctx = this.checkContext();
 		const top = y - this.renderOptions.bracketHeight;
-		let x = this.down.getAbsoluteX();
+		let x = this.pedal.startX ?? this.down.getAbsoluteX();
 		ctx.beginPath();
 		if (this.pedal.resumed) {
 			ctx.moveTo(x, y);
@@ -106,7 +108,7 @@ export class PedalLine extends PedalMarking {
 		const release = GLYPHS.up;
 		const releaseWidth = ctx.measureText(release).width;
 		if (!this.pedal.resumed) {
-			this.drawDepressSign(this.down.getAbsoluteX(), y);
+			this.drawDepressSign(this.pedal.startX ?? this.down.getAbsoluteX(), y);
 		}
 		for (const change of this.changes) {
 			const cx = change.getAbsoluteX();
@@ -114,7 +116,11 @@ export class PedalLine extends PedalMarking {
 			ctx.fillText(depress, cx, y);
 		}
 		if (!this.pedal.discontinued) {
-			ctx.fillText(release, this.liftX(this.up) - releaseWidth, y);
+			const releaseX =
+				this.pedal.endX !== undefined
+					? this.pedal.endX - releaseWidth
+					: this.liftX(this.up) - releaseWidth;
+			ctx.fillText(release, releaseX, y);
 		}
 	}
 

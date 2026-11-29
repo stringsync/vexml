@@ -1,0 +1,127 @@
+{
+	"screenshot": "engraving_approx-headless-stems.png",
+	"width": 932,
+	"height": 242,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 121
+			},
+			"to": {
+				"x": 118,
+				"y": 158
+			},
+			"label": "stem 1",
+			"note": "stem 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 161,
+				"y": 111
+			},
+			"to": {
+				"x": 162,
+				"y": 158
+			},
+			"label": "stem 2",
+			"note": "stem 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 204,
+				"y": 126
+			},
+			"to": {
+				"x": 205,
+				"y": 158
+			},
+			"label": "stem 3",
+			"note": "stem 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 248,
+				"y": 106
+			},
+			"to": {
+				"x": 249,
+				"y": 158
+			},
+			"label": "stem 4",
+			"note": "stem 4",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 302,
+				"y": 99
+			},
+			"to": {
+				"x": 303,
+				"y": 131
+			},
+			"label": "stem 5",
+			"note": "stem 5",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 392,
+				"y": 116
+			},
+			"to": {
+				"x": 393,
+				"y": 150
+			},
+			"label": "stem 6",
+			"note": "stem 6",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 450,
+				"y": 101
+			},
+			"to": {
+				"x": 451,
+				"y": 143
+			},
+			"label": "stem 7",
+			"note": "stem 7",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 504,
+				"y": 86
+			},
+			"to": {
+				"x": 505,
+				"y": 121
+			},
+			"label": "stem 8",
+			"note": "stem 8",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

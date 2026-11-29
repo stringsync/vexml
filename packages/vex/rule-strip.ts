@@ -38,6 +38,8 @@ export interface RuleStripOptions {
 	check?: number;
 	/** A ref for the "without the fix" tile (`main` when the flag is bare), or undefined for one vexml tile. */
 	since?: string;
+	/** One plain sentence on what the fix changed; required with `since`, and printed on the strip. */
+	fixed?: string;
 	/** Answer groups, as `parseAnswerGroups` reads them; undefined lays tiles out ungrouped. */
 	groups?: AnswerGroup[];
 	/** Output path, resolved from `cwd`; defaults under the OS temp directory. */
@@ -208,6 +210,8 @@ export interface StripModel {
 	rule: string;
 	/** The ref vexml's "without the fix" tile comes from, when this strip reviews a fix. */
 	since?: string;
+	/** What the fix changed, in plain words. */
+	fixed?: string;
 	groups?: AnswerGroup[];
 	rows: StripRow[];
 }
@@ -263,7 +267,7 @@ export function stripHtml(model: StripModel, spacePx = STRIP_SPACE_PX): string {
 	const fix =
 		model.since === undefined
 			? ''
-			: `<p class="fix">Fix review: vexml without the fix (${escapeHtml(model.since)}) and with it</p>`;
+			: `<p class="fix">Fix review: vexml without the fix (${escapeHtml(model.since)}) and with it</p><p class="fixed">What the fix changed: ${escapeHtml(model.fixed ?? '')}</p>`;
 	return `<!doctype html><html><head><meta charset="utf-8"><style>${stripCss(totalWidth)}</style></head><body><div id="strip">${fix}<h1>${escapeHtml(model.rule)}</h1><p class="src">Behind Bars p. ${escapeHtml(model.page)} · ${escapeHtml(model.id)}</p>${checks}</div></body></html>`;
 }
 
@@ -322,6 +326,7 @@ function stripCss(totalWidth: number): string {
 #strip{display:inline-block;width:${totalWidth}px;box-sizing:border-box;padding:18px ${PAD}px 20px;font:14px/1.35 -apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#1b1b1b;background:#fff}
 h1{font-size:15px;margin:0 0 4px;font-weight:600}
 .src{margin:0 0 6px;color:#666;font-size:12px}
+.fixed{margin:0 0 10px;font-size:13px;color:#333}
 .fix{display:inline-block;margin:0 0 10px;padding:3px 8px;border-radius:4px;background:#fff4d6;color:#6b4a00;font-size:12px;font-weight:600}
 .grp{display:flex;align-items:center;gap:8px;margin:16px 0 10px;font-weight:600;color:#1b1b1b}
 .badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;border-radius:11px;background:#1b1b1b;color:#fff;font-size:12px;font-weight:700}
@@ -344,7 +349,7 @@ figcaption{font-size:12px;color:#555;margin-top:5px;text-align:left;padding-left
 export async function collectStrip(
 	opts: Pick<
 		RuleStripOptions,
-		'id' | 'check' | 'since' | 'groups' | 'fs' | 'ps'
+		'id' | 'check' | 'since' | 'fixed' | 'groups' | 'fs' | 'ps'
 	> & {
 		/** Swappable for tests; defaults to the cached MuseScore, Verovio and OSMD renders. */
 		references?: ReferenceSource | null;
@@ -359,6 +364,11 @@ export async function collectStrip(
 	) {
 		throw new Error(
 			'the unfixed tile needs --since: it is vexml at that ref, without the fix',
+		);
+	}
+	if (opts.since !== undefined && !opts.fixed?.trim()) {
+		throw new Error(
+			'--since needs --fixed "<one plain sentence on what the fix changed>"',
 		);
 	}
 	const verdicts = new RuleVerdicts(fs);
@@ -414,7 +424,9 @@ export async function collectStrip(
 		id: row.id,
 		page: row.page,
 		rule: row.rule,
-		...(opts.since === undefined ? {} : { since: opts.since }),
+		...(opts.since === undefined
+			? {}
+			: { since: opts.since, fixed: opts.fixed }),
 		...(opts.groups === undefined ? {} : { groups: opts.groups }),
 	};
 

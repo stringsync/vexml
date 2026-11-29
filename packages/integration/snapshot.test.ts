@@ -170,6 +170,7 @@ async function roundTrip(
 				ink: box(note.getInkRect()),
 				pitch: note.getPitch(),
 				beats: note.getDurationBeats(),
+				expression: note.getExpression(),
 				grace: note.isGrace(),
 				chord: note
 					.getChordSiblings({ includeSelf: true })
@@ -203,6 +204,7 @@ async function roundTrip(
 				.chordDiagrams()
 				.map((d) => [d.getTitle(), ...box(d.rect)]),
 			steps,
+			pedals: sequence.getPedalEvents(),
 			durationMs: s.getDurationMs(),
 			gaps: s.getGaps(),
 			pages: s.getPages().map((page) => box(page.rect)),

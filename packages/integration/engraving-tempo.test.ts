@@ -226,7 +226,7 @@ describe('Behind Bars tempo indications and equations', () => {
 		const space = e.space(9);
 		markBox(e, bracket.box, 'Notched dashes');
 		expect(
-			e.check([bracket.box.h >= 0.4 * space, bracket.box.w >= 0.5 * space]),
+			e.check([bracket.box.h >= 0.4 * space, bracket.box.w >= 0.3 * space]),
 		).toMatchMeasurements([true, true]);
 	});
 

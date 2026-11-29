@@ -1,0 +1,41 @@
+{
+	"screenshot": "engraving_part-cue-stave-size.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 17, "w": 591.2 },
+		{ "index": 1, "system": 0, "x": 608.2, "w": 292.8 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [103, 110.5, 118, 125.5, 133],
+			"x": 31,
+			"w": 577.2
+		},
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 2,
+			"lines": [198, 208, 218, 228, 238],
+			"x": 31,
+			"w": 577.2
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [103, 110.5, 118, 125.5, 133],
+			"x": 608.2,
+			"w": 292.8
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 2,
+			"lines": [198, 208, 218, 228, 238],
+			"x": 608.2,
+			"w": 292.8
+		}
+	]
+}

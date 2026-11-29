@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Trumpet</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <!-- M1-M4: 4-bar standard H-bar multiple rest -->
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+        <measure-style><multiple-rest>4</multiple-rest></measure-style>
+      </attributes>
+      <note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>
+    </measure>
+    <measure number="2"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="3"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="4"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+
+    <!-- M5-M6: 2-bar traditional rest symbols -->
+    <measure number="5">
+      <attributes><measure-style><multiple-rest use-symbols="yes">2</multiple-rest></measure-style></attributes>
+      <note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>
+    </measure>
+    <measure number="6"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+
+    <!-- M7-M10: 4-bar traditional rest symbols -->
+    <measure number="7">
+      <attributes><measure-style><multiple-rest use-symbols="yes">4</multiple-rest></measure-style></attributes>
+      <note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>
+    </measure>
+    <measure number="8"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="9"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="10"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+
+    <!-- M11-M16: 6-bar traditional rest symbols -->
+    <measure number="11">
+      <attributes><measure-style><multiple-rest use-symbols="yes">6</multiple-rest></measure-style></attributes>
+      <note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>
+    </measure>
+    <measure number="12"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="13"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="14"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="15"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="16"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+
+    <!-- M17-M26: 10-bar traditional rest (centred bar for >9 bars) -->
+    <measure number="17">
+      <attributes><measure-style><multiple-rest use-symbols="yes">10</multiple-rest></measure-style></attributes>
+      <note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>
+    </measure>
+    <measure number="18"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="19"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="20"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="21"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="22"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="23"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="24"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="25"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="26"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+
+    <!-- System 2: divided multiple rests at rehearsal mark, time/tempo change, G.P. -->
+    <!-- M27-M38: 12-bar multiple rest -->
+    <measure number="27">
+      <print new-system="yes"/>
+      <attributes><measure-style><multiple-rest>12</multiple-rest></measure-style></attributes>
+      <note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>
+    </measure>
+    <measure number="28"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="29"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="30"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="31"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="32"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="33"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="34"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="35"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="36"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="37"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="38"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+
+    <!-- M39-M41: 3-bar multiple rest at rehearsal mark A -->
+    <measure number="39">
+      <attributes><measure-style><multiple-rest>3</multiple-rest></measure-style></attributes>
+      <direction placement="above">
+        <direction-type><rehearsal enclosure="square">A</rehearsal></direction-type>
+      </direction>
+      <note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>
+    </measure>
+    <measure number="40"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+    <measure number="41"><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note></measure>
+
+    <!-- M42-M43: 2-bar multiple rest at time-signature and tempo change -->
+    <measure number="42">
+      <attributes>
+        <time><beats>3</beats><beat-type>4</beat-type></time>
+        <measure-style><multiple-rest>2</multiple-rest></measure-style>
+      </attributes>
+      <direction placement="above">
+        <direction-type><words font-style="italic">ritard.</words></direction-type>
+      </direction>
+      <note><rest measure="yes"/><duration>3</duration><voice>1</voice></note>
+    </measure>
+    <measure number="43"><note><rest measure="yes"/><duration>3</duration><voice>1</voice></note></measure>
+
+    <!-- M44: single G.P. bar -->
+    <measure number="44">
+      <direction placement="above">
+        <direction-type><words font-weight="bold">G.P.</words></direction-type>
+      </direction>
+      <note><rest measure="yes"/><duration>3</duration><voice>1</voice></note>
+    </measure>
+
+    <!-- M45: entry bar -->
+    <measure number="45">
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+      <barline location="right"><bar-style>light-heavy</bar-style></barline>
+    </measure>
+  </part>
+</score-partwise>

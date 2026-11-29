@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { Modifier, StaveNote, Voice } from 'vexflow/core';
+import { FingeringAnnotation } from './fingering-annotation';
 import { NoteheadArticulation } from './notehead-articulation';
 import { StaveArticulation } from './stave-articulation';
 import { StaveOrnament } from './stave-ornament';
@@ -225,5 +226,47 @@ describe('VoiceArticulationPlacer', () => {
 
 		new VoiceArticulationPlacer().place([voiceOf(upper), voiceOf(lower)]);
 		expect(explicitAbove.getPosition()).toBe(Modifier.Position.ABOVE);
+	});
+
+	it('places an unplaced lower-voice fingering below the stave in double-stemmed writing', () => {
+		const upper = note('c/5', 'h', 1);
+		const upperFingering = new FingeringAnnotation('4', false, {
+			lowerVoiceBelow: true,
+		});
+		upper.addModifier(upperFingering);
+
+		const lower = note('e/4', 'h', -1);
+		const lowerFingering = new FingeringAnnotation('1', false, {
+			lowerVoiceBelow: true,
+		});
+		lower.addModifier(lowerFingering);
+
+		new VoiceArticulationPlacer().place([voiceOf(upper), voiceOf(lower)]);
+		expect(upperFingering.below).toBe(false);
+		expect(lowerFingering.below).toBe(true);
+	});
+
+	it('keeps an explicit placement="above" fingering above the stave in the lower voice', () => {
+		const upper = note('c/5', 'h', 1);
+		const lower = note('e/4', 'h', -1);
+		const explicitAbove = new FingeringAnnotation('1', false, {
+			explicitPlacement: true,
+			lowerVoiceBelow: true,
+		});
+		lower.addModifier(explicitAbove);
+
+		new VoiceArticulationPlacer().place([voiceOf(upper), voiceOf(lower)]);
+		expect(explicitAbove.below).toBe(false);
+	});
+
+	it('keeps a single-voice down-stem fingering above the stave', () => {
+		const single = note('d/5', 'h', -1);
+		const fingering = new FingeringAnnotation('3', false, {
+			lowerVoiceBelow: true,
+		});
+		single.addModifier(fingering);
+
+		new VoiceArticulationPlacer().place([voiceOf(single)]);
+		expect(fingering.below).toBe(false);
 	});
 });

@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_free-stemless-black-notes.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 767.5,
+				"y": 126
+			},
+			"to": {
+				"x": 779.5,
+				"y": 136
+			},
+			"label": "head 1",
+			"note": "head 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 800.4,
+				"y": 116
+			},
+			"to": {
+				"x": 812.4,
+				"y": 126
+			},
+			"label": "head 2",
+			"note": "head 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 833.4,
+				"y": 106
+			},
+			"to": {
+				"x": 845.4,
+				"y": 116
+			},
+			"label": "head 3",
+			"note": "head 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 866.4,
+				"y": 121
+			},
+			"to": {
+				"x": 878.4,
+				"y": 131
+			},
+			"label": "head 4",
+			"note": "head 4",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -225,7 +225,7 @@
     </measure>
     <!-- M3: chord members with no <technical> at all. The MusicXML gives only a pitch, so
          there is no string/fret to draw; vexml has no tuning-based fret inference and falls
-         back to string 1, fret 0. See the M3 TODO in render.test.ts. -->
+         back to string 1, fret 0. -->
     <measure number="3">
       <!-- A fully-fretted dyad (strings 3/2) plus a third member that carries only a pitch. -->
       <note>

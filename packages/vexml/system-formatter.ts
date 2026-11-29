@@ -63,14 +63,21 @@ import { DisplayTuplet } from './display-tuplet';
 import { Ink } from './ink';
 import { InvisibleStaveNote } from './invisible-stave-note';
 import type { LyricPlacer } from './lyric-placer';
+import { MidKeyNote } from './mid-key-note';
+import { MidTimeNote } from './mid-time-note';
+import type { PaintVoice } from './paint-op';
 import { PauseMark } from './pause-mark';
+import { RecordingCanvasContext } from './recording-canvas-context';
 import type { ScoreReader } from './score-reader';
 import type { SpannerBuilder } from './spanner-builder';
 import type { SpillTracker } from './spill-tracker';
+import { staveRatio } from './staff-scaled-signatures';
 import { StaveArticulation } from './stave-articulation';
 import { StaveOrnament } from './stave-ornament';
 import type { TabBend } from './tab-bend';
 import { isTechnicalMark } from './technical-mark';
+import { VexmlGraceNote } from './vexml-grace-note';
+import { VexmlStaveNote } from './vexml-stave-note';
 import { VoiceArticulationPlacer } from './voice-articulation-placer';
 import { offsetAdjacentVoices, type VoiceTieEnds } from './voice-note-offset';
 import type { VoiceTranslator } from './voice-translator';
@@ -86,6 +93,8 @@ export type PendingStave = {
 	row: number;
 	isTab: boolean;
 	vexVoices: Voice[];
+	// Parallel to vexVoices: the musical voice tag for each voice's recorded paint ops.
+	voiceTags?: readonly (PaintVoice | null)[];
 	beams: ReturnType<SpannerBuilder['buildBeams']>;
 	// Beam groups read off this stave's voices, waiting on the rest of the part's staves
 	// before they can be built: a cross-staff run names notes another stave drew. Consumed
@@ -93,6 +102,7 @@ export type PendingStave = {
 	beamPlans: Array<{
 		groups: BeamRun[];
 		defaultStem?: 'up' | 'down';
+		staffLines?: number;
 	}>;
 	tuplets: ReturnType<SpannerBuilder['buildTuplets']>;
 	tremolos: ReturnType<SpannerBuilder['buildTremolos']>;
@@ -141,6 +151,9 @@ export class SystemFormatter {
 	private readonly softmaxFactor: number;
 	private readonly notationColor: string;
 	private readonly byLead: ReadonlyMap<Note, StaveNote>;
+	private readonly noteVoices:
+		| ReadonlyMap<StaveNote | TabNote, PaintVoice>
+		| undefined;
 	private readonly crossStaveNotes: ReadonlySet<StaveNote>;
 	private readonly shrunk = new WeakSet<object>();
 	private readonly articulationPlacer = new VoiceArticulationPlacer();
@@ -158,7 +171,14 @@ export class SystemFormatter {
 		this.softmaxFactor = opts.softmaxFactor;
 		this.notationColor = opts.notationColor;
 		this.byLead = opts.byLead;
+		this.noteVoices = opts.noteVoices;
 		this.crossStaveNotes = opts.crossStaveNotes;
+	}
+
+	private voiceOfNote(
+		note: StaveNote | TabNote | undefined,
+	): PaintVoice | null {
+		return (note && this.noteVoices?.get(note)) ?? null;
 	}
 
 	/*
@@ -234,7 +254,7 @@ export class SystemFormatter {
 	}
 
 	private shrinkNoteheads(note: Tickable, stave: Stave): void {
-		const ratio = stave.getSpacingBetweenLines() / 10;
+		const ratio = staveRatio(stave);
 		if (ratio === 1 || !(note instanceof StaveNote)) {
 			return;
 		}
@@ -258,8 +278,16 @@ export class SystemFormatter {
 		}
 		if (!this.shrunk.has(note)) {
 			this.shrunk.add(note);
-			note.setStemLength(Stem.HEIGHT * ratio);
-			note.getStem()?.setExtension(note.getStemExtension());
+			if (note.hasStem()) {
+				let customScale = 1;
+				if (note instanceof VexmlGraceNote && note.customScale !== null) {
+					customScale = note.customScale;
+				} else if (note instanceof VexmlStaveNote && note.flagScale !== 1) {
+					customScale = note.flagScale;
+				}
+				note.setStemLength(Stem.HEIGHT * customScale * ratio);
+				note.getStem()?.setExtension(note.getStemExtension());
+			}
 		}
 	}
 
@@ -454,6 +482,8 @@ export class SystemFormatter {
 				this.stretchVibratos(tabStave, p.vexVoices);
 				this.stretchBends(tabStave, p.vexVoices);
 				this.alignTabGraces(p.vexVoices, notationGraceWidths);
+			} else {
+				this.stretchBends(p.stave, p.vexVoices);
 			}
 			this.pinTechnicals(p);
 			this.lyricPlacer.pin(
@@ -470,7 +500,12 @@ export class SystemFormatter {
 				for (const note of vexVoice.getTickables()) {
 					// A mid-measure BarNote or ClefNote has no stem and no ledger lines to
 					// restyle; both draw in the context ink like the stave does.
-					if (note instanceof BarNote || note instanceof ClefNote) {
+					if (
+						note instanceof BarNote ||
+						note instanceof ClefNote ||
+						note instanceof MidKeyNote ||
+						note instanceof MidTimeNote
+					) {
 						continue;
 					}
 					// VexFlow's Metrics hand every Stem a hardcoded strokeStyle:'black' that its
@@ -494,9 +529,13 @@ export class SystemFormatter {
 			for (const { note, chord } of [...p.noteChords, ...p.graceChords]) {
 				this.chords.applyNoteColors(note, chord);
 			}
-			for (const vexVoice of p.vexVoices) {
-				vexVoice.draw(this.context, p.stave);
-			}
+			p.vexVoices.forEach((vexVoice, index) => {
+				RecordingCanvasContext.withVoice(
+					this.context,
+					p.voiceTags?.[index] ?? null,
+					() => vexVoice.draw(this.context, p.stave),
+				);
+			});
 			// The mid-measure dividers vexflow drew nothing for: their BarNote reserved the
 			// width and now has a formatted x, so paint the real stroke over it.
 			for (const { note, style } of p.midBars) {
@@ -509,12 +548,16 @@ export class SystemFormatter {
 				}
 			}
 			for (const beam of p.beams) {
-				beam.setContext(this.context).draw();
+				const notes = beam.getNotes() as StaveNote[];
+				RecordingCanvasContext.withVoice(
+					this.context,
+					this.voiceOfNote(notes[0]),
+					() => beam.setContext(this.context).drawWithStyle(),
+				);
 				// A cross-staff beam parks outside one of its staves, over notes whose own spill
 				// leaves out the stems crossing the gap (see crossStaveNotes). Nothing else
 				// reports the beam's span there, so the lyrics hanging over that stave would
 				// sit on it; report the beam itself to the stave it stands outside of.
-				const notes = beam.getNotes() as StaveNote[];
 				if (notes.some((note) => this.crossStaveNotes.has(note))) {
 					const tips = notes.map((note) => note.getStemExtents().topY);
 					const left = notes[0]?.getStemX() ?? 0;
@@ -526,14 +569,34 @@ export class SystemFormatter {
 						Math.max(...tips) - Math.min(...tips),
 					);
 					this.recordStaveSpill(this.spillHost(rect, notes, pending, p), rect);
+					// Register the cross-staff beam as an obstacle on each stave it spans so
+					// inter-staff dynamics and words clear the beam instead of printing over it.
+					const beamStaves = new Set(notes.map((note) => note.getStave()));
+					for (const candidate of pending) {
+						if (beamStaves.has(candidate.stave)) {
+							this.collisionResolver.add({
+								rect,
+								kind: 'note',
+								band: candidate.row,
+							});
+						}
+					}
 				}
 			}
 			for (const tremolo of p.tremolos) {
-				tremolo.setContext(this.context).draw();
+				RecordingCanvasContext.withVoice(
+					this.context,
+					this.voiceOfNote(tremolo.from),
+					() => tremolo.setContext(this.context).draw(),
+				);
 			}
 			this.offsetTupletsOverSlurs(p);
 			for (const tuplet of p.tuplets) {
-				tuplet.setContext(this.context).draw();
+				RecordingCanvasContext.withVoice(
+					this.context,
+					this.voiceOfNote(tuplet.getNotes()[0] as StaveNote | undefined),
+					() => tuplet.setContext(this.context).draw(),
+				);
 				// The numeral (and bracket) sits in the band the above- and below-stave text
 				// drawn next lands in, and it can't move off its notes, so it's an obstacle.
 				// It also stands past the stem tips and beam the note boxes below measure, so
@@ -543,6 +606,23 @@ export class SystemFormatter {
 				const host = this.spillHost(rect, tuplet.getNotes(), pending, p);
 				this.collisionResolver.add({ rect, kind: 'note', band: host.row });
 				this.recordStaveSpill(host, rect);
+				// A below-stave tuplet numeral or bracket hangs in the band lyrics use;
+				// drop the row's lyric baseline clear of it on the next pass.
+				const hostPending =
+					pending.find((candidate) => candidate.row === host.row) ?? p;
+				const hostHasLyrics = hostPending.noteChords.some(({ chord }) =>
+					this.opts.reader.staffHasLyrics(chord.lead.part, chord.lead.staff),
+				);
+				if (
+					hostHasLyrics &&
+					tuplet instanceof DisplayTuplet &&
+					tuplet.getLocation() === Tuplet.LOCATION_BOTTOM &&
+					rect.bottom > host.stave.getBottomLineY()
+				) {
+					const drop =
+						rect.bottom + LYRIC_Y_OFFSET - host.stave.getBottomLineY();
+					this.lyricPlacer.requestDrop(column.systemIndex, host.row, drop);
+				}
 			}
 			for (const note of p.staveNotes) {
 				const box = note.getBoundingBox();
@@ -626,6 +706,12 @@ export class SystemFormatter {
 							band: p.row,
 						});
 					}
+				}
+			}
+			for (const { note } of p.noteChords) {
+				const bend = this.tabBendRect(note);
+				if (bend) {
+					this.collisionResolver.add({ rect: bend, kind: 'note', band: p.row });
 				}
 			}
 			for (const { note, chord } of p.tabChords) {
@@ -786,7 +872,7 @@ export class SystemFormatter {
 	 * nothing there and print straight through the arrow. TabBend.inkRect rebuilds it from
 	 * its own draw geometry, after stretchBends has set the leg widths.
 	 */
-	private tabBendRect(note: TabNote): Rect | null {
+	private tabBendRect(note: StemmableNote): Rect | null {
 		const bend = this.translator.findModifier<TabBend>(note, Bend.CATEGORY);
 		return bend?.inkRect() ?? null;
 	}
@@ -1271,11 +1357,12 @@ export class SystemFormatter {
 					aboveColumnTop = y;
 				}
 			}
-			// Behind Bars p. 396 (string-fingering-stack-order): bowing signs (and fermatas)
-			// sit outside above-stave fingerings and string indications without colliding.
+			// Behind Bars pp. 396, 427 (string-fingering-stack-order, string-symbol-stack-order):
+			// fermatas sit outside fingerings and string indications, and bowing signs sit outermost
+			// above fermatas without colliding.
 			if (aboveColumnTop !== null && outerAbove.length > 0) {
 				const sortedOuter = [...outerAbove].sort(
-					(a, b) => Number(a.fermata) - Number(b.fermata),
+					(a, b) => Number(a.bowing) - Number(b.bowing),
 				);
 				let ceiling = aboveColumnTop;
 				for (const art of sortedOuter) {
@@ -1474,9 +1561,9 @@ export class SystemFormatter {
 	 * it's stave-relative and the last note's span to getNoteEndX overshoots off the page.
 	 * TabBend.stretch decides how its legs share the span, and leaves a pre-bend alone.
 	 */
-	private stretchBends(stave: TabStave, voices: Voice[]): void {
+	private stretchBends(stave: Stave, voices: Voice[]): void {
 		for (const voice of voices) {
-			const tickables = voice.getTickables() as TabNote[];
+			const tickables = voice.getTickables() as StemmableNote[];
 			tickables.forEach((note, i) => {
 				const bend = this.translator.findModifier<TabBend>(note, Bend.CATEGORY);
 				if (!bend) {
@@ -1596,7 +1683,12 @@ export class SystemFormatter {
 			}
 			for (const voice of p.vexVoices) {
 				for (const note of voice.getTickables()) {
-					if (note instanceof BarNote || note instanceof ClefNote) {
+					if (
+						note instanceof BarNote ||
+						note instanceof ClefNote ||
+						note instanceof MidKeyNote ||
+						note instanceof MidTimeNote
+					) {
 						continue;
 					}
 					const tc = note.checkTickContext();
@@ -1785,6 +1877,8 @@ export interface SystemFormatterOptions {
 	// The pass-wide lead-note registry, read to rebuild this stave's slurs for the
 	// collision measurement. The voice builder keeps filling it; the reference is stable.
 	byLead: ReadonlyMap<Note, StaveNote>;
+	/** Musical voice tag for each drawn note, for tagging beams, tuplets and tremolos. */
+	noteVoices?: ReadonlyMap<StaveNote | TabNote, PaintVoice>;
 	// Notes whose beam group spans two staves (see VoiceBuilder.buildPartBeams): their
 	// cross-gap stems are kept out of the stave spill that sizes that gap.
 	crossStaveNotes: ReadonlySet<StaveNote>;

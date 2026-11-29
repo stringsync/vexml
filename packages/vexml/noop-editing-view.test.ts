@@ -12,6 +12,8 @@ describe('NoopEditingView', () => {
 				measures: [],
 				barline: null,
 				structuralFocus: null,
+				markings: [],
+				marking: null,
 				position: null,
 			});
 			view.dispose();

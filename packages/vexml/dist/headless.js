@@ -11,11 +11,11 @@ import {
   ElementFactory,
   ScoreEngraver,
   CanvasPaintProbe
-} from "./index-rj506x4q.js";
+} from "./index-keeebe21.js";
 import {
   SNAPSHOT_VERSION2,
   PaintDecoder
-} from "./index-z3hf2qfa.js";
+} from "./index-7b954e05.js";
 
 // detached-viewport.ts
 class DetachedViewport {
@@ -56,7 +56,7 @@ class HeadlessFonts {
       this.loaded.push({ family: font.family, data });
     }
     VexFlow.setFonts(`'${families.notation}'`, `'${families.text}'`, "sans-serif");
-    VexFlow.setTextFonts(`'${families.notation}'`, `'${families.text}'`, "sans-serif");
+    VexFlow.setTextFonts(`'${families.text}'`, `'${families.notation}'`, "sans-serif");
     return families;
   }
   async read(source) {

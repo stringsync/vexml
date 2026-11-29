@@ -16,7 +16,7 @@
 			"label": "Scordatura",
 			"note": "Scordatura",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		}
 	]
 }

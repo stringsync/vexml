@@ -289,6 +289,9 @@ export class ProgressiveEngraving implements Drawing {
 			chordDiagrams: geometry.chordDiagrams.filter((d) =>
 				ofSystem(d.measureIndex),
 			),
+			markings: (geometry.markings ?? []).filter((mk) =>
+				ofSystem(mk.measureIndex),
+			),
 		});
 		this.deps.sequence.adoptGeometry(
 			this.deps.timeline.place(this.merged(geometry)),

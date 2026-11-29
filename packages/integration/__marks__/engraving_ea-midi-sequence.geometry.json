@@ -1,0 +1,41 @@
+{
+	"screenshot": "engraving_ea-midi-sequence.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 17, "w": 537.81 },
+		{ "index": 1, "system": 0, "x": 554.81, "w": 346.19 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [104, 114, 124, 134, 144],
+			"x": 31,
+			"w": 523.81
+		},
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 2,
+			"lines": [204, 214, 224, 234, 244],
+			"x": 31,
+			"w": 523.81
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [104, 114, 124, 134, 144],
+			"x": 554.81,
+			"w": 346.19
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 2,
+			"lines": [204, 214, 224, 234, 244],
+			"x": 554.81,
+			"w": 346.19
+		}
+	]
+}

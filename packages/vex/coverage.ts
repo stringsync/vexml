@@ -42,12 +42,19 @@ export class CoverageReader {
 		return CoverageTable.parse(markdown).sync(schema.elements());
 	}
 
-	/** Every fixture's text under the repo `root`, by file name. */
+	/** Every fixture's text under the repo `root`, by path relative to `__data__`. */
 	async readFixtures(root: string): Promise<Map<string, string>> {
 		const dir = `${root}/${FIXTURES_DIR}`;
 		const names = (await this.fs.readdir(dir)).filter((n) =>
 			n.endsWith('.musicxml'),
 		);
+		const engravingDir = `${dir}/engraving`;
+		if (await this.fs.exists(engravingDir)) {
+			const engravingNames = (await this.fs.readdir(engravingDir))
+				.filter((n) => n.endsWith('.musicxml'))
+				.map((n) => `engraving/${n}`);
+			names.push(...engravingNames);
+		}
 		const texts = await Promise.all(
 			names.map((n) => this.fs.read(`${dir}/${n}`)),
 		);

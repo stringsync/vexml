@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_cue-clef-size-and-position.png",
+	"width": 932,
+	"height": 424,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 36,
+				"y": 263
+			},
+			"to": {
+				"x": 63,
+				"y": 333
+			},
+			"label": "M5 player clef",
+			"note": "M5 player clef",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 127,
+				"y": 280
+			},
+			"to": {
+				"x": 145,
+				"y": 304
+			},
+			"label": "M5 cue clef",
+			"note": "M5 cue clef",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 444,
+				"y": 280
+			},
+			"to": {
+				"x": 462,
+				"y": 304
+			},
+			"label": "M7 cue clef",
+			"note": "M7 cue clef",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 467.6,
+				"y": 273.6
+			},
+			"to": {
+				"x": 475.6,
+				"y": 283.6
+			},
+			"label": "M7 cue note",
+			"note": "M7 cue note",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

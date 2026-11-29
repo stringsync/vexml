@@ -2,6 +2,8 @@ import type { RenderContext } from 'vexflow/core';
 import type { DocumentPosition } from './score-reader.js';
 /** Which edge of its note a syllable lines up with: `<lyric justify>`. */
 export type LyricJustify = 'left' | 'center' | 'right';
+/** Which end of a melisma `<extend>` span a lyric marks; null when bare `<extend/>`. */
+export type LyricExtendType = 'start' | 'continue' | 'stop';
 export interface LyricMark {
     /** Tells a lyric apart from the other modifiers a note carries. */
     readonly kind: 'lyric';
@@ -15,6 +17,8 @@ export interface LyricMark {
     boxLeft(noteheadBeginX: number, noteheadEndX: number): number;
     /** Whether a melisma `<extend/>` line trails this syllable. */
     readonly extend: boolean;
+    /** Explicit `<extend type="...">` when present; null/undefined for bare `<extend/>`. */
+    readonly extendType?: LyricExtendType | null;
     /** Whether a hyphen follows this syllable ('begin'/'middle'). */
     readonly hyphenated: boolean;
     /** Whether this syllable continues a divided word ('middle'/'end'). */
@@ -36,6 +40,15 @@ export interface LyricMark {
      * otherwise share a row and overprint. */
     shiftVerses(rows: number): void;
 }
+/** A textless `<lyric><extend type="continue|stop"/></lyric>` marker attached to a note. */
+export interface LyricExtendMark {
+    readonly kind: 'lyric-extend';
+    readonly verseIndex: number;
+    readonly extendType: 'continue' | 'stop';
+    shiftVerses(rows: number): void;
+}
 /** Whether `modifier` is a lyric syllable. Narrows in place, so filtering a note's
  * modifiers keeps whatever else the caller knows about them. */
 export declare function isLyricMark<T>(modifier: T): modifier is T & LyricMark;
+/** Whether `modifier` is a textless melisma `<extend type="continue|stop"/>` marker. */
+export declare function isLyricExtendMark<T>(modifier: T): modifier is T & LyricExtendMark;

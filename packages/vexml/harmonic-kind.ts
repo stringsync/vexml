@@ -46,6 +46,14 @@ export function isDiamondHarmonic(note: Note, reader: ScoreReader): boolean {
 	return harmonicPitch(note, reader) === 'touching';
 }
 
+/** Whether the note explicitly names a harmonic's touching pitch, whose diamond stays hollow at all durations. */
+export function isTouchingPitchHarmonic(
+	note: Note,
+	reader: ScoreReader,
+): boolean {
+	return Boolean(harmonicMark(note, reader)?.child('touching-pitch'));
+}
+
 function harmonicMark(note: Note, reader: ScoreReader): Technical | null {
 	return (
 		reader.technicalsOf(note).find((t) => t.technicalType === 'harmonic') ??

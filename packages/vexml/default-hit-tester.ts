@@ -10,26 +10,31 @@ export class DefaultHitTester implements HitTester {
 	constructor(private readonly tree: QuadTree<Element>) {}
 
 	/*
-	 * The element under `point`: a foreground glyph (note / fret / barline) beats the measure
-	 * background it sits on, and among same-tier overlaps the tighter (smaller-area) box wins, so
-	 * a per-part measure beats its column and the nearer notehead of a chord beats its neighbor.
+	 * The element under `point`: noteheads/frets beat markings and barlines (so clicking a
+	 * notehead near a slur tip still hits the note), markings and barlines beat the measure
+	 * background they sit on, and among same-tier overlaps the tighter (smaller-area) box wins.
+	 * Narrow-phase `containsPoint` lets curved markings (slurs) decline points far from the arc
+	 * so their bounding box never swallows clicks on notes or empty space underneath.
 	 */
 	hitTest(point: { x: number; y: number }): Element | null {
 		const probe = new Rect(point.x, point.y, 1, 1);
 		let best: Element | null = null;
 		let bestArea = Number.POSITIVE_INFINITY;
-		let bestForeground = false;
+		let bestTier = Number.POSITIVE_INFINITY;
 		for (const target of this.tree.query(probe)) {
-			const foreground = target.type !== 'measure';
+			if (!target.containsPoint(point)) {
+				continue;
+			}
+			const tier = this.tierOf(target);
 			const area = target.rect.w * target.rect.h;
 			const better =
 				best === null ||
-				(foreground && !bestForeground) ||
-				(foreground === bestForeground && area < bestArea);
+				tier < bestTier ||
+				(tier === bestTier && area < bestArea);
 			if (better) {
 				best = target;
 				bestArea = area;
-				bestForeground = foreground;
+				bestTier = tier;
 			}
 		}
 		return best;
@@ -37,7 +42,10 @@ export class DefaultHitTester implements HitTester {
 
 	hitTestAll(point: { x: number; y: number }): Element[] {
 		const probe = new Rect(point.x, point.y, 1, 1);
-		return this.tree.query(probe).sort((a, b) => this.byPriority(a, b));
+		return this.tree
+			.query(probe)
+			.filter((target) => target.containsPoint(point))
+			.sort((a, b) => this.byPriority(a, b));
 	}
 
 	hitTestWithin(rect: Rect): Element[] {
@@ -48,13 +56,24 @@ export class DefaultHitTester implements HitTester {
 			.sort((a, b) => this.byPriority(a, b));
 	}
 
-	// Topmost-first: a foreground glyph (note/fret) before the measure it sits on, and within a tier
-	// the tighter (smaller-area) box first: the ordering hitTest picks its single winner from.
+	// Lower tier wins: 0 = notehead/fret, 1 = marking/barline/chord-diagram, 2 = measure/box.
+	private tierOf(target: Element): number {
+		if (target.type === 'note' || target.type === 'tab-position') {
+			return 0;
+		}
+		if (target.type === 'measure') {
+			return 2;
+		}
+		return 1;
+	}
+
+	// Topmost-first: lower tier first, then tighter (smaller-area) box within a tier: the
+	// ordering hitTest picks its single winner from.
 	private byPriority(a: Element, b: Element): number {
-		const fa = a.type !== 'measure';
-		const fb = b.type !== 'measure';
-		if (fa !== fb) {
-			return fa ? -1 : 1;
+		const ta = this.tierOf(a);
+		const tb = this.tierOf(b);
+		if (ta !== tb) {
+			return ta - tb;
 		}
 		return a.rect.w * a.rect.h - b.rect.w * b.rect.h;
 	}

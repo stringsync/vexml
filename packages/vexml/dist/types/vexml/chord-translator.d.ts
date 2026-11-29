@@ -25,9 +25,12 @@ export declare class ChordTranslator {
     private vexflowKey;
     private spellKey;
     private noteheadSuffix;
+    private unpitchedDisplayKey;
     private displayKey;
     private pitchedRestKey;
     private addAccidentals;
+    private accidentalSizeScale;
+    private applyNoteHeadScales;
     private addParentheses;
     private addLevel;
     private hideLedgerLines;
@@ -42,13 +45,14 @@ export declare class ChordTranslator {
     private slashGlyph;
     private middleKey;
     private hideNoneNoteheads;
-    private addSlashNoteheads;
+    private applyCustomNoteheads;
 }
 export declare const ACCIDENTAL_CODES: Record<string, string>;
 export declare function smuflGlyph(name: string | null): string | undefined;
 interface VexflowChordOptions {
     alignCenter?: boolean;
     staffSpace?: number;
+    staffLines?: number;
     multipleVoices?: boolean;
     octaveShift?: number;
     defaultStem?: 'up' | 'down';

@@ -219,10 +219,14 @@ export class TieBuilder {
 						// start flag (Behind Bars p. 65; Verovio, decisions.md 2026-11-26).
 						direction = from.staveNote.getStemDirection();
 					}
-					// An explicit orientation overrides defaults.
+					// An explicit orientation (or placement when orientation is absent) overrides defaults.
 					if (tie.orientation === 'over') {
 						direction = -1;
 					} else if (tie.orientation === 'under') {
+						direction = 1;
+					} else if (tie.placement === 'above') {
+						direction = -1;
+					} else if (tie.placement === 'below') {
 						direction = 1;
 					}
 					const firstRow = from.staveNote.getStave()?.getY();
@@ -541,6 +545,12 @@ export class TieBuilder {
 					}
 					if (direction !== null) {
 						staveTie.setDirection(direction);
+					}
+					if (tie.color) {
+						staveTie.setStyle({
+							fillStyle: tie.color,
+							strokeStyle: tie.color,
+						});
 					}
 					ties.push(staveTie);
 				}

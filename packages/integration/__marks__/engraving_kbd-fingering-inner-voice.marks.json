@@ -1,6 +1,67 @@
 {
 	"screenshot": "engraving_kbd-fingering-inner-voice.png",
 	"width": 932,
-	"height": 386,
-	"marks": []
+	"height": 410,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 584,
+				"y": 71
+			},
+			"to": {
+				"x": 596,
+				"y": 129
+			},
+			"label": "Upper-voice fingering",
+			"note": "Upper-voice fingering",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 645,
+				"y": 66
+			},
+			"to": {
+				"x": 657,
+				"y": 124
+			},
+			"label": "Upper-voice fingering",
+			"note": "Upper-voice fingering",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 584,
+				"y": 144
+			},
+			"to": {
+				"x": 596,
+				"y": 208
+			},
+			"label": "Lower-voice fingering",
+			"note": "Lower-voice fingering",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 645,
+				"y": 139
+			},
+			"to": {
+				"x": 657,
+				"y": 203
+			},
+			"label": "Lower-voice fingering",
+			"note": "Lower-voice fingering",
+			"role": "measure",
+			"pass": true
+		}
+	]
 }

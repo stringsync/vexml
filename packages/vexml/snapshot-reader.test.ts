@@ -176,6 +176,7 @@ function snapshotOf(config: Config): ScoreSnapshot {
 			tabs: [],
 			diagrams: [],
 			barlines: [],
+			markings: [],
 			targets: [],
 		},
 		sequence: {

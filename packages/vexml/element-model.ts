@@ -1,6 +1,7 @@
 import type {
 	Harmony,
 	Barline as MBarline,
+	MElement,
 	Measure as MMeasure,
 	Note as MNote,
 	Part as MPart,
@@ -13,6 +14,7 @@ import type {
 	RawKeyAccidental,
 	RawStave,
 } from './geometry-collector';
+import type { MarkingCurve, MarkingKind } from './marking';
 import type { NoteFacts, NoteKey } from './note';
 
 /*
@@ -29,8 +31,9 @@ export interface ElementModel {
 	tabs: TabModel[];
 	diagrams: DiagramModel[];
 	barlines: BarlineModel[];
+	markings: MarkingModel[];
 	/* The pointer tree's notes and frets, in the order they go in: a note's index, or the
-	 * bitwise NOT of a tab's (~i). Barlines, per-part measures, then boxes follow them. */
+	 * bitwise NOT of a tab's (~i). Barlines, markings, per-part measures, then boxes follow them. */
 	targets: number[];
 }
 
@@ -115,6 +118,17 @@ export interface DiagramModel {
 	frame: ChordFrame;
 	title: string | null;
 	source: Harmony | null;
+}
+
+export interface MarkingModel {
+	kind: MarkingKind;
+	rect: Rect;
+	part: number;
+	measure: number;
+	staff: number;
+	source: MElement | null;
+	curve: MarkingCurve | null;
+	glyph: NoteGlyph | null;
 }
 
 /* The staves of a column that belong to part `part`. */

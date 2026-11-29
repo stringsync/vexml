@@ -36,7 +36,8 @@ export class CursorController implements Eventful<CursorEventMap>, Resource {
 	private lastVisible: boolean;
 
 	constructor(
-		private readonly sequence: Sequence,
+		// Replaced by rebind when a live score swaps renders.
+		private sequence: Sequence,
 		private readonly host: CursorHost,
 		// The score's scroller: the default follow()/scrollIntoView() target, and what
 		// cancelScroll() halts.
@@ -51,6 +52,20 @@ export class CursorController implements Eventful<CursorEventMap>, Resource {
 		);
 		// One host is made per cursor, so its page subscriptions end with this cursor.
 		this.subscriptions.use(this.host);
+	}
+
+	/* Follow a live score onto another render of its document (Score calls this on a swap): the
+	 * cursor keeps its time, clamped to the new length, and finds its step in the new timeline.
+	 * Reports the whole state as a fresh change, since no step of the old timeline is in it. */
+	rebind(sequence: Sequence): void {
+		if (this.disposed) {
+			return;
+		}
+		this.sequence = sequence;
+		this.ms = Math.min(this.ms, sequence.getDurationMs());
+		this.index = sequence.getStepIndexAtMs(this.ms) ?? 0;
+		this.dispatcher.dispatch('change', this.snapshot(null));
+		this.checkVisibility();
 	}
 
 	/* Snap to the next tickable in playback order; a no-op on the last one. */

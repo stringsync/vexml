@@ -3,6 +3,8 @@ import { Rect } from '../core/geometry/index.js';
 import { type RenderContext, type Stave, type StaveNote, type TabNote } from 'vexflow/core';
 import type { Appearance } from './appearance.js';
 import type { DirectionPlacer } from './direction-placer.js';
+import type { GeometryCollector } from './geometry-collector.js';
+import type { PaintVoice } from './paint-op.js';
 import type { DirectionLineSpan, OctaveShiftSpan, PedalMark, WedgeMark } from './score-reader.js';
 import type { SpannerBuilder } from './spanner-builder.js';
 import type { SpillTracker } from './spill-tracker.js';
@@ -33,6 +35,7 @@ export declare class SpannerResolver {
     private readonly scratchViewport;
     private readonly appearance;
     private readonly notationFont;
+    private readonly noteVoices;
     private readonly allChords;
     private readonly allPedals;
     private readonly allWedges;
@@ -46,17 +49,24 @@ export declare class SpannerResolver {
     private readonly spill;
     private readonly directionPlacer;
     private readonly reporter;
+    private readonly geometry;
     private readonly systemReach;
     private readonly bows;
     private readonly belowOttavas;
+    private readonly placedPedals;
     private readonly stackedHairpins;
     private readonly stackedOttavas;
     constructor(opts: SpannerResolverOptions);
+    private voiceOfNote;
     mark(): SystemStart;
     rewind(mark: SystemStart): void;
     forgetSystem(system: number): void;
     beginSystem(system: number): void;
-    registerStave(stave: Stave, row: number, system: number): void;
+    registerStave(stave: Stave, row: number, system: number, owner?: {
+        part: string;
+        staff: number;
+        measureIndex: number;
+    }): void;
     private systemOfNote;
     systemOf(stave: Stave): number | undefined;
     addChords(chords: readonly Chord[]): void;
@@ -72,6 +82,7 @@ export declare class SpannerResolver {
     private clearWedge;
     private startPastDynamic;
     private stopAtBarlineBeforeDynamic;
+    private stopBeforeDynamic;
     private observeStackedWords;
     observedHairpinBands(): Map<number, HairpinBand[]>;
     private observeStackedOttava;
@@ -81,10 +92,15 @@ export declare class SpannerResolver {
     private addBow;
     private belowOttavasOnRowOf;
     private addBelowOttava;
+    private placedPedalsOnRowOf;
+    private addPlacedPedal;
+    private rectsOnRowOf;
+    private addRectOnStave;
     private reportBow;
     private clearLyricsOfBow;
     private tieRect;
     private splitBySystem;
+    private splitDirectionLine;
     private systemEndX;
     private clearOctaveBracket;
 }
@@ -102,6 +118,8 @@ export interface SpannerResolverOptions {
     directionPlacer: DirectionPlacer;
     /** The driver's bookkeeping the resolver reports back through. */
     reporter: SpannerReporter;
+    /** Optional geometry collector for recording hit-testable slur curves. */
+    geometry?: GeometryCollector;
     /** The score's <octave-shift> spans; the notes were drawn at the shifted position, and
      * resolve() draws the bracket that says so over them. */
     octaveShiftSpans: readonly OctaveShiftSpan[];
@@ -118,6 +136,8 @@ export interface SpannerResolverOptions {
     appearance: Appearance;
     /** The font family the notation glyphs draw in. */
     notationFont: string;
+    /** Musical voice tag for each drawn note, for paint-time voice dimming of spanners. */
+    noteVoices?: ReadonlyMap<StaveNote | TabNote, PaintVoice>;
 }
 export interface HairpinBand {
     row: number;

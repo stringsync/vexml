@@ -1,0 +1,97 @@
+{
+	"screenshot": "engraving_guitar-harmonic-artificial-two-heads.png",
+	"width": 932,
+	"height": 242,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 649.4,
+				"y": 96
+			},
+			"to": {
+				"x": 659.4,
+				"y": 106
+			},
+			"label": "Node 1",
+			"note": "Node 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 649.4,
+				"y": 131
+			},
+			"to": {
+				"x": 661.4,
+				"y": 141
+			},
+			"label": "Stopped 1",
+			"note": "Stopped 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 685.5,
+				"y": 106
+			},
+			"to": {
+				"x": 695.5,
+				"y": 116
+			},
+			"label": "Node 2",
+			"note": "Node 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 685.5,
+				"y": 121
+			},
+			"to": {
+				"x": 697.5,
+				"y": 131
+			},
+			"label": "Stopped 2",
+			"note": "Stopped 2",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 721.6,
+				"y": 101
+			},
+			"to": {
+				"x": 731.6,
+				"y": 111
+			},
+			"label": "Node 3",
+			"note": "Node 3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 721.6,
+				"y": 116
+			},
+			"to": {
+				"x": 733.6,
+				"y": 126
+			},
+			"label": "Stopped 3",
+			"note": "Stopped 3",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

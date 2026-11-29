@@ -11,7 +11,7 @@
 | tie-flatter-than-slur | 60 | Give a tie a flatter arc than a slur over the same notes. | pass | [ties](../engraving-ties.test.ts) |
 | tie-near-heads | 60–61 | Run a tie from head to head, almost touching each. | pass | [ties](../engraving-ties.test.ts) |
 | tie-depth | 61 | Bow a shallow tie about 1 to 1½ stave-spaces deep, enough to show through a stave line. | pass | [ties](../engraving-ties.test.ts) |
-| tie-apex-off-line | 61 | Keep the middle of a tie’s curve off a stave line, so a tie inside the stave usually cuts through one. | pending | [ties](../engraving-ties.test.ts) |
+| tie-apex-off-line | 61 | Keep the middle of a tie’s curve off a stave line, so a tie inside the stave usually cuts through one. | judged by eye | [ties](../engraving-ties.test.ts) |
 | tie-short-confined | 61 | Keep a very short tie within one stave-space. | pass | [ties](../engraving-ties.test.ts) |
 | tie-divide | 61 | A tie may be split when it cannot be drawn without hiding a head. | out of scope: an optional, cramped-case practice (see p. 133) the score would spell out |  |
 | tie-long-flattened | 61 | Flatten a long tie so its curve is not much deeper than a short one’s. | pass | [ties](../engraving-ties.test.ts) |
@@ -27,7 +27,7 @@
 | tie-chord-dots-clear | 64 | On a dotted chord, place the ties so no dot is hidden, between the dots if they fit, otherwise after them. | pass | [ties](../engraving-ties.test.ts) |
 | tie-away-from-stems | 64 | When both stems point the same way, curve the tie away from them. | pass | [ties](../engraving-ties.test.ts) |
 | tie-stemless | 64 | Curve a tie between stemless notes as if they had stems. | pass | [ties](../engraving-ties.test.ts) |
-| tie-mixed-stems-middle-line | 64 | When the two stems point opposite ways, curve the tie away from the middle line, which also keeps it off an up-stem flag. | pending | [ties](../engraving-ties.test.ts) |
+| tie-mixed-stems-middle-line | 64 | When the two stems point opposite ways, curve the tie away from the middle line, which also keeps it off an up-stem flag. | pass | [ties](../engraving-ties.test.ts) |
 | tie-system-break-ends | 65 | Stop a tie short of the system’s last barline, and resume it after the clef, key and time signature on the next system. | pass | [ties](../engraving-ties.test.ts) |
 | tie-system-break-direction | 65 | Keep a tie’s direction over a system break even when the stems on either side differ. | pass | [ties](../engraving-ties.test.ts) |
 | tie-system-break-symmetric | 65 | Keep each half of a broken tie a symmetrical arc. | pass | [ties](../engraving-ties.test.ts) |

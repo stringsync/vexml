@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { FakeFs } from 'core/system/testing';
+import { DECISIONS_FILE } from './rule-decisions';
 import { fixTaskFor, subjectiveReason } from './rule-fingerprints';
 import type { RuleVerdict } from './rule-ledger';
 import { LEDGER_FILE, RULE_NOTES_DIR } from './rule-notes';
@@ -146,6 +147,166 @@ describe('agent settling', () => {
 				}),
 			),
 		).toBe('waits on a decision the user has open');
+	});
+
+	it('settles book-only, digital-consensus, passing book-plus-one, and standing-topic rules', async () => {
+		const base = {
+			changedParts: [] as const,
+			subjective: null,
+			fixTask: null,
+			verdict: null,
+		};
+		// (a) book-only: settles when check passes, pauses when failing or todo.
+		expect(
+			agentCall({
+				...base,
+				changedParts: [],
+				status: 'new',
+				checkState: 'active',
+				rendererAgreement: BOOK_ONLY,
+			}),
+		).toMatchObject({ verdict: 'approved' });
+		expect(
+			agentCall({
+				...base,
+				changedParts: [],
+				status: 'new',
+				checkState: 'todo',
+				fixTask: 14,
+				rendererAgreement: BOOK_ONLY,
+			}),
+		).toEqual({ reason: 'only Behind Bars available' });
+
+		// (b) digital-consensus: settles with treatment=vexml when check passes, pauses when not passing.
+		expect(
+			agentCall({
+				...base,
+				changedParts: [],
+				status: 'new',
+				checkState: 'active',
+				rendererAgreement: DIGITAL_CONSENSUS,
+			}),
+		).toMatchObject({ verdict: 'approved', treatment: 'vexml' });
+		expect(
+			agentCall({
+				...base,
+				changedParts: [],
+				status: 'new',
+				checkState: 'todo',
+				fixTask: 15,
+				rendererAgreement: DIGITAL_CONSENSUS,
+			}),
+		).toEqual({
+			reason: 'digital consensus (centres long syllables under notehead)',
+		});
+
+		// (d) Behind Bars + one digital renderer (Verovio/OSMD): settles when check passes, pauses on todo/failing.
+		expect(
+			agentCall({
+				...base,
+				changedParts: [],
+				status: 'new',
+				checkState: 'active',
+				rendererAgreement: BOOK_PLUS_ONE,
+			}),
+		).toMatchObject({ verdict: 'approved' });
+		expect(
+			agentCall({
+				...base,
+				changedParts: [],
+				status: 'new',
+				checkState: 'todo',
+				fixTask: 16,
+				rendererAgreement: BOOK_PLUS_ONE,
+			}),
+		).toEqual({
+			reason:
+				'renderers disagree: MuseScore differs (omits extender); OSMD differs (omits extender)',
+		});
+
+		// (e) standing topic decision: settles both passing and filed-fix failing rules even when renderers disagree.
+		const standing = {
+			topic: 'scordatura',
+			treatment: 'vexml' as const,
+			summary: 'Show text tuning label above the opening notes.',
+			detail: null,
+		};
+		expect(
+			agentCall({
+				...base,
+				changedParts: [],
+				status: 'new',
+				checkState: 'active',
+				rendererAgreement: DISAGREE,
+				standingDecision: standing,
+			}),
+		).toMatchObject({ verdict: 'approved', treatment: 'vexml' });
+		expect(
+			agentCall({
+				...base,
+				changedParts: [],
+				status: 'new',
+				checkState: 'todo',
+				fixTask: 17,
+				rendererAgreement: DISAGREE,
+				standingDecision: standing,
+			}),
+		).toMatchObject({ verdict: 'rejected', task: 17, treatment: 'vexml' });
+
+		// End-to-end: resolve standing topics from ledger/decisions.md and reject unknown topic ids.
+		const fs = await workspace();
+		await fs.write(
+			DECISIONS_FILE,
+			[
+				'# Decisions',
+				'',
+				'## Standing topics',
+				'',
+				'| Topic | Treatment | Rule |',
+				'| --- | --- | --- |',
+				'| scordatura | vexml | Show text tuning label above the opening notes. |',
+				'',
+			].join('\n'),
+		);
+		await fs.write(
+			`${RULE_NOTES_DIR}/rule-disagree.md`,
+			[
+				'### The rule',
+				'',
+				'X.',
+				'',
+				'### Standing decision',
+				'',
+				'Topic: scordatura',
+				'',
+				'### Renderers',
+				'',
+				'- Behind Bars: agrees',
+				'- MuseScore: differs, omits',
+				'- Verovio: differs, omits',
+				'- OSMD: differs, omits',
+				'',
+			].join('\n'),
+		);
+		const verdicts = new RuleVerdicts(fs);
+		const settled = await verdicts.settle({
+			now: new Date('2026-11-28T12:00:00.000Z'),
+		});
+		expect(settled.settled.find((r) => r.id === 'rule-disagree')).toMatchObject(
+			{
+				verdict: 'rejected',
+				task: 19,
+				treatment: 'vexml',
+			},
+		);
+
+		await fs.write(
+			`${RULE_NOTES_DIR}/rule-disagree.md`,
+			'### The rule\n\nX.\n\n### Standing decision\n\nTopic: nonexistent\n',
+		);
+		await expect(verdicts.statuses()).rejects.toThrow(
+			'unknown standing decision topic "nonexistent"',
+		);
 	});
 
 	it('needs no call for settled or out-of-scope rules', () => {
@@ -509,6 +670,80 @@ const CONSENSUS = {
 	],
 	highVariability: false,
 	summary: 'OSMD differs (overlaps)',
+};
+
+const BOOK_ONLY = {
+	status: 'book-only' as const,
+	observations: [
+		{
+			renderer: 'behind-bars' as const,
+			stance: 'agrees' as const,
+			detail: null,
+		},
+		{
+			renderer: 'musescore' as const,
+			stance: 'unavailable' as const,
+			detail: 'omits',
+		},
+	],
+	highVariability: false,
+	summary: 'only Behind Bars available',
+};
+
+const DIGITAL_CONSENSUS = {
+	status: 'digital-consensus' as const,
+	observations: [
+		{
+			renderer: 'behind-bars' as const,
+			stance: 'agrees' as const,
+			detail: 'shifts right',
+		},
+		{
+			renderer: 'musescore' as const,
+			stance: 'differs' as const,
+			detail: 'centres',
+		},
+		{
+			renderer: 'verovio' as const,
+			stance: 'differs' as const,
+			detail: 'centres',
+		},
+		{
+			renderer: 'osmd' as const,
+			stance: 'differs' as const,
+			detail: 'centres',
+		},
+	],
+	highVariability: false,
+	summary: 'digital consensus (centres long syllables under notehead)',
+};
+
+const BOOK_PLUS_ONE = {
+	status: 'disagree' as const,
+	observations: [
+		{
+			renderer: 'behind-bars' as const,
+			stance: 'agrees' as const,
+			detail: null,
+		},
+		{
+			renderer: 'musescore' as const,
+			stance: 'differs' as const,
+			detail: 'omits extender',
+		},
+		{
+			renderer: 'verovio' as const,
+			stance: 'agrees' as const,
+			detail: null,
+		},
+		{
+			renderer: 'osmd' as const,
+			stance: 'differs' as const,
+			detail: 'omits extender',
+		},
+	],
+	highVariability: true,
+	summary: 'MuseScore differs (omits extender); OSMD differs (omits extender)',
 };
 
 const DISAGREE = {

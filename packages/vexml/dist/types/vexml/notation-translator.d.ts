@@ -1,6 +1,6 @@
 import { type Chord } from '@stringsync/mdom';
 import { type StaveNote } from 'vexflow/core';
-import type { ScoreReader } from './score-reader.js';
+import { type ScoreReader } from './score-reader.js';
 export declare class NotationTranslator {
     private readonly reader;
     private readonly opts;
@@ -27,6 +27,10 @@ export declare class NotationTranslator {
     private addNonArpeggiate;
     private addLyrics;
     private justifyOf;
+    private spansMultipleNotes;
+    private nextSoundingChord;
+    private prevSoundingChord;
+    private matchedLyricFontOf;
     private lyricFaceOf;
     private lyricFontsOf;
     private soundOf;

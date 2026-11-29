@@ -33,6 +33,7 @@ import type { Page } from './page';
 import type { Part } from './part';
 import { Playhead, type PlayheadOptions } from './playhead';
 import { ScoreEditingLayout } from './score-editing-layout';
+import type { RenderChange, RenderSource } from './score-render';
 import type { ScoreSnapshot } from './score-snapshot';
 import type { Scroller } from './scroller';
 import { SelectionOverlay } from './selection-overlay';
@@ -40,6 +41,7 @@ import type { Sequence } from './sequence';
 import type { SnapshotSource } from './snapshot-source';
 import type { System } from './system';
 import { TabPosition } from './tab-position';
+import type { VoiceFocus } from './voice-focus';
 
 /** A rendered gap measure's sync metadata: see `Config.gaps` and `Score.getGaps`. */
 export interface GapInfo {
@@ -71,6 +73,9 @@ export interface ScoreOptions {
 	snapshots?: SnapshotSource | null;
 	/** How far the engraving has come: whole when absent, unless the render is progressive. */
 	drawing?: Drawing;
+	/** A live score's renders (renderLive): each one it swaps in replaces the elements, timeline,
+	 * gaps, pages and snapshot given here. Disposed with the score. */
+	renders?: RenderSource;
 }
 
 export class Score implements Eventful<ScoreEventMap> {
@@ -126,20 +131,21 @@ export class Score implements Eventful<ScoreEventMap> {
 	private readonly cursors = new Set<CursorController>();
 	private readonly editors = new Set<EditingController>();
 
-	private readonly pages: readonly Page[];
-	private readonly snapshots: SnapshotSource | null;
+	// What the shown render answers: replaced together when a live score swaps renders.
+	private pages: readonly Page[];
+	private snapshots: SnapshotSource | null;
 	private readonly drawing: Drawing;
 
 	constructor(
 		private readonly host: Host,
-		private readonly elements: ElementIndex,
+		private elements: ElementIndex,
 		decorations: Resource,
-		private readonly sequence: Sequence,
+		private sequence: Sequence,
 		private readonly scroller: Scroller & {
 			cancel(): void;
 			suspendForResize(): void;
 		},
-		private readonly gaps: readonly GapInfo[],
+		private gaps: readonly GapInfo[],
 		opts: ScoreOptions = {},
 	) {
 		this.pages = opts.pages ?? [];
@@ -198,6 +204,13 @@ export class Score implements Eventful<ScoreEventMap> {
 			}
 			this.editors.clear();
 		});
+		const renders = opts.renders;
+		if (renders) {
+			this.disposer.use(renders);
+			this.disposer.defer(
+				renders.events.on('render', (change) => this.swap(change)),
+			);
+		}
 	}
 
 	/* Add a caller-owned drawing layer over the score; returns it for drawing (via ctx) and removal
@@ -241,6 +254,18 @@ export class Score implements Eventful<ScoreEventMap> {
 	 * it, so nothing re-renders; layers relayout and a 'resize' fires if the box actually changed. */
 	setMaxHeight(px: number | null): void {
 		this.host.setMaxHeight(px);
+	}
+
+	/* Dim every voice other than `focus` at paint time by repainting visible tiles in place,
+	 * with zero re-layout or re-engrave, while shared structural ink (staff lines, clefs,
+	 * signatures, barlines, connectors) stays crisp. Pass null to restore every voice. */
+	setVoiceFocus(focus: VoiceFocus | null): void {
+		this.host.setVoiceFocus(focus);
+	}
+
+	/* The active paint-time voice focus, or null when every voice paints at full ink. */
+	getVoiceFocus(): VoiceFocus | null {
+		return this.host.getVoiceFocus();
 	}
 
 	/* Add a playback cursor over this score's timeline. Headless by default: sync a view
@@ -290,6 +315,7 @@ export class Score implements Eventful<ScoreEventMap> {
 				dom: this.host.dom,
 				scroller: this.scroller,
 				view,
+				setVoiceFocus: (focus) => this.setVoiceFocus(focus),
 			},
 			opts,
 		);
@@ -446,6 +472,35 @@ export class Score implements Eventful<ScoreEventMap> {
 		this.disposer.dispose();
 	}
 
+	// Take on another render of a live score's document: this stays the caller's handle, and the
+	// cursors and editing controllers made on it follow after `render` fires (each keeps its time
+	// or its session's document selection, resolved again here). Hover is tested again last.
+	private swap(change: RenderChange): void {
+		const { render } = change;
+		this.elements = render.elements;
+		this.sequence = render.sequence;
+		this.gaps = render.gaps;
+		this.pages = render.pages;
+		this.snapshots = render.snapshots;
+		// Before the cursors and controllers follow, so a listener lets go of what it holds of the
+		// old render (lit notes, sounding voices) and their changes then land on the new one.
+		this.dispatcher.dispatch('render', {
+			stepId: change.stepId,
+			cached: change.cached,
+		});
+		for (const cursor of this.cursors) {
+			cursor.rebind(render.sequence);
+		}
+		for (const editor of this.editors) {
+			editor.rebind(render.elements);
+		}
+		if (this.listening.get('hover')) {
+			this.recomputeHover();
+		} else {
+			this.hovered = null;
+		}
+	}
+
 	// Remove every DOM listener the lazily bound events hold, and hover's host-scroll subscription.
 	private unbindAll(): void {
 		for (const handlers of this.bound.values()) {
@@ -490,6 +545,7 @@ export class Score implements Eventful<ScoreEventMap> {
 			case 'resize':
 			case 'draw':
 			case 'complete':
+			case 'render':
 				return;
 			case 'scroll': {
 				this.listen(type, 'scroll', (native) => {
@@ -524,6 +580,19 @@ export class Score implements Eventful<ScoreEventMap> {
 				);
 				return;
 			}
+			case 'dblclick':
+			case 'contextmenu': {
+				this.listen(type, type, (native) => {
+					const mouse = native as MouseEvent;
+					const point = this.host.toScoreSpace(mouse.clientX, mouse.clientY);
+					this.dispatcher.dispatch(type, {
+						target: this.targetAt(mouse.clientX, mouse.clientY, point),
+						point,
+						native: mouse,
+					});
+				});
+				return;
+			}
 			default: {
 				this.listen(type, type, (native) => {
 					const pointer = native as PointerEvent;
@@ -544,7 +613,12 @@ export class Score implements Eventful<ScoreEventMap> {
 	// Detach the underlying source when the last subscriber for a Score event leaves. Resize stays
 	// observed (it serves the layers), so it's a no-op here.
 	private unbind(type: keyof ScoreEventMap): void {
-		if (type === 'resize' || type === 'draw' || type === 'complete') {
+		if (
+			type === 'resize' ||
+			type === 'draw' ||
+			type === 'complete' ||
+			type === 'render'
+		) {
 			return;
 		}
 		const handlers = this.bound.get(type);

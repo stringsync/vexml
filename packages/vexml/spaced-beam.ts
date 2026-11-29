@@ -1,4 +1,11 @@
 import { Beam, type RenderContext, Stem } from 'vexflow/core';
+import {
+	applyCrossStaffStemExtensions,
+	type CrossStaffBeamLayout,
+	drawCrossStaffBeamLines,
+	isCrossStaffDoubleStemmed,
+	layoutCrossStaffBeam,
+} from './cross-staff-beam';
 import { StaveTremolo } from './stave-tremolo';
 
 /*
@@ -9,12 +16,133 @@ import { StaveTremolo } from './stave-tremolo';
  * vexflow's 1.5 widths.
  * Stem reach and the flat-beam floor use that same distance.
  */
+export type BeamHookDirection = 'forward' | 'backward';
+
 export class SpacedBeam extends Beam {
 	private distance: number | null = null;
+	private crossStaffLayout: CrossStaffBeamLayout | null = null;
+	/* Explicit `<beam>` hook directions keyed by `${vexflowDuration}:${noteIndex}`. */
+	private hooks = new Map<string, BeamHookDirection>();
+	private secondaryBreaks = new Set<number>();
 
 	setDistance(distance: number | null): this {
 		this.distance = distance;
 		return this;
+	}
+
+	setHooks(hooks: ReadonlyMap<string, BeamHookDirection>): this {
+		this.hooks = new Map(hooks);
+		return this;
+	}
+
+	override breakSecondaryAt(indices: number[]): this {
+		this.secondaryBreaks = new Set(indices);
+		return super.breakSecondaryAt(indices);
+	}
+
+	override getBeamLines(duration: string): { start: number; end?: number }[] {
+		if (this.hooks.size === 0) {
+			return super.getBeamLines(duration);
+		}
+		const prefix = `${duration}:`;
+		let hasHookForDuration = false;
+		for (const key of this.hooks.keys()) {
+			if (key.startsWith(prefix)) {
+				hasHookForDuration = true;
+				break;
+			}
+		}
+		if (!hasHookForDuration) {
+			return super.getBeamLines(duration);
+		}
+		const tickOfDuration = 16384 / Number.parseInt(duration, 10);
+		const partialBeamLength = this.renderOptions.partialBeamLength;
+		const beamLines: { start: number; end?: number }[] = [];
+		let beamStarted = false;
+		let previousShouldBreak = false;
+		let tickTally = 0;
+		for (let i = 0; i < this.notes.length; ++i) {
+			const note = this.notes[i];
+			if (!note) {
+				continue;
+			}
+			tickTally += note.getTicks().value();
+			let shouldBreak = false;
+			if (Number.parseInt(duration, 10) >= 8) {
+				shouldBreak = this.secondaryBreaks.has(i);
+				if (
+					this.renderOptions.secondaryBreakTicks &&
+					tickTally >= this.renderOptions.secondaryBreakTicks
+				) {
+					tickTally = 0;
+					shouldBreak = true;
+				}
+			}
+			const stemX = note.getStemX() - Stem.WIDTH / 2;
+			const hook = this.hooks.get(`${duration}:${i}`);
+			if (hook) {
+				if (beamStarted) {
+					const open = beamLines.at(-1);
+					if (open && open.end === undefined) {
+						open.end = open.start - partialBeamLength;
+					}
+					beamStarted = false;
+				}
+				beamLines.push({
+					start: stemX,
+					end:
+						hook === 'forward'
+							? stemX + partialBeamLength
+							: stemX - partialBeamLength,
+				});
+				previousShouldBreak = true;
+				continue;
+			}
+			const noteGetsBeam = note.getIntrinsicTicks() < tickOfDuration;
+			const nextNote = this.notes[i + 1];
+			const nextHasHook = this.hooks.has(`${duration}:${i + 1}`);
+			const nextNoteGetsBeam =
+				!nextHasHook &&
+				nextNote !== undefined &&
+				nextNote.getIntrinsicTicks() < tickOfDuration;
+			if (noteGetsBeam) {
+				if (beamStarted) {
+					const currentBeam = beamLines.at(-1);
+					if (currentBeam) {
+						currentBeam.end = stemX;
+					}
+					if (shouldBreak) {
+						beamStarted = false;
+					}
+				} else {
+					const currentBeam: { start: number; end?: number } = {
+						start: stemX,
+						end: undefined,
+					};
+					beamStarted = true;
+					if (!nextNoteGetsBeam) {
+						if ((previousShouldBreak || i === 0) && nextNote) {
+							currentBeam.end = currentBeam.start + partialBeamLength;
+						} else {
+							currentBeam.end = currentBeam.start - partialBeamLength;
+						}
+						beamStarted = false;
+					} else if (shouldBreak) {
+						currentBeam.end = currentBeam.start - partialBeamLength;
+						beamStarted = false;
+					}
+					beamLines.push(currentBeam);
+				}
+			} else {
+				beamStarted = false;
+			}
+			previousShouldBreak = shouldBreak;
+		}
+		const lastBeam = beamLines.at(-1);
+		if (lastBeam && lastBeam.end === undefined) {
+			lastBeam.end = lastBeam.start - partialBeamLength;
+		}
+		return beamLines;
 	}
 
 	/* The distance from one level's top to the next's, toward the noteheads. */
@@ -55,7 +183,22 @@ export class SpacedBeam extends Beam {
 			return;
 		}
 		if (this.notes.some((note) => note.getStemDirection() !== dir)) {
-			this.engraveKneed(dir, x0, dx);
+			if (isCrossStaffDoubleStemmed(this.notes)) {
+				const layout = layoutCrossStaffBeam(
+					this,
+					this.notes,
+					this.renderOptions.beamWidth,
+					this.levelDistance(),
+					(duration) => this.getBeamLines(duration),
+				);
+				if (layout) {
+					this.crossStaffLayout = layout;
+					this.slope = layout.slope;
+					this.yShift = layout.yShift;
+				}
+			} else {
+				this.engraveKneed(dir, x0, dx);
+			}
 			return;
 		}
 		const space = stave.getSpacingBetweenLines();
@@ -428,6 +571,16 @@ export class SpacedBeam extends Beam {
 
 	override applyStemExtensions(): void {
 		super.applyStemExtensions();
+		if (this.crossStaffLayout) {
+			applyCrossStaffStemExtensions(
+				this,
+				this.notes,
+				this.crossStaffLayout.segments,
+				this.levelDistance(),
+				this.renderOptions.beamWidth,
+			);
+			return;
+		}
 		if (this.distance === null) {
 			return;
 		}
@@ -453,6 +606,17 @@ export class SpacedBeam extends Beam {
 	}
 
 	protected override drawBeamLines(ctx: RenderContext): void {
+		if (this.crossStaffLayout) {
+			drawCrossStaffBeamLines(
+				ctx,
+				this,
+				this.notes,
+				this.crossStaffLayout,
+				this.renderOptions.beamWidth,
+				this.levelDistance(),
+			);
+			return;
+		}
 		if (this.distance === null && this.constructor === SpacedBeam) {
 			super.drawBeamLines(ctx);
 			return;
@@ -464,7 +628,7 @@ export class SpacedBeam extends Beam {
 		const firstX = first.getStemX();
 		const baseY = this.getBeamYToDraw();
 		const thickness = this.renderOptions.beamWidth * first.getStemDirection();
-		const levels = ['4', '8', '16', '32', '64'];
+		const levels = ['4', '8', '16', '32', '64', '128', '256', '512'];
 		levels.forEach((duration, level) => {
 			for (const line of this.getBeamLines(duration)) {
 				const end = line.end ?? line.start;

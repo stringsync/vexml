@@ -36,15 +36,32 @@ export type ExtendedTimeSpec = {
 export class ExtendedTimeSignature extends TimeSignature {
 	private readonly pieces: Piece[] = [];
 	private readonly rules: Rule[] = [];
-	private readonly lineOffset: number;
+	private lineOffset = 0;
+	private scaleRatio = 1;
 
 	constructor(private readonly spec: ExtendedTimeSpec) {
 		// The base constructor lays out '4/4'; the pieces below replace that.
 		super('4/4');
+		this.buildLayout(1);
+	}
+
+	/* Scale all glyphs, spacing, and separator geometry by `ratio` (e.g. for `<staff-size>`). */
+	applyScale(ratio: number): void {
+		if (!Number.isFinite(ratio) || ratio <= 0 || ratio === this.scaleRatio) {
+			return;
+		}
+		this.buildLayout(ratio);
+	}
+
+	private buildLayout(ratio: number): void {
+		this.scaleRatio = ratio;
+		this.pieces.length = 0;
+		this.rules.length = 0;
+		const gap = GAP * ratio;
 		let x = 0;
 		let tallest = 0;
 		const place = (face: TimeFace) => {
-			const column = this.column(face);
+			const column = this.column(face, ratio);
 			for (const piece of column.pieces) {
 				piece.x += x;
 				this.pieces.push(piece);
@@ -55,28 +72,28 @@ export class ExtendedTimeSignature extends TimeSignature {
 			tallest = Math.max(tallest, column.height);
 			x += column.width;
 		};
-		spec.faces.forEach((face, index) => {
+		this.spec.faces.forEach((face, index) => {
 			if (index > 0) {
-				x += this.add(GLYPH.timeSigPlus, x, 'middle');
+				x += this.add(GLYPH.timeSigPlus, x, 'middle', ratio);
 			}
 			place(face);
 		});
-		if (spec.interchange) {
-			const { relation, face } = spec.interchange;
+		if (this.spec.interchange) {
+			const { relation, face } = this.spec.interchange;
 			const [open, close] = this.joiner(relation);
-			x += GAP;
+			x += gap;
 			if (open) {
-				x += this.add(open, x, 'middle');
+				x += this.add(open, x, 'middle', ratio);
 			}
 			place(face);
 			if (close) {
 				// Mirror the gap after the opening glyph so the face sits centred inside the pair.
-				x += GAP;
-				x += this.add(close, x, 'middle');
+				x += gap;
+				x += this.add(close, x, 'middle', ratio);
 			}
 		}
 		this.width = x;
-		this.lineOffset = tallest > 30 ? 0.5 : 0;
+		this.lineOffset = tallest > 30 * ratio ? 0.5 : 0;
 	}
 
 	// The base constructor calls this before the pieces exist; the base layout is then moot.
@@ -89,26 +106,25 @@ export class ExtendedTimeSignature extends TimeSignature {
 
 	override drawAt(ctx: RenderContext, stave: Stave, x: number): void {
 		this.setRendered();
+		const staveSpace = stave.getSpacingBetweenLines();
+		const unit = SPACE * this.scaleRatio;
 		for (const { element, x: dx, line, stem, lift } of this.pieces) {
-			const y =
-				stave.getYForLine(this.lineOf(line)) -
-				(lift ?? 0) * stave.getSpacingBetweenLines();
+			const liftUnit = line === 'base' ? unit : staveSpace;
+			const y = stave.getYForLine(this.lineOf(line)) - (lift ?? 0) * liftUnit;
 			element.renderText(ctx, x + dx, y);
 			if (stem) {
-				const space = stave.getSpacingBetweenLines();
-				const width = Math.max(1, space * 0.17);
+				const width = Math.max(1, unit * 0.17);
 				const left = x + dx + element.getWidth() - width;
 				ctx.save();
 				ctx.setFillStyle(Ink.NOTATION);
-				ctx.fillRect(left, y - stem * space, width, stem * space);
+				ctx.fillRect(left, y - stem * unit, width, stem * unit);
 				ctx.restore();
 			}
 		}
-		const space = stave.getSpacingBetweenLines();
 		for (const rule of this.rules) {
 			ctx.save();
 			ctx.setStrokeStyle(Ink.NOTATION);
-			ctx.setLineWidth((rule.width ?? RULE_WIDTH) * space);
+			ctx.setLineWidth((rule.width ?? RULE_WIDTH) * unit);
 			ctx.beginPath();
 			ctx.moveTo(x + rule.x1, stave.getYForLine(rule.line1));
 			ctx.lineTo(x + rule.x2, stave.getYForLine(rule.line2));
@@ -146,26 +162,37 @@ export class ExtendedTimeSignature extends TimeSignature {
 		}
 	}
 
-	private add(text: string, x: number, line: Piece['line']): number {
+	private add(
+		text: string,
+		x: number,
+		line: Piece['line'],
+		ratio: number,
+	): number {
 		const element = new Element();
 		element.setText(text);
+		if (ratio !== 1) {
+			element.setFontSize(element.fontSizeInPoints * ratio);
+		}
 		this.pieces.push({ element, x, line });
-		return element.getWidth() + GAP;
+		return element.getWidth() + GAP * ratio;
 	}
 
-	private column(face: TimeFace): {
+	private column(
+		face: TimeFace,
+		ratio: number,
+	): {
 		pieces: Piece[];
 		rules: Rule[];
 		width: number;
 		height: number;
 	} {
-		const top = this.textOf(face.beats, true);
+		const top = this.textOf(face.beats, true, ratio);
 		const note = face.note ? NOTE_HEADS[face.beatType] : undefined;
-		const bottom = note ? this.noteOf(face, note) : null;
+		const bottom = note ? this.noteOf(face, note, ratio) : null;
 		if (!bottom) {
-			const digits = this.textOf(face.beatType, true);
+			const digits = this.textOf(face.beatType, true, ratio);
 			if (this.spec.separator) {
-				return this.separated(top, digits, this.spec.separator);
+				return this.separated(top, digits, this.spec.separator, ratio);
 			}
 			const width = Math.max(top.getWidth(), digits.getWidth());
 			return {
@@ -205,7 +232,9 @@ export class ExtendedTimeSignature extends TimeSignature {
 		top: Element,
 		bottom: Element,
 		separator: TimeSeparator,
+		ratio: number,
 	): { pieces: Piece[]; rules: Rule[]; width: number; height: number } {
+		const space = SPACE * ratio;
 		const height = Math.max(top.getHeight(), bottom.getHeight());
 		if (separator === 'horizontal') {
 			const width = Math.max(top.getWidth(), bottom.getWidth());
@@ -226,9 +255,9 @@ export class ExtendedTimeSignature extends TimeSignature {
 				],
 				rules: [
 					{
-						x1: -RULE_OVERHANG * SPACE,
+						x1: -RULE_OVERHANG * space,
 						line1: 2,
-						x2: width + RULE_OVERHANG * SPACE,
+						x2: width + RULE_OVERHANG * space,
 						line2: 2,
 						// It lies on the middle staff line, so it is drawn heavy enough to read as more.
 						width: HORIZONTAL_RULE_WIDTH,
@@ -240,8 +269,8 @@ export class ExtendedTimeSignature extends TimeSignature {
 		}
 		if (separator === 'diagonal') {
 			// The slash runs under the numerator's right edge and over the denominator's left.
-			const overlap = 0.4 * SPACE;
-			const slash = SPACE;
+			const overlap = 0.4 * space;
+			const slash = space;
 			const right = top.getWidth() - overlap + slash;
 			return {
 				pieces: [
@@ -260,7 +289,7 @@ export class ExtendedTimeSignature extends TimeSignature {
 				height,
 			};
 		}
-		const gap = separator === 'vertical' ? 1.2 * SPACE : 0.4 * SPACE;
+		const gap = separator === 'vertical' ? 1.2 * space : 0.4 * space;
 		const second = top.getWidth() + gap;
 		return {
 			pieces: [
@@ -283,13 +312,16 @@ export class ExtendedTimeSignature extends TimeSignature {
 		};
 	}
 
-	private textOf(digits: string, small: boolean): Element {
+	private textOf(digits: string, small: boolean, ratio: number): Element {
 		let text = '';
 		for (const digit of digits) {
 			text += TimeSignature.getTimeSigCode(digit, small);
 		}
 		const element = new Element();
 		element.setText(text);
+		if (ratio !== 1) {
+			element.setFontSize(element.fontSizeInPoints * ratio);
+		}
 		return element;
 	}
 
@@ -297,6 +329,7 @@ export class ExtendedTimeSignature extends TimeSignature {
 	private noteOf(
 		face: TimeFace,
 		note: { head: string; flag: string | null },
+		ratio: number,
 	): { pieces: Piece[]; width: number } {
 		const glyph = (text: string) => {
 			const element = new Element();
@@ -304,7 +337,8 @@ export class ExtendedTimeSignature extends TimeSignature {
 			const size = element.fontInfo.size;
 			element.setFontSize(
 				(typeof size === 'number' ? size : Number.parseFloat(size)) *
-					NOTE_SCALE,
+					NOTE_SCALE *
+					ratio,
 			);
 			return element;
 		};
@@ -323,16 +357,21 @@ export class ExtendedTimeSignature extends TimeSignature {
 			const flag = glyph(note.flag);
 			pieces.push({
 				element: flag,
-				x: head.getWidth() - 1,
+				x: head.getWidth() - ratio,
 				line: 'base',
 				lift: STEM_SPACES,
 			});
-			width = head.getWidth() - 1 + flag.getWidth();
+			width = head.getWidth() - ratio + flag.getWidth();
 		}
 		if (face.note === 'dotted-note') {
 			const dot = glyph('\uE1E7');
-			pieces.push({ element: dot, x: width + 2, line: 'base', lift: 0.5 });
-			width += 2 + dot.getWidth();
+			pieces.push({
+				element: dot,
+				x: width + 2 * ratio,
+				line: 'base',
+				lift: 0.5,
+			});
+			width += 2 * ratio + dot.getWidth();
 		}
 		return { pieces, width };
 	}

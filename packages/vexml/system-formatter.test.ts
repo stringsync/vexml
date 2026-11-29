@@ -351,6 +351,53 @@ describe('SystemFormatter', () => {
 		const p2Gap = (p2Main?.rect.x ?? 0) - (p2Last?.rect.right ?? 0);
 		expect(Math.abs(p2Gap - p1Gap)).toBeLessThan(5);
 	});
+
+	it('drops lyrics cleanly below a below-stave down-stem tuplet without pushing the tuplet into the text', async () => {
+		const config = { ...DEFAULT_CONFIG, layout: DEFAULT_STANDARD_LAYOUT };
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const gaps = new Gaps([], new GapInserter(reader));
+		const engraver = ScoreEngraver.create(
+			config,
+			reader,
+			gaps,
+			new ElementFactory(),
+			new SequenceFactory(reader, gaps),
+		);
+		const document =
+			await new DefaultScoreParser().parse(`<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name/></score-part></part-list>
+	<part id="P1"><measure number="1">
+	<attributes><divisions>12</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+	<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">begin</beam><notations><tuplet type="start"/></notations><lyric number="1"><syllabic>single</syllabic><text>Ring</text></lyric></note>
+	<note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">continue</beam><lyric number="1"><syllabic>single</syllabic><text>ing</text></lyric></note>
+	<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><beam number="1">end</beam><notations><tuplet type="stop"/></notations><lyric number="1"><syllabic>single</syllabic><text>clear</text></lyric></note>
+	<note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><notations><tuplet type="start" bracket="yes"/></notations><lyric number="1"><syllabic>single</syllabic><text>through</text></lyric></note>
+	<note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><lyric number="1"><syllabic>single</syllabic><text>the</text></lyric></note>
+	<note><pitch><step>B</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification><notations><tuplet type="stop"/></notations><lyric number="1"><syllabic>single</syllabic><text>hills.</text></lyric></note>
+	</measure></part></score-partwise>`);
+		const { drawn } = engraver.engrave(
+			document,
+			new FakePaintProbe(),
+			new DetachedViewport(),
+			{ color: new InertDecoration(), halo: new InertDecoration() },
+		);
+		const ops = drawn.engraving?.ops ?? [];
+		const tupletOps = ops.filter(
+			(op) => op.element?.kind === 'tuplet' && op.bounds !== null,
+		);
+		const lyricOps = ops.filter(
+			(op) => op.element?.kind === 'lyric' && op.bounds !== null,
+		);
+		expect(tupletOps.length).toBeGreaterThan(0);
+		expect(lyricOps.length).toBeGreaterThan(0);
+		const lowestTupletBottom = Math.max(
+			...tupletOps.map((op) => op.bounds?.bottom ?? -Infinity),
+		);
+		const highestLyricTop = Math.min(
+			...lyricOps.map((op) => op.bounds?.top ?? Infinity),
+		);
+		expect(highestLyricTop).toBeGreaterThan(lowestTupletBottom);
+	});
 });
 
 async function horizontalGeometry(

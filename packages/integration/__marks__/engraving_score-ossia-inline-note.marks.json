@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_score-ossia-inline-note.png",
+	"width": 932,
+	"height": 242,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 343.9,
+				"y": 81
+			},
+			"to": {
+				"x": 355.9,
+				"y": 91
+			},
+			"label": "C4",
+			"note": "C4",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 343.9,
+				"y": 106
+			},
+			"to": {
+				"x": 351.9,
+				"y": 116
+			},
+			"label": "E3",
+			"note": "E3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 588.6,
+				"y": 86
+			},
+			"to": {
+				"x": 600.6,
+				"y": 96
+			},
+			"label": "B3",
+			"note": "B3",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 588.6,
+				"y": 111
+			},
+			"to": {
+				"x": 596.6,
+				"y": 121
+			},
+			"label": "D3",
+			"note": "D3",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -4,12 +4,17 @@ import type { Appearance } from './appearance';
 import { DEFAULT_BEAM_WIDTH } from './constants';
 import { type BeamFan, FeatheredBeam } from './feathered-beam';
 import { InvisibleStaveNote } from './invisible-stave-note';
+import { staffMiddleLine } from './middle-line-stem';
 import { NoteheadArticulation } from './notehead-articulation';
-import type { ScoreReader } from './score-reader';
-import { SpacedBeam } from './spaced-beam';
+import { colorOf, type ScoreReader } from './score-reader';
+import { type BeamHookDirection, SpacedBeam } from './spaced-beam';
 
 export type BeamOptions = {
 	defaultStem?: 'up' | 'down';
+	/* Number of visible staff lines on the stave hosting this beam (1–5; default 5). */
+	staffLines?: number;
+	/** Keep each note's already-settled stem direction (e.g. double-stemmed cross-staff beams). */
+	preserveStems?: boolean;
 	/* Overrides what a lead resolves to, for a chord split across two staves: it drew one
 	 * StaveNote per staff and only one of them is reachable through `byLead`, so the caller
 	 * supplies the whole set, already ordered the way the beam should run through them. */
@@ -32,10 +37,10 @@ export class BeamBuilder {
 		byLead: Map<Note, StaveNote>,
 		opts: BeamOptions = {},
 	): Beam[] {
-		const { defaultStem, notesByLead } = opts;
+		const { defaultStem, preserveStems, notesByLead, staffLines = 5 } = opts;
 		const beams: Beam[] = [];
 		for (const group of groups) {
-			const notes = group.notes
+			const pairs = group.notes
 				// Grace notes are beamed by their own GraceNoteGroup; they live in byLead
 				// only for slur resolution, so skip them here to avoid a second, conflicting
 				// auto-stemmed beam drawn over the ornament.
@@ -43,11 +48,17 @@ export class BeamBuilder {
 				// sign) draw no noteheads or stems, so skip them too: otherwise vexflow's Beam
 				// draws empty stems and beam bars over the replaced beat.
 				.filter((note) => !note.isGrace)
-				.flatMap((note) => notesByLead?.get(note) ?? [byLead.get(note)])
+				.flatMap((mdomNote) =>
+					(notesByLead?.get(mdomNote) ?? [byLead.get(mdomNote)]).map(
+						(staveNote) => ({ mdomNote, staveNote }),
+					),
+				)
 				.filter(
-					(note): note is StaveNote =>
-						note !== undefined && !(note instanceof InvisibleStaveNote),
+					(pair): pair is { mdomNote: Note; staveNote: StaveNote } =>
+						pair.staveNote !== undefined &&
+						!(pair.staveNote instanceof InvisibleStaveNote),
 				);
+			const notes = pairs.map((pair) => pair.staveNote);
 			if (notes.length > 1) {
 				// auto_stem=true picks one direction for the whole group (notes' own
 				// autoStem would conflict). But explicit <stem>s (e.g. voice separation)
@@ -56,16 +67,17 @@ export class BeamBuilder {
 				// The translator builds such a group already stemmed the beam's way, so the Beam
 				// only has to re-stem (rebuilding every notehead, and dropping slash heads) when
 				// it didn't.
+				const targetStem = beamStem(notes, staffLines);
 				const autoStem =
 					!defaultStem &&
+					!preserveStems &&
 					group.notes.every((note) => !note.stem) &&
-					!notes.every((note) => note.getStemDirection() === beamStem(notes));
+					!notes.every((note) => note.getStemDirection() === targetStem);
 				// vexflow's own auto-stem sums distances, so the majority rule stems the notes
 				// here and the beam keeps their direction.
 				if (autoStem) {
-					const direction = beamStem(notes);
 					for (const note of notes) {
-						note.setStemDirection(direction, true);
+						note.setStemDirection(targetStem, true);
 					}
 				} else {
 					// Align any un-stemmed rest inside the beam to the pitched notes' shared
@@ -90,6 +102,17 @@ export class BeamBuilder {
 					}
 				}
 				const beam = this.beamOf(notes, false, fanOf(group, this.reader));
+				const hooks = hooksOf(pairs, this.reader);
+				if (hooks.size > 0) {
+					beam.setHooks(hooks);
+				}
+				const beamColor = group.notes
+					.flatMap((note) => note.childrenNamed('beam'))
+					.map((el) => colorOf(el))
+					.find((c): c is string => c !== null);
+				if (beamColor) {
+					beam.setStyle({ fillStyle: beamColor, strokeStyle: beamColor });
+				}
 				// Behind Bars p. 165: when a beam extends across outer rests (or a rest inside
 				// a beam explicitly carries a <stem>), draw short stemlets from the beam
 				// stopping short of each rest.
@@ -241,7 +264,11 @@ export class BeamBuilder {
  */
 const FAR_MINORITY = 1.5;
 
-function beamStem(notes: readonly StaveNote[]): number {
+function beamStem(notes: readonly StaveNote[], staffLines = 5): number {
+	if (staffLines === 1) {
+		return Stem.UP;
+	}
+	const middleLine = staffMiddleLine(staffLines);
 	let sum = 0;
 	let above = 0;
 	let below = 0;
@@ -252,7 +279,7 @@ function beamStem(notes: readonly StaveNote[]): number {
 			continue;
 		}
 		for (const props of note.getKeyProps()) {
-			const offset = props.line - 3;
+			const offset = props.line - middleLine;
 			sum += offset;
 			if (offset > 0) {
 				above++;
@@ -271,6 +298,38 @@ function beamStem(notes: readonly StaveNote[]): number {
 		return aboveMajor !== minorityWins ? Stem.DOWN : Stem.UP;
 	}
 	return sum >= 0 ? Stem.DOWN : Stem.UP;
+}
+
+// MusicXML beam level number -> VexFlow getBeamLines duration threshold.
+const HOOK_LEVEL_DURATION: Record<string, string> = {
+	'2': '8',
+	'3': '16',
+	'4': '32',
+	'5': '64',
+	'6': '128',
+	'7': '256',
+	'8': '512',
+};
+
+function hooksOf(
+	pairs: readonly { mdomNote: Note; staveNote: StaveNote }[],
+	reader: ScoreReader,
+): Map<string, BeamHookDirection> {
+	const hooks = new Map<string, BeamHookDirection>();
+	pairs.forEach(({ mdomNote }, index) => {
+		for (const beam of reader.beamsOf(mdomNote)) {
+			const duration = HOOK_LEVEL_DURATION[beam.number];
+			if (!duration) {
+				continue;
+			}
+			if (beam.text === 'forward hook') {
+				hooks.set(`${duration}:${index}`, 'forward');
+			} else if (beam.text === 'backward hook') {
+				hooks.set(`${duration}:${index}`, 'backward');
+			}
+		}
+	});
+	return hooks;
 }
 
 // The fan of a beam group: the first <beam fan> on any of its notes that asks for a feather.

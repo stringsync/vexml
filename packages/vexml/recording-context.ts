@@ -10,12 +10,16 @@ type Clear = { x: number; y: number; w: number; h: number };
 export class RecordingContext {
 	fillStyle: string | CanvasGradient | CanvasPattern = '#000000';
 	strokeStyle = '#000000';
+	lineWidth = 1;
+	lineCap: CanvasLineCap = 'butt';
+	lineJoin: CanvasLineJoin = 'miter';
+	globalAlpha = 1;
 	font = '';
 	textAlign = 'left';
 	textBaseline = 'alphabetic';
 	readonly canvas = { width: 800, height: 600 } as HTMLCanvasElement;
 
-	/* In call order: 'clear', 'fill:<shape>:<style>', or 'text:<text>:<style>:<font>'. */
+	/* In call order: 'clear', 'fill:<shape>:<style>', 'stroke:<shape>:<style>', or 'text:<text>:<style>:<font>'. */
 	readonly ops: string[] = [];
 	readonly fills: Fill[] = [];
 	readonly clears: Clear[] = [];
@@ -30,9 +34,16 @@ export class RecordingContext {
 	save(): void {}
 	restore(): void {}
 	setTransform(): void {}
+	setLineDash(): void {}
 	rect(): void {}
 	clip(): void {}
-	beginPath(): void {}
+	beginPath(): void {
+		this.shape = '';
+	}
+	moveTo(): void {}
+	lineTo(): void {}
+	arcTo(): void {}
+	closePath(): void {}
 
 	clearRect(x: number, y: number, w: number, h: number): void {
 		this.ops.push('clear');
@@ -49,6 +60,14 @@ export class RecordingContext {
 
 	arc(): void {
 		this.shape = 'arc';
+	}
+
+	roundRect(): void {
+		this.shape = 'roundRect';
+	}
+
+	bezierCurveTo(): void {
+		this.shape = 'bezier';
 	}
 
 	stroke(): void {

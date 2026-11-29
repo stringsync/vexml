@@ -1,15 +1,17 @@
 import type { ChordFrame } from './chord-diagram-glyph';
 import type { StaveModel } from './element-model';
 import type { NoteGlyph } from './geometry-collector';
+import type { MarkingCurve, MarkingKind } from './marking';
 import type { EncodedPaint, PaintStream } from './paint-encoder';
 import type { PaintElement } from './paint-op';
+import type { NoteExpression, PedalKind } from './playback-expression';
 import type { GapInfo } from './score';
 import type { SnapshotConfig } from './snapshot-config';
 import type { TempoSegment } from './tempo-map';
 
 /** The snapshot version this vexml renders: a cached snapshot with any other `version` is stale,
  * and `render` throws SnapshotMismatchError on it. */
-export const SNAPSHOT_VERSION = 7;
+export const SNAPSHOT_VERSION = 9;
 
 /** Marks a ScoreSnapshot among render's other inputs. */
 export const SNAPSHOT_FORMAT = 'vexml-score-snapshot';
@@ -113,12 +115,21 @@ export interface SnapshotElements {
 		part: number;
 		measure: number;
 	}>;
+	markings?: Array<{
+		kind: MarkingKind;
+		rect: SnapshotRect;
+		part: number;
+		measure: number;
+		staff: number;
+		curve: MarkingCurve | null;
+		glyph: NoteGlyph | null;
+	}>;
 	targets: number[];
 }
 
 /* A NoteModel packed as a tuple: a score has thousands. `ink` is null where it equals the
  * rect, `chord` null where the note is alone in it, and a glyph's x null where it is the
- * rect's. `flags` is grace | swingExempt << 1 | chordMember << 2. */
+ * rect's. `flags` is grace | swingExempt << 1 | chordMember << 2 | rest << 3. */
 export type SnapshotNote = [
 	x: number,
 	y: number,
@@ -134,7 +145,15 @@ export type SnapshotNote = [
 	chord: number[] | null,
 	graces: number[],
 	articulations: string[],
+	expression: NoteExpression | null,
 ];
+
+export interface SnapshotPedal {
+	partId: string;
+	beat: number;
+	pedal: PedalKind;
+	depth: number;
+}
 
 /* SequenceModel with its rects as arrays. */
 export interface SnapshotSequence {
@@ -151,4 +170,5 @@ export interface SnapshotSequence {
 	durationBeats: number;
 	measureCount: number;
 	ties: Array<[number, number]>;
+	pedals?: SnapshotPedal[];
 }

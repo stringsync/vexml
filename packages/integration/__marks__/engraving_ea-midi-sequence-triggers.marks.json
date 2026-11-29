@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_ea-midi-sequence-triggers.png",
+	"width": 932,
+	"height": 350,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 324,
+				"y": 56
+			},
+			"to": {
+				"x": 375,
+				"y": 76
+			},
+			"label": "Seq label 1",
+			"note": "Seq label 1",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 649,
+				"y": 56
+			},
+			"to": {
+				"x": 700,
+				"y": 76
+			},
+			"label": "Seq label 2",
+			"note": "Seq label 2",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

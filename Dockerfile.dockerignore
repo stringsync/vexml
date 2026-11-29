@@ -1,4 +1,7 @@
-**/node_modules
-**/.git
-packages/integration/__artifacts__
-.cache
+# Allowlist only what Dockerfile copies so heavy baseline/lint/mark/fixture
+# folders never enter the Docker build context.
+*
+!package.json
+!bunfig.toml
+!packages/*/package.json
+!packages/vex/fonts/*.ttf

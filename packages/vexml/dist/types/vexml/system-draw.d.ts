@@ -47,6 +47,7 @@ export declare class SystemDraw {
     private readonly marks;
     private activeFloorHeight;
     private settled;
+    private prevPage;
     private drawnAhead;
     private headerOps;
     private pageWidth;

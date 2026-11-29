@@ -1,6 +1,37 @@
 {
 	"screenshot": "engraving_kbd-cross-staff-beam-angle.png",
 	"width": 932,
-	"height": 342,
-	"marks": []
+	"height": 602,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 344,
+				"y": 174
+			},
+			"to": {
+				"x": 391,
+				"y": 188
+			},
+			"label": "Ascending beam",
+			"note": "Ascending beam",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 420,
+				"y": 171
+			},
+			"to": {
+				"x": 468,
+				"y": 176
+			},
+			"label": "Alternating beam",
+			"note": "Alternating beam",
+			"role": "measure",
+			"pass": true
+		}
+	]
 }

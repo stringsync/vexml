@@ -1,0 +1,442 @@
+{
+	"screenshot": "engraving_vocal-spoken-single-line.png",
+	"width": 932,
+	"height": 242,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 177,
+				"y": 111
+			},
+			"to": {
+				"x": 189,
+				"y": 121
+			},
+			"label": "head",
+			"note": "head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 237,
+				"y": 111
+			},
+			"to": {
+				"x": 249,
+				"y": 121
+			},
+			"label": "head",
+			"note": "head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 297,
+				"y": 111
+			},
+			"to": {
+				"x": 309,
+				"y": 121
+			},
+			"label": "head",
+			"note": "head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 363,
+				"y": 111
+			},
+			"to": {
+				"x": 375,
+				"y": 121
+			},
+			"label": "head",
+			"note": "head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 429,
+				"y": 111
+			},
+			"to": {
+				"x": 441,
+				"y": 121
+			},
+			"label": "head",
+			"note": "head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 504,
+				"y": 111
+			},
+			"to": {
+				"x": 516,
+				"y": 121
+			},
+			"label": "head",
+			"note": "head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 561,
+				"y": 111
+			},
+			"to": {
+				"x": 573,
+				"y": 121
+			},
+			"label": "head",
+			"note": "head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 618,
+				"y": 111
+			},
+			"to": {
+				"x": 630,
+				"y": 121
+			},
+			"label": "head",
+			"note": "head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 675,
+				"y": 111
+			},
+			"to": {
+				"x": 687,
+				"y": 121
+			},
+			"label": "head",
+			"note": "head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 308,
+				"y": 81
+			},
+			"to": {
+				"x": 309,
+				"y": 116
+			},
+			"label": "stem",
+			"note": "stem",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 374,
+				"y": 81
+			},
+			"to": {
+				"x": 375,
+				"y": 116
+			},
+			"label": "stem",
+			"note": "stem",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 440,
+				"y": 81
+			},
+			"to": {
+				"x": 441,
+				"y": 116
+			},
+			"label": "stem",
+			"note": "stem",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 188,
+				"y": 84
+			},
+			"to": {
+				"x": 189,
+				"y": 116
+			},
+			"label": "stem",
+			"note": "stem",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 248,
+				"y": 84
+			},
+			"to": {
+				"x": 249,
+				"y": 116
+			},
+			"label": "stem",
+			"note": "stem",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 514,
+				"y": 84
+			},
+			"to": {
+				"x": 516,
+				"y": 116
+			},
+			"label": "stem",
+			"note": "stem",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 572,
+				"y": 84
+			},
+			"to": {
+				"x": 573,
+				"y": 116
+			},
+			"label": "stem",
+			"note": "stem",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 629,
+				"y": 84
+			},
+			"to": {
+				"x": 630,
+				"y": 116
+			},
+			"label": "stem",
+			"note": "stem",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 686,
+				"y": 84
+			},
+			"to": {
+				"x": 687,
+				"y": 116
+			},
+			"label": "stem",
+			"note": "stem",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 173,
+				"y": 155
+			},
+			"to": {
+				"x": 188,
+				"y": 164
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 229,
+				"y": 157
+			},
+			"to": {
+				"x": 251,
+				"y": 164
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 287,
+				"y": 155
+			},
+			"to": {
+				"x": 314,
+				"y": 164
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 358,
+				"y": 154
+			},
+			"to": {
+				"x": 374,
+				"y": 164
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 418,
+				"y": 154
+			},
+			"to": {
+				"x": 445,
+				"y": 164
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 337,
+				"y": 160
+			},
+			"to": {
+				"x": 340,
+				"y": 161
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 496,
+				"y": 154
+			},
+			"to": {
+				"x": 517,
+				"y": 164
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 549,
+				"y": 154
+			},
+			"to": {
+				"x": 578,
+				"y": 164
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 611,
+				"y": 155
+			},
+			"to": {
+				"x": 631,
+				"y": 164
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 665,
+				"y": 154
+			},
+			"to": {
+				"x": 690,
+				"y": 164
+			},
+			"label": "lyric",
+			"note": "lyric",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 292,
+				"y": 62
+			},
+			"to": {
+				"x": 447,
+				"y": 81
+			},
+			"label": "tuplet",
+			"note": "tuplet",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

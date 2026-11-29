@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_kbd-fingering-substitution.png",
 	"width": 932,
-	"height": 386,
+	"height": 410,
 	"marks": [
 		{
 			"kind": "box",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 750,
-				"y": 236
+				"y": 260
 			},
 			"to": {
 				"x": 768,
-				"y": 290
+				"y": 314
 			},
 			"label": "Substitution",
 			"note": "Substitution",

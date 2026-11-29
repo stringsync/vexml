@@ -1,0 +1,52 @@
+{
+	"screenshot": "engraving_vocal-extender-system-break.png",
+	"width": 932,
+	"height": 722,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 629,
+				"y": 487
+			},
+			"to": {
+				"x": 658,
+				"y": 497
+			},
+			"label": "ward",
+			"note": "ward",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 662,
+				"y": 497
+			},
+			"to": {
+				"x": 842,
+				"y": 498
+			},
+			"label": "System-end extender",
+			"note": "System-end extender",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 134,
+				"y": 644
+			},
+			"to": {
+				"x": 183,
+				"y": 645
+			},
+			"label": "Resumed extender",
+			"note": "Resumed extender",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

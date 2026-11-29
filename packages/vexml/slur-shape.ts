@@ -171,7 +171,15 @@ export class SlurShape {
 		// got there by inflating or by rising, so it stops trying: a slur can't
 		// clear everything a span might hold (a second voice, the stem of a run
 		// beamed into the other hand) and shouldn't deform itself pretending to.
-		const reach = width * SLUR_MAX_ASPECT;
+		// On a cross-staff beamed slur, measure the budget along the slanted chord
+		// itself so a steep group spanning both staves can still clear its inner heads.
+		const sharedBeam =
+			bow.crossStave &&
+			bow.from.getBeam() !== null &&
+			bow.from.getBeam() !== undefined &&
+			bow.from.getBeam() === bow.to.getBeam();
+		const reachSpan = sharedBeam ? Math.hypot(width, yR - yL) : width;
+		const reach = reachSpan * SLUR_MAX_ASPECT;
 		const maxCpY = bow.isGrace ? Infinity : SLUR_MAX_CP_Y;
 		const cpY = Math.max(
 			floor,
@@ -227,7 +235,11 @@ export class SlurShape {
 
 /* The notes of a span whose clearance shapes the bow. */
 function clearanceOf(bow: SlurBow, spanNotes: StaveNote[]): StaveNote[] {
-	if (bow.crossStave && bow.bulgeUp && !bow.mayGhost) {
+	const sharedBeam =
+		bow.from.getBeam() !== null &&
+		bow.from.getBeam() !== undefined &&
+		bow.from.getBeam() === bow.to.getBeam();
+	if (bow.crossStave && bow.bulgeUp && !bow.mayGhost && !sharedBeam) {
 		return [];
 	}
 	if (bow.isGrace) {

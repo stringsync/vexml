@@ -8,6 +8,7 @@ type Page = {
 	height: number;
 	marginTop: number;
 	marginBottom: number;
+	pageNumber: string | null;
 };
 
 /* One walk down the systems of a {@link PagePlanner}. */
@@ -35,7 +36,11 @@ export class PageWalk {
 	place(extent: SystemExtent, document?: DocumentPlacement): number {
 		// The first system opens the first page, so its own frame replaces the default one.
 		if (this.index === 0) {
-			this.pages[0] = this.openPage(0, document?.system.page ?? null);
+			this.pages[0] = this.openPage(
+				0,
+				document?.system.page ?? null,
+				document?.system.pageNumber ?? null,
+			);
 		}
 		const current = this.pages.at(-1) as Page;
 		// Where a system opening a page puts its top: its top line at the document's distance,
@@ -69,6 +74,7 @@ export class PageWalk {
 			const next = this.openPage(
 				previous.top + previous.height,
 				document?.system.page ?? null,
+				document?.system.pageNumber ?? null,
 			);
 			this.pages.push(next);
 			pushed = Math.max(
@@ -98,8 +104,29 @@ export class PageWalk {
 	/* Where the systems placed so far leave the drawing: its crop and pages. */
 	result(): Pick<PagePlan, 'cropTop' | 'pageCount' | 'pageHeights'> {
 		if (this.index === 0) {
-			return { cropTop: 0, pageCount: 1, pageHeights: [this.height] };
+			return {
+				cropTop: 0,
+				pageCount: 1,
+				pageHeights: [this.height],
+			};
 		}
+		const pages = this.resolvedPages();
+		return {
+			cropTop: this.cropTop,
+			pageCount: pages.length,
+			pageHeights: pages.map((page) => page.height),
+		};
+	}
+
+	/* Each page's explicit `<print page-number="...">` label, top to bottom, or null when unset. */
+	pageNumbers(): (string | null)[] {
+		if (this.index === 0) {
+			return [null];
+		}
+		return this.resolvedPages().map((page) => page.pageNumber);
+	}
+
+	private resolvedPages(): Page[] {
 		const pages = [...this.pages];
 		for (;;) {
 			const last = pages.at(-1) as Page;
@@ -108,20 +135,21 @@ export class PageWalk {
 			}
 			pages.push(this.openPage(last.top + last.height, null));
 		}
-		return {
-			cropTop: this.cropTop,
-			pageCount: pages.length,
-			pageHeights: pages.map((page) => page.height),
-		};
+		return pages;
 	}
 
 	// A page at `top`: the document's own frame where it sets one, else the walk's.
-	private openPage(top: number, own: PageSize | null): Page {
+	private openPage(
+		top: number,
+		own: PageSize | null,
+		pageNumber: string | null = null,
+	): Page {
 		return {
 			top,
 			height: own?.height ?? this.height,
 			marginTop: own?.marginTop ?? this.marginTop,
 			marginBottom: own?.marginBottom ?? this.marginBottom,
+			pageNumber,
 		};
 	}
 }

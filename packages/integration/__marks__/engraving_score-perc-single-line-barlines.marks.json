@@ -1,0 +1,22 @@
+{
+	"screenshot": "engraving_score-perc-single-line-barlines.png",
+	"width": 932,
+	"height": 416,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 549,
+				"y": 96
+			},
+			"to": {
+				"x": 551,
+				"y": 310
+			},
+			"label": "Continuous barline",
+			"note": "Continuous barline",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

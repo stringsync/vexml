@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 132,
-				"y": 800
+				"y": 813
 			},
 			"to": {
 				"x": 393,
-				"y": 810
+				"y": 823
 			},
 			"label": "Hairpin 1",
 			"note": "Hairpin 1",
@@ -67,11 +67,11 @@
 			"kind": "box",
 			"from": {
 				"x": 409,
-				"y": 800
+				"y": 813
 			},
 			"to": {
-				"x": 669,
-				"y": 810
+				"x": 659,
+				"y": 823
 			},
 			"label": "Hairpin 2",
 			"note": "Hairpin 2",

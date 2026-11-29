@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_part-cue-stave-size-and-barlines.png",
+	"width": 932,
+	"height": 322,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 31,
+				"y": 101
+			},
+			"to": {
+				"x": 32,
+				"y": 217
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 424,
+				"y": 101
+			},
+			"to": {
+				"x": 426,
+				"y": 216
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 714,
+				"y": 101
+			},
+			"to": {
+				"x": 716,
+				"y": 216
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 891,
+				"y": 101
+			},
+			"to": {
+				"x": 902,
+				"y": 216
+			},
+			"label": "Connector",
+			"note": "Connector",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

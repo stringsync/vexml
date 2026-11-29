@@ -36,6 +36,37 @@ export async function renderedScore(
 	overrides: Partial<Config> = {},
 	visibleBottom = 400,
 ) {
+	const { renderer, parser, scheduler, stage } = harness(
+		overrides,
+		visibleBottom,
+	);
+	let document: MDocument | null = null;
+	let resolved = input;
+	if (typeof input === 'string') {
+		document = await parser.parse(
+			await Bun.file(path.join(DATA_DIR, input)).text(),
+		);
+		resolved = document;
+	}
+	const score = await renderer.render(resolved);
+	return { score, document, scheduler, stage };
+}
+
+/* Test-only: a document rendered live (renderLive) through the real engraving pipeline onto a
+ * FakeStage, with no DOM; its `engravings` are what the stage was shown. */
+export async function liveRenderedScore(
+	document: MDocument,
+	overrides: Partial<Config> = {},
+) {
+	const { renderer, stage } = harness(overrides, 400);
+	const score = await renderer.renderLive(
+		document,
+		() => harness(overrides, 400).engraver,
+	);
+	return { score, stage };
+}
+
+function harness(overrides: Partial<Config>, visibleBottom: number) {
 	const config = { ...DEFAULT_CONFIG, ...overrides };
 	const stage = new FakeStage(visibleBottom);
 	const scheduler = new FakeIdleScheduler();
@@ -55,45 +86,37 @@ export async function renderedScore(
 	const elements = new ElementFactory();
 	const sequences = new SequenceFactory(reader, gaps);
 	const parser = new DefaultScoreParser();
+	const engraver = new ScoreEngraver(
+		config,
+		new LayoutPlanner(translator, tab, signatures, staves, reader, gaps),
+		new ScoreDrawer(
+			config,
+			translator,
+			chords,
+			tab,
+			signatures,
+			staves,
+			barlines,
+			reader,
+			new SpannerBuilder(reader),
+			gaps,
+			new SpillResolver(),
+		),
+		elements,
+		sequences,
+		gaps,
+		reader,
+		staves,
+	);
 	const renderer = new ScoreRenderer(
 		config,
 		stage,
 		new RecordingFontLoader(),
 		parser,
-		new ScoreEngraver(
-			config,
-			new LayoutPlanner(translator, tab, signatures, staves, reader, gaps),
-			new ScoreDrawer(
-				config,
-				translator,
-				chords,
-				tab,
-				signatures,
-				staves,
-				barlines,
-				reader,
-				new SpannerBuilder(reader),
-				gaps,
-				new SpillResolver(),
-			),
-			elements,
-			sequences,
-			gaps,
-			reader,
-			staves,
-		),
+		engraver,
 		elements,
 		sequences,
 		scheduler,
 	);
-	let document: MDocument | null = null;
-	let resolved = input;
-	if (typeof input === 'string') {
-		document = await parser.parse(
-			await Bun.file(path.join(DATA_DIR, input)).text(),
-		);
-		resolved = document;
-	}
-	const score = await renderer.render(resolved);
-	return { score, document, scheduler, stage };
+	return { renderer, parser, scheduler, stage, engraver };
 }

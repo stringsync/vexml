@@ -7,6 +7,7 @@ import type { Fold } from './fold';
 import type { Gaps } from './gaps';
 import type {
 	RawChordDiagram,
+	RawMarking,
 	RawMeasure,
 	RawNote,
 } from './geometry-collector';
@@ -31,6 +32,7 @@ export interface RawGeometry {
 	notes: RawNote[];
 	measures: RawMeasure[];
 	chordDiagrams: RawChordDiagram[];
+	markings?: RawMarking[];
 }
 
 /* The engraving as recorded ops, ready for the stage to replay: its size in score px, where
@@ -55,6 +57,8 @@ export interface DrawResult {
 	engraving: Engraving;
 	fold: Fold | null;
 	pages: Rect[];
+	/** Explicit `<print page-number="...">` label per page, when paged. */
+	pageNumbers?: (string | null)[];
 }
 
 /*

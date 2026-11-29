@@ -57,6 +57,29 @@ describe('SignatureTranslator', () => {
 		).toBe('G#m');
 	});
 
+	it('keys a theoretical signature past seven by its count, and none past fourteen', () => {
+		expect(translator.vexflowKeySpec(key({ fifths: -8 }))).toBe('flats_8');
+		expect(translator.vexflowKeySpec(key({ mode: 'minor', fifths: 11 }))).toBe(
+			'sharps_11',
+		);
+		expect(translator.vexflowKeySpec(key({ fifths: 15 }))).toBeNull();
+		expect(translator.vexflowKeySpec(null)).toBeNull();
+	});
+
+	it('doubles the first steps of the order in a theoretical key', () => {
+		expect([...translator.keyAlters(key({ fifths: -9 }))]).toEqual([
+			['B', -2],
+			['E', -2],
+			['A', -1],
+			['D', -1],
+			['G', -1],
+			['C', -1],
+			['F', -1],
+		]);
+		expect(translator.keyAlters(key({ fifths: 11 })).get('D')).toBe(2);
+		expect(translator.keyAlters(key({ fifths: 11 })).get('A')).toBe(1);
+	});
+
 	it('spells the common and cut symbols as C and C|', () => {
 		expect(translator.timeSignatureSpec(time({ symbol: 'common' }))).toBe('C');
 		expect(translator.timeSignatureSpec(time({ symbol: 'cut' }))).toBe('C|');
@@ -160,13 +183,28 @@ describe('SignatureTranslator', () => {
 		expect(lines.map((a) => a.type)).toEqual(['bb', 'n', '##']);
 	});
 
+	it('spells quarter-tone alters without a named key-accidental', () => {
+		const lines = translator.customKeyAccidentals(
+			key({
+				alterations: [
+					{ step: 'B', alter: -1.5, accidental: null, octave: null },
+					{ step: 'B', alter: -0.5, accidental: null, octave: null },
+					{ step: 'B', alter: 0.5, accidental: null, octave: null },
+					{ step: 'B', alter: 1.5, accidental: null, octave: null },
+				],
+			}),
+			'treble',
+		);
+		expect(lines.map((a) => a.type)).toEqual(['db', 'd', '+', '++']);
+	});
+
 	it('drops an alteration it cannot spell', () => {
-		// A microtonal alter with no named accidental has no glyph to print.
+		// An alter off the quarter-tone grid with no named accidental has no glyph to print.
 		expect(
 			translator.customKeyAccidentals(
 				key({
 					alterations: [
-						{ step: 'B', alter: 0.5, accidental: null, octave: null },
+						{ step: 'B', alter: 0.25, accidental: null, octave: null },
 					],
 				}),
 				'treble',
@@ -326,6 +364,26 @@ describe('SignatureTranslator', () => {
 				key({ rootNote: 'D', fifths: 2 }),
 			),
 		).toEqual({ spec: 'Eb', location: 'right' });
+	});
+
+	it('cancels a theoretical key by its count', () => {
+		expect(
+			translator.keyCancel(
+				key({ rootNote: 'C', fifths: 0 }),
+				key({ fifths: 11 }),
+			),
+		).toEqual({ spec: 'sharps_11', location: 'left' });
+		const cancel = node('-10');
+		expect(
+			translator.keyCancel(
+				key({
+					rootNote: 'G',
+					fifths: 1,
+					child: (tag: string) => (tag === 'cancel' ? cancel : null),
+				} as Partial<Key>),
+				key({ fifths: -10 }),
+			),
+		).toEqual({ spec: 'flats_10', location: 'left' });
 	});
 
 	it('ignores the line of an additional clef', () => {

@@ -14,6 +14,7 @@ import { ScrollController } from './scroll-controller.js';
 import type { ScrollHost } from './scroll-host.js';
 import { TiledLayer } from './tiled-layer.js';
 import type { Viewport } from './viewport.js';
+import type { VoiceFocus } from './voice-focus.js';
 export interface ScrollBox {
     height?: number | null;
     maxHeight?: number | null;
@@ -53,6 +54,8 @@ export declare class Stage implements Viewport, Host, ScrollHost, PagePainter {
     private readonly disposer;
     constructor(container: HTMLDivElement, scroll: ScrollBox);
     setMaxHeight(px: number | null): void;
+    setVoiceFocus(focus: VoiceFocus | null): void;
+    getVoiceFocus(): VoiceFocus | null;
     clientRectOf(rect: Rect): DOMRect;
     toScoreSpace(clientX: number, clientY: number): {
         x: number;
@@ -96,7 +99,7 @@ export declare class Stage implements Viewport, Host, ScrollHost, PagePainter {
     dispose(): void;
     private placeFold;
     private updateFold;
-    private clearFold;
+    clearFold(): void;
     paperColor(): string;
     private sizeBitmap;
     private intrinsicSize;

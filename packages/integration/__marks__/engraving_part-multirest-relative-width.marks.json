@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_part-multirest-relative-width.png",
+	"width": 932,
+	"height": 402,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 111,
+				"y": 230
+			},
+			"to": {
+				"x": 271,
+				"y": 287
+			},
+			"label": "12-bar rest",
+			"note": "12-bar rest",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 357,
+				"y": 231
+			},
+			"to": {
+				"x": 439,
+				"y": 287
+			},
+			"label": "3-bar rest",
+			"note": "3-bar rest",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

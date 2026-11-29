@@ -1,6 +1,37 @@
 {
 	"screenshot": "engraving_kbd-cross-staff-beam-between-staves.png",
 	"width": 932,
-	"height": 342,
-	"marks": []
+	"height": 602,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 120,
+				"y": 171
+			},
+			"to": {
+				"x": 185,
+				"y": 186
+			},
+			"label": "Cross-staff beam",
+			"note": "Cross-staff beam",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 209,
+				"y": 176
+			},
+			"to": {
+				"x": 297,
+				"y": 191
+			},
+			"label": "Cross-staff beam",
+			"note": "Cross-staff beam",
+			"role": "measure",
+			"pass": true
+		}
+	]
 }

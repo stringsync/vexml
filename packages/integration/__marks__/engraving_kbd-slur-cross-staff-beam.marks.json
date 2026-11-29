@@ -1,37 +1,67 @@
 {
 	"screenshot": "engraving_kbd-slur-cross-staff-beam.png",
 	"width": 932,
-	"height": 456,
+	"height": 342,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 327,
-				"y": 105
+				"x": 540,
+				"y": 89
 			},
 			"to": {
-				"x": 398,
-				"y": 333
+				"x": 662,
+				"y": 212
 			},
-			"label": "Slur",
-			"note": "Slur",
+			"label": "Upper-majority slur",
+			"note": "Upper-majority slur",
 			"role": "measure",
-			"pass": false
+			"pass": true
 		},
 		{
 			"kind": "box",
 			"from": {
-				"x": 423,
-				"y": 75
+				"x": 710,
+				"y": 184
 			},
 			"to": {
-				"x": 901,
-				"y": 92
+				"x": 831,
+				"y": 263
 			},
-			"label": "Slur",
-			"note": "Slur",
+			"label": "Lower-majority slur",
+			"note": "Lower-majority slur",
 			"role": "measure",
-			"pass": false
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 540,
+				"y": 175
+			},
+			"to": {
+				"x": 657,
+				"y": 190
+			},
+			"label": "First beam",
+			"note": "First beam",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 698,
+				"y": 164
+			},
+			"to": {
+				"x": 836,
+				"y": 179
+			},
+			"label": "Second beam",
+			"note": "Second beam",
+			"role": "measure",
+			"pass": true
 		}
 	]
 }

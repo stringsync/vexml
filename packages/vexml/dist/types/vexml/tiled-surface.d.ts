@@ -4,11 +4,13 @@ import type { Ink } from './ink.js';
 import type { PaintOp } from './paint-op.js';
 import type { PaintSink } from './paint-sink.js';
 import { type GridOrigin } from './tile-grid.js';
+import { type VoiceFocus } from './voice-focus.js';
 export interface TiledSurfaceOptions {
     scale: number;
     tileSize: number;
     budget: number;
     ink?: Ink;
+    paperColor?: () => string | null;
 }
 export declare class TiledSurface implements PaintSink, Resource {
     readonly host: HTMLElement;
@@ -22,12 +24,15 @@ export declare class TiledSurface implements PaintSink, Resource {
     private shown;
     private density;
     private adoptable;
+    private voiceFilter;
     constructor(host: HTMLElement, opts: TiledSurfaceOptions);
     get scale(): number;
     rescale(scale: number): void;
     get width(): number;
     get height(): number;
     get painted(): number;
+    getVoiceFocus(): VoiceFocus | null;
+    setVoiceFocus(focus: VoiceFocus | null): void;
     resize(width: number, height: number, origin?: GridOrigin): void;
     grow(height: number): void;
     load(ops: readonly PaintOp[], width: number, height: number, origin: GridOrigin): void;
@@ -44,6 +49,8 @@ export declare class TiledSurface implements PaintSink, Resource {
     private refresh;
     private wants;
     private open;
+    private repaintTile;
+    private replayerOptions;
     private placePlane;
     private place;
     private close;

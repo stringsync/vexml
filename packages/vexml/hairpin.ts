@@ -6,6 +6,7 @@ import {
 	HAIRPIN_NIENTE_RADIUS,
 	HAIRPIN_STAVE_GAP,
 } from './constants';
+import type { PaintVoice } from './paint-op';
 
 // MusicXML's default <wedge spread>, in tenths.
 const DEFAULT_SPREAD = 15;
@@ -30,6 +31,11 @@ export type HairpinOptions = {
 	stopOnDownbeat?: boolean;
 	/* True when the wedge's stop sets an explicit horizontal position. */
 	stopPositioned?: boolean;
+	/* Explicit start/end x when an `<offset>` lands strictly between note onsets. */
+	startX?: number;
+	endX?: number;
+	voice?: PaintVoice;
+	color?: string | null;
 };
 
 /*
@@ -55,6 +61,10 @@ export class Hairpin {
 	private readonly openPoint: boolean;
 	private readonly stopOnDownbeat: boolean;
 	private readonly stopPositioned: boolean;
+	private readonly startX: number | null;
+	private readonly endX: number | null;
+	readonly voice: PaintVoice | undefined;
+	private readonly color: string | null;
 	constructor(
 		private readonly from: StaveNote,
 		private readonly to: StaveNote,
@@ -70,6 +80,10 @@ export class Hairpin {
 		this.openPoint = opts.openPoint ?? false;
 		this.stopOnDownbeat = opts.stopOnDownbeat ?? false;
 		this.stopPositioned = opts.stopPositioned ?? false;
+		this.startX = opts.startX ?? null;
+		this.endX = opts.endX ?? null;
+		this.voice = opts.voice;
+		this.color = opts.color ?? null;
 	}
 	/*
 	 * Extra distance from the staff, set by the caller when the fixed gap would put the wedge
@@ -95,6 +109,10 @@ export class Hairpin {
 	setHorizontalInsets(start: number, end: number): this {
 		this.startInset = start;
 		this.endInset = end;
+		return this;
+	}
+	setStartInset(start: number): this {
+		this.startInset = start;
 		return this;
 	}
 	setEndInset(end: number): this {
@@ -132,11 +150,11 @@ export class Hairpin {
 		const x1 =
 			this.runsOff === 'left'
 				? (this.edgeX ?? stave.getNoteStartX())
-				: this.from.getAbsoluteX();
+				: (this.startX ?? this.from.getAbsoluteX());
 		const x2 =
 			this.runsOff === 'right'
 				? (this.edgeX ?? stave.getX() + stave.getWidth())
-				: this.to.getAbsoluteX();
+				: (this.endX ?? this.to.getAbsoluteX());
 		return [x1 + this.startInset, x2 - this.endInset];
 	}
 	/** The band the wedge occupies, for the caller's page crop and clearance check. */
@@ -190,6 +208,10 @@ export class Hairpin {
 				? mid + Math.sign(y - mid) * openHalf
 				: mid + (y - mid) * (run ? radius / run : 0);
 		ctx.save();
+		if (this.color) {
+			ctx.setStrokeStyle(this.color);
+			ctx.setFillStyle(this.color);
+		}
 		if (this.lineWidth !== null) {
 			ctx.setLineWidth(this.lineWidth);
 		}
@@ -207,6 +229,10 @@ export class Hairpin {
 		ctx.restore();
 		if (radius) {
 			ctx.save();
+			if (this.color) {
+				ctx.setStrokeStyle(this.color);
+				ctx.setFillStyle(this.color);
+			}
 			if (this.lineWidth !== null) {
 				ctx.setLineWidth(this.lineWidth);
 			}

@@ -91,6 +91,7 @@ function noteDotKind(glyph: string): string | undefined {
 			return 'tremolo';
 		case '\uE4C0': // SMuFL fermataAbove
 		case '\uE4C1': // SMuFL fermataBelow
+		case '\uE4D6': // SMuFL curlewSign
 			return 'fermata';
 		case '\uE4CE': // SMuFL breathMarkComma
 		case '\uE4CF': // SMuFL breathMarkTick
@@ -132,5 +133,7 @@ function splitGlyphKind(
 	if (elementKind === 'notehead' || elementKind === 'stavenote') {
 		return noteDotKind(glyph);
 	}
-	return glyph === '\uE4C0' || glyph === '\uE4C1' ? 'fermata' : undefined;
+	return glyph === '\uE4C0' || glyph === '\uE4C1' || glyph === '\uE4D6'
+		? 'fermata'
+		: undefined;
 }

@@ -1,0 +1,75 @@
+{
+	"screenshot": "engraving_prep-stave-system-distance.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 17, "w": 501 },
+		{ "index": 1, "system": 0, "x": 518, "w": 383 },
+		{ "index": 2, "system": 1, "x": 17, "w": 182.24 },
+		{ "index": 3, "system": 1, "x": 199.24, "w": 103 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 31,
+			"w": 487
+		},
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 2,
+			"lines": [206, 216, 226, 236, 246],
+			"x": 31,
+			"w": 487
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [96, 106, 116, 126, 136],
+			"x": 518,
+			"w": 383
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 2,
+			"lines": [206, 216, 226, 236, 246],
+			"x": 518,
+			"w": 383
+		},
+		{
+			"part": 0,
+			"measure": 2,
+			"staff": 1,
+			"lines": [366, 376, 386, 396, 406],
+			"x": 31,
+			"w": 168.24
+		},
+		{
+			"part": 0,
+			"measure": 2,
+			"staff": 2,
+			"lines": [466, 476, 486, 496, 506],
+			"x": 31,
+			"w": 168.24
+		},
+		{
+			"part": 0,
+			"measure": 3,
+			"staff": 1,
+			"lines": [366, 376, 386, 396, 406],
+			"x": 199.24,
+			"w": 103
+		},
+		{
+			"part": 0,
+			"measure": 3,
+			"staff": 2,
+			"lines": [466, 476, 486, 496, 506],
+			"x": 199.24,
+			"w": 103
+		}
+	]
+}

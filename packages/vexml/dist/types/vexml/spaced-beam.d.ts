@@ -1,7 +1,17 @@
 import { Beam, type RenderContext } from 'vexflow/core';
+export type BeamHookDirection = 'forward' | 'backward';
 export declare class SpacedBeam extends Beam {
     private distance;
+    private crossStaffLayout;
+    private hooks;
+    private secondaryBreaks;
     setDistance(distance: number | null): this;
+    setHooks(hooks: ReadonlyMap<string, BeamHookDirection>): this;
+    breakSecondaryAt(indices: number[]): this;
+    getBeamLines(duration: string): {
+        start: number;
+        end?: number;
+    }[];
     levelDistance(): number;
     protected levelOffset(level: number, _x: number): number;
     calculateSlope(): void;

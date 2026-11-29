@@ -5,7 +5,7 @@ import type { ChordTranslator } from './chord-translator.js';
 import type { Config } from './config.js';
 import type { Fold } from './fold.js';
 import type { Gaps } from './gaps.js';
-import type { RawChordDiagram, RawMeasure, RawNote } from './geometry-collector.js';
+import type { RawChordDiagram, RawMarking, RawMeasure, RawNote } from './geometry-collector.js';
 import type { LayoutPlan } from './layout-plan.js';
 import type { ScoreLayout } from './layout-planner.js';
 import type { PaintOp } from './paint-op.js';
@@ -24,6 +24,7 @@ export interface RawGeometry {
     notes: RawNote[];
     measures: RawMeasure[];
     chordDiagrams: RawChordDiagram[];
+    markings?: RawMarking[];
 }
 export interface Engraving {
     ops: readonly PaintOp[];
@@ -38,6 +39,8 @@ export interface DrawResult {
     engraving: Engraving;
     fold: Fold | null;
     pages: Rect[];
+    /** Explicit `<print page-number="...">` label per page, when paged. */
+    pageNumbers?: (string | null)[];
 }
 export declare class ScoreDrawer {
     private config;

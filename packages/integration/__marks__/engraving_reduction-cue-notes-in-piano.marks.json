@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_reduction-cue-notes-in-piano.png",
+	"width": 932,
+	"height": 351,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 96
+			},
+			"to": {
+				"x": 129,
+				"y": 106
+			},
+			"label": "Full head",
+			"note": "Full head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 117,
+				"y": 121
+			},
+			"to": {
+				"x": 125,
+				"y": 131
+			},
+			"label": "Cue head",
+			"note": "Cue head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 625.2,
+				"y": 206
+			},
+			"to": {
+				"x": 637.2,
+				"y": 216
+			},
+			"label": "Full bass head",
+			"note": "Full bass head",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 625.2,
+				"y": 251
+			},
+			"to": {
+				"x": 633.2,
+				"y": 261
+			},
+			"label": "Cue bass head",
+			"note": "Cue bass head",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

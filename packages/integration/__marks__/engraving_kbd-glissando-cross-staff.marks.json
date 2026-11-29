@@ -1,22 +1,37 @@
 {
 	"screenshot": "engraving_kbd-glissando-cross-staff.png",
 	"width": 932,
-	"height": 456,
+	"height": 385,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 803,
-				"y": 95
-			},
-			"to": {
-				"x": 854,
+				"x": 713,
 				"y": 101
 			},
-			"label": "Glissando",
-			"note": "Glissando",
+			"to": {
+				"x": 747,
+				"y": 263
+			},
+			"label": "Cross-staff glissando 1",
+			"note": "Cross-staff glissando 1",
 			"role": "measure",
-			"pass": false
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 815,
+				"y": 96
+			},
+			"to": {
+				"x": 849,
+				"y": 258
+			},
+			"label": "Cross-staff glissando 2",
+			"note": "Cross-staff glissando 2",
+			"role": "measure",
+			"pass": true
 		}
 	]
 }

@@ -1,6 +1,7 @@
 import { Rect } from '../core/geometry/index.js';
 import { Bend } from 'vexflow/core';
 import type { TabBendMark } from './score-reader.js';
+export declare function bendLabel(semitones: number): string;
 export declare class TabBend extends Bend {
     readonly mark: TabBendMark;
     private readonly glyph;

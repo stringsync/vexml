@@ -1,0 +1,43 @@
+{
+	"screenshot": "engraving_score-octave-clef-exchange.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 31, "w": 359.48 },
+		{ "index": 1, "system": 0, "x": 390.48, "w": 264.27 },
+		{ "index": 2, "system": 0, "x": 654.74, "w": 246.26 },
+		{ "index": 3, "system": 1, "x": 31, "w": 175 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [98, 108, 118, 128, 138],
+			"x": 31,
+			"w": 359.48
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [98, 108, 118, 128, 138],
+			"x": 390.48,
+			"w": 264.27
+		},
+		{
+			"part": 0,
+			"measure": 2,
+			"staff": 1,
+			"lines": [98, 108, 118, 128, 138],
+			"x": 654.74,
+			"w": 246.26
+		},
+		{
+			"part": 0,
+			"measure": 3,
+			"staff": 1,
+			"lines": [258, 268, 278, 288, 298],
+			"x": 31,
+			"w": 175
+		}
+	]
+}

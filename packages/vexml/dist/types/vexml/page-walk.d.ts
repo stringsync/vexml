@@ -13,5 +13,7 @@ export declare class PageWalk {
     place(extent: SystemExtent, document?: DocumentPlacement): number;
     placedPage(): number;
     result(): Pick<PagePlan, 'cropTop' | 'pageCount' | 'pageHeights'>;
+    pageNumbers(): (string | null)[];
+    private resolvedPages;
     private openPage;
 }

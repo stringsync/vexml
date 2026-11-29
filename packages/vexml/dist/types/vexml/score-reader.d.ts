@@ -1,10 +1,11 @@
-import { type Barline, type BeamRun, Chord, type Clef, type Direction, type Harmony, type Key, MElement, type Measure, type Note, type Part, type Score, type Time } from '@stringsync/mdom';
+import { type Barline, type BeamRun, Chord, Clef, Direction, type EndingSystem, type Harmony, type Key, MElement, type Measure, type Note, type Part, type Score, type Time } from '@stringsync/mdom';
 import { Appearance } from './appearance.js';
 import type { ChordFrame } from './chord-diagram-glyph.js';
 import { DocumentLayout } from './document-layout.js';
 import type { DynamicGlyphs } from './dynamic-glyphs.js';
 import type { TempoModulation } from './metronome-glyph.js';
-import type { Jump } from './sequence.js';
+import type { PaintVoice } from './paint-op.js';
+import type { Jump, TempoChange } from './sequence.js';
 import { type EnclosureShape } from './text-enclosure.js';
 export declare class ScoreReader {
     private readonly dynamics;
@@ -13,11 +14,14 @@ export declare class ScoreReader {
     private readonly noteLists;
     private readonly noteReads;
     private readonly midClefCache;
+    private readonly midKeyCache;
+    private readonly midTimeCache;
     private readonly staffVoiceCache;
     private readonly voiceCache;
     private readonly divisionsByMeasure;
     private readonly staffStyleCache;
     private readonly wordFonts;
+    private readonly lyricStavesByPart;
     constructor(dynamics: DynamicGlyphs);
     measureBeatOf(note: Note): number | null;
     beatsOf(note: Note): number | null;
@@ -50,10 +54,20 @@ export declare class ScoreReader {
     beatUnit(time: Time | null): number;
     midBarlinesOf(measure: Measure): MidBarline[];
     barlineAt(measure: Measure, location: 'left' | 'right'): Barline | null;
+    private barlineLocationOf;
     barlineFermatasOf(measure: Measure): BarlineFermata[];
+    barlineWavyLinesOf(measure: Measure): BarlineWavyLine[];
     midClefsOf(measure: Measure, staffNumber: string): {
         beat: number;
         clef: Clef;
+    }[];
+    midKeysOf(measure: Measure, staffNumber: string): {
+        beat: number;
+        key: Key;
+    }[];
+    midTimesOf(measure: Measure, staffNumber: string): {
+        beat: number;
+        time: Time;
     }[];
     multiRestsOf(parts: Part[]): {
         leads: Map<number, number>;
@@ -67,6 +81,9 @@ export declare class ScoreReader {
     isRhythmSlashed(note: Note): boolean;
     private staffStylesOf;
     clefAtEndOf(measure: Measure | undefined, staffNumber: string): Clef | null;
+    keyAtEndOf(measure: Measure | undefined, staffNumber: string): Key | null;
+    timeAtEndOf(measure: Measure | undefined, staffNumber: string): Time | null;
+    openingClefOf(part: Part, measureIndex: number, staffNumber: string): Clef | null;
     /**
      * The `<print><measure-numbering>` that leads `measure`, or null when its <print> sets none.
      * It holds from here on in its part until the next one, which the caller carries forward.
@@ -75,20 +92,25 @@ export declare class ScoreReader {
      */
     measureNumberingOf(measure: Measure): MeasureNumberingMark | null;
     tempoOf(measure: Measure): TempoMark | null;
+    temposOf(measure: Measure): TempoGroup[];
     modulationOf(measure: Measure): TempoModulation | null;
     rateModulationOf(measure: Measure): TempoModulation | null;
     private tiedUnitsOf;
     private unitNotesOf;
     private justifyOf;
     playbackTempoOf(measure: Measure): TempoMark | null;
+    playbackTempoChangesOf(measure: Measure): TempoChange[];
+    private soundPlaybackBeatOf;
     swingOf(measure: Measure): Swing | null;
     wordsOf(measure: Measure): {
         text: string;
         glyph: boolean;
+        source?: MElement;
         dynamicDirection?: Direction;
         tempoDirection?: Direction;
         staffNumber: string;
         lead: Note | null;
+        subBeat?: SubBeatAnchor;
         placement: Placement;
         opensBar: boolean;
         closesBar: boolean;
@@ -97,55 +119,73 @@ export declare class ScoreReader {
         explicitSize: boolean;
         format: TextFormat;
         position: DocumentPosition | null;
+        voice?: PaintVoice;
     }[];
+    private directionVoiceOf;
     private offsetBeatsOf;
+    private offsetAnchorOf;
+    bezierScaleOf(measure: Measure): {
+        divisions: number;
+        beats: number;
+    };
     private divisionsAt;
+    private anchorAtBeat;
     private leadAtBeat;
+    staffHasLyrics(part: Part, staffNumber: string): boolean;
     dynamicsOf(measure: Measure): {
         text: string;
         glyph: boolean;
         direction: Direction;
         staffNumber: string;
         lead: Note | null;
+        subBeat?: SubBeatAnchor;
         placement: Placement;
         format: TextFormat;
         position: DocumentPosition | null;
+        voice?: PaintVoice;
     }[];
     symbolsOf(measure: Measure): {
         glyph: string;
         staffNumber: string;
         lead: Note | null;
+        subBeat?: SubBeatAnchor;
         placement: Placement | null;
         isDamp: boolean;
         opensBar: boolean;
+        anchorEnd: boolean;
+        flipBelow: boolean;
+        voice?: PaintVoice;
+        color: string | null;
     }[];
     private directionSymbolOf;
     harpPedalsOf(measure: Measure): {
         glyphs: string;
         staffNumber: string;
         lead: Note | null;
+        subBeat?: SubBeatAnchor;
         placement: Placement | null;
         position: DocumentPosition | null;
+        voice?: PaintVoice;
+        color: string | null;
     }[];
     rehearsalsOf(measure: Measure): {
         text: string;
         format: TextFormat;
         position: DocumentPosition | null;
+        lead?: Note;
+        subBeat?: SubBeatAnchor;
     }[];
-    figuredBassesOf(measure: Measure): {
-        lead: Note;
-        figures: string[];
-        position: DocumentPosition | null;
-    }[];
-    navigationsOf(measure: Measure): {
-        kind: 'segno' | 'coda';
-        position: DocumentPosition | null;
-    }[];
+    figuredBassesOf(measure: Measure): FiguredBassStack[];
+    editorialMarksOf(measure: Measure): EditorialMark[];
+    navigationsOf(measure: Measure): NavigationMark[];
     pictogramsOf(measure: Measure): {
         symbol: Pictogram;
         staffNumber: string;
         lead: Note | null;
+        subBeat?: SubBeatAnchor;
         placement: Placement;
+        voice?: PaintVoice;
+        color: string | null;
     }[];
     pedalsOf(measure: Measure): PedalMark[];
     private onStaffOf;
@@ -155,6 +195,8 @@ export declare class ScoreReader {
     directionLinesOf(part: Part): DirectionLineSpan[];
     harmoniesOf(measure: Measure): {
         lead: Note;
+        subBeat?: SubBeatAnchor;
+        staff: string;
         text: string;
         symbol: HarmonySymbol;
         frame: ChordFrame | null;
@@ -162,11 +204,17 @@ export declare class ScoreReader {
         placement: Placement;
         source: Harmony;
         position: DocumentPosition | null;
+        color: string | null;
+        format: TextFormat;
     }[];
     endBeatOf(voices: {
         chords: Chord[];
     }[]): number;
     barlineBreaks(score: Score): Set<number>;
+    mensurstrichSpans(score: Score): Array<{
+        fromPart: number;
+        toPart: number;
+    }>;
     private groupStarts;
     groupTimeSpans(score: Score): Array<{
         fromPart: number;
@@ -177,12 +225,23 @@ export declare class ScoreReader {
         name: string | null;
         abbreviation: string | null;
     };
+    partLabelFormat(part: Part, kind: 'name' | 'abbreviation'): TextFormat | null;
+    partLabelsAt(part: Part, measureIndex: number): {
+        name: string | null;
+        abbreviation: string | null;
+        nameHere: boolean;
+    };
+    measureDistanceOf(score: Score, measureIndex: number): number;
     documentLayoutOf(score: Score): DocumentLayout;
+    systemDividersOf(score: Score): SystemDividersPlan;
     appearanceOf(score: Score): Appearance;
     private layoutBlockOf;
     private blankPagesOf;
     private pageMarginsOf;
     headerOf(score: Score): ScoreHeader | null;
+    /** Per-line `<credit-words>` styling and document coordinates for `score`'s header, or null. */
+    headerStylesOf(score: Score): ScoreHeaderStyles | null;
+    private readHeader;
     private creditHeader;
     private creditSide;
     private catalogHeader;
@@ -220,9 +279,12 @@ export declare class ScoreReader {
         placement: Placement | null;
     } | null): DocumentPosition | null;
     private wordFontOf;
+    private optionalFormatOf;
     private formatOf;
     private harmonyExtensionSigns;
     private harmonySymbol;
+    private harmonyChordSymbol;
+    private alterSign;
     private analysisSymbol;
     private numeralText;
     private numeralKeyText;
@@ -253,6 +315,16 @@ export type HarmonySymbol = {
     stack: string[];
     tail: string;
     hang: boolean;
+    /** Stacked sub-chords of a polychord (`harmony.chords[0..]`), top chord first. */
+    polychord?: HarmonySymbol[];
+    /** Split root/kind when `<kind halign/valign>` positions the suffix separately. */
+    kindPart?: {
+        root: string;
+        kind: string;
+        rest: string;
+        halign: 'left' | 'center' | 'right' | null;
+        valign: 'top' | 'middle' | 'bottom' | 'baseline' | null;
+    };
 };
 /**
  * A metronome mark: the beat-unit's vexflow duration code plus its bpm. The optional
@@ -270,6 +342,16 @@ export type MeasureNumberingMark = {
 /** MusicXML's system-relation-number: which part of the system shows the number. */
 export type SystemRelation = (typeof SYSTEM_RELATIONS)[number];
 declare const SYSTEM_RELATIONS: readonly ['only-top', 'only-bottom', 'also-top', 'also-bottom', 'none'];
+/**
+ * Sub-beat interpolation when a `<direction>` or `<harmony>` `<offset>` lands strictly
+ * between two note onsets (or between the last note and the barline).
+ */
+export type SubBeatAnchor = {
+    /** The next chord's lead note in the measure, or null to interpolate to the measure's end. */
+    nextLead: Note | null;
+    /** Position between the anchor note (0) and `nextLead` / measure end (1). */
+    fraction: number;
+};
 export type TempoMark = {
     /** The `<direction>` holding this metronome, used to place it inline after preceding
      * tempo `<words>` in the same direction. */
@@ -283,6 +365,33 @@ export type TempoMark = {
     justify?: 'left' | 'center' | 'right' | null;
     /** The `<metronome>`'s document position (see ScoreReader.positionOf). */
     position?: DocumentPosition | null;
+    /** Offset-shifted anchor note when `<direction><offset>` moves the mark off beat 0. */
+    lead?: Note;
+    /** Sub-beat interpolation when `<direction><offset>` lands between notes. */
+    subBeat?: SubBeatAnchor;
+    /** Optional font/color formatting on `<metronome>` or its `<direction>`. */
+    format?: TextFormat;
+};
+/** One `<direction>`'s metronome marks (rate and/or note-group modulations). */
+export type TempoGroup = {
+    direction: Direction;
+    tempo: TempoMark | null;
+    modulations: TempoModulation[];
+    justify: 'left' | 'center' | 'right' | null;
+    position: DocumentPosition | null;
+    format?: TextFormat;
+    lead?: Note;
+    subBeat?: SubBeatAnchor;
+};
+/** A non-note editorial `<footnote>` or `<level>` mark on a measure, direction, or barline. */
+export type EditorialMark = {
+    text: string;
+    staffNumber?: string;
+    lead?: Note | null;
+    subBeat?: SubBeatAnchor;
+    location?: 'left' | 'right' | 'middle';
+    barline?: Barline;
+    format?: TextFormat;
 };
 /**
  * A `<sound><swing>` instruction: the on-beat:off-beat duration ratio (`first`:`second`)
@@ -306,6 +415,37 @@ export type StaffVoice = {
 };
 /** Which side of the staff a `<direction>` prints on. */
 export type Placement = 'above' | 'below';
+/** Continuation line marker on a `<figured-bass><figure><extend>`. */
+export type FiguredBassExtend = 'start' | 'continue' | 'stop' | 'bare';
+/** One row of a `<figured-bass>` stack. */
+export type FiguredBassFigure = {
+    /** Printed text (prefix sign + numeral + suffix sign), or empty for an extend-only row. */
+    text: string;
+    /** Continuation line marker, or null when absent. */
+    extend: FiguredBassExtend | null;
+};
+/** Where a bare `<extend/>` line stops within its measure. */
+export type FiguredBassExtendEnd = {
+    /** Anchor note at or before the end beat, or null to run to the stave's noteEndX. */
+    lead: Note | null;
+    /** Sub-beat interpolation past `lead` when the end beat falls between chords. */
+    subBeat?: SubBeatAnchor;
+    /** True when the end beat lands at `lead`'s onset (stop just before its notehead). */
+    beforeLead?: boolean;
+};
+/** One `<figured-bass>` stack read from a measure. */
+export type FiguredBassStack = {
+    lead: Note;
+    subBeat?: SubBeatAnchor;
+    staffNumber: string;
+    placement: Placement | null;
+    figures: FiguredBassFigure[];
+    extendEnd?: FiguredBassExtendEnd;
+    durationBeats: number | null;
+    position: DocumentPosition | null;
+    color?: string | null;
+    format?: TextFormat;
+};
 /**
  * Where a document puts a mark, from its position attributes (see ScoreReader.positionOf):
  * `y` the default-y baseline in px above the staff's top line, or null for none; `dx` and
@@ -333,10 +473,22 @@ export type TextFormat = {
     enclosure: EnclosureShape | 'none' | null;
     /** How many lines run under the text; 0 for none. */
     underline: number;
+    /** How many lines run over the text; absent means 0. */
+    overline?: number;
+    /** How many strike-through lines run through the text; absent means 0. */
+    lineThrough?: number;
+    /** Extra character spacing in ems; absent means normal. */
+    letterSpacing?: number;
+    /** Multi-line height multiplier; absent means normal. */
+    lineHeight?: number;
+    /** MusicXML `@dir` text directionality. */
+    dir?: 'ltr' | 'rtl' | 'lro' | 'rlo';
     /** Degrees clockwise the text turns, -180 to 180; 0 for upright. */
     rotation: number;
     /** Where the text sits on its anchor x, from halign, else justify. */
     align: 'left' | 'center' | 'right' | null;
+    /** Explicit MusicXML `@color` (CSS-normalized), or null to use the theme ink role. */
+    color?: string | null;
 };
 export type Pictogram = {
     kind: 'glyph';
@@ -357,6 +509,7 @@ export type Pictogram = {
 };
 export type PedalMark = {
     lead: Note;
+    subBeat?: SubBeatAnchor;
     type: 'start' | 'change' | 'stop';
     number: string;
     line: boolean;
@@ -364,9 +517,12 @@ export type PedalMark = {
     abbreviated: boolean;
     sostenuto: boolean;
     unmarked: boolean;
+    voice?: PaintVoice;
+    color?: string | null;
 };
 export type WedgeMark = {
     lead: Note;
+    subBeat?: SubBeatAnchor;
     type: 'start' | 'stop';
     number: string;
     crescendo: boolean;
@@ -377,6 +533,8 @@ export type WedgeMark = {
     trailing: boolean;
     downbeat?: boolean;
     positioned?: boolean;
+    voice?: PaintVoice;
+    color?: string | null;
 };
 export type OctaveShiftSpan = {
     notes: Note[];
@@ -384,9 +542,11 @@ export type OctaveShiftSpan = {
     label: string;
     suffix: string;
     above: boolean;
+    voice?: PaintVoice;
+    color?: string | null;
 };
 /** How a <bracket> terminates at one of its ends. */
-export type LineEnd = 'up' | 'down' | 'arrow' | 'none';
+export type LineEnd = 'up' | 'down' | 'both' | 'arrow' | 'none';
 export type DirectionLineSpan = {
     /** Which element drew it, the `<line-width>` type it is drawn at. */
     kind: 'bracket' | 'dashes';
@@ -396,23 +556,48 @@ export type DirectionLineSpan = {
     dash: number[] | null;
     startEnd: LineEnd;
     stopEnd: LineEnd;
+    startEndLength?: number | null;
+    stopEndLength?: number | null;
+    voice?: PaintVoice;
+    color?: string | null;
 };
 export declare const LINE_TYPE_DASH: Record<string, number[] | null>;
 export declare function lineDashOf(element: {
     getAttribute(name: string): string | null;
-}): number[] | null;
+}, defaultLineType?: string): number[] | null;
 /** A `<part-group>` span: the run of parts it brackets, and the connector to draw. */
 export type PartGroup = {
     /** Index into the rendered `parts` array of the group's first and last part. */
     fromPart: number;
     toPart: number;
-    symbol: 'brace' | 'bracket' | 'line';
+    symbol: 'brace' | 'bracket' | 'square' | 'line';
     /** Nesting depth: 0 is outermost, and each level draws further left of the system. */
     depth: number;
     /** The group's `<group-name>`, printed left of its symbol; null when it declares none. */
     name: string | null;
     /** The group's `<group-abbreviation>`, printed in its place on systems after the first. */
     abbreviation: string | null;
+};
+/** How many nested `<part-group>` levels sit inside `group` (0 when it wraps no inner group). */
+export declare function partGroupInnerDepth(group: PartGroup, groups: readonly PartGroup[]): number;
+/** Styling and document position carried by a `<credit-words>` element. */
+export type CreditStyle = {
+    format?: TextFormat;
+    /** Explicit numeric `font-size` in points from `<credit-words font-size>`, when set. */
+    fontSize?: number;
+    /** Explicit `font-weight` (`bold` / `normal`) when declared on `<credit-words>`. */
+    explicitBold?: boolean;
+    defaultX?: number;
+    defaultY?: number;
+};
+/** Per-line `<credit-words>` styling and document coordinates for a `ScoreHeader`. */
+export type ScoreHeaderStyles = {
+    title: CreditStyle | null;
+    subtitles: (CreditStyle | null)[];
+    left: (CreditStyle | null)[];
+    right: (CreditStyle | null)[];
+    footer: (CreditStyle | null)[];
+    pageHeight?: number;
 };
 /** The heading above the first system (see ScoreReader.headerOf). */
 export type ScoreHeader = {
@@ -431,13 +616,42 @@ export type ScoreHeader = {
 export interface MidBarline {
     beat: number;
     style: string;
+    color?: string | null;
     source: Barline;
 }
-/** A `<barline><fermata>`: the edge it sits on, its shape, and whether it hangs below. */
+/** A `<barline><fermata>`: the edge or divider it sits on, its shape, and whether it hangs below. */
 export type BarlineFermata = {
-    location: 'left' | 'right';
+    location: 'left' | 'right' | 'middle';
     shape: string;
     inverted: boolean;
+    /** The `<fermata>` element inside the `<barline>`. */
+    fermata?: MElement;
+    color?: string | null;
+    /** Explicit middle barline, used to anchor on its formatted BarNote x. */
+    source?: Barline;
+};
+/** A `<barline><wavy-line>`: the edge or divider it sits on, placement, glyph, color, and position. */
+export type BarlineWavyLine = {
+    location: 'left' | 'right' | 'middle';
+    placement: Placement;
+    glyph: string;
+    color: string | null;
+    position: DocumentPosition | null;
+    /** Explicit middle barline, used to anchor on its formatted BarNote x. */
+    source?: Barline;
+};
+/** A navigation landmark (`<segno>` or `<coda>`) from a `<direction>` or `<barline>`. */
+export type NavigationMark = {
+    kind: 'segno' | 'coda';
+    location?: 'left' | 'right' | 'middle';
+    /** Explicit middle barline, used to anchor on its formatted BarNote x. */
+    source?: Barline;
+    /** Offset-shifted anchor note when `<direction><offset>` moves the sign mid-bar. */
+    lead?: Note;
+    /** Sub-beat interpolation when `<direction><offset>` lands between notes. */
+    subBeat?: SubBeatAnchor;
+    position: DocumentPosition | null;
+    color?: string | null;
 };
 export type MeasureRepeat = {
     /** A left `<repeat direction="forward"/>`: the measure opens a repeat block. */
@@ -446,6 +660,8 @@ export type MeasureRepeat = {
     repeatEnd: boolean;
     /** How many times a backward repeat plays the block; null when there is no repeat end. */
     repeatTimes: number | null;
+    /** Whether a backward repeat replays after a D.C./D.S. jump (`after-jump="yes"`). */
+    repeatAfterJump?: boolean;
     /** The ending (volta) run covering this measure, or null when it's outside one. */
     ending: MeasureEnding | null;
     /** How this measure's own repeat signs and ending bracket are shaped. */
@@ -474,6 +690,10 @@ export declare const NO_BARLINE_GEOMETRY: BarlineGeometry;
 export type MeasureEnding = {
     /** The raw `<ending number>`: a list or range like `"1"`, `"1,2"`, `"1-3"`. */
     number: string;
+    /** Custom printed text from `<ending>` element content, or null to format `number`. */
+    text?: string | null;
+    /** Which staves in a multi-part system display this ending (`system` attribute), or null. */
+    system?: EndingSystem | null;
     /** Whether the run starts here (its bracket's left hook). */
     first: boolean;
     /** Whether the run ends here (its bracket's right hook, and where playback jumps). */
@@ -536,17 +756,43 @@ export type MeasureStyleMark = {
 export type BezierPoint = {
     x: number | null;
     y: number | null;
+    offsetFraction?: number | null;
 };
 export type DocumentBezier = {
     start: BezierPoint;
     end: BezierPoint;
 };
-export declare function bezierPointOf(element: MElement, outgoing?: boolean): BezierPoint;
+export declare function bezierPointOf(element: MElement, outgoing?: boolean, scale?: (() => {
+    divisions: number;
+    beats: number;
+} | null) | null): BezierPoint;
 export declare function curveSegmentOf<T extends MElement & {
     members: T[];
     partner: T | null;
-}>(marker: T): {
+    note?: Note;
+}>(marker: T, scaleOf?: (measure: Measure) => {
+    divisions: number;
+    beats: number;
+}): {
     end: T;
     bezier: DocumentBezier | null;
 } | null;
+/** Whether diagonal system dividers print at the left and/or right margins above a system. */
+export interface SystemDividers {
+    left: boolean;
+    right: boolean;
+}
+/** Score-wide `<defaults>` and per-measure `<print>` overrides for `<system-dividers>`. */
+export interface SystemDividersPlan {
+    forMeasure(measureIndex: number): SystemDividers;
+}
+/**
+ * Normalize a MusicXML `@color` attribute (`#RRGGBB` or `#AARRGGBB`, alpha first) to a CSS
+ * color string, or null when absent. Preserves paint-time Ink roles when callers fall back on null.
+ */
+export declare function colorOf(element: MElement | null | undefined): string | null;
+/** True unless `element` explicitly sets `print-object="no"`. */
+export declare function isPrinted(element: MElement | null | undefined): boolean;
+/** Color of a `<barline>` or its `<bar-style>` child, CSS-normalized, or null. */
+export declare function barlineColorOf(barline: Barline | null | undefined): string | null;
 export {};

@@ -15,6 +15,7 @@ export declare class TupletBuilder {
     build<T extends StemmableNote>(chords: Chord[], byLead: Map<Note, T>): DisplayTuplet[];
     buildCrossBarline<T extends StemmableNote>(chords: Chord[], byLead: Map<Note, T>, opts?: CrossBarlineTupletOptions<T>): DisplayTuplet[];
     private createTuplet;
+    private vocalAboveDefault;
     private tupletDisplay;
 }
 export declare function crossBarlineTupletLeads(chords: readonly Chord[]): Set<Note>;

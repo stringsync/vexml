@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_score-perc-timpani-separate-barlines.png",
+	"width": 932,
+	"height": 502,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 551.9,
+				"y": 138
+			},
+			"to": {
+				"x": 559.9,
+				"y": 174
+			},
+			"label": "Timpani gap clear",
+			"note": "Timpani gap clear",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 555,
+				"y": 176
+			},
+			"to": {
+				"x": 557,
+				"y": 396
+			},
+			"label": "Percussion barline",
+			"note": "Percussion barline",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

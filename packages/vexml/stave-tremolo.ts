@@ -8,6 +8,7 @@ import {
 	Tremolo,
 } from 'vexflow/core';
 import { STAVE_LINE_DISTANCE } from './constants';
+import { extraFlagStemPx } from './flag-stem';
 
 // VexFlow's five-line stave line numbers (C4 in treble = 0, E4 = 1, F5 = 5).
 const BOTTOM_LINE = 1;
@@ -23,7 +24,7 @@ const MULTI_HEAD_CLEAR_SPACES = 1.05;
 const STAVE_EDGE_MARGIN_SPACES = 0.05;
 const TIP_CLEAR_SPACES = 0.5;
 const BEAM_GAP_SPACES = 0.35;
-// Bravura's 8th/16th flag spans ~3.28 spaces from the stem tip; 32nd+ adds stemBeamExtension.
+// Bravura's 8th/16th flag spans ~3.28 spaces from the stem tip; 32nd+ adds extraFlagStemPx.
 const FLAG_BASE_SPACES = 3.3;
 const FLAG_GAP_SPACES = 0.25;
 
@@ -262,7 +263,7 @@ function tipClearanceOf(
 		return beamDepth + BEAM_GAP_SPACES * space;
 	}
 	if (note.hasFlag()) {
-		const extraFlagPx = (note.glyphProps.stemBeamExtension ?? 0) * scale;
+		const extraFlagPx = extraFlagStemPx(note) * scale;
 		return (FLAG_BASE_SPACES + FLAG_GAP_SPACES) * space + extraFlagPx;
 	}
 	return TIP_CLEAR_SPACES * space;

@@ -48,7 +48,41 @@ describe('Behind Bars piano pedalling', () => {
 		).toMatchMeasurements([true, true]);
 	});
 
-	it.todo('pedal-simultaneous-order (pp. 332–333): stacks simultaneous pedals');
+	it.concurrent('pedal-simultaneous-order (pp. 332–333): stacks simultaneous pedals vertically with Ped. above Sost. Ped.', async () => {
+		const e = await engrave('piano-pedalling', 'pedal-simultaneous-order');
+		const m2 = e.measureRect(1);
+		const space = e.space(1, 0);
+		const pedals = e
+			.of('pedal')
+			.filter((p) => {
+				const cx = p.box.x + p.box.w / 2;
+				return cx >= m2.x && cx <= rightEdge(m2);
+			})
+			.sort((a, b) => a.box.y - b.box.y);
+		const upper = must(pedals[0], 'M2 upper damper pedal');
+		const lower = must(pedals[1], 'M2 lower sostenuto pedal');
+		markBox(e, upper.box, 'Ped.');
+		markBox(e, lower.box, 'Sost. Ped.');
+		const labelWidth = (pedal: typeof upper) => {
+			const lineTop = bottomEdge(pedal.box) - 0.5 * space;
+			const maxX = Math.floor(pedal.box.x + pedal.box.w * 0.75);
+			let rightmost = pedal.box.x;
+			for (let x = Math.floor(pedal.box.x); x <= maxX; x++) {
+				if (pedal.bandsAt(x).some(([top]) => top < lineTop)) {
+					rightmost = x;
+				}
+			}
+			return rightmost - pedal.box.x;
+		};
+		const noVerticalOverlap =
+			lower.box.y >= bottomEdge(upper.box) + 0.25 * space;
+		const damperAboveSostenuto =
+			upper.box.y < lower.box.y &&
+			labelWidth(lower) > labelWidth(upper) + 1.5 * space;
+		expect(
+			e.check([pedals.length === 2, noVerticalOverlap, damperAboveSostenuto]),
+		).toMatchMeasurements([true, true, true]);
+	});
 
 	it.concurrent('pedal-align-struck-note (pp. 333, 335): aligns each pedal start beneath its struck notehead', async () => {
 		const e = await engrave('piano-pedalling', 'pedal-align-struck-note');

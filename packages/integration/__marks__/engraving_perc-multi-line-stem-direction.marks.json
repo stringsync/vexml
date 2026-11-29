@@ -2,5 +2,126 @@
 	"screenshot": "engraving_perc-multi-line-stem-direction.png",
 	"width": 932,
 	"height": 447,
-	"marks": []
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 106,
+				"y": 206
+			},
+			"to": {
+				"x": 107,
+				"y": 241
+			},
+			"label": "down",
+			"note": "down",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 179,
+				"y": 191
+			},
+			"to": {
+				"x": 180,
+				"y": 226
+			},
+			"label": "up",
+			"note": "up",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 262,
+				"y": 206
+			},
+			"to": {
+				"x": 263,
+				"y": 241
+			},
+			"label": "down",
+			"note": "down",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 335,
+				"y": 191
+			},
+			"to": {
+				"x": 336,
+				"y": 226
+			},
+			"label": "up",
+			"note": "up",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 106,
+				"y": 311
+			},
+			"to": {
+				"x": 107,
+				"y": 346
+			},
+			"label": "down",
+			"note": "down",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 179,
+				"y": 286
+			},
+			"to": {
+				"x": 180,
+				"y": 321
+			},
+			"label": "up",
+			"note": "up",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 262,
+				"y": 311
+			},
+			"to": {
+				"x": 263,
+				"y": 346
+			},
+			"label": "down",
+			"note": "down",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 335,
+				"y": 286
+			},
+			"to": {
+				"x": 336,
+				"y": 321
+			},
+			"label": "up",
+			"note": "up",
+			"role": "measure",
+			"pass": true
+		}
+	]
 }

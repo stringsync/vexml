@@ -29,14 +29,37 @@ export interface RendererAgreement {
 	/**
 	 * `unanimous` when at least two renderers are available and none differ;
 	 * `consensus` when Behind Bars agrees alongside MuseScore or at least two digital renderers;
+	 * `book-only` when Behind Bars agrees and every digital reference renderer is unavailable/omits it;
+	 * `digital-consensus` when every available digital reference renderer (at least two) differs from Behind Bars in the same way and the note records `Digital consensus:`;
 	 * `disagree` otherwise.
 	 */
-	status: 'unanimous' | 'consensus' | 'disagree';
+	status:
+		| 'unanimous'
+		| 'consensus'
+		| 'book-only'
+		| 'digital-consensus'
+		| 'disagree';
 	observations: RendererObservation[];
-	/** True when two or more digital renderers differ from Behind Bars. */
+	/** True when two or more digital renderers differ from Behind Bars without unified digital consensus. */
 	highVariability: boolean;
-	/** Short explanation of any differing renderers, or null when unanimous. */
+	/** Short explanation of any differing renderers or consensus note, or null when unanimous. */
 	summary: string | null;
+}
+
+/**
+ * Whether Behind Bars agrees alongside at least one digital reference renderer (MuseScore, Verovio, or OSMD).
+ * When vexml's own measured check also passes, Behind Bars + vexml + that renderer form a passing match.
+ */
+export function hasBookPlusDigitalAgreement(
+	agreement: RendererAgreement,
+): boolean {
+	const bookAgrees = agreement.observations.some(
+		(obs) => obs.renderer === 'behind-bars' && obs.stance === 'agrees',
+	);
+	const digitalAgrees = agreement.observations.some(
+		(obs) => obs.renderer !== 'behind-bars' && obs.stance === 'agrees',
+	);
+	return bookAgrees && digitalAgrees;
 }
 
 /**
@@ -51,6 +74,7 @@ export function parseRendererAgreement(note: string): RendererAgreement | null {
 	}
 	const observations: RendererObservation[] = [];
 	const seen = new Set<ComparisonRendererId>();
+	let digitalConsensus: string | null = null;
 	for (const raw of lines.slice(start + 1)) {
 		if (/^#{1,3} /.test(raw)) {
 			break;
@@ -67,6 +91,17 @@ export function parseRendererAgreement(note: string): RendererAgreement | null {
 			);
 		}
 		const rawName = match[1].trim().toLowerCase();
+		if (rawName === 'digital consensus') {
+			if (digitalConsensus !== null) {
+				throw new Error('renderers: duplicate entry for Digital consensus');
+			}
+			const detail = match[2].trim();
+			if (!detail) {
+				throw new Error('renderers: Digital consensus requires a description');
+			}
+			digitalConsensus = detail;
+			continue;
+		}
 		const renderer = RENDERER_ALIASES[rawName];
 		if (!renderer) {
 			throw new Error(
@@ -88,10 +123,32 @@ export function parseRendererAgreement(note: string): RendererAgreement | null {
 	const available = observations.filter((obs) => obs.stance !== 'unavailable');
 	const differing = available.filter((obs) => obs.stance === 'differs');
 	const digital = observations.filter((obs) => obs.renderer !== 'behind-bars');
+	const digitalAvailable = digital.filter(
+		(obs) => obs.stance !== 'unavailable',
+	);
 	const digitalAgreeing = digital.filter((obs) => obs.stance === 'agrees');
 	const digitalDiffering = digital.filter((obs) => obs.stance === 'differs');
 	const book = observations.find((obs) => obs.renderer === 'behind-bars');
 	const musescore = observations.find((obs) => obs.renderer === 'musescore');
+
+	if (digitalConsensus !== null) {
+		if (
+			digitalAvailable.length < 2 ||
+			digitalAgreeing.length > 0 ||
+			digitalDiffering.length !== digitalAvailable.length
+		) {
+			throw new Error(
+				'renderers: Digital consensus requires at least two available digital renderers all differing from Behind Bars',
+			);
+		}
+		return {
+			status: 'digital-consensus',
+			observations,
+			highVariability: false,
+			summary: `digital consensus (${digitalConsensus})`,
+		};
+	}
+
 	const highVariability = digitalDiffering.length >= 2;
 
 	if (available.length >= 2 && differing.length === 0) {
@@ -100,6 +157,19 @@ export function parseRendererAgreement(note: string): RendererAgreement | null {
 			observations,
 			highVariability: false,
 			summary: null,
+		};
+	}
+
+	if (
+		available.length === 1 &&
+		book?.stance === 'agrees' &&
+		differing.length === 0
+	) {
+		return {
+			status: 'book-only',
+			observations,
+			highVariability: false,
+			summary: 'only Behind Bars available',
 		};
 	}
 
@@ -163,7 +233,7 @@ function parseStance(
 	rendererLabel: string,
 ): { stance: RendererStance; detail: string | null } {
 	const token =
-		/^(agrees?|matches?|yes|differs?|disagrees?|no|unavailable|n\/a|na|missing|none)\b(.*)$/i.exec(
+		/^(agrees?|matches?|yes|differs?|disagrees?|no|unavailable|n\/a|na|missing|none|omits?|omitted|unsupported|unimplemented|drops?|ignores?)\b(.*)$/i.exec(
 			raw,
 		);
 	if (!token?.[1]) {

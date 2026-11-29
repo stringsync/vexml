@@ -1,6 +1,8 @@
 import type { Note as MNote } from '@stringsync/mdom';
 import { Rect } from '../core/geometry/index.js';
+import type { MeasurePedalMark } from './direction-expression.js';
 import type { Note } from './note.js';
+import type { PedalEvent, PedalKind } from './playback-expression.js';
 import type { TempoMap, TempoSegment } from './tempo-map.js';
 /**
  * The built timeline: ordered steps, the tempo map, and lookups. Constructed by SequenceFactory;
@@ -15,8 +17,9 @@ export declare class Sequence {
     private readonly tiedFrom;
     private readonly firstStepOfNote;
     private readonly firstStepOfMeasure;
+    private readonly pedals;
     private readonly tieAdjacency;
-    constructor(steps: Step[], tempo: TempoMap, durationBeats: number, measureCount: number, tiedFrom: ReadonlyMap<Note, Note>, firstStepOfNote: ReadonlyMap<Note, number>, firstStepOfMeasure: ReadonlyMap<number, number>);
+    constructor(steps: Step[], tempo: TempoMap, durationBeats: number, measureCount: number, tiedFrom: ReadonlyMap<Note, Note>, firstStepOfNote: ReadonlyMap<Note, number>, firstStepOfMeasure: ReadonlyMap<number, number>, pedals?: readonly PedalEvent[]);
     get length(): number;
     adoptGeometry(other: Sequence): void;
     model(indexOf: ReadonlyMap<Note, number>): SequenceModel;
@@ -28,6 +31,8 @@ export declare class Sequence {
         timeMs: number;
     } | null;
     getSteps(): readonly Step[];
+    /** Every sustain, soft, or sostenuto pedal state change in playback order, repeats unrolled. */
+    getPedalEvents(): readonly PedalEvent[];
     getDurationBeats(): number;
     getDurationMs(): number;
     beatsToMs(beats: number): number;
@@ -65,11 +70,13 @@ export type Jump = {
 } | {
     type: 'repeatend';
     times: number;
+    afterJump?: boolean;
 } | {
     type: 'repeatending';
     times: number;
     last: boolean;
     number: number;
+    afterJump?: boolean;
 } | {
     type: 'segno';
     id: string | null;
@@ -78,19 +85,36 @@ export type Jump = {
     id: string | null;
 } | {
     type: 'dacapo';
+    passes?: number[];
 } | {
     type: 'dalsegno';
     id: string | null;
+    passes?: number[];
 } | {
     type: 'tocoda';
     id: string | null;
+    passes?: number[];
 } | {
     type: 'fine';
+    passes?: number[];
+    /** Numeric `<sound fine="..."/>` final note/rest duration in quarter-note beats. */
+    durationBeats?: number;
+    /** Measure beat where the `<sound fine>` sits, for resolving the final note before it. */
+    beat?: number;
+    /** Resolved played length of the measure on the stopping pass, in quarter-note beats. */
+    endBeat?: number;
 };
+/** One tempo change inside a measure, at a beat offset and optional 1-based pass filter. */
+export interface TempoChange {
+    beat: number;
+    bpm: number;
+    passes?: number[];
+}
 export interface MeasureInfo {
     index: number;
     beats: number;
     tempoBpm: number | null;
+    tempoChanges?: readonly TempoChange[];
     jumps: Jump[];
     systemRect: Rect;
     /** Set on a gap measure: it plays for exactly this many ms regardless of tempo
@@ -109,6 +133,7 @@ export interface SequenceNote {
 export interface SequenceInput {
     measures: MeasureInfo[];
     notes: SequenceNote[];
+    pedals?: readonly MeasurePedalMark[];
 }
 export interface Step {
     readonly index: number;
@@ -130,6 +155,12 @@ export interface SequenceModel {
     durationBeats: number;
     measureCount: number;
     ties: Array<[number, number]>;
+    pedals: Array<{
+        partId: string;
+        beat: number;
+        pedal: PedalKind;
+        depth: number;
+    }>;
 }
 export interface CursorTransition {
     readonly started: readonly Note[];

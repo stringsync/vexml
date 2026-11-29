@@ -1,5 +1,6 @@
 import { Rect } from '../core/geometry/index.js';
 import type { Note, NoteKey } from './note.js';
+import type { PedalEvent } from './playback-expression.js';
 import type { RawGeometry } from './score-drawer.js';
 import { type MeasureInfo, Sequence, type SequenceInput } from './sequence.js';
 import type { TempoMap } from './tempo-map.js';
@@ -21,6 +22,7 @@ export interface SequenceSkeleton {
     totalBeats: number;
     measures: readonly MeasureInfo[];
     tiedFrom: ReadonlyMap<Note, Note>;
+    pedals: readonly PedalEvent[];
 }
 export declare class SequencePlacer {
     private readonly skeleton;

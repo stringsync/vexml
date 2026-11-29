@@ -148,6 +148,33 @@ export class DocumentLayout {
 			: 0;
 	}
 
+	/* The explicit `<print page-number="...">` label for a page opened at measure `m` (with
+	 * `new-page="yes"`, or on the score's opening measure 0); null when unset. */
+	pageNumber(m: number): string | null {
+		if (m !== 0 && !this.startsPage(m)) {
+			return null;
+		}
+		for (const print of this.prints.get(m) ?? []) {
+			if (print?.pageNumber) {
+				return print.pageNumber;
+			}
+		}
+		return null;
+	}
+
+	/* Horizontal gap before measure `m` from `<print><measure-layout><measure-distance>`, or null. */
+	measureDistance(m: number): number | null {
+		for (const print of this.prints.get(m) ?? []) {
+			if (
+				print?.measureDistance !== null &&
+				print?.measureDistance !== undefined
+			) {
+				return print.measureDistance;
+			}
+		}
+		return null;
+	}
+
 	// A system-layout value is the score's, not a part's: the first part that sets it wins.
 	private systemValue(
 		m: number,
@@ -180,11 +207,15 @@ export type LayoutBlock = {
 	topSystemDistance: number | null;
 	/* Staff number (ANY_STAFF for none) to its staff-distance. */
 	staffDistances: ReadonlyMap<string, number>;
+	/* `<print><measure-layout><measure-distance>` in px; null when absent. */
+	measureDistance?: number | null;
 	/* A `<print new-page="yes">`; always false for `<defaults>`. */
 	newPage: boolean;
 	/* A `<print blank-page="N">`: pages left blank before the one a new-page print starts; 0
 	 * for `<defaults>`. */
 	blankPages: number;
+	/* `<print page-number="...">`; null when absent. */
+	pageNumber?: string | null;
 };
 
 export type PageMargins = {

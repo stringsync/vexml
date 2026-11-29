@@ -65,7 +65,8 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 	readonly events = this.dispatcher.events;
 
 	readonly cursor: CursorController;
-	readonly durationMs: number;
+	// A live score's length moves with its edits (see the 'render' listener).
+	durationMs: number;
 	readonly editing: EditingController;
 	private readonly follower: PlayheadFollow;
 	private readonly playhead: Playhead;
@@ -197,6 +198,20 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 			this.dispatcher.dispatch('changed');
 		});
 
+		// The live score swapped in its document's next render: the notes held here are the old
+		// render's, so release their voices and forget them (their colors are already off). The
+		// cursor's change on the new render follows and lights what sounds there.
+		this.watch(this.score.events, 'render', () => {
+			this.durationMs = score.getDurationMs();
+			for (const voice of this.voices.values()) {
+				voice.dispose();
+			}
+			this.voices.clear();
+			this.lit.clear();
+			this.halo = null;
+			this.hovered = null;
+			this.dispatcher.dispatch('changed');
+		});
 		this.watch(this.score.events, 'hover', (e) => {
 			this.hovered = e.target;
 			this.apply();

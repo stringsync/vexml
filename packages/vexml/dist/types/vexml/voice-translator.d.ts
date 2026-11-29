@@ -5,11 +5,13 @@ import type { Appearance } from './appearance.js';
 import type { BarlineTranslator } from './barline-translator.js';
 import type { ChordTranslator } from './chord-translator.js';
 import type { DurationTranslator } from './duration-translator.js';
+import { MidKeyNote, type MidKeySpec } from './mid-key-note.js';
+import { MidTimeNote, type MidTimeSpec } from './mid-time-note.js';
 import type { ScoreReader } from './score-reader.js';
 import { type MidClefSpec } from './signature-translator.js';
-/** What a vexflow voice holds: its notes/rests/ghosts, plus the zero-duration BarNotes and
- * ClefNotes a mid-measure `<barline>` or `<clef>` puts between them. */
-export type VoiceTickable = StemmableNote | BarNote | ClefNote;
+/** What a vexflow voice holds: its notes/rests/ghosts, plus the zero-duration BarNotes,
+ * ClefNotes, MidKeyNotes, and MidTimeNotes a mid-measure divider or signature puts between them. */
+export type VoiceTickable = StemmableNote | BarNote | ClefNote | MidKeyNote | MidTimeNote;
 export declare class VoiceTranslator {
     private readonly chords;
     private readonly durations;
@@ -45,10 +47,14 @@ export interface VoiceTickablesOptions {
     barlines?: readonly {
         beat: number;
         style: string;
+        color?: string | null;
     }[];
     midClefs?: readonly MidClefSpec[];
+    midKeys?: readonly MidKeySpec[];
+    midTimes?: readonly MidTimeSpec[];
     drawMidClefs?: boolean;
     staffSpace?: number;
+    staffLines?: number;
     multipleVoices?: boolean;
     opensSystem?: boolean;
     keyAlters?: ReadonlyMap<string, number>;

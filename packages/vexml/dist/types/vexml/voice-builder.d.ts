@@ -1,5 +1,8 @@
 import type { Measure, Note } from '@stringsync/mdom';
 import { type Stave, StaveNote, type TabNote, type TabStave } from 'vexflow/core';
+import type { MidKeySpec } from './mid-key-note.js';
+import type { MidTimeSpec } from './mid-time-note.js';
+import type { PaintVoice } from './paint-op.js';
 import type { MidBarline, ScoreReader, StaffVoice } from './score-reader.js';
 import type { MidClefSpec } from './signature-translator.js';
 import type { SpannerBuilder } from './spanner-builder.js';
@@ -23,11 +26,17 @@ export interface BuildNotesOptions {
     barlines?: MidBarline[];
     /** Mid-measure clef changes (see ScoreReader.midClefsOf), which re-aim every later note. */
     midClefs?: MidClefSpec[];
+    /** Mid-measure key changes (see ScoreReader.midKeysOf), drawn on the first voice. */
+    midKeys?: MidKeySpec[];
+    /** Mid-measure time changes (see ScoreReader.midTimesOf), drawn on the first voice. */
+    midTimes?: MidTimeSpec[];
     /** This measure opens a new system (system > 0), so a tied-into note at beat 0 repeats
      * its accidental (Behind Bars p. 80). */
     opensSystem?: boolean;
     /** The new system's opening key signature alterations by step. */
     keyAlters?: ReadonlyMap<string, number>;
+    /** Number of visible staff lines on this notation stave (1–5; default 5). */
+    staffLines?: number;
 }
 export interface VoiceBuilderOptions {
     /** The formatter's proportional-spacing exponent, shared with the layout's width
@@ -42,6 +51,8 @@ export interface VoiceBuilderOptions {
     byLead: Map<Note, StaveNote>;
     /** The tablature counterpart of byLead, filled the same way with struck TabNotes. */
     byTabLead: Map<Note, TabNote>;
+    /** Musical voice tag for each drawn note, shared across the pass for paint-time dimming. */
+    noteVoices?: Map<StaveNote | TabNote, PaintVoice>;
 }
 export declare class VoiceBuilder {
     private readonly translator;
@@ -52,6 +63,8 @@ export declare class VoiceBuilder {
     private readonly octaveShiftByNote;
     private readonly byLead;
     private readonly byTabLead;
+    private readonly noteVoices;
+    private readonly voiceCache;
     private readonly crossStave;
     private readonly standIns;
     private plannedStems;

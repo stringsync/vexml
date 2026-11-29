@@ -1,0 +1,37 @@
+{
+	"screenshot": "engraving_cue-spacing-condensed.png",
+	"width": 932,
+	"height": 424,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 141.6,
+				"y": 108.2
+			},
+			"to": {
+				"x": 149.6,
+				"y": 118.2
+			},
+			"label": "Cue start",
+			"note": "Cue start",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 283,
+				"y": 153.2
+			},
+			"to": {
+				"x": 291,
+				"y": 163.2
+			},
+			"label": "Cue end",
+			"note": "Cue end",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

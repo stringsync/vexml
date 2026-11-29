@@ -35,6 +35,14 @@ describe('CollisionResolver', () => {
 		expect(d.liftClear(natural, 8, {})).toBe(natural);
 	});
 
+	it('lifts a rect clear of an obstacle within yMargin under its bottom', () => {
+		const d = detector();
+		d.add({ rect: new Rect(5, 103, 10, 20), kind: 'note' }); // top 3 below the rect
+		const natural = new Rect(0, 85, 20, 15); // bottom at y=100, touching nothing
+		expect(d.liftClear(natural, 8, {})).toBe(natural);
+		expect(d.liftClear(natural, 8, { yMargin: 8 }).bottom).toBe(95); // 103 - 8
+	});
+
 	it('stacks successive annotations above one another', () => {
 		const d = detector();
 		d.add({ rect: new Rect(5, 90, 10, 30), kind: 'note' });

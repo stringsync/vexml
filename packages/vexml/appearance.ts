@@ -10,13 +10,20 @@ import { smuflGlyph } from './smufl';
  */
 export class Appearance {
 	/* No appearance at all: what every lookup answers when the document is not followed. */
-	static readonly NONE = new Appearance(new Map(), new Map(), new Map());
+	static readonly NONE = new Appearance(
+		new Map(),
+		new Map(),
+		new Map(),
+		new Map(),
+	);
 
 	constructor(
 		private readonly lineWidths: ReadonlyMap<string, number>,
 		private readonly distances: ReadonlyMap<string, number>,
 		/* `<glyph type>` to the SMuFL glyph name it draws with. */
 		private readonly glyphs: ReadonlyMap<string, string>,
+		/* `<note-size type>` percentages of regular note size. */
+		private readonly noteSizes: ReadonlyMap<string, number> = new Map(),
 	) {}
 
 	/* The width of a kind of line ("stem", "beam", "staff", "leger", "slur middle", ...). */
@@ -33,7 +40,16 @@ export class Appearance {
 	glyph(type: GlyphType): string | null {
 		return smuflGlyph(this.glyphs.get(type)) ?? null;
 	}
+
+	/* Scale factor for a `<note-size>` type (percentage / 100), or null when unset. */
+	noteSize(type: NoteSizeType): number | null {
+		const percent = this.noteSizes.get(type);
+		return percent !== undefined ? percent / 100 : null;
+	}
 }
+
+/* The `<note-size>` types MusicXML defines. */
+export type NoteSizeType = 'cue' | 'grace' | 'grace-cue' | 'large';
 
 /* The `<line-width>` types vexml draws to. */
 export type LineWidthType =

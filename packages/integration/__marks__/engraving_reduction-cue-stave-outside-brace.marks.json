@@ -1,0 +1,22 @@
+{
+	"screenshot": "engraving_reduction-cue-stave-outside-brace.png",
+	"width": 932,
+	"height": 422,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 17,
+				"y": 176
+			},
+			"to": {
+				"x": 29,
+				"y": 317
+			},
+			"label": "Piano brace",
+			"note": "Piano brace",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

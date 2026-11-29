@@ -42,6 +42,12 @@ export class DefaultDecoration implements Decoration, Resource {
 		return this.active.has(target);
 	}
 
+	/* Turn every decoration off at once, its layer dropped until the next one: a live render
+	 * swapping in another render's elements, which the old ones' colors don't name. */
+	clear(): void {
+		this.dispose();
+	}
+
 	dispose(): void {
 		this.layer?.dispose();
 		this.layer = null;

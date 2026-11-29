@@ -25,6 +25,7 @@ import type { ScrollHost } from './scroll-host';
 import { TiledLayer } from './tiled-layer';
 import { TiledSurface, type TiledSurfaceOptions } from './tiled-surface';
 import type { Viewport } from './viewport';
+import type { VoiceFocus } from './voice-focus';
 
 /* The caller's container options from config. A set height/width cap turns the container into a
  * scroll box on that axis; null leaves the axis to size to its content. backgroundColor paints the
@@ -161,6 +162,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		this.engraving = new TiledSurface(this.base, {
 			...surfaceOptions(this.pixelRatio),
 			ink: this.ink,
+			paperColor: () => this.paperColor(),
 		});
 		// Frees the tile bitmaps now, not at the next GC: a re-render has the outgoing and incoming
 		// scores alive together, and iOS WebKit kills the page past its canvas budget.
@@ -242,6 +244,14 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		if (px != null) {
 			this.box.setStyle('overflow-y', 'auto');
 		}
+	}
+
+	setVoiceFocus(focus: VoiceFocus | null): void {
+		this.engraving.setVoiceFocus(focus);
+	}
+
+	getVoiceFocus(): VoiceFocus | null {
+		return this.engraving.getVoiceFocus();
 	}
 
 	clientRectOf(rect: Rect): DOMRect {
@@ -787,8 +797,9 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		replayer.finish();
 	}
 
-	// Take the fold down and put the base canvas back where it was.
-	private clearFold(): void {
+	/* Take the fold down and put the base canvas back where it was: a live render swapping to an
+	 * engraving with no fold. */
+	clearFold(): void {
 		if (!this.fold) {
 			return;
 		}

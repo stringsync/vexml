@@ -1,10 +1,12 @@
 import {
+	type Element,
 	GraceNote,
 	type GraceNoteStruct,
 	type Stave,
 	Stem,
 } from 'vexflow/core';
 import { STAVE_LINE_DISTANCE } from './constants';
+import { CUE_HEAD_SCALE } from './cue-note';
 import {
 	drawVisibleNoteHeads,
 	NO_HIDDEN_NOTE_HEADS,
@@ -39,11 +41,42 @@ export class VexmlGraceNote extends GraceNote implements VexmlNoteOverrides {
 	/* Shift already reflected in xShift, trimmed from modRightPx so VexFlow's formatter doesn't double-count it. */
 	formatterRightShiftOverlap = 0;
 
+	/* Document `<appearance><note-size>` override scale (fraction of full note size); null keeps VexFlow's 2/3. */
+	customScale: number | null = null;
+
 	constructor(noteStruct: GraceNoteStruct) {
 		super(noteStruct);
 		// GraceNote sets `this.slash` after StaveNote's constructor calls buildStem(), so
 		// refresh the stem extension once `this.slash` and noteheads are initialized.
 		this.refreshStemExtension();
+	}
+
+	override getFontScale(): number {
+		return this.customScale ?? super.getFontScale();
+	}
+
+	/*
+	 * Resize heads, flag, and stem from VexFlow's default 2/3 grace scale to `scale`
+	 * (fraction of a full-size note). Updating `this.fontInfo` keeps rebuilds from
+	 * `setStemDirection()` at the same scale.
+	 */
+	applyCustomScale(scale: number): void {
+		const prevScale = this.customScale ?? CUE_HEAD_SCALE;
+		this.customScale = scale;
+		const ratio = scale / prevScale;
+		const nextPt = this.fontSizeInPoints * ratio;
+		this.setFontSize(nextPt);
+		for (const head of this.noteHeads) {
+			head.setFontSize(nextPt);
+		}
+		const flag = (this as unknown as { flag?: Element }).flag;
+		if (flag) {
+			flag.setFontSize(nextPt);
+		}
+		if (this.hasStem()) {
+			this.setStemLength(Stem.HEIGHT * scale);
+			this.getStem()?.setExtension(this.getStemExtension());
+		}
 	}
 
 	override getFirstDotPx(): number {

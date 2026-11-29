@@ -11,12 +11,9 @@ import { dev } from './dev';
 import { fix } from './fix';
 import { DEFAULT_MAX_JEV_IMAGES } from './jev-budget';
 import { lint, lintCorpus } from './lint';
-import { perf } from './perf';
-import { RendererBench } from './perf-bench';
-import { Retrier } from './perf-retrier';
-import { PerfRun } from './perf-run';
+import { runPerfCommand, runPerfCompareCommand } from './perf-command';
+import { MIN_COMPARISON_PAIRS } from './perf-exclusive';
 import { DEFAULT_EVERY, perfTick } from './perf-tick';
-import { servePerfUi } from './perf-ui';
 import { reach } from './reach';
 import { readme } from './readme';
 import { render } from './render';
@@ -27,6 +24,7 @@ import { parseAnswerGroups, ruleStrip } from './rule-strip';
 import { rulesBookBox } from './rules-book-box-command';
 import {
 	rulesApprove,
+	rulesCheck,
 	rulesSettle,
 	rulesStatus,
 	rulesSync,
@@ -37,7 +35,6 @@ import { slice } from './slice';
 import { test } from './test';
 import { validate } from './validate';
 import { DEFAULT_MAX_IMAGES, visualCheck } from './visual-check';
-import { WarmBench } from './warm-bench';
 
 /** What `vex`'s commands are run with, on top of what any cli needs. */
 export interface VexDeps extends Deps {
@@ -227,8 +224,23 @@ vex
 		description:
 			'opt-in directory of MusicXML inputs, relative to the invocation directory',
 	})
+	.option('output', z.string().optional(), {
+		default: undefined,
+		description:
+			'write timing rows and governor telemetry/verdict as JSON to this path',
+	})
+	.option('direct', bool, {
+		...flag,
+		description:
+			'run directly without requesting a splates exclusive lease (marked inconclusive)',
+	})
+	.option('dev', z.string().optional(), {
+		default: undefined,
+		description:
+			'splates server URL forwarded to splates exclusive when acquiring a lease',
+	})
 	.description(
-		'render every musicxml fixture through vexml, osmd, and alphatab once (after an untimed warm-up render per engine), and tabulate time and output size; pattern filters by filename',
+		'render every musicxml fixture through vexml, osmd, and alphatab once (after an untimed warm-up render per engine), wrapped in splates exclusive when available, and tabulate time and output size; pattern filters by filename',
 	)
 	.arg('pattern', z.string().optional(), {
 		default: undefined,
@@ -239,37 +251,69 @@ vex
 		description: 'also watch the run, and compare the outputs, in a browser',
 	})
 	.use(timing)
-	.action(async (opts, { log, fs, invocationDir }) => {
-		const dataDir = opts.corpus
-			? resolve(invocationDir, opts.corpus)
-			: undefined;
-		const renderer = new RendererBench(fs, dataDir);
-		const bench = new WarmBench(renderer);
-		if (!opts.ui) {
-			try {
-				await perf({ pattern: opts.pattern, dataDir, bench, log, fs });
-			} finally {
-				await renderer.disposeAsync();
-			}
-			return;
-		}
-		// No dispose: the bench's browser stays warm for retries until Ctrl-C ends the
-		// process, and the browser with it.
-		const run = new PerfRun(clock);
-		const retries = new Retrier({ run, bench, log });
-		log.info(`perf ui at ${await servePerfUi({ run, retries })}`);
-		await perf({
+	.action((opts, { log, fs, ps, invocationDir }) =>
+		runPerfCommand({
+			corpus: opts.corpus,
 			pattern: opts.pattern,
-			dataDir,
-			bench,
+			output: opts.output,
+			direct: opts.direct,
+			dev: opts.dev,
+			ui: opts.ui,
+			invocationDir,
+			clock,
 			log,
 			fs,
-			listener: run,
-		});
-		retries.open();
-		log.info('run done; the page stays up, for retries, until ctrl-c');
-		await new Promise(() => {});
-	});
+			ps,
+		}),
+	);
+
+vex
+	.command('perf-compare')
+	.description(
+		'run alternating baseline and candidate benchmark commands under one exclusive lease and report clean-pair medians without filing contaminated runs as regressions',
+	)
+	.option('baseline', z.string(), {
+		description: 'shell command for the baseline arm',
+	})
+	.option('candidate', z.string(), {
+		description: 'shell command for the candidate arm',
+	})
+	.option('pairs', z.coerce.number().int().min(MIN_COMPARISON_PAIRS), {
+		default: MIN_COMPARISON_PAIRS,
+		description: 'number of alternating baseline/candidate pairs (at least 3)',
+	})
+	.option('label', z.string().optional(), {
+		default: undefined,
+		description: 'label shown for the exclusive lease',
+	})
+	.option('output', z.string().optional(), {
+		default: undefined,
+		description: 'write comparison verdict and telemetry as JSON to this path',
+	})
+	.option('direct', bool, {
+		...flag,
+		description:
+			'run alternating arms directly without a splates exclusive lease (marked inconclusive)',
+	})
+	.option('dev', z.string().optional(), {
+		default: undefined,
+		description: 'splates server URL forwarded to splates exclusive',
+	})
+	.action((opts, { log, fs, ps, invocationDir }) =>
+		runPerfCompareCommand({
+			baseline: opts.baseline,
+			candidate: opts.candidate,
+			pairs: opts.pairs,
+			label: opts.label,
+			output: opts.output,
+			direct: opts.direct,
+			dev: opts.dev,
+			invocationDir,
+			log,
+			fs,
+			ps,
+		}),
+	);
 
 const rules = vex
 	.group('rules')
@@ -284,7 +328,21 @@ rules
 		...flag,
 		description: 'print each rule and its fingerprint as JSON',
 	})
-	.action((opts, { log, fs }) => rulesStatus({ json: opts.json, fs, log }));
+	.option('check', bool, {
+		...flag,
+		description:
+			'fail if any rule is unapproved, drifted from its verdict fingerprint, or out of sync with the engraving ledger',
+	})
+	.action((opts, { log, fs }) =>
+		rulesStatus({ json: opts.json, check: opts.check, fs, log }),
+	);
+
+rules
+	.command('check')
+	.description(
+		'fail if any Behind Bars rule is new, changed, rejected, needs-decision, or out of sync with the engraving ledger',
+	)
+	.action((_opts, { log, fs }) => rulesCheck({ fs, log }));
 
 rules
 	.command('settle')
@@ -352,6 +410,11 @@ rules
 		description:
 			'show vexml without and with the fix, "without" from this ref\'s committed render; bare --since means main (default: one vexml tile)',
 	})
+	.option('fixed', z.string().optional(), {
+		default: undefined,
+		description:
+			'with --since (required): one plain sentence on what the fix changed, printed on the strip',
+	})
 	.option('groups', z.string().optional(), {
 		default: undefined,
 		description:
@@ -369,6 +432,7 @@ rules
 			check: opts.check,
 			// A bare flag arrives as "true".
 			since: opts.since === 'true' ? 'main' : opts.since,
+			fixed: opts.fixed,
 			...(opts.groups === undefined
 				? {}
 				: { groups: parseAnswerGroups(opts.groups) }),

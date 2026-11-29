@@ -6,11 +6,41 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 316,
+				"x": 229,
 				"y": 170
 			},
 			"to": {
-				"x": 319,
+				"x": 232,
+				"y": 171
+			},
+			"label": "Centred hyphen",
+			"note": "Centred hyphen",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 317,
+				"y": 170
+			},
+			"to": {
+				"x": 321,
+				"y": 171
+			},
+			"label": "Centred hyphen",
+			"note": "Centred hyphen",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 406,
+				"y": 170
+			},
+			"to": {
+				"x": 409,
 				"y": 171
 			},
 			"label": "Centred hyphen",

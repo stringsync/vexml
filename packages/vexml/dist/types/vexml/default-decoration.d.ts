@@ -10,6 +10,7 @@ export declare class DefaultDecoration implements Decoration, Resource {
     constructor(host: LayerHost, style: DecorationStyle);
     set(target: Decoratable, color: string | null): void;
     has(target: Decoratable): boolean;
+    clear(): void;
     dispose(): void;
     private repaint;
 }

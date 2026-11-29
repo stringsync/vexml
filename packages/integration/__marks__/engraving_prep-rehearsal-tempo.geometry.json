@@ -1,0 +1,34 @@
+{
+	"screenshot": "engraving_prep-rehearsal-tempo.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 31, "w": 359.76 },
+		{ "index": 1, "system": 0, "x": 390.76, "w": 255.76 },
+		{ "index": 2, "system": 0, "x": 646.51, "w": 254.49 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [116, 126, 136, 146, 156],
+			"x": 31,
+			"w": 359.76
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [116, 126, 136, 146, 156],
+			"x": 390.76,
+			"w": 255.76
+		},
+		{
+			"part": 0,
+			"measure": 2,
+			"staff": 1,
+			"lines": [116, 126, 136, 146, 156],
+			"x": 646.51,
+			"w": 254.49
+		}
+	]
+}

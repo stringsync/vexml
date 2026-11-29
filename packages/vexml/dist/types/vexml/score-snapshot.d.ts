@@ -1,14 +1,16 @@
 import type { ChordFrame } from './chord-diagram-glyph.js';
 import type { StaveModel } from './element-model.js';
 import type { NoteGlyph } from './geometry-collector.js';
+import type { MarkingCurve, MarkingKind } from './marking.js';
 import type { EncodedPaint, PaintStream } from './paint-encoder.js';
 import type { PaintElement } from './paint-op.js';
+import type { NoteExpression, PedalKind } from './playback-expression.js';
 import type { GapInfo } from './score.js';
 import type { SnapshotConfig } from './snapshot-config.js';
 import type { TempoSegment } from './tempo-map.js';
 /** The snapshot version this vexml renders: a cached snapshot with any other `version` is stale,
  * and `render` throws SnapshotMismatchError on it. */
-export declare const SNAPSHOT_VERSION = 7;
+export declare const SNAPSHOT_VERSION = 9;
 /** Marks a ScoreSnapshot among render's other inputs. */
 export declare const SNAPSHOT_FORMAT = "vexml-score-snapshot";
 /** [x, y, w, h] in score px. */
@@ -99,6 +101,15 @@ export interface SnapshotElements {
         part: number;
         measure: number;
     }>;
+    markings?: Array<{
+        kind: MarkingKind;
+        rect: SnapshotRect;
+        part: number;
+        measure: number;
+        staff: number;
+        curve: MarkingCurve | null;
+        glyph: NoteGlyph | null;
+    }>;
     targets: number[];
 }
 export type SnapshotNote = [
@@ -115,8 +126,15 @@ export type SnapshotNote = [
     flags: number,
     chord: number[] | null,
     graces: number[],
-    articulations: string[]
+    articulations: string[],
+    expression: NoteExpression | null
 ];
+export interface SnapshotPedal {
+    partId: string;
+    beat: number;
+    pedal: PedalKind;
+    depth: number;
+}
 export interface SnapshotSequence {
     steps: Array<{
         measureIndex: number;
@@ -131,4 +149,5 @@ export interface SnapshotSequence {
     durationBeats: number;
     measureCount: number;
     ties: Array<[number, number]>;
+    pedals?: SnapshotPedal[];
 }

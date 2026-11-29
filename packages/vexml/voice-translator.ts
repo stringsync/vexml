@@ -28,10 +28,13 @@ import {
 import { DisplayTuplet } from './display-tuplet';
 import type { DurationTranslator } from './duration-translator';
 import { GraceHostGhostNote } from './grace-host-ghost-note';
+import { MidKeyNote, type MidKeySpec } from './mid-key-note';
+import { MidTimeNote, type MidTimeSpec } from './mid-time-note';
 import {
 	resolveMiddleLineStems,
 	type StemDirection,
 	type StemEntry,
+	staffMiddleLine,
 	stemFromKeyLines,
 } from './middle-line-stem';
 import type { ScoreReader } from './score-reader';
@@ -41,15 +44,26 @@ import {
 	setClefGlyph,
 } from './signature-translator';
 
-/** What a vexflow voice holds: its notes/rests/ghosts, plus the zero-duration BarNotes and
- * ClefNotes a mid-measure `<barline>` or `<clef>` puts between them. */
-export type VoiceTickable = StemmableNote | BarNote | ClefNote;
-
-/* vexflow's middle staff line, which a beam group's noteheads are weighed around. */
-const MIDDLE_LINE = 3;
+/** What a vexflow voice holds: its notes/rests/ghosts, plus the zero-duration BarNotes,
+ * ClefNotes, MidKeyNotes, and MidTimeNotes a mid-measure divider or signature puts between them. */
+export type VoiceTickable =
+	| StemmableNote
+	| BarNote
+	| ClefNote
+	| MidKeyNote
+	| MidTimeNote;
 
 /* The duration codes that draw a flag, and so can carry a beam instead. */
-const FLAGGED_DURATIONS = new Set(['8', '16', '32', '64', '128']);
+const FLAGGED_DURATIONS = new Set([
+	'8',
+	'16',
+	'32',
+	'64',
+	'128',
+	'256',
+	'512',
+	'1024',
+]);
 
 /*
  * Translates one voice's mdom chords to the vexflow tickables that draw them: a StaveNote per
@@ -103,13 +117,17 @@ export class VoiceTranslator {
 			stemOf = () => undefined,
 			barlines = [],
 			midClefs = [],
+			midKeys = [],
+			midTimes = [],
 			drawMidClefs = true,
 			staffSpace = STAVE_LINE_DISTANCE,
+			staffLines = 5,
 		} = opts;
 		const beamStems = this.beamStems(chords, clef, {
 			autoBeams,
 			midClefs,
 			octaveShiftOf,
+			staffLines,
 		});
 		const middleStems = defaultStem
 			? new Map<Note, StemDirection>()
@@ -118,6 +136,7 @@ export class VoiceTranslator {
 					octaveShiftOf,
 					stemOf,
 					beamStems,
+					staffLines,
 				});
 		const inTuplet = tupletedLeads(run.length > 0 ? run : chords);
 		const tickables: VoiceTickable[] = [];
@@ -125,6 +144,7 @@ export class VoiceTranslator {
 		// is what the notes after each one are positioned against.
 		let activeClef = clef;
 		let nextClef = 0;
+		let lastClefClearance = 0;
 		const flushClefs = (upTo: number) => {
 			for (
 				let change = midClefs[nextClef];
@@ -137,10 +157,12 @@ export class VoiceTranslator {
 						change.clef,
 						change.size.size,
 						change.annotation,
+						change.source ?? null,
 					);
 					setClefGlyph(note.getClef(), change.glyph);
 					scaleClefGlyph(note.getClef(), change.size.scale);
-					note.setWidth(note.getClef().getWidth());
+					lastClefClearance = change.cue ? staffSpace * 0.6 : 0;
+					note.setWidth(note.getClef().getWidth() + lastClefClearance);
 					tickables.push(note);
 				}
 				nextClef++;
@@ -154,15 +176,45 @@ export class VoiceTranslator {
 				bar && bar.beat <= upTo + EPSILON;
 				bar = barlines[nextBarline]
 			) {
-				tickables.push(this.barlines.midBarNote(bar.style));
+				tickables.push(this.barlines.midBarNote(bar.style, bar.color));
 				nextBarline++;
 			}
 		};
-		// A lone whole or breve rest fills the whole measure; center its glyph (full-measure-rest convention).
+		// Mid-measure key and time changes, consumed in engraving order after any divider/clef.
+		let nextKey = 0;
+		const flushKeys = (upTo: number) => {
+			for (
+				let change = midKeys[nextKey];
+				change && change.beat <= upTo + EPSILON;
+				change = midKeys[nextKey]
+			) {
+				tickables.push(new MidKeyNote(change));
+				nextKey++;
+			}
+		};
+		let nextTime = 0;
+		const flushTimes = (upTo: number) => {
+			for (
+				let change = midTimes[nextTime];
+				change && change.beat <= upTo + EPSILON;
+				change = midTimes[nextTime]
+			) {
+				tickables.push(new MidTimeNote(change));
+				nextTime++;
+			}
+		};
+		const flushInline = (upTo: number) => {
+			flushBarlines(upTo);
+			flushClefs(upTo);
+			flushKeys(upTo);
+			flushTimes(upTo);
+		};
+		// A lone whole, breve, or explicit measure rest fills the whole measure; center its glyph (full-measure-rest convention).
 		const soleLead = chords.filter((c) => !c.lead.isGrace).map((c) => c.lead);
 		const lone = soleLead.length === 1 ? soleLead[0] : undefined;
 		const loneCode = lone?.isRest ? this.durations.code(lone) : undefined;
-		const centerWholeRest = loneCode === 'w' || loneCode === '1/2';
+		const centerWholeRest =
+			Boolean(lone?.isMeasureRest) || loneCode === 'w' || loneCode === '1/2';
 		let cursor = 0;
 		// Grace notes steal no time, so they aren't tickables: they accumulate here and
 		// attach to the next real note as a GraceNoteGroup modifier, drawn just left of it.
@@ -199,19 +251,21 @@ export class VoiceTranslator {
 				continue;
 			}
 			const onset = this.reader.measureBeatOf(chord.lead) ?? cursor;
-			// Before any ghost padding, so a divider on an empty stretch sits at the moment it
-			// falls on rather than being pushed to the next note's edge.
-			flushBarlines(onset);
-			flushClefs(onset);
+			// Flush anything landing at/before the current cursor ahead of ghost padding, then
+			// flush anything landing at the note's own onset after the padding so it sits right
+			// before the beat it precedes.
 			if (onset > cursor + EPSILON) {
+				flushInline(cursor);
 				tickables.push(
 					...this.gapFill(cursor, onset, run, recordStandIn, inTuplet),
 				);
 			}
+			flushInline(onset);
 			const opensSystem = Boolean(opts.opensSystem) && onset <= EPSILON;
 			const staveNote = this.chords.staveNote(chord, activeClef, {
 				alignCenter: centerWholeRest,
 				staffSpace,
+				staffLines,
 				multipleVoices: opts.multipleVoices,
 				octaveShift: octaveShiftOf(chord.lead),
 				defaultStem,
@@ -239,7 +293,10 @@ export class VoiceTranslator {
 					.some((modifier) => modifier instanceof Accidental)
 			) {
 				// Keep room for the accidental in both the measured and drawn voice.
-				previous.setWidth(previous.getClef().getWidth() + staffSpace / 2);
+				previous.setWidth(
+					previous.getClef().getWidth() +
+						Math.max(lastClefClearance, staffSpace / 2),
+				);
 			}
 			if (pendingGrace.length > 0) {
 				const group = new GraceNoteGroup(pendingGrace.map((g) => g.note));
@@ -306,10 +363,9 @@ export class VoiceTranslator {
 		}
 		flushAfterGraces(pendingGrace);
 		pendingGrace = [];
-		flushBarlines(Number.POSITIVE_INFINITY);
-		// A clef trailing the last note is the courtesy clef: it draws after that note and
-		// before the trailing ghosts, so it sits inside the measure rather than past its fill.
-		flushClefs(Number.POSITIVE_INFINITY);
+		// Any trailing divider, courtesy clef, or trailing signature sits after the last note
+		// and before trailing ghost padding.
+		flushInline(Number.POSITIVE_INFINITY);
 		if (endBeat > cursor + EPSILON) {
 			tickables.push(
 				...this.gapFill(cursor, endBeat, run, recordStandIn, inTuplet),
@@ -334,6 +390,22 @@ export class VoiceTranslator {
 		if (opts.autoBeams.length === 0) {
 			return stems;
 		}
+		if (opts.staffLines === 1) {
+			const present = new Set(
+				chords.filter((c) => !c.lead.isGrace).map((c) => c.lead),
+			);
+			for (const group of opts.autoBeams) {
+				const leads = group.filter((lead) => present.has(lead));
+				if (leads.length < 2) {
+					continue;
+				}
+				for (const lead of leads) {
+					stems.set(lead, 'up');
+				}
+			}
+			return stems;
+		}
+		const middleLine = staffMiddleLine(opts.staffLines);
 		const lines = new Map<Note, number>();
 		let activeClef = clef;
 		let nextClef = 0;
@@ -356,7 +428,7 @@ export class VoiceTranslator {
 					octaveShift: opts.octaveShiftOf(chord.lead),
 					slashed: this.reader.isRhythmSlashed(chord.lead),
 				})
-				.reduce((total, line) => total + line - MIDDLE_LINE, 0);
+				.reduce((total, line) => total + line - middleLine, 0);
 			lines.set(chord.lead, sum);
 			cursor = onset + (this.reader.beatsOf(chord.lead) ?? 0);
 		}
@@ -387,6 +459,12 @@ export class VoiceTranslator {
 		clef: string,
 		opts: MiddleStemOptions,
 	): Map<Note, StemDirection> {
+		// On a single-line stave, unstemmed notes default upward rather than taking
+		// the 5-line middle-line downward fallback (Behind Bars p. 283).
+		if (opts.staffLines === 1) {
+			return new Map();
+		}
+		const middleLine = staffMiddleLine(opts.staffLines);
 		const entries: StemEntry<Note>[] = [];
 		let activeClef = clef;
 		let nextClef = 0;
@@ -442,7 +520,7 @@ export class VoiceTranslator {
 					direction: 'up',
 					onMiddleLine: false,
 				});
-			} else if (lines.length === 1 && lines[0] === MIDDLE_LINE) {
+			} else if (lines.length === 1 && lines[0] === middleLine) {
 				entries.push({
 					key: lead,
 					onset,
@@ -452,7 +530,7 @@ export class VoiceTranslator {
 				entries.push({
 					key: lead,
 					onset,
-					direction: stemFromKeyLines(lines),
+					direction: stemFromKeyLines(lines, middleLine),
 					onMiddleLine: false,
 				});
 			}
@@ -694,14 +772,20 @@ export interface VoiceTickablesOptions {
 	stemOf?: (lead: Note) => 'up' | 'down' | undefined;
 	/* The measure's mid-measure dividers (see ScoreReader.midBarlinesOf), each inserted as
 	 * a zero-duration BarNote just before the first note at or past its beat. */
-	barlines?: readonly { beat: number; style: string }[];
+	barlines?: readonly { beat: number; style: string; color?: string | null }[];
 	/* The measure's mid-measure clef changes (see ScoreReader.midClefsOf). Each one re-aims
 	 * every LATER note's staff position. */
 	midClefs?: readonly MidClefSpec[];
+	/* Mid-measure key changes (see ScoreReader.midKeysOf), drawn on the first voice. */
+	midKeys?: readonly MidKeySpec[];
+	/* Mid-measure time changes (see ScoreReader.midTimesOf), drawn on the first voice. */
+	midTimes?: readonly MidTimeSpec[];
 	/* Also emit the small ClefNote glyph for each midClef. Like a divider, the glyph belongs
 	 * to the measure, so it rides on the first voice only. */
 	drawMidClefs?: boolean;
 	staffSpace?: number;
+	/* Number of visible staff lines on this notation stave (1–5; default 5). */
+	staffLines?: number;
 	multipleVoices?: boolean;
 	/* This measure opens a new system (system > 0), so a tied-into note at beat 0 repeats
 	 * its accidental (Behind Bars p. 80). */
@@ -718,6 +802,8 @@ interface BeamStemOptions {
 	midClefs: readonly MidClefSpec[];
 	/* How far off its sounding pitch each lead is drawn. */
 	octaveShiftOf: (lead: Note) => number;
+	/* Number of visible staff lines on this notation stave (1–5). */
+	staffLines: number;
 }
 
 /* What VoiceTranslator.middleLineStems reads besides the chords and the opening clef. */
@@ -726,4 +812,5 @@ interface MiddleStemOptions {
 	octaveShiftOf: (lead: Note) => number;
 	stemOf: (lead: Note) => StemDirection | undefined;
 	beamStems: ReadonlyMap<Note, StemDirection>;
+	staffLines: number;
 }

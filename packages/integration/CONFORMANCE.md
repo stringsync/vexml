@@ -8,31 +8,31 @@ order; a file's status is `pending`, `pass`, `findings` (with the tasks or answe
 
 ## 01-03: Pitches, rests, rhythm
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `01a-Pitches-Pitches.musicxml` | pending | |
-| `01b-Pitches-Intervals.musicxml` | pending | |
-| `01c-Pitches-NoVoiceElement.musicxml` | pending | |
-| `01d-Pitches-Microtones.musicxml` | pending | |
-| `01e-Pitches-ParenthesizedAccidentals.musicxml` | pending | |
-| `01f-Pitches-ParenthesizedMicrotoneAccidentals.musicxml` | pending | |
-| `01g-Pitches-AllArrowAccidentals.musicxml` | pending | |
-| `01h-Pitches-TurkishPersian.musicxml` | pending | |
-| `02a-Rests-Durations.musicxml` | pending | |
-| `02b-Rests-PitchedRests.musicxml` | pending | |
-| `02c-Rests-MultiMeasureRests.musicxml` | pending | |
-| `02d-Rests-Multimeasure-TimeSignatures.musicxml` | pending | |
-| `02e-Rests-NoType.musicxml` | pending | |
-| `02f-Rests-Placement.musicxml` | pending | |
-| `03a-Rhythm-Durations.musicxml` | pending | |
-| `03b-Rhythm-Backup.musicxml` | pending | |
-| `03c-Rhythm-DivisionChange.musicxml` | pending | |
-| `03d-Rhythm-DottedDurations-Factors.musicxml` | pending | |
-| `03e-Rhythm-No-Divisions.musicxml` | pending | |
-| `03e-Rhythm-SecondaryBeamBreaks.musicxml` | pending | |
-| `03f-Rhythm-Forward.musicxml` | pending | |
+| `01a-Pitches-Pitches.musicxml` | pass | All pitches, accidentals, naturals, cautionary/editorial marks render cleanly |
+| `01b-Pitches-Intervals.musicxml` | pass | All 41 interval measures render cleanly |
+| `01c-Pitches-NoVoiceElement.musicxml` | pass | Note and lyric render cleanly without `<voice>` |
+| `01d-Pitches-Microtones.musicxml` | findings | #5009: fractional `<alter>` without `<accidental>` draws no accidentals |
+| `01e-Pitches-ParenthesizedAccidentals.musicxml` | findings | #5010: `<accidental cautionary="yes" parentheses="no">` still draws parentheses |
+| `01f-Pitches-ParenthesizedMicrotoneAccidentals.musicxml` | pass | Microtone accidentals with editorial/cautionary marks render cleanly |
+| `01g-Pitches-AllArrowAccidentals.musicxml` | pass | All 12 arrow accidentals render cleanly |
+| `01h-Pitches-TurkishPersian.musicxml` | pass | All 14 Turkish/Persian accidentals render cleanly |
+| `02a-Rests-Durations.musicxml` | findings | #5011: `256th`/`512th`/`1024th` rests render as quarter rests; m. 6 `measure="no"` dotted whole rest is correct (MuseScore wrong) |
+| `02b-Rests-PitchedRests.musicxml` | pass | Quarter rest pitches pass; user confirmed pitched whole rests hang directly from the named `<display-step>`/`<display-octave>` line (m. 2) |
+| `02c-Rests-MultiMeasureRests.musicxml` | pass | Multi-measure rests including `use-symbols` render cleanly |
+| `02d-Rests-Multimeasure-TimeSignatures.musicxml` | pass | Multi-measure rests across time signature changes render cleanly |
+| `02e-Rests-NoType.musicxml` | pass | Typeless pickup rest and staffless voice-2 note render cleanly |
+| `02f-Rests-Placement.musicxml` | findings | #5011 (`256th`/`512th`/`1024th` rests); m. 3 whole-rest `<display-step>` passes per user call on `02b` |
+| `03a-Rhythm-Durations.musicxml` | findings | #5011 (`256th`/`512th`/`1024th` notes), #5012 (`maxima`/`long` notes render as quarter notes) |
+| `03b-Rhythm-Backup.musicxml` | pass | Mid-measure `<backup>` aligns voice 2 to beat 2 cleanly |
+| `03c-Rhythm-DivisionChange.musicxml` | pass | Mid-measure `<divisions>` changes render cleanly |
+| `03d-Rhythm-DottedDurations-Factors.musicxml` | pass | Dotted durations and single-measure rests across odd meters render cleanly |
+| `03e-Rhythm-No-Divisions.musicxml` | pass | Missing `<divisions>` defaults cleanly to 1 |
+| `03e-Rhythm-SecondaryBeamBreaks.musicxml` | findings | #5013: per-level secondary beam breaks break all secondary levels |
+| `03f-Rhythm-Forward.musicxml` | pass | `<forward>` offsets notes with no visible rests cleanly |
 
 ## 11-14: Time, clefs, keys, staff attributes
 
@@ -65,37 +65,37 @@ Status: pending
 
 ## 21-24: Notes, chords, tuplets, grace notes
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `21a-Chord-Basic.musicxml` | pending | |
-| `21b-Chords-TwoNotes.musicxml` | pending | |
-| `21c-Chords-ThreeNotesDuration.musicxml` | pending | |
-| `21d-Chords-SchubertStabatMater.musicxml` | pending | |
-| `21e-Chords-PickupMeasures.musicxml` | pending | |
-| `21f-Chord-ElementInBetween.musicxml` | pending | |
-| `21g-Chords-Tremolos.musicxml` | pending | |
-| `21h-Chord-Accidentals.musicxml` | pending | |
-| `21i-Chord-DifferentVoices.musicxml` | pending | |
-| `22a-Noteheads.musicxml` | pending | |
-| `22b-Staff-Notestyles.musicxml` | pending | |
-| `22c-Noteheads-Chords.musicxml` | pending | |
-| `22d-Parenthesized-Noteheads.musicxml` | pending | |
-| `23a-Tuplets.musicxml` | pending | |
-| `23b-Tuplets-Styles.musicxml` | pending | |
-| `23c-Tuplet-Display-NonStandard.musicxml` | pending | |
-| `23d-Tuplets-Nested.musicxml` | pending | |
-| `23e-Tuplets-Tremolo.musicxml` | pending | |
-| `23f-Tuplets-DurationButNoBracket.musicxml` | pending | |
-| `24a-GraceNotes.musicxml` | pending | |
-| `24b-ChordAsGraceNote.musicxml` | pending | |
-| `24c-GraceNote-MeasureEnd.musicxml` | pending | |
-| `24d-AfterGrace.musicxml` | pending | |
-| `24e-GraceNote-StaffChange.musicxml` | pending | |
-| `24f-GraceNote-Slur.musicxml` | pending | |
-| `24g-GraceNote-Dynamics.musicxml` | pending | |
-| `24h-GraceNote-Simultaneous.musicxml` | pending | |
+| `21a-Chord-Basic.musicxml` | pass | Basic two-note chord and quarter rest render cleanly |
+| `21b-Chords-TwoNotes.musicxml` | findings | #5042: chord ties invert and cross when chord notes are listed descending in XML (m. 2); m. 3 explicit `placement`/`orientation` pass |
+| `21c-Chords-ThreeNotesDuration.musicxml` | pass | Three-note chords across dotted, eighth, quarter, and half durations render cleanly |
+| `21d-Chords-SchubertStabatMater.musicxml` | pass | Opening ornaments/fermata and second-measure chords with `p` render cleanly |
+| `21e-Chords-PickupMeasures.musicxml` | pass | Chords after a pickup measure align cleanly |
+| `21f-Chord-ElementInBetween.musicxml` | pass | Mid-chord `p` attaches to the following rest; `<alter>1</alter>` omits `<accidental>`; segno follows Behind Bars barline alignment |
+| `21g-Chords-Tremolos.musicxml` | findings | #5043: single-note `<tremolo>` ornaments on non-first `<chord/>` notes are dropped; first-note measured and unmeasured tremolos pass |
+| `21h-Chord-Accidentals.musicxml` | pass | Normal flat, cautionary parenthesized sharp, and editorial bracketed natural render cleanly |
+| `21i-Chord-DifferentVoices.musicxml` | pass | Two-voice split chord renders cleanly without collision |
+| `22a-Noteheads.musicxml` | findings | #5044: `<notehead>x</notehead>` on a half note renders as `circle-x` instead of unfilled `x` (m. 17); all other shapes and Aiken noteheads pass |
+| `22b-Staff-Notestyles.musicxml` | findings | #5045: lyrics attached to notes in stemless slash-notation measure (`use-stems="no"`, m. 2) are dropped; stemmed slashes, hidden notes, and hidden staff lines pass |
+| `22c-Noteheads-Chords.musicxml` | findings | #5046: lyrics attached to non-first `<chord/>` notes are dropped; mixed chord notehead shapes pass |
+| `22d-Parenthesized-Noteheads.musicxml` | findings | #5047: `<notehead parentheses="yes">` on normal and pitched quarter rests draws no parentheses; parenthesized notes and chords pass |
+| `23a-Tuplets.musicxml` | pass | All 7 tuplets (3:2, 4:2, 4:1, 7:3, 6:2) including missing `number` attribute render cleanly |
+| `23b-Tuplets-Styles.musicxml` | pass | Bracketed, slurred, and bracketless tuplets across all number/note-type styles and 4:3/17:2 ratios render cleanly |
+| `23c-Tuplet-Display-NonStandard.musicxml` | pass | Non-standard `<tuplet-actual>`/`<tuplet-normal>` numbers, note types, and dots render cleanly |
+| `23d-Tuplets-Nested.musicxml` | pass | Nested 5:2 inside 3:2 and division-changed nested triplets render cleanly with Behind Bars side placement |
+| `23e-Tuplets-Tremolo.musicxml` | pass | Eighth triplets and dotted tremolo triplets/sextuplets render cleanly |
+| `23f-Tuplets-DurationButNoBracket.musicxml` | pass | Bracketless `<time-modification>` tuplets across grand-staff staves align cleanly |
+| `24a-GraceNotes.musicxml` | pass | Single, beamed, slashed, appoggiatura, acciaccatura, and barline grace notes render cleanly (m. 3 final grace note omits `<accidental>natural</accidental>`) |
+| `24b-ChordAsGraceNote.musicxml` | pass | Grace chords and ties between grace chords and main chord render cleanly |
+| `24c-GraceNote-MeasureEnd.musicxml` | pass | Beamed grace notes at measure end render cleanly |
+| `24d-AfterGrace.musicxml` | pass | `steal-time-previous` / `steal-time-following` and measure-end grace notes match MuseScore cleanly |
+| `24e-GraceNote-StaffChange.musicxml` | findings | #5048: cross-staff grace notes from beats 1 and 3 collapse into one group before beat 1 |
+| `24f-GraceNote-Slur.musicxml` | pass | Slurred grace note without `slash` attribute renders cleanly |
+| `24g-GraceNote-Dynamics.musicxml` | pass | `f`, diminuendo hairpin, and `p` align cleanly from grace group to main beat |
+| `24h-GraceNote-Simultaneous.musicxml` | pass | Simultaneous multi-staff grace groups of different lengths align cleanly |
 
 ## 31-34: Notations and articulations
 

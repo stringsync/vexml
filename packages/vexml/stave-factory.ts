@@ -1,10 +1,11 @@
-import type {
-	Clef,
-	Key,
+import {
+	type Clef,
+	type Key,
 	LineDetail,
-	Measure,
-	Part,
-	Time,
+	type Measure,
+	type Part,
+	type StaffDetails,
+	type Time,
 } from '@stringsync/mdom';
 import {
 	Barline,
@@ -17,24 +18,29 @@ import {
 import { CancellingKeySignature } from './cancelling-key-signature';
 import {
 	DEFAULT_STAFF_LINE_WIDTH,
+	EPSILON,
 	STAVE_LINE_DISTANCE,
 	TAB_LINE_DISTANCE,
 } from './constants';
+import { CueClef } from './cue-clef';
 import { CustomKeySignature } from './custom-key-signature';
-import { DetailedStave, type LineStyle } from './detailed-stave';
+import {
+	DetailedStave,
+	type LineStyle,
+	type StaveLineSegment,
+} from './detailed-stave';
 import { DocumentTabStave } from './document-tab-stave';
 import { ExtendedTimeSignature } from './extended-time-signature';
-import type { ScoreReader } from './score-reader';
 import {
 	type KeyCancel,
 	type SignatureTranslator,
 	scaleClefGlyph,
 	setClefGlyph,
 } from './signature-translator';
-import { scaleTimeSignature } from './staff-scaled-signatures';
+import { scaleTimeSignature, staveRatio } from './staff-scaled-signatures';
 import type { StavePlan } from './stave-plan';
 
-/* The staff-size percent an ossia or cue staff draws at when it states none. */
+/* The staff-size percent a cue staff draws at when it states none. */
 const SMALL_STAFF_SIZE = 75;
 
 /* A freshly placed stave, before any clef, key or barline is set on it. */
@@ -53,19 +59,47 @@ export interface PlacedStave {
  * opening from it, so the pinned strip and the real system start can't drift apart.
  */
 export class StaveFactory {
+	/* The `<staff-details>` in effect at beat 0 of `measure` for `staffNumber`, honoring
+	 * a post-`<backup>` beat-0 block when the leading `<attributes>` omits one. */
+	static effectiveStaffDetails(
+		measure: Measure,
+		staffNumber: string,
+	): StaffDetails | null {
+		const beatZero = measure
+			.staffDetailsChanges(staffNumber)
+			.filter((change) => change.beat <= EPSILON)
+			.at(-1)?.staffDetails;
+		return beatZero ?? measure.getStaffDetails(staffNumber);
+	}
+
+	/* The `<staff-lines>` count in effect at beat 0 of `measure` for `staffNumber`. */
+	static effectiveStaveLines(measure: Measure, staffNumber: string): number {
+		const beatZero = measure
+			.staffDetailsChanges(staffNumber)
+			.filter((change) => change.beat <= EPSILON)
+			.at(-1)?.staffDetails;
+		return beatZero?.staffLines ?? measure.getStaveLines(staffNumber);
+	}
+
 	static staffSizing(measure: Measure, staffNumber: string) {
-		const details = measure.getStaffDetails(staffNumber);
+		const details = StaveFactory.effectiveStaffDetails(measure, staffNumber);
 		const staffType = details?.child('staff-type')?.text?.trim();
 		const size =
-			details?.staffSize ??
-			(staffType === 'ossia' || staffType === 'cue' ? SMALL_STAFF_SIZE : 100);
-		return { staffType, size };
+			details?.staffSize ?? (staffType === 'cue' ? SMALL_STAFF_SIZE : 100);
+		const rawScaling = details?.staffScaling;
+		const scaling =
+			rawScaling !== null &&
+			rawScaling !== undefined &&
+			Number.isFinite(rawScaling) &&
+			rawScaling > 0
+				? rawScaling
+				: size;
+		return { staffType, size, scaling };
 	}
 
 	constructor(
 		private readonly signatures: SignatureTranslator,
 		private readonly staves: StavePlan,
-		private readonly reader: ScoreReader,
 	) {}
 
 	create(
@@ -79,8 +113,12 @@ export class StaveFactory {
 		// A TAB clef draws on a TabStave whose line count matches the
 		// instrument's strings (<staff-lines>: 6 for guitar, 4 for bass).
 		const isTab = this.staves.isTab(part, staffNumber);
-		const tabLines = isTab ? measure.getStaveLines(staffNumber) : 0;
-		const staveLines = measure.getStaveLines(staffNumber);
+		const staveLines = StaveFactory.effectiveStaveLines(measure, staffNumber);
+		const tabLines = isTab ? staveLines : 0;
+		const effectiveDetails = StaveFactory.effectiveStaffDetails(
+			measure,
+			staffNumber,
+		);
 		// Half the lines a reduced stave drops come off the top. The whole part of that says
 		// which five-line row it starts on; the leftover half (an even line count can't sit on
 		// the five-line rows) nudges the whole frame (lines and note rows together) down a
@@ -88,38 +126,67 @@ export class StaveFactory {
 		const hiddenAbove = Math.max(0, Math.floor((5 - staveLines) / 2));
 		const halfNudge = Math.max(0, (5 - staveLines) / 2 - hiddenAbove);
 		// staff-size is a percentage of normal: the line spacing shrinks with it, and every row
-		// vexflow measures off the stave (notes, ledger lines, clef, key) follows.
-		const { staffType, size } = StaveFactory.staffSizing(measure, staffNumber);
+		// vexflow measures off the stave (notes, ledger lines, clef, key) follows. `scaling`
+		// lets the notation glyphs scale independently of the line spacing.
+		const { size, scaling } = StaveFactory.staffSizing(measure, staffNumber);
 		const spacing = (STAVE_LINE_DISTANCE * size) / 100;
 		// The shrunk five lines center on where the full-size ones would sit, so the staff
 		// stays in its row and only the ink shrinks.
 		const centering = 2 * (STAVE_LINE_DISTANCE - spacing);
-		const details = isTab
-			? []
-			: this.lineDetails(measure, staffNumber, staveLines, hiddenAbove);
+		const initialLineDetails = effectiveDetails
+			? effectiveDetails.childrenOfType(LineDetail)
+			: measure.getLineDetails(staffNumber);
+		const details = this.lineDetailsFrom(
+			initialLineDetails,
+			staveLines,
+			isTab ? 0 : hiddenAbove,
+		);
 		const styled = details.flatMap((detail) =>
 			detail.style ? [detail.style] : [],
 		);
+		const segments = isTab
+			? []
+			: this.midMeasureSegments(
+					measure,
+					staffNumber,
+					staveLines,
+					effectiveDetails?.printObject === false,
+					initialLineDetails,
+				);
 		const tabSpacing = (TAB_LINE_DISTANCE * size) / 100;
 		const stave = isTab
-			? new DocumentTabStave(x, y, width, {
-					numLines: tabLines,
-					spacingBetweenLinesPx: tabSpacing,
-				})
-			: new DetailedStave(x, y, width, styled, {
-					// A reduced stave keeps the five-line frame and HIDES the lines it doesn't
-					// draw, rather than declaring fewer of them. vexflow anchors a shorter stave
-					// at the top: its lines come off the bottom, so a 1-line percussion stave
-					// draws where a five-line stave's TOP line goes, while leaving note rows,
-					// ledger lines, clef and time signature in the five-line frame regardless.
-					// Hiding instead centers the drawn lines the way MuseScore and OSMD do (the
-					// single line lands on the middle line, with the percussion clef straddling
-					// it) and leaves everything measured off the stave (note rows, connectors,
-					// part spacing) exactly as it was.
-					spaceAboveStaffLn:
-						((4 + halfNudge) * STAVE_LINE_DISTANCE + centering) / spacing,
-					spacingBetweenLinesPx: spacing,
-				});
+			? new DocumentTabStave(
+					x,
+					y,
+					width,
+					{
+						numLines: tabLines,
+						spacingBetweenLinesPx: tabSpacing,
+					},
+					styled,
+				)
+			: new DetailedStave(
+					x,
+					y,
+					width,
+					styled,
+					{
+						// A reduced stave keeps the five-line frame and HIDES the lines it doesn't
+						// draw, rather than declaring fewer of them. vexflow anchors a shorter stave
+						// at the top: its lines come off the bottom, so a 1-line percussion stave
+						// draws where a five-line stave's TOP line goes, while leaving note rows,
+						// ledger lines, clef and time signature in the five-line frame regardless.
+						// Hiding instead centers the drawn lines the way MuseScore and OSMD do (the
+						// single line lands on the middle line, with the percussion clef straddling
+						// it) and leaves everything measured off the stave (note rows, connectors,
+						// part spacing) exactly as it was.
+						spaceAboveStaffLn:
+							((4 + halfNudge) * STAVE_LINE_DISTANCE + centering) / spacing,
+						spacingBetweenLinesPx: spacing,
+					},
+					segments,
+					scaling / 100,
+				);
 		// Tab is exempt: its line count IS its string count, so a 4-string stave draws four
 		// lines and means it. Notation staves default to Bravura's stave-line thickness unless
 		// the document's `<appearance>` overrides it later in StaveBuilder.
@@ -129,46 +196,126 @@ export class StaveFactory {
 				lineWidth: DEFAULT_STAFF_LINE_WIDTH,
 			});
 		}
-		for (let line = 0; line < 5 && !isTab && staveLines < 5; line++) {
-			stave.setConfigForLine(line, {
-				visible: line >= hiddenAbove && line < hiddenAbove + staveLines,
-			});
-		}
-		// A <line-detail> hides its line from vexflow: a styled one is drawn by DetailedStave
-		// instead, and print-object="no" draws nothing.
-		for (const { row } of details) {
-			stave.setConfigForLine(row, { visible: false });
-		}
-		// staff-details print-object="no" hides the lines; clef, key and notes stay.
-		// An ossia staff shows only where it holds notes.
-		const emptyOssia =
-			staffType === 'ossia' &&
-			!this.reader
-				.notesOf(measure)
-				.some((n) => n.staff === staffNumber && !n.isRest);
-		if (
-			measure.getStaffDetails(staffNumber)?.printObject === false ||
-			emptyOssia
-		) {
+		if (!isTab && segments.length > 0) {
 			for (let line = 0; line < 5; line++) {
 				stave.setConfigForLine(line, { visible: false });
+			}
+		} else {
+			for (let line = 0; line < 5 && !isTab && staveLines < 5; line++) {
+				stave.setConfigForLine(line, {
+					visible: line >= hiddenAbove && line < hiddenAbove + staveLines,
+				});
+			}
+			// A <line-detail> hides its line from vexflow: a styled one is drawn by DetailedStave
+			// instead, and print-object="no" draws nothing.
+			for (const { row } of details) {
+				stave.setConfigForLine(row, { visible: false });
+			}
+			// staff-details print-object="no" hides the lines; clef, key and notes stay.
+			if (effectiveDetails?.printObject === false) {
+				const count = isTab ? tabLines : 5;
+				for (let line = 0; line < count; line++) {
+					stave.setConfigForLine(line, { visible: false });
+				}
 			}
 		}
 		return { stave, isTab, tabLines };
 	}
 
 	/*
+	 * Builds horizontal staff-line segments when `<staff-details>` changes mid-measure
+	 * (e.g., changing `<staff-lines>`, toggling `print-object`, or updating `<line-detail>`).
+	 * Empty when no mid-measure `<staff-details>` change exists.
+	 */
+	private midMeasureSegments(
+		measure: Measure,
+		staffNumber: string,
+		initialLines: number,
+		initialHidden: boolean,
+		initialLineDetails: readonly LineDetail[],
+	): StaveLineSegment[] {
+		const midChanges = measure
+			.staffDetailsChanges(staffNumber)
+			.filter((change) => change.beat > EPSILON);
+		if (midChanges.length === 0) {
+			return [];
+		}
+		const endBeat = measure.endBeat;
+		if (endBeat <= EPSILON) {
+			return [];
+		}
+		const buildSegment = (
+			startRatio: number,
+			endRatio: number,
+			lines: number,
+			hidden: boolean,
+			lineDetails: readonly LineDetail[],
+		): StaveLineSegment => {
+			if (hidden || lines <= 0) {
+				return { startRatio, endRatio, visibleRows: [], styledLines: [] };
+			}
+			const hiddenAbove = Math.max(0, Math.floor((5 - lines) / 2));
+			const overrides = this.lineDetailsFrom(lineDetails, lines, hiddenAbove);
+			const overriddenRows = new Set(overrides.map((d) => d.row));
+			const visibleRows: number[] = [];
+			for (
+				let row = hiddenAbove;
+				row < Math.min(5, hiddenAbove + lines);
+				row++
+			) {
+				if (!overriddenRows.has(row)) {
+					visibleRows.push(row);
+				}
+			}
+			const styledLines = overrides.flatMap((d) => (d.style ? [d.style] : []));
+			return { startRatio, endRatio, visibleRows, styledLines };
+		};
+		const segments: StaveLineSegment[] = [];
+		let curRatio = 0;
+		let curLines = initialLines;
+		let curHidden = initialHidden;
+		let curLineDetails: readonly LineDetail[] = initialLineDetails;
+		for (const { beat, staffDetails } of midChanges) {
+			const splitRatio = Math.min(1, Math.max(curRatio, beat / endBeat));
+			if (splitRatio > curRatio) {
+				segments.push(
+					buildSegment(
+						curRatio,
+						splitRatio,
+						curLines,
+						curHidden,
+						curLineDetails,
+					),
+				);
+			}
+			if (staffDetails.staffLines !== null) {
+				curLines = staffDetails.staffLines;
+			}
+			if (staffDetails.printObject !== null) {
+				curHidden = staffDetails.printObject === false;
+			}
+			curLineDetails = staffDetails.childrenOfType(LineDetail);
+			curRatio = splitRatio;
+		}
+		if (curRatio < 1) {
+			segments.push(
+				buildSegment(curRatio, 1, curLines, curHidden, curLineDetails),
+			);
+		}
+		return segments;
+	}
+
+	/*
 	 * The `<line-detail>` overrides of a notation stave, as stave rows. `style` is null for a
 	 * line that print-object="no" removes. line="1" is the bottom line, the last drawn row.
 	 */
-	private lineDetails(
-		measure: Measure,
-		staffNumber: string,
+	private lineDetailsFrom(
+		lineDetails: readonly LineDetail[],
 		staveLines: number,
 		hiddenAbove: number,
 	): Array<{ row: number; style: LineStyle | null }> {
 		const details: Array<{ row: number; style: LineStyle | null }> = [];
-		for (const detail of measure.getLineDetails(staffNumber)) {
+		for (const detail of lineDetails) {
 			const row = hiddenAbove + staveLines - detail.line;
 			if (detail.line < 1 || detail.line > staveLines) {
 				continue;
@@ -200,12 +347,15 @@ export class StaveFactory {
 	/*
 	 * The clef and key a system opens with, as in effect at `measure`'s start. `cancel` is the
 	 * key being replaced when the opening is also a key change, so its naturals print.
+	 * `openingClef` overrides `measure.getClef` when an additional cue clef opens the bar so
+	 * the player's own clef and key signature stay in the player's clef.
 	 */
 	addOpening(
 		placed: PlacedStave,
 		measure: Measure,
 		staffNumber: string,
 		cancel?: KeyCancel,
+		openingClef?: Clef | null,
 	): void {
 		const { stave, isTab, tabLines } = placed;
 		if (isTab) {
@@ -215,7 +365,8 @@ export class StaveFactory {
 			// Tab staves carry no key signature.
 			return;
 		}
-		const clef = measure.getClef(staffNumber);
+		const clef =
+			openingClef !== undefined ? openingClef : measure.getClef(staffNumber);
 		// A part that declares no <clef> at all is engraved as treble: the same fallback
 		// buildNotes already positions its notes with, and what MuseScore and OSMD draw.
 		// Without it the stave opened with an empty gap where the glyph belongs (the lead
@@ -223,14 +374,30 @@ export class StaveFactory {
 		// print-object="no" on the <clef> keeps it in force (the notes still sit by it) but draws no glyph.
 		if (clef?.getAttribute('print-object') !== 'no') {
 			const { size, scale } = this.signatures.clefSize(clef, false);
-			const name = this.clefName(measure, staffNumber);
+			const name = clef ? this.signatures.clefName(clef) : 'treble';
 			const annotation = this.signatures.vexflowClefAnnotation(
 				clef?.octaveChange ?? null,
 			);
 			stave.addClef(name, size, annotation);
 			this.dressClef(stave, scale, this.signatures.clefGlyph(name, annotation));
 		}
-		this.addKey(stave, measure, staffNumber, cancel);
+		this.addKey(stave, measure, staffNumber, cancel, clef);
+	}
+
+	/* An additional/cue clef placed after the opening key and time signatures,
+	 * drawn at mid-system (small) size unless its size attribute says otherwise. */
+	addCueClef(stave: Stave, clef: Clef): void {
+		const { size, scale } = this.signatures.clefSize(clef, true);
+		const name = this.signatures.clefName(clef);
+		const annotation = this.signatures.vexflowClefAnnotation(clef.octaveChange);
+		const cueClef = new CueClef(name, size, annotation);
+		stave.addModifier(cueClef, StaveModifierPosition.BEGIN);
+		this.dressClefGlyph(
+			stave,
+			cueClef,
+			scale,
+			this.signatures.clefGlyph(name, annotation),
+		);
 	}
 
 	/* A clef change partway along a system, small unless its size attribute says otherwise. */
@@ -301,9 +468,13 @@ export class StaveFactory {
 		cancel: KeyCancel | null,
 		clef: Clef | null,
 	): void {
+		const spec = this.signatures.vexflowKeySpec(key);
+		if (!spec) {
+			return;
+		}
 		stave.addModifier(
 			new CancellingKeySignature(
-				this.signatures.vexflowKeySpec(key),
+				spec,
 				cancel?.spec,
 				clef ? this.signatures.clefName(clef) : 'treble',
 				cancel?.location === 'right',
@@ -318,19 +489,12 @@ export class StaveFactory {
 	 */
 	addEndTimeSignature(stave: Stave, time: Time, timeSpec: string): void {
 		const extended = this.signatures.extendedTimeSpec(time);
-		if (extended) {
-			stave.addModifier(
-				new ExtendedTimeSignature(extended).setPosition(
-					StaveModifierPosition.END,
-				),
-				StaveModifierPosition.END,
-			);
-			return;
-		}
-		const plain = new TimeSignature(timeSpec);
-		scaleTimeSignature(plain, stave);
-		plain.setPosition(StaveModifierPosition.END);
-		stave.addModifier(plain, StaveModifierPosition.END);
+		const sig = extended
+			? new ExtendedTimeSignature(extended)
+			: new TimeSignature(timeSpec);
+		scaleTimeSignature(sig, stave);
+		sig.setPosition(StaveModifierPosition.END);
+		stave.addModifier(sig, StaveModifierPosition.END);
 	}
 
 	/* The key in effect at `measure`'s start, spelled out accidental by accidental when the
@@ -340,12 +504,14 @@ export class StaveFactory {
 		measure: Measure,
 		staffNumber: string,
 		cancel?: KeyCancel,
+		clefOverride?: Clef | null,
 	): void {
 		const key = measure.getKey(staffNumber);
 		if (key?.getAttribute('print-object') === 'no') {
 			return;
 		}
-		const customKey = this.customKey(measure, staffNumber);
+		const customKey = this.customKey(measure, staffNumber, clefOverride);
+		const spec = this.signatures.vexflowKeySpec(key);
 		if (customKey.length > 0) {
 			stave.addModifier(
 				new CustomKeySignature(customKey).setPosition(
@@ -353,12 +519,12 @@ export class StaveFactory {
 				),
 				StaveModifierPosition.BEGIN,
 			);
-		} else if (key?.rootNote) {
+		} else if (spec) {
 			stave.addModifier(
 				new CancellingKeySignature(
-					this.signatures.vexflowKeySpec(key),
+					spec,
 					cancel?.spec,
-					this.clefName(measure, staffNumber),
+					this.clefName(measure, staffNumber, clefOverride),
 					cancel?.location === 'right',
 				).setPosition(StaveModifierPosition.BEGIN),
 				StaveModifierPosition.BEGIN,
@@ -371,12 +537,13 @@ export class StaveFactory {
 	customKey(
 		measure: Measure,
 		staffNumber: string,
+		clefOverride?: Clef | null,
 	): ReturnType<SignatureTranslator['customKeyAccidentals']> {
 		const key = measure.getKey(staffNumber);
 		return key
 			? this.signatures.customKeyAccidentals(
 					key,
-					this.clefName(measure, staffNumber),
+					this.clefName(measure, staffNumber, clefOverride),
 				)
 			: [];
 	}
@@ -386,21 +553,35 @@ export class StaveFactory {
 		return this.signatures.vexflowClefSpec(measure.getClef(staffNumber));
 	}
 
-	private clefName(measure: Measure, staffNumber: string): string {
-		const clef = measure.getClef(staffNumber);
+	private clefName(
+		measure: Measure,
+		staffNumber: string,
+		clefOverride?: Clef | null,
+	): string {
+		const clef =
+			clefOverride !== undefined ? clefOverride : measure.getClef(staffNumber);
 		return clef ? this.signatures.clefName(clef) : 'treble';
 	}
 
 	/* The clef just added, drawn with the document's `glyph` (null keeps vexflow's), scaled by
 	 * `scale` and by a staff-size staff's share of full size. */
 	private dressClef(stave: Stave, scale: number, glyph: string | null): void {
-		const ratio = stave.getSpacingBetweenLines() / STAVE_LINE_DISTANCE;
 		const clefs = stave.getModifiers(undefined, 'Clef') as ClefGlyph[];
 		const clef = clefs[clefs.length - 1];
 		if (clef) {
-			setClefGlyph(clef, glyph);
-			scaleClefGlyph(clef, scale * ratio);
+			this.dressClefGlyph(stave, clef, scale, glyph);
 		}
+	}
+
+	private dressClefGlyph(
+		stave: Stave,
+		clef: ClefGlyph,
+		scale: number,
+		glyph: string | null,
+	): void {
+		const ratio = staveRatio(stave);
+		setClefGlyph(clef, glyph);
+		scaleClefGlyph(clef, scale * ratio);
 	}
 
 	/*

@@ -1,6 +1,67 @@
 {
-	"screenshot": "engraving_percussion-rimshots.png",
+	"screenshot": "engraving_perc-rim-shot-noteheads.png",
 	"width": 932,
-	"height": 238,
-	"marks": []
+	"height": 242,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 105,
+				"y": 111
+			},
+			"to": {
+				"x": 117,
+				"y": 121
+			},
+			"label": "normal",
+			"note": "normal",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 295,
+				"y": 111
+			},
+			"to": {
+				"x": 306,
+				"y": 121
+			},
+			"label": "x",
+			"note": "x",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 486,
+				"y": 111
+			},
+			"to": {
+				"x": 496,
+				"y": 121
+			},
+			"label": "circle-x",
+			"note": "circle-x",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 675,
+				"y": 109
+			},
+			"to": {
+				"x": 689,
+				"y": 123
+			},
+			"label": "circled",
+			"note": "circled",
+			"role": "measure",
+			"pass": true
+		}
+	]
 }

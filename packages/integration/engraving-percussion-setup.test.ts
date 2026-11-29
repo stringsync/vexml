@@ -72,8 +72,23 @@ describe('Behind Bars percussion setup, tuned, and line notation (pp. 269–286)
 	});
 
 	// On a single-line percussion stave, default stems point upward.
-	// fix: #4720
-	it.todo('perc-single-line-stem-direction (p. 283): single-line stems up');
+	it.concurrent('perc-single-line-stem-direction (p. 283): single-line stems up', async () => {
+		const e = await engrave(
+			'percussion-lines',
+			'perc-single-line-stem-direction',
+		);
+		const pairs = inkStemDirections(e, 0, 0);
+		for (const p of pairs) {
+			markBox(e, p.stem.box, p.dir);
+		}
+		expect(e.check(pairs.map((p) => p.dir))).toMatchMeasurements([
+			'up',
+			'up',
+			'up',
+			'up',
+			'up',
+		]);
+	});
 
 	// On a single-line percussion stave, grace notes take up-stems regardless of main-note stem direction.
 	it.concurrent('perc-single-line-grace-stem (p. 283): keeps grace-note stems upward on a single-line stave', async () => {
@@ -104,8 +119,26 @@ describe('Behind Bars percussion setup, tuned, and line notation (pp. 269–286)
 	});
 
 	// On a two- or three-line percussion stave, stems point into the middle of the group of lines.
-	// fix: #4720
-	it.todo('perc-multi-line-stem-direction (p. 283): multi-line stems inward');
+	it.concurrent('perc-multi-line-stem-direction (p. 283): multi-line stems inward', async () => {
+		const e = await engrave(
+			'percussion-lines',
+			'perc-multi-line-stem-direction',
+		);
+		const threeLine = inkStemDirections(e, 0, 1);
+		const twoLine = inkStemDirections(e, 0, 2);
+		for (const p of [...threeLine, ...twoLine]) {
+			markBox(e, p.stem.box, p.dir);
+		}
+		expect(
+			e.check({
+				threeLine: threeLine.map((p) => p.dir),
+				twoLine: twoLine.map((p) => p.dir),
+			}),
+		).toMatchMeasurements({
+			threeLine: ['down', 'up', 'down', 'up'],
+			twoLine: ['down', 'up', 'down', 'up'],
+		});
+	});
 
 	// On a two-line stave, centre rests around the middle space.
 	it.concurrent('perc-two-line-rests (p. 284): centres rests around the middle space of a 2-line stave', async () => {
@@ -149,8 +182,48 @@ describe('Behind Bars percussion setup, tuned, and line notation (pp. 269–286)
 	});
 
 	// On a three-line stave, centre rests on the middle line.
-	// fix: #4721
-	it.todo('perc-three-line-rests (p. 284): whole rest hangs from middle line');
+	it.concurrent('perc-three-line-rests (p. 284): centres rests on the middle line of a 3-line stave', async () => {
+		const e = await engrave('percussion-rests', 'perc-three-line-rests');
+		// Reduced 3-line stave hides lines 0 and 4; visible lines are indices 1 (top), 2 (middle), and 3 (bottom).
+		const lines1 = e.lines(0, 1);
+		const lines2 = e.lines(1, 1);
+		const mid1 = must(lines1[2], 'M1 middle visible line');
+		const mid2 = must(lines2[2], 'M2 middle visible line');
+		const space = e.space(0, 1);
+
+		const whole = must(e.restsIn(0, 1)[0], 'M1 whole rest');
+		const rests2 = e.restsIn(1, 1);
+		const half = must(rests2[0], 'M2 half rest');
+		const quarter = must(rests2[1], 'M2 quarter rest');
+		const eighth = must(rests2[2], 'M2 eighth rest');
+		const sixteenth = must(rests2[3], 'M2 sixteenth rest');
+
+		markBox(e, whole.head, 'whole');
+		markBox(e, half.head, 'half');
+		markBox(e, quarter.head, 'quarter');
+		markBox(e, eighth.head, 'eighth');
+		markBox(e, sixteenth.head, 'sixteenth');
+
+		const wholeHangsFromMid = Math.abs(whole.head.y - mid1) <= 0.35 * space;
+		const halfSitsOnMid =
+			Math.abs(half.head.y + half.head.h - mid2) <= 0.35 * space;
+		const quarterCentred =
+			Math.abs(quarter.head.y + quarter.head.h / 2 - mid2) <= 0.6 * space;
+		const eighthCentred =
+			Math.abs(eighth.head.y + eighth.head.h / 2 - mid2) <= 0.6 * space;
+		const sixteenthCentred =
+			Math.abs(sixteenth.head.y + sixteenth.head.h / 2 - mid2) <= 0.6 * space;
+
+		expect(
+			e.check([
+				wholeHangsFromMid,
+				halfSitsOnMid,
+				quarterCentred,
+				eighthCentred,
+				sixteenthCentred,
+			]),
+		).toMatchMeasurements([true, true, true, true, true]);
+	});
 
 	// Overlapping sustained notes on different percussion instruments take opposing stems and rests.
 	it.concurrent('perc-sustained-two-voices (p. 286): separates two sustained percussion voices with opposing stems and rests', async () => {
@@ -184,19 +257,31 @@ function inkStemDirections(
 	measure: number,
 	part: number,
 ): { head: Ink; stem: Ink; dir: 'up' | 'down' }[] {
+	const lines = e.lines(measure, part);
+	const space = e.space(measure, part);
+	const top = must(lines[0], 'top stave line') - 2 * space;
+	const bottom = must(lines[lines.length - 1], 'bottom stave line') + 2 * space;
 	const heads = e
 		.inMeasure('notehead', measure, part)
+		.filter((h) => {
+			const hcy = h.box.y + h.box.h / 2;
+			return hcy >= top && hcy <= bottom;
+		})
 		.sort((a, b) => a.box.x - b.box.x);
 	const stems = e
 		.inMeasure('stem', measure, part)
 		.sort((a, b) => a.box.x - b.box.x);
-	const space = e.space(measure, part);
 	const out: { head: Ink; stem: Ink; dir: 'up' | 'down' }[] = [];
 	for (const head of heads) {
 		const hcx = head.box.x + head.box.w / 2;
 		const hcy = head.box.y + head.box.h / 2;
 		const match = stems
-			.filter((s) => Math.abs(s.box.x + s.box.w / 2 - hcx) <= 1.2 * space)
+			.filter(
+				(s) =>
+					Math.abs(s.box.x + s.box.w / 2 - hcx) <= 1.2 * space &&
+					s.box.y <= head.box.y + head.box.h + space &&
+					s.box.y + s.box.h >= head.box.y - space,
+			)
 			.sort(
 				(a, b) =>
 					Math.abs(a.box.x + a.box.w / 2 - hcx) -

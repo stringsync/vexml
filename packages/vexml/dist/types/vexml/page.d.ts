@@ -7,11 +7,14 @@ export declare class Page {
     readonly rect: Rect;
     private readonly systems;
     private readonly painter;
+    private readonly pageNumber;
     constructor(index: number, 
     /** The page's box in score space: pageWidth × pageHeight, margins included. */
-    rect: Rect, systems: readonly System[], painter: PagePainter);
+    rect: Rect, systems: readonly System[], painter: PagePainter, pageNumber?: string | null);
     /** The 0-based page number, top to bottom. */
     getIndex(): number;
+    /** The explicit `<print page-number="...">` label on this page, or null when unset. */
+    getPageNumber(): string | null;
     /** The systems that start on this page, top to bottom. */
     getSystems(): System[];
     /** The page as an image (default `'image/png'`; `quality` is for lossy types, as

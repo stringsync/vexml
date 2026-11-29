@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_prep-two-part-stave-instructions.png",
+	"width": 932,
+	"height": 322,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 118,
+				"y": 56
+			},
+			"to": {
+				"x": 216,
+				"y": 72
+			},
+			"label": "upper words",
+			"note": "upper words",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 108,
+				"y": 98
+			},
+			"to": {
+				"x": 135,
+				"y": 112
+			},
+			"label": "upper dyn",
+			"note": "upper dyn",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 114,
+				"y": 230
+			},
+			"to": {
+				"x": 129,
+				"y": 244
+			},
+			"label": "lower dyn",
+			"note": "lower dyn",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 118,
+				"y": 253
+			},
+			"to": {
+				"x": 149,
+				"y": 270
+			},
+			"label": "lower words",
+			"note": "lower words",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_tempo-dashes-notch.png",
 	"width": 932,
-	"height": 607,
+	"height": 641,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 119,
-				"y": 431
+				"x": 204,
+				"y": 462
 			},
 			"to": {
 				"x": 208,
-				"y": 438
+				"y": 470
 			},
 			"label": "Notched dashes",
 			"note": "Notched dashes",

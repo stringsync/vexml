@@ -3,12 +3,19 @@ import type { DrawEvent } from './drawing';
 import type { Element } from './element';
 import type { Note } from './note';
 
+/* A mouse interaction over the score (contextmenu, dblclick): the element under the pointer
+ * (null on empty space), the position in score space, and the raw DOM event for modifier keys,
+ * buttons, or preventDefault. */
+export interface MouseTargetEvent {
+	readonly target: Element | null;
+	readonly point: { x: number; y: number };
+	readonly native: MouseEvent;
+}
+
 /* A pointer interaction over the score: the element under the pointer (null on empty space), the
  * pointer position in score space, and the raw DOM event for everything else (buttons, modifier
  * keys, preventDefault). */
-export interface PointerTargetEvent {
-	readonly target: Element | null;
-	readonly point: { x: number; y: number };
+export interface PointerTargetEvent extends MouseTargetEvent {
 	readonly native: PointerEvent;
 }
 
@@ -37,6 +44,16 @@ export interface ScoreResizeEvent {
 	readonly height: number;
 }
 
+/* A live score (renderLive) showing another render of its document after an edit, undo or redo:
+ * the history step it shows, and whether the render was kept from before (no engraving ran).
+ * The score answers from the new render when it fires, and the decorations are already off.
+ * Cursors and editing controllers follow just after, each with a `change` on the new render, so
+ * a listener lets go here of elements it holds from the old one (lit notes, sounding voices). */
+export interface ScoreRenderEvent {
+	readonly stepId: number;
+	readonly cached: boolean;
+}
+
 /* The events a Score dispatches, keyed by name. Pointer events hit-test; scroll/resize don't.
  * `draw` and `complete` come from a progressive render (see Config.progressive): `draw` names
  * the systems a slice drew, whose geometry is now exact; `complete` fires once every system
@@ -46,11 +63,14 @@ export type ScoreEventMap = {
 	pointerdown: PointerTargetEvent;
 	pointerup: PointerTargetEvent;
 	click: PointerTargetEvent;
+	dblclick: MouseTargetEvent;
+	contextmenu: MouseTargetEvent;
 	hover: HoverEvent;
 	scroll: ScoreScrollEvent;
 	resize: ScoreResizeEvent;
 	draw: DrawEvent;
 	complete: undefined;
+	render: ScoreRenderEvent;
 };
 
 /* What changed entering the current cursor position. `started` are (re)attacks (a re-struck pitch

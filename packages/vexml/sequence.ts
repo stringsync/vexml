@@ -1,7 +1,9 @@
 import type { Note as MNote } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import { BAR_WIDTH } from './constants';
+import type { MeasurePedalMark } from './direction-expression';
 import type { Note } from './note';
+import type { PedalEvent, PedalKind } from './playback-expression';
 import type { TempoMap, TempoSegment } from './tempo-map';
 
 /*
@@ -31,6 +33,7 @@ export class Sequence {
 		private readonly tiedFrom: ReadonlyMap<Note, Note>,
 		private readonly firstStepOfNote: ReadonlyMap<Note, number>,
 		private readonly firstStepOfMeasure: ReadonlyMap<number, number>,
+		private readonly pedals: readonly PedalEvent[] = [],
 	) {
 		const link = (a: Note, b: Note) => {
 			const edges = this.tieAdjacency.get(a) ?? [];
@@ -90,6 +93,12 @@ export class Sequence {
 				index(note),
 				index(from),
 			]),
+			pedals: this.pedals.map(({ partId, beat, pedal, depth }) => ({
+				partId,
+				beat,
+				pedal,
+				depth,
+			})),
 		};
 	}
 
@@ -132,6 +141,11 @@ export class Sequence {
 
 	getSteps(): readonly Step[] {
 		return this.steps;
+	}
+
+	/** Every sustain, soft, or sostenuto pedal state change in playback order, repeats unrolled. */
+	getPedalEvents(): readonly PedalEvent[] {
+		return this.pedals;
 	}
 
 	getDurationBeats(): number {
@@ -357,26 +371,52 @@ export interface NoteNearMsOptions {
  * Derived from MusicXML barlines/endings by SequenceFactory. */
 export type Jump =
 	| { type: 'repeatstart' }
-	| { type: 'repeatend'; times: number }
-	| { type: 'repeatending'; times: number; last: boolean; number: number }
+	| { type: 'repeatend'; times: number; afterJump?: boolean }
+	| {
+			type: 'repeatending';
+			times: number;
+			last: boolean;
+			number: number;
+			afterJump?: boolean;
+	  }
 	/* Navigation from `<sound>`: a landmark (`segno`, `coda`, id null when unnamed), or a jump
 	 * (`dacapo`, `dalsegno`, `tocoda`) taken at the measure's end, or the `fine` stop. They only fire
-	 * after a D.C./D.S. has been taken, except the jump itself. */
+	 * after a D.C./D.S. has been taken, except the jump itself, unless `passes` (`time-only`)
+	 * overrides which visits trigger them. */
 	| { type: 'segno'; id: string | null }
 	| { type: 'coda'; id: string | null }
-	| { type: 'dacapo' }
-	| { type: 'dalsegno'; id: string | null }
-	| { type: 'tocoda'; id: string | null }
-	| { type: 'fine' };
+	| { type: 'dacapo'; passes?: number[] }
+	| { type: 'dalsegno'; id: string | null; passes?: number[] }
+	| { type: 'tocoda'; id: string | null; passes?: number[] }
+	| {
+			type: 'fine';
+			passes?: number[];
+			/** Numeric `<sound fine="..."/>` final note/rest duration in quarter-note beats. */
+			durationBeats?: number;
+			/** Measure beat where the `<sound fine>` sits, for resolving the final note before it. */
+			beat?: number;
+			/** Resolved played length of the measure on the stopping pass, in quarter-note beats. */
+			endBeat?: number;
+	  };
+
+/** One tempo change inside a measure, at a beat offset and optional 1-based pass filter. */
+export interface TempoChange {
+	beat: number;
+	bpm: number;
+	passes?: number[];
+}
 
 /* One measure in document (visual) order. `beats` is its played length in quarter-note beats (the
  * max note end, or the meter); `tempoBpm` is the quarter-note BPM in effect at its start, or null to
- * carry the previous (the piece starts at 120 if never set). `systemRect` is the measure's full
- * system box: the bar's vertical span and the x it clamps to at a line end. */
+ * carry the previous (the piece starts at 120 if never set). `tempoChanges`, when present, carries
+ * all beat-positioned and pass-filtered tempo changes for the measure and supersedes `tempoBpm`.
+ * `systemRect` is the measure's full system box: the bar's vertical span and the x it clamps to at a
+ * line end. */
 export interface MeasureInfo {
 	index: number;
 	beats: number;
 	tempoBpm: number | null;
+	tempoChanges?: readonly TempoChange[];
 	jumps: Jump[];
 	systemRect: Rect;
 	/** Set on a gap measure: it plays for exactly this many ms regardless of tempo
@@ -404,6 +444,7 @@ export interface SequenceNote {
 export interface SequenceInput {
 	measures: MeasureInfo[];
 	notes: SequenceNote[];
+	pedals?: readonly MeasurePedalMark[];
 }
 
 /* One stop in playback order: the onset of a tickable. The active set is constant across
@@ -437,6 +478,12 @@ export interface SequenceModel {
 	durationBeats: number;
 	measureCount: number;
 	ties: Array<[number, number]>;
+	pedals: Array<{
+		partId: string;
+		beat: number;
+		pedal: PedalKind;
+		depth: number;
+	}>;
 }
 
 /* What changed between two cursor positions: notes to attack (a re-struck pitch shows in both

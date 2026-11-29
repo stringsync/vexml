@@ -7,5 +7,6 @@ export declare class DefaultDecorations implements Decorations, Resource {
     readonly halo: DefaultDecoration;
     private readonly disposer;
     constructor(host: LayerHost);
+    clear(): void;
     dispose(): void;
 }

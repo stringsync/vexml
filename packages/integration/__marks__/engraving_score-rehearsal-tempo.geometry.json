@@ -1,0 +1,34 @@
+{
+	"screenshot": "engraving_score-rehearsal-tempo.png",
+	"measures": [
+		{ "index": 0, "system": 0, "x": 31, "w": 357.95 },
+		{ "index": 1, "system": 0, "x": 388.95, "w": 259.28 },
+		{ "index": 2, "system": 0, "x": 648.23, "w": 252.77 }
+	],
+	"staves": [
+		{
+			"part": 0,
+			"measure": 0,
+			"staff": 1,
+			"lines": [115, 125, 135, 145, 155],
+			"x": 31,
+			"w": 357.95
+		},
+		{
+			"part": 0,
+			"measure": 1,
+			"staff": 1,
+			"lines": [115, 125, 135, 145, 155],
+			"x": 388.95,
+			"w": 259.28
+		},
+		{
+			"part": 0,
+			"measure": 2,
+			"staff": 1,
+			"lines": [115, 125, 135, 145, 155],
+			"x": 648.23,
+			"w": 252.77
+		}
+	]
+}

@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_guitar-snap-pizzicato.png",
 	"width": 932,
-	"height": 419,
+	"height": 474,
 	"marks": [
 		{
 			"kind": "box",
@@ -67,11 +67,11 @@
 			"kind": "box",
 			"from": {
 				"x": 119,
-				"y": 246
+				"y": 301
 			},
 			"to": {
 				"x": 127,
-				"y": 258
+				"y": 313
 			},
 			"label": "Snap pizzicato",
 			"note": "Snap pizzicato",
@@ -82,11 +82,11 @@
 			"kind": "box",
 			"from": {
 				"x": 147,
-				"y": 241
+				"y": 296
 			},
 			"to": {
 				"x": 155,
-				"y": 253
+				"y": 308
 			},
 			"label": "Snap pizzicato",
 			"note": "Snap pizzicato",

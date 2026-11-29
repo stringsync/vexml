@@ -1,0 +1,67 @@
+{
+	"screenshot": "engraving_score-expression-marks-placement.png",
+	"width": 932,
+	"height": 520,
+	"marks": [
+		{
+			"kind": "box",
+			"from": {
+				"x": 113,
+				"y": 184
+			},
+			"to": {
+				"x": 129,
+				"y": 203
+			},
+			"label": "f",
+			"note": "f",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 132,
+				"y": 187
+			},
+			"to": {
+				"x": 348,
+				"y": 197
+			},
+			"label": "cresc.",
+			"note": "cresc.",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 353,
+				"y": 187
+			},
+			"to": {
+				"x": 467,
+				"y": 197
+			},
+			"label": "dim.",
+			"note": "dim.",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 119,
+				"y": 217
+			},
+			"to": {
+				"x": 175,
+				"y": 228
+			},
+			"label": "espress.",
+			"note": "espress.",
+			"role": "measure",
+			"pass": true
+		}
+	]
+}

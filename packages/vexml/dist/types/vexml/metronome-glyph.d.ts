@@ -1,5 +1,6 @@
+import type { Direction, Note } from '@stringsync/mdom';
 import { type RenderContext } from 'vexflow/core';
-import type { DocumentPosition } from './score-reader.js';
+import type { DocumentPosition, SubBeatAnchor, TextFormat } from './score-reader.js';
 export declare class MetronomeGlyph {
     /** Total advance width, how far the ink reaches above/below the baseline, and the center of `=`. */
     readonly width: number;
@@ -17,7 +18,7 @@ export declare class MetronomeGlyph {
     private readonly stemWidth;
     private readonly glyph;
     private readonly text;
-    constructor(modulation: TempoModulation);
+    constructor(modulation: TempoModulation, textFont?: string);
     private putGlyph;
     private putText;
     private putGroup;
@@ -31,6 +32,8 @@ export declare class MetronomeGlyph {
 }
 /** SMuFL metronome note glyph for a MusicXML beat-unit or VexFlow duration code. */
 export declare function metronomeNoteGlyph(duration: string): string;
+/** The SMuFL metNote*Up glyph for a note value, or undefined for one it does not name. */
+export declare function noteValueGlyph(duration: string): string | undefined;
 /** A `<metronome-tuplet>` marker: the ratio's `actual-notes`, and which end of the span this is. */
 export type ModulationTuplet = {
     actual: number;
@@ -56,6 +59,8 @@ export type ModulationNote = {
  * `TempoMark`) cannot express it: a beat unit is one note, never a beamed pair or a triplet.
  */
 export type TempoModulation = {
+    /** Underlying mdom `<direction>` element carrying this modulation. */
+    direction?: Direction;
     left: ModulationNote[];
     right: ModulationNote[];
     /** Text for the right side instead of notes: the bpm, when a `<beat-unit>` mark is drawn here. */
@@ -63,8 +68,16 @@ export type TempoModulation = {
     parenthesis: boolean;
     /** `<metronome-arrows>`: an arrow either side of the mark. */
     arrows: boolean;
+    /** Custom `<metronome-relation>` text when other than `equals`/`=`. */
+    relation?: string;
+    /** Optional font/color formatting on `<metronome>` or its `<direction>`. */
+    format?: TextFormat;
     /** `justify`: which part of the mark sits at its anchor. */
     justify: 'left' | 'center' | 'right' | null;
     /** The `<metronome>`'s document position (see ScoreReader.positionOf). */
     position?: DocumentPosition | null;
+    /** Offset-shifted anchor note when `<direction><offset>` moves the mark off beat 0. */
+    lead?: Note;
+    /** Sub-beat interpolation when `<direction><offset>` lands between notes. */
+    subBeat?: SubBeatAnchor;
 };
