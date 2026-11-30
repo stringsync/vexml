@@ -154,7 +154,7 @@ export class VoiceTranslator {
 				activeClef = change.clef;
 				if (drawMidClefs) {
 					const note = new AttributedClefNote(
-						change.clef,
+						change.drawn ?? change.clef,
 						change.size.size,
 						change.annotation,
 						change.source ?? null,
@@ -216,6 +216,12 @@ export class VoiceTranslator {
 		const centerWholeRest =
 			Boolean(lone?.isMeasureRest) || loneCode === 'w' || loneCode === '1/2';
 		let cursor = 0;
+		// When `chords` is one staff's slice of a cross-staff `run`, map each grace note to the
+		// non-grace chord it precedes in `run`. Graces whose host sits on another staff attach to
+		// that host's stand-in ghost in `gapFill` instead of waiting for the next note on this
+		// staff (which would collapse separate beats' grace groups together).
+		const { graceHost, localRunLeads } = runGraceHosts(chords, run);
+		const crossStaffGraces = new Map<Note, { note: GraceNote; lead: Note }[]>();
 		// Grace notes steal no time, so they aren't tickables: they accumulate here and
 		// attach to the next real note as a GraceNoteGroup modifier, drawn just left of it.
 		let pendingGrace: { note: GraceNote; lead: Note }[] = [];
@@ -241,6 +247,28 @@ export class VoiceTranslator {
 		};
 		for (const chord of chords) {
 			if (chord.lead.isGrace) {
+				const hostLead = graceHost.get(chord.lead);
+				if (hostLead && !localRunLeads.has(hostLead)) {
+					const hostOnset = this.reader.measureBeatOf(hostLead) ?? cursor;
+					const entry = {
+						note: this.chords.staveNote(
+							chord,
+							clefAtBeat(clef, midClefs, hostOnset),
+							{
+								octaveShift: octaveShiftOf(chord.lead),
+								defaultStem,
+							},
+						) as GraceNote,
+						lead: chord.lead,
+					};
+					const list = crossStaffGraces.get(hostLead);
+					if (list) {
+						list.push(entry);
+					} else {
+						crossStaffGraces.set(hostLead, [entry]);
+					}
+					continue;
+				}
 				pendingGrace.push({
 					note: this.chords.staveNote(chord, activeClef, {
 						octaveShift: octaveShiftOf(chord.lead),
@@ -257,7 +285,13 @@ export class VoiceTranslator {
 			if (onset > cursor + EPSILON) {
 				flushInline(cursor);
 				tickables.push(
-					...this.gapFill(cursor, onset, run, recordStandIn, inTuplet),
+					...this.gapFill(cursor, onset, run, {
+						recordStandIn,
+						inTuplet,
+						crossStaffGraces,
+						record,
+						prev: tickables.at(-1),
+					}),
 				);
 			}
 			flushInline(onset);
@@ -339,36 +373,32 @@ export class VoiceTranslator {
 		// Graces still pending at the end have no note left to lead, so they're after-graces of
 		// the last one. Flushed before the trailing ghosts so they anchor to a real note rather
 		// than to padding.
-		if (tickables.length === 0 && pendingGrace.length > 0) {
-			// A voice that only passes through this staff for its graces (the main note sits
-			// on another staff) has nothing to follow, but its graces still lead that note.
-			// Its stand-in ghost holds the beat on this staff, so they hang off that instead.
-			tickables.push(
-				...this.gapFill(cursor, endBeat, run, recordStandIn, inTuplet, true),
-			);
-			cursor = endBeat;
-			const lead = tickables[0];
-			if (lead instanceof GraceHostGhostNote) {
-				const group = new GraceNoteGroup(pendingGrace.map((g) => g.note));
-				if (this.beamsGraceGroup(pendingGrace)) {
-					group.beamNotes();
-				}
-				group.preFormat();
-				lead.addModifier(group, 0);
-				for (const g of pendingGrace) {
-					record?.(g.lead, g.note);
-				}
-				pendingGrace = [];
-			}
-		}
 		flushAfterGraces(pendingGrace);
 		pendingGrace = [];
+		// When cross-staff graces remain after the last local note (or when this voice only
+		// passes through this staff for its graces), emit their stand-in hosts ahead of any
+		// trailing courtesy divider/clef so the courtesy mark still sits at the measure's end.
+		if (crossStaffGraces.size > 0 && endBeat > cursor + EPSILON) {
+			tickables.push(
+				...this.gapFill(cursor, endBeat, run, {
+					recordStandIn,
+					inTuplet,
+					crossStaffGraces,
+					record,
+					prev: tickables.at(-1),
+				}),
+			);
+			cursor = endBeat;
+		}
 		// Any trailing divider, courtesy clef, or trailing signature sits after the last note
 		// and before trailing ghost padding.
 		flushInline(Number.POSITIVE_INFINITY);
 		if (endBeat > cursor + EPSILON) {
 			tickables.push(
-				...this.gapFill(cursor, endBeat, run, recordStandIn, inTuplet),
+				...this.gapFill(cursor, endBeat, run, {
+					recordStandIn,
+					inTuplet,
+				}),
 			);
 		}
 		return tickables;
@@ -550,10 +580,9 @@ export class VoiceTranslator {
 		from: number,
 		to: number,
 		run: readonly Chord[],
-		recordStandIn: ((lead: Note, ghost: GhostNote) => void) | undefined,
-		inTuplet: ReadonlySet<Note>,
-		hostsGraces = false,
+		opts: GapFillOptions,
 	): GhostNote[] {
+		const { recordStandIn, inTuplet, crossStaffGraces, record } = opts;
 		const ghosts: GhostNote[] = [];
 		let cursor = from;
 		for (const chord of run) {
@@ -576,9 +605,9 @@ export class VoiceTranslator {
 				duration: this.durations.code(lead),
 				dots: this.reader.dotsOf(lead),
 			};
-			// Only the first ghost, which stands where the graces lead.
+			const graces = crossStaffGraces?.get(lead);
 			const ghost =
-				hostsGraces && ghosts.length === 0
+				graces && graces.length > 0
 					? new GraceHostGhostNote(struct)
 					: new GhostNote(struct);
 			const tremoloRatio = this.tremoloTimeModification(
@@ -587,6 +616,27 @@ export class VoiceTranslator {
 			);
 			if (tremoloRatio) {
 				ghost.applyTickMultiplier(tremoloRatio.normal, tremoloRatio.actual);
+			}
+			if (ghost instanceof GraceHostGhostNote && graces) {
+				const group = new GraceNoteGroup(graces.map((g) => g.note));
+				if (this.beamsGraceGroup(graces)) {
+					group.beamNotes();
+				}
+				group.preFormat();
+				ghost.addModifier(group, 0);
+				const prev = ghosts.at(-1) ?? opts.prev;
+				const prevHasDots = prev
+					?.getModifiers()
+					.some((m) => m.getCategory() === 'Dot');
+				if (prev && !prevHasDots) {
+					prev.setRightDisplacedHeadPx(
+						prev.getRightDisplacedHeadPx() + GRACE_SPACING,
+					);
+				}
+				for (const g of graces) {
+					record?.(g.lead, g.note);
+				}
+				crossStaffGraces?.delete(lead);
 			}
 			ghosts.push(ghost);
 			recordStandIn?.(lead, ghost);
@@ -733,6 +783,70 @@ function tupletedLeads(chords: readonly Chord[]): Set<Note> {
 		}
 	}
 	return inside;
+}
+
+/*
+ * Map each grace note in `run` to the lead note of the non-grace chord it precedes, and collect
+ * the `run` leads that are drawn on this staff (`chords`). A grace whose host is not in
+ * `localRunLeads` leads a main note on another staff and attaches to its stand-in ghost.
+ */
+function runGraceHosts(
+	chords: readonly Chord[],
+	run: readonly Chord[],
+): { graceHost: Map<Note, Note>; localRunLeads: Set<Note> } {
+	const graceHost = new Map<Note, Note>();
+	const localRunLeads = new Set<Note>();
+	if (run.length === 0) {
+		return { graceHost, localRunLeads };
+	}
+	const runLeadOf = new Map<Note, Note>();
+	let pending: Note[] = [];
+	for (const chord of run) {
+		if (chord.lead.isGrace) {
+			for (const note of chord.notes) {
+				pending.push(note);
+			}
+		} else {
+			for (const note of chord.notes) {
+				runLeadOf.set(note, chord.lead);
+			}
+			for (const note of pending) {
+				graceHost.set(note, chord.lead);
+			}
+			pending = [];
+		}
+	}
+	for (const chord of chords) {
+		if (!chord.lead.isGrace) {
+			localRunLeads.add(runLeadOf.get(chord.lead) ?? chord.lead);
+		}
+	}
+	return { graceHost, localRunLeads };
+}
+
+/* The clef in effect at `beat`, after walking any mid-measure clef changes up to it. */
+function clefAtBeat(
+	openingClef: string,
+	midClefs: readonly MidClefSpec[],
+	beat: number,
+): string {
+	let active = openingClef;
+	for (const change of midClefs) {
+		if (change.beat <= beat + EPSILON) {
+			active = change.clef;
+		} else {
+			break;
+		}
+	}
+	return active;
+}
+
+interface GapFillOptions {
+	recordStandIn?: (lead: Note, ghost: GhostNote) => void;
+	inTuplet: ReadonlySet<Note>;
+	crossStaffGraces?: Map<Note, { note: GraceNote; lead: Note }[]>;
+	record?: (lead: Note, staveNote: StaveNote) => void;
+	prev?: VoiceTickable;
 }
 
 /* The settings VoiceTranslator.tickables applies to one voice. */

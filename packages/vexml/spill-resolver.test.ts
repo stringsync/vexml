@@ -279,7 +279,7 @@ describe('SpillResolver', () => {
 		).toBe(true);
 	});
 
-	it('redraws for a stepped lyric verse or a climbed-through volta', () => {
+	it('redraws for a stepped lyric verse, a climbed-through volta, or a lifted trill', () => {
 		expect(
 			new SpillResolver().revise(
 				[0, 120],
@@ -291,6 +291,13 @@ describe('SpillResolver', () => {
 			new SpillResolver().revise(
 				[0, 120],
 				{ ...quietReport, voltasLifted: true },
+				1,
+			).needed,
+		).toBe(true);
+		expect(
+			new SpillResolver().revise(
+				[0, 120],
+				{ ...quietReport, trillsLifted: true },
 				1,
 			).needed,
 		).toBe(true);

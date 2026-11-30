@@ -1,4 +1,4 @@
-import type { LyricExtendMark } from './lyric-mark';
+import type { LyricExtendMark, LyricPlacement } from './lyric-mark';
 
 /* Test fake for a textless `<lyric><extend type="continue|stop"/></lyric>` marker. */
 export class FakeLyricExtendMark implements LyricExtendMark {
@@ -7,6 +7,7 @@ export class FakeLyricExtendMark implements LyricExtendMark {
 	constructor(
 		public verseIndex: number,
 		readonly extendType: 'continue' | 'stop',
+		readonly placement: LyricPlacement = 'below',
 	) {}
 
 	shiftVerses(rows: number): void {

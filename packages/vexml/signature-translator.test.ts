@@ -35,6 +35,7 @@ describe('SignatureTranslator', () => {
 			beatType: null,
 			child: () => null,
 			getAttribute: () => null,
+			interchangeable: null,
 			...overrides,
 		}) as unknown as Time;
 
@@ -103,6 +104,23 @@ describe('SignatureTranslator', () => {
 		expect(translator.timeSignatureSpec(null)).toBeNull();
 		expect(translator.timeSignatureSpec(time())).toBeNull();
 		expect(translator.timeSignatureSpec(time({ beats: '6' }))).toBeNull();
+	});
+
+	it('keys a symbol by the meter it stands for, so C over 2/2 and 4/4 differ', () => {
+		const cutMeter = time({ symbol: 'common', beats: '2', beatType: '2' });
+		const commonMeter = time({ symbol: 'common', beats: '4', beatType: '4' });
+		expect(translator.timeSignatureKey(cutMeter)).not.toBe(
+			translator.timeSignatureKey(commonMeter),
+		);
+		expect(translator.timeSignatureKey(commonMeter)).toBe(
+			translator.timeSignatureKey(
+				time({ symbol: 'common', beats: '4', beatType: '4' }),
+			),
+		);
+		expect(
+			translator.timeSignatureKey(time({ beats: '6', beatType: '8' })),
+		).toBe('6/8');
+		expect(translator.timeSignatureKey(null)).toBeNull();
 	});
 
 	it('has no custom accidentals for a traditional fifths key', () => {
@@ -265,33 +283,51 @@ describe('SignatureTranslator', () => {
 	});
 
 	it('reads an interchangeable meter and its relation', () => {
-		const parts: Record<string, unknown> = {
-			interchangeable: {
-				getAttribute: () => null,
-				child: (tag: string) =>
-					({
-						beats: node('6'),
-						'beat-type': node('8'),
-						'time-relation': node('equals'),
-					})[tag] ?? null,
-			},
-		};
 		expect(
 			translator.extendedTimeSpec(
 				time({
 					beats: '3',
 					beatType: '4',
-					child: (tag: string) => parts[tag] ?? null,
-				} as Partial<Time>),
+					interchangeable: {
+						components: [{ beats: '6', beatType: '8' }],
+						relation: 'equals',
+						symbol: null,
+						separator: null,
+					},
+				}),
 			),
 		).toEqual({
 			separator: null,
 			faces: [{ beats: '3', beatType: '4', note: null }],
 			interchange: {
 				relation: 'equals',
-				face: { beats: '6', beatType: '8', note: null },
+				faces: [{ beats: '6', beatType: '8', note: null }],
 			},
 		});
+	});
+
+	// 11i-TimeSignatures-Alternate.musicxml m. 3: 4/4 = 7/8+1/8.
+	it('reads every fraction of a compound interchangeable meter', () => {
+		expect(
+			translator.extendedTimeSpec(
+				time({
+					beats: '4',
+					beatType: '4',
+					interchangeable: {
+						components: [
+							{ beats: '7', beatType: '8' },
+							{ beats: '1', beatType: '8' },
+						],
+						relation: 'equals',
+						symbol: null,
+						separator: null,
+					},
+				}),
+			)?.interchange?.faces,
+		).toEqual([
+			{ beats: '7', beatType: '8', note: null },
+			{ beats: '1', beatType: '8', note: null },
+		]);
 	});
 
 	it('sets the numbers by a time separator', () => {
@@ -386,6 +422,25 @@ describe('SignatureTranslator', () => {
 		).toEqual({ spec: 'flats_10', location: 'left' });
 	});
 
+	it('draws a clef on the staff line its <line> names', () => {
+		expect(translator.vexflowClef('G', 2)).toBe('treble');
+		expect(translator.vexflowClef('G', 1)).toBe('french');
+		expect(translator.vexflowClef('F', 4)).toBe('bass');
+		expect(translator.vexflowClef('F', 3)).toBe('baritone-f');
+		expect(translator.vexflowClef('F', 5)).toBe('subbass');
+		expect(translator.vexflowClef('C', 1)).toBe('soprano');
+		expect(translator.vexflowClef('C', 2)).toBe('mezzo-soprano');
+		expect(translator.vexflowClef('C', 3)).toBe('alto');
+		expect(translator.vexflowClef('C', 4)).toBe('tenor');
+		expect(translator.vexflowClef('C', 5)).toBe('baritone-c');
+	});
+
+	it('takes the sign default for a missing or unknown line', () => {
+		expect(translator.vexflowClef('F', null)).toBe('bass');
+		expect(translator.vexflowClef('C', null)).toBe('alto');
+		expect(translator.vexflowClef('G', 9)).toBe('treble');
+	});
+
 	it('ignores the line of an additional clef', () => {
 		expect(translator.clefName(clef('C', 4))).toBe('tenor');
 		expect(translator.clefName(clef('C', 4, { additional: 'yes' }))).toBe(
@@ -455,5 +510,13 @@ describe('SignatureTranslator', () => {
 		expect(translator.vexflowClefAnnotation(3)).toBeUndefined();
 		expect(translator.vexflowClefSpec(clef('G', 2, {}, 2))).toBe('treble|15ma');
 		expect(translator.vexflowClefSpec(clef('F', 4, {}, -2))).toBe('bass|15mb');
+	});
+
+	it('treats a none clef as no change and the clef after one as a change', () => {
+		const none = clef('none', 0);
+		expect(translator.isClefChange(none, clef('G', 2))).toBe(false);
+		expect(translator.isClefChange(clef('G', 2), none)).toBe(true);
+		expect(translator.isClefChange(clef('G', 2), clef('G', 2))).toBe(false);
+		expect(translator.isClefChange(clef('F', 4), clef('G', 2))).toBe(true);
 	});
 });

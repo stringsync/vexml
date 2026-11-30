@@ -16,6 +16,15 @@ export class GraceHostGhostNote extends GhostNote {
 		return this;
 	}
 
+	override preFormat(): this {
+		if (this.preFormatted) {
+			return this;
+		}
+		this.modifierContext?.preFormat();
+		this.preFormatted = true;
+		return this;
+	}
+
 	override draw(): void {
 		super.draw();
 		const ctx = this.checkContext();

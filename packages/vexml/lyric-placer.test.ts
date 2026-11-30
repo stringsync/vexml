@@ -24,17 +24,23 @@ describe('LyricPlacer', () => {
 		}) as unknown as StaveNote;
 
 	const makePlacer = (opts: Partial<LyricPlacerOptions> = {}) => {
-		// Captures each stroked segment so a melisma line's endpoints are assertable.
+		// Captures each stroked segment so a melisma line's endpoints and color are assertable.
 		const lines: Array<{ x1: number; x2: number; y: number }> = [];
+		const strokes: Array<string | undefined> = [];
+		let strokeStyle: string | undefined;
 		let pen = { x: 0, y: 0 };
 		const context = {
 			save() {},
 			restore() {},
-			setStrokeStyle() {},
+			setStrokeStyle(style: string) {
+				strokeStyle = style;
+			},
 			setFillStyle() {},
 			setLineWidth() {},
 			beginPath() {},
-			stroke() {},
+			stroke() {
+				strokes.push(strokeStyle);
+			},
 			moveTo(x: number, y: number) {
 				pen = { x, y };
 			},
@@ -51,7 +57,7 @@ describe('LyricPlacer', () => {
 			...opts,
 		});
 		const obstacles = () => resolver.query(new Rect(0, 0, 2000, 2000));
-		return { placer, lines, obstacles };
+		return { placer, lines, strokes, obstacles };
 	};
 
 	it('follows document verse baselines and keeps relative offsets local', () => {
@@ -388,11 +394,44 @@ describe('LyricPlacer', () => {
 		expect(lines).toEqual([{ x1: 118, x2: 186, y: 50.5 }]);
 	});
 
+	it('stops a bare melisma at the last pitched note before a rest', () => {
+		const { placer, lines } = makePlacer();
+		const notes = [
+			note(100, [new FakeLyricMark(0, { extend: true, width: 30 })]),
+			note(150, []),
+			rest(200, 4096),
+		];
+		placer.pin(notes, 0, 50);
+		placer.drawSystemMelismas(0);
+		expect(lines).toEqual([{ x1: 118, x2: 156, y: 50.5 }]);
+	});
+
+	it('skips a bare melisma immediately followed by a rest', () => {
+		const { placer, lines } = makePlacer();
+		const notes = [
+			note(100, [new FakeLyricMark(0, { extend: true, width: 30 })]),
+			rest(150, 4096),
+		];
+		placer.pin(notes, 0, 50);
+		placer.drawSystemMelismas(0);
+		expect(lines).toHaveLength(0);
+	});
+
 	it('skips a melisma whose syllable already sits on the held note', () => {
 		const { placer, lines } = makePlacer();
 		placer.pin([note(100, [new FakeLyricMark(0, { extend: true })])], 0, 50);
 		placer.drawSystemMelismas(0);
 		expect(lines).toHaveLength(0);
+	});
+
+	it('extends a bare melisma across a barline to the note before the next syllable', () => {
+		const { placer, lines } = makePlacer();
+		const ja = new FakeLyricMark(0, { extend: true, width: 30 });
+		const tra = new FakeLyricMark(0, {});
+		placer.pin([note(100, [ja])], 0, 50, { system: 0 });
+		placer.pin([note(220, []), note(300, [tra])], 0, 50, { system: 0 });
+		placer.drawSystemMelismas(0, { isLastSystem: true });
+		expect(lines).toEqual([{ x1: 118, x2: 226, y: 50.5 }]);
 	});
 
 	it('continues an explicit melisma extender across a barline to its stop notehead', () => {
@@ -478,5 +517,143 @@ describe('LyricPlacer', () => {
 		);
 		placer.drawSystemMelismas(1, { isLastSystem: true });
 		expect(lines).toEqual([{ x1: 95, x2: 166, y: 335.5 }]);
+	});
+
+	it('pins above-placed lyrics above the stave and stacks extra above verses upward', () => {
+		const { placer } = makePlacer();
+		const above0 = new FakeLyricMark(0, { placement: 'above' });
+		const above1 = new FakeLyricMark(1, { placement: 'above' });
+		const below0 = new FakeLyricMark(0, { placement: 'below' });
+
+		placer.pin([note(120, [above0, above1, below0])], 0, 200, {
+			aboveBaseline: 80,
+		});
+
+		expect(above0.baselineY).toBe(80);
+		expect(above1.baselineY).toBe(80 - LYRIC_LINE_HEIGHT);
+		expect(below0.baselineY).toBe(200);
+	});
+
+	it('tracks above-stave rises separately and only steps systems that have above lyrics', () => {
+		const { placer } = makePlacer();
+
+		// System 0 has no above lyrics: disagreeing rises should not trigger a redraw.
+		placer.recordRise(0, 0, 12);
+		placer.recordRise(0, 0, 28);
+		placer.pin([note(120, [new FakeLyricMark(0, {})])], 0, 200, {
+			system: 0,
+		});
+		expect(placer.stepped(0)).toBe(false);
+		expect(placer.rowRise(0, 0)).toBe(28);
+
+		// System 1 has an above lyric: requestRise past the observed rise steps the system.
+		placer.recordRise(1, 0, 14);
+		placer.pin(
+			[note(120, [new FakeLyricMark(0, { placement: 'above' })])],
+			0,
+			200,
+			{ system: 1, aboveBaseline: 86 },
+		);
+		expect(placer.stepped(1)).toBe(false);
+		placer.requestRise(1, 0, 32);
+		expect(placer.stepped(1)).toBe(true);
+		expect(placer.rowRise(1, 0)).toBe(32);
+	});
+
+	it('keeps hyphens and melismas isolated between above and below lyrics sharing a verse index', () => {
+		const { placer, lines } = makePlacer();
+		const aboveA = new FakeLyricMark(0, {
+			placement: 'above',
+			hyphenated: true,
+			width: 20,
+		});
+		const aboveB = new FakeLyricMark(0, {
+			placement: 'above',
+			continues: true,
+			width: 20,
+		});
+		const belowA = new FakeLyricMark(0, {
+			placement: 'below',
+			extend: true,
+			width: 20,
+		});
+
+		placer.pin([note(100, [aboveA, belowA]), note(180, [aboveB])], 0, 200, {
+			aboveBaseline: 80,
+		});
+		placer.drawSystemMelismas(0, { isLastSystem: true });
+		placer.drawSystemHyphens(0);
+
+		expect(aboveA.hyphens).toHaveLength(1);
+		expect(aboveA.hyphens[0]).toBeCloseTo(146, 0);
+		// Below melisma runs to the second note without being cut off by the above syllable.
+		expect(lines).toEqual([{ x1: 113, x2: 186, y: 200.5 }]);
+	});
+
+	it('strokes bare and explicit extenders in their extendColor, carrying color across system breaks', () => {
+		const { placer, strokes } = makePlacer();
+		const sys0Stave = {
+			getYForLine: () => 100,
+			getBottomLineY: () => 140,
+			getX: () => 30,
+			getWidth: () => 500,
+			getTieEndX: () => 460,
+		} as unknown as Stave;
+		const sys1Stave = {
+			getYForLine: () => 260,
+			getBottomLineY: () => 300,
+			getX: () => 30,
+			getWidth: () => 300,
+			getTieStartX: () => 95,
+		} as unknown as Stave;
+		const noteOn = (s: Stave, x: number, modifiers: unknown[]) =>
+			({
+				getAbsoluteX: () => x,
+				getNoteHeadBeginX: () => x,
+				getNoteHeadEndX: () => x + 12,
+				getModifiers: () => modifiers,
+				checkStave: () => s,
+			}) as unknown as StaveNote;
+
+		const bareColored = new FakeLyricMark(0, {
+			extend: true,
+			extendColor: '#00AA00',
+			width: 30,
+		});
+		const bareDefault = new FakeLyricMark(0, {
+			extend: true,
+			width: 30,
+		});
+		const explicitColored = new FakeLyricMark(1, {
+			extend: true,
+			extendType: 'start',
+			extendColor: '#FF0000',
+			width: 30,
+		});
+		const stop = new FakeLyricExtendMark(1, 'stop');
+
+		placer.pin(
+			[
+				noteOn(sys0Stave, 100, [bareColored]),
+				noteOn(sys0Stave, 160, []),
+				noteOn(sys0Stave, 220, [bareDefault]),
+				noteOn(sys0Stave, 280, []),
+				noteOn(sys0Stave, 380, [explicitColored]),
+			],
+			0,
+			170,
+			{ system: 0 },
+		);
+		placer.drawSystemMelismas(0, { isLastSystem: false });
+
+		placer.pin(
+			[noteOn(sys1Stave, 110, []), noteOn(sys1Stave, 160, [stop])],
+			0,
+			330,
+			{ system: 1 },
+		);
+		placer.drawSystemMelismas(1, { isLastSystem: true });
+
+		expect(strokes).toEqual(['#00AA00', '#123456', '#FF0000', '#FF0000']);
 	});
 });

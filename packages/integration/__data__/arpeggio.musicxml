@@ -6,7 +6,7 @@
     </score-part>
   </part-list>
   <part id="P1">
-    <!-- One C5/E5/G5 whole-note chord per measure, each rolled with a different <arpeggiate> direction. -->
+    <!-- One C5/E5/G5 whole-note chord per measure for each <arpeggiate> direction, plus a partial roll on E5/G5 over C4. -->
     <measure number="1">
       <attributes>
         <divisions>1</divisions>
@@ -83,6 +83,27 @@
         <duration>4</duration>
         <type>whole</type>
         <notations><arpeggiate direction="down" /></notations>
+      </note>
+    </measure>
+    <measure number="4">
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+      <note>
+        <chord />
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+        <notations><arpeggiate /></notations>
+      </note>
+      <note>
+        <chord />
+        <pitch><step>G</step><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+        <notations><arpeggiate /></notations>
       </note>
     </measure>
   </part>

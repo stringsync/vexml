@@ -63,6 +63,31 @@ describe('render structure', () => {
 		).toMatchScreenshot('structure_part_groups.png');
 	});
 
+	// A <part-group> with <group-name> / <group-abbreviation> and no <group-symbol> prints its label without shifting the outer bracket.
+	it.concurrent('renders structure_part_group_symbolless.png', async () => {
+		expect(
+			await testing.render('structure_part_group_symbolless.musicxml', {
+				showPartLabels: true,
+			}),
+		).toMatchScreenshot('structure_part_group_symbolless.png');
+	});
+
+	// Multi-staff <part-symbol> kinds (square, brace, line, none) and top-staff/bottom-staff ranges.
+	it.concurrent('renders structure_part_symbol.png', async () => {
+		expect(
+			await testing.render('structure_part_symbol.musicxml', {
+				showPartLabels: true,
+			}),
+		).toMatchScreenshot('structure_part_symbol.png');
+	});
+
+	// Nested <part-group>s: an outer bracket clears an inner brace horizontally without overlapping.
+	it.concurrent('renders structure_part_group_nested_brace.png', async () => {
+		expect(
+			await testing.render('structure_part_group_nested_brace.musicxml'),
+		).toMatchScreenshot('structure_part_group_nested_brace.png');
+	});
+
 	// A <part-group> bracket on the top part: vexml lifts measure 1's number clear of the curl.
 	// The two measure numbers deliberately do not line up; measure 2 keeps vexflow's placement.
 	it.concurrent('renders structure_part_group_bracket_top.png', async () => {
@@ -81,6 +106,16 @@ describe('render structure', () => {
 		).toMatchScreenshot('header.png');
 	});
 
+	// documentLayout 'follow' keeps default-y credit-words headers inside the cropped canvas.
+	it.concurrent('renders header_document_layout.png', async () => {
+		expect(
+			await testing.render('header.musicxml', {
+				showHeader: true,
+				layout: { type: 'standard', documentLayout: 'follow' },
+			}),
+		).toMatchScreenshot('header_document_layout.png');
+	});
+
 	// Header with no credits falls back to <work-title>, <movement-title> and <creator>s.
 	it.concurrent('renders header_catalog.png', async () => {
 		expect(
@@ -88,7 +123,7 @@ describe('render structure', () => {
 		).toMatchScreenshot('header_catalog.png');
 	});
 
-	// Header extras: a "rights" credit as the footer and a <credit-symbol> drawn as a SMuFL glyph.
+	// Header extras: an enclosed title, a <credit-symbol> drawn as a SMuFL glyph, and a "rights" footer.
 	it.concurrent('renders header_extras.png', async () => {
 		expect(
 			await testing.render('header_extras.musicxml', { showHeader: true }),
@@ -121,6 +156,15 @@ describe('render structure', () => {
 		).toMatchScreenshot('header_creator_fallback.png');
 	});
 
+	// Explicitly typed header credits render even when default-y sits below page mid-height.
+	it.concurrent('renders header_typed_below_midpage.png', async () => {
+		expect(
+			await testing.render('header_typed_below_midpage.musicxml', {
+				showHeader: true,
+			}),
+		).toMatchScreenshot('header_typed_below_midpage.png');
+	});
+
 	// Tab across separate parts: notation+TAB parts get a bracket; an all-tab score gets no brace.
 	// Also a <staff>2 words direction on a two-stave TAB part, and a textless power <harmony> on tab.
 	it.concurrent('renders structure_tab_parts.png', async () => {
@@ -151,6 +195,24 @@ describe('render structure', () => {
 				showPartLabels: true,
 			}),
 		).toMatchScreenshot('structure_part_abbreviations.png');
+	});
+
+	// xml:space="preserve" newlines (including empty lines) in part/group display-text and <print> overrides, with full left indent.
+	it.concurrent('renders structure_part_display_multiline.png', async () => {
+		expect(
+			await testing.render('structure_part_display_multiline.musicxml', {
+				showPartLabels: true,
+			}),
+		).toMatchScreenshot('structure_part_display_multiline.png');
+	});
+
+	// Multi-span <part-name-display>: each <display-text> carries its own color, size and style, with indent reserved for the styled width.
+	it.concurrent('renders structure_part_name_display.png', async () => {
+		expect(
+			await testing.render('structure_part_name_display.musicxml', {
+				showPartLabels: true,
+			}),
+		).toMatchScreenshot('structure_part_name_display.png');
 	});
 
 	// <group-barline>Mensurstrich</group-barline>: barlines drawn only in the gaps between staves.

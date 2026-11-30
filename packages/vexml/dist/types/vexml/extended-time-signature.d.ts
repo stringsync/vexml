@@ -10,7 +10,8 @@ export type TimeFace = {
 /** The second meter of an `<interchangeable>` and how it joins the first. */
 export type TimeInterchange = {
     relation: string | null;
-    face: TimeFace;
+    /** One face per beats/beat-type pair, joined by a plus sign. */
+    faces: TimeFace[];
 };
 /** A `<time separator>` other than the default "none": how a face's two numbers are set. */
 export type TimeSeparator = 'horizontal' | 'diagonal' | 'vertical' | 'adjacent';

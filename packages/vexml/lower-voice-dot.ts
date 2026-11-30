@@ -11,15 +11,21 @@ export class LowerVoiceDot extends Dot {
 	private below = true;
 
 	/** Attach one dot per head, pinning line-note dots below when no heads are a second apart. */
-	static attach(note: StaveNote, count: number): void {
-		const lines = note
+	static attach(
+		note: StaveNote,
+		count: number,
+		includedIndices?: readonly number[],
+	): void {
+		const included = includedIndices ? new Set(includedIndices) : null;
+		const entries = note
 			.getKeyProps()
-			.map(({ line }) => line)
-			.sort((a, b) => a - b);
+			.map(({ line }, index) => ({ line, index }))
+			.filter(({ index }) => included === null || included.has(index));
+		const lines = entries.map(({ line }) => line).sort((a, b) => a - b);
 		// Seconds share their dot rows with the neighbouring head: leave those to VexFlow.
 		const second = lines.some((line, i) => line - (lines[i - 1] ?? -99) <= 0.5);
 		for (let dot = 0; dot < count; dot++) {
-			for (const [index, { line }] of note.getKeyProps().entries()) {
+			for (const { index, line } of entries) {
 				const modifier = new LowerVoiceDot();
 				modifier.below = !second && Number.isInteger(line);
 				note.addModifier(modifier, index);

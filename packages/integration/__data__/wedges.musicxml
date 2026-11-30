@@ -732,5 +732,38 @@
         <type>half</type>
       </note>
     </measure>
+    <!-- W3C 31b-Directions-Order m. 2: positive-offset diminuendo stopping after the final whole note. -->
+    <measure number="13">
+      <attributes>
+        <divisions>8</divisions>
+      </attributes>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="diminuendo"/>
+        </direction-type>
+        <offset>8.1</offset>
+      </direction>
+      <direction placement="below">
+        <direction-type>
+          <dynamics>
+            <f/>
+          </dynamics>
+        </direction-type>
+      </direction>
+      <note>
+        <pitch>
+          <step>C</step>
+          <octave>4</octave>
+        </pitch>
+        <duration>32</duration>
+        <voice>1</voice>
+        <type>whole</type>
+      </note>
+      <direction>
+        <direction-type>
+          <wedge type="stop"/>
+        </direction-type>
+      </direction>
+    </measure>
   </part>
 </score-partwise>

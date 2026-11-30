@@ -22,7 +22,7 @@ describe('render spanners', () => {
 	// Concurrent: each render borrows its own tab from the pool (see pool.ts), so
 	// bun runs up to POOL_SIZE of them in parallel across separate renderer processes.
 
-	// <wedge> hairpins: placement, clearing slurs, ledger lines and words, and spread widths.
+	// <wedge> hairpins: placement, clearing slurs, ledger lines and words, spread widths, and offset end-of-measure stops.
 	it.concurrent('renders wedges.png', async () => {
 		expect(await testing.render('wedges.musicxml')).toMatchScreenshot(
 			'wedges.png',
@@ -36,7 +36,7 @@ describe('render spanners', () => {
 		).toMatchScreenshot('wedges_grand_staff.png');
 	});
 
-	// <octave-shift> 8va/8vb/15ma/15mb: label prints and covered notes draw shifted (lilypond_33d-Spanners-OctaveShifts M1).
+	// <octave-shift> 8va/8vb/15ma/15mb: label prints and covered notes draw shifted, including post-note stops with positive print-only offsets.
 	// TODO: shifts with no note in their measure are dropped; spans across systems don't split.
 	// See also octave_shift_simple_piano.xml.
 	it.concurrent('renders octave_shift.png', async () => {
@@ -79,7 +79,7 @@ describe('render spanners', () => {
 		);
 	});
 
-	// Tied two-note chord: lower tie bows under, upper bows over.
+	// Tied two-note chords (ascending and descending note order): lower tie bows under, upper bows over.
 	it.concurrent('renders tie_chord_dyad.png', async () => {
 		expect(await testing.render('tie_chord_dyad.musicxml')).toMatchScreenshot(
 			'tie_chord_dyad.png',
@@ -154,7 +154,7 @@ describe('render spanners', () => {
 		);
 	});
 
-	// Slurs whose ends have opposing stem directions, with and without explicit placement.
+	// Slurs over mixed-stem notes: opposing ends, explicit placement, and intermediate upward flags.
 	it.concurrent('renders slur_mixed_stems.png', async () => {
 		expect(await testing.render('slur_mixed_stems.musicxml')).toMatchScreenshot(
 			'slur_mixed_stems.png',
@@ -293,7 +293,7 @@ describe('render spanners', () => {
 		);
 	});
 
-	// <glissando> start/stop pairs, one crossing a barline, and a lone stop drawn as a glissando into a note.
+	// <glissando> and <slide> start/stop pairs: solid, wavy, text labels, crossing a barline, and a lone stop.
 	it.concurrent('renders glissando.png', async () => {
 		expect(await testing.render('glissando.musicxml')).toMatchScreenshot(
 			'glissando.png',

@@ -8,7 +8,7 @@
 		"vex": "./index.ts"
 	},
 	"dependencies": {
-		"@stringsync/mdom": "^0.8.20",
+		"@stringsync/mdom": "^0.8.21",
 		"@vexml/renderer": "workspace:*",
 		"core": "workspace:*",
 		"pngjs": "^7.0.0",

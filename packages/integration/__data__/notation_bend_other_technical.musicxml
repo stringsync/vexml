@@ -54,5 +54,27 @@
         <rest/><duration>1</duration><type>quarter</type>
       </note>
     </measure>
+    <measure number="3">
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><bend><bend-alter>-0.5</bend-alter><pre-bend/></bend></technical></notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><bend><bend-alter>3.5</bend-alter><release/></bend></technical></notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><bend><bend-alter>0.5</bend-alter></bend></technical></notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><technical><bend><bend-alter>1.5</bend-alter></bend></technical></notations>
+      </note>
+    </measure>
   </part>
 </score-partwise>

@@ -36,32 +36,32 @@ Status: swept 2026-11-29
 
 ## 11-14: Time, clefs, keys, staff attributes
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `11a-TimeSignatures.musicxml` | pending | |
-| `11b-TimeSignatures-NoTime.musicxml` | pending | |
-| `11c-TimeSignatures-Complex.musicxml` | pending | |
-| `11c-TimeSignatures-CompoundSimple.musicxml` | pending | |
-| `11d-TimeSignatures-ComplexMultiple.musicxml` | pending | |
-| `11d-TimeSignatures-CompoundMultiple.musicxml` | pending | |
-| `11e-TimeSignatures-ComplexMixed.musicxml` | pending | |
-| `11e-TimeSignatures-CompoundMixed.musicxml` | pending | |
-| `11f-TimeSignatures-SymbolMeaning.musicxml` | pending | |
-| `11g-TimeSignatures-SingleNumber.musicxml` | pending | |
-| `11h-TimeSignatures-SenzaMisura.musicxml` | pending | |
-| `11i-TimeSignatures-Alternate.musicxml` | pending | |
-| `12a-Clefs.musicxml` | pending | |
-| `12b-Clefs-NoKeyOrClef.musicxml` | pending | |
-| `13a-KeySignatures.musicxml` | pending | |
-| `13b-KeySignatures-ChurchModes.musicxml` | pending | |
-| `13c-KeySignatures-NonTraditional.musicxml` | pending | |
-| `13d-KeySignatures-Microtones.musicxml` | pending | |
-| `13e-KeySignatures-Cancel.musicxml` | pending | |
-| `13e-KeySignatures-MidMeasure-Change.musicxml` | pending | |
-| `13f-KeySignatures-Visible.musicxml` | pending | |
-| `14a-StaffDetails-LineChanges.musicxml` | pending | |
+| `11a-TimeSignatures.musicxml` | findings | #5019: m. 2 4/4 `symbol="common"` after 2/2 `symbol="common"` draws no time signature; m. 1 2/2 with `symbol="common"` draws C, as the spec says (the description's "alla breve" names the meter) |
+| `11b-TimeSignatures-NoTime.musicxml` | pass | Default 4/4 shown at the start; `print-object="no"` honored per staff |
+| `11c-TimeSignatures-Complex.musicxml` | pass | (3+2)/8 and (5+3+1)/4 render cleanly |
+| `11c-TimeSignatures-CompoundSimple.musicxml` | pass | Same content as `11c-TimeSignatures-Complex` |
+| `11d-TimeSignatures-ComplexMultiple.musicxml` | pass | 3/8+2/8+3/4 and 5/2+1/8 render cleanly |
+| `11d-TimeSignatures-CompoundMultiple.musicxml` | pass | Same content as `11d-TimeSignatures-ComplexMultiple` |
+| `11e-TimeSignatures-ComplexMixed.musicxml` | pass | (3+2)/8+3/4 renders cleanly |
+| `11e-TimeSignatures-CompoundMixed.musicxml` | pass | Same content as `11e-TimeSignatures-ComplexMixed` |
+| `11f-TimeSignatures-SymbolMeaning.musicxml` | pass | Application-dependent: 3/8 `cut` draws ¢, 1/8+2/4 `single-number` draws both fractions |
+| `11g-TimeSignatures-SingleNumber.musicxml` | pass | 3 and 3+2 numerator-only signatures render cleanly |
+| `11h-TimeSignatures-SenzaMisura.musicxml` | pass | Empty and `X` senza-misura draw no signature (application-dependent; OSMD and MuseScore draw none either) |
+| `11i-TimeSignatures-Alternate.musicxml` | findings | #5020: m. 3 `4/4 = 7/8+1/8` drops the `+1/8`; the other five alternates render cleanly |
+| `12a-Clefs.musicxml` | findings | #5021 (F line 3, G line 1, C lines 1/2/5 draw on default lines), #5022 (mid-part TAB clef draws treble), #5023 (G clef after `none` not redrawn) |
+| `12b-Clefs-NoKeyOrClef.musicxml` | pass | Defaults to treble clef with the given 4/4 |
+| `13a-KeySignatures.musicxml` | findings | #5031: `<fifths>` beyond ±7 draws no key; user chose theoretical keys with double flats/sharps on the first steps (-8 is B𝄫 plus six flats), not MuseScore's clamp at 7. ±7 and inside render cleanly |
+| `13b-KeySignatures-ChurchModes.musicxml` | pass | All ten modes draw the two-sharp signature |
+| `13c-KeySignatures-NonTraditional.musicxml` | pass | Per-step alterations and `<key-octave>` placement render as encoded |
+| `13d-KeySignatures-Microtones.musicxml` | findings | #5024: microtone `<key-alter>`s without `<key-accidental>` draw nothing |
+| `13e-KeySignatures-Cancel.musicxml` | findings | #5025: m. 4 `location="before-barline"` naturals draw after the barline; default, `right` and `left` cancels render cleanly |
+| `13e-KeySignatures-MidMeasure-Change.musicxml` | pass | Mid-measure key changes, including naturals into C, render cleanly |
+| `13f-KeySignatures-Visible.musicxml` | pass | Invisible A♭ major key draws nothing and the notes take no accidentals |
+| `14a-StaffDetails-LineChanges.musicxml` | pass | 1-line staff matches the accepted `staff_details_lines` baseline; 4, mid-measure 3, and hidden lines 2/4 render cleanly |
 
 ## 21-24: Notes, chords, tuplets, grace notes
 
@@ -99,164 +99,164 @@ Status: swept 2026-11-29
 
 ## 31-34: Notations and articulations
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `31a-Directions.musicxml` | pending | |
-| `31b-Directions-Order.musicxml` | pending | |
-| `31c-MetronomeMarks.musicxml` | pending | |
-| `31d-Directions-Compounds.musicxml` | pending | |
-| `31f-Direction-Multiline-Compounds.musicxml` | pending | |
-| `32a-Notations.musicxml` | pending | |
-| `32b-Articulations-Texts.musicxml` | pending | |
-| `32c-MultipleNotationChildren.musicxml` | pending | |
-| `32d-Arpeggio.musicxml` | pending | |
-| `32e-Arpeggios-Cross.musicxml` | pending | |
-| `32e-Fermatas.musicxml` | pending | |
-| `33a-Spanners.musicxml` | pending | |
-| `33b-Spanners-Tie.musicxml` | pending | |
-| `33c-Spanners-Slurs.musicxml` | pending | |
-| `33d-Spanners-OctaveShifts.musicxml` | pending | |
-| `33da-Spanners-OctaveShifts-before.musicxml` | pending | |
-| `33db-Spanners-OctaveShifts-after.musicxml` | pending | |
-| `33e-Spanners-OctaveShifts-InvalidSize.musicxml` | pending | |
-| `33f-Trill-EndingOnGraceNote.musicxml` | pending | |
-| `33g-Slur-ChordedNotes.musicxml` | pending | |
-| `33h-Spanners-Glissando.musicxml` | pending | |
-| `33i-Ties-NotEnded.musicxml` | pending | |
-| `33j-Beams-Tremolos.musicxml` | pending | |
-| `33k-Tie-Types.musicxml` | pending | |
-| `34a-Print-Object-Spanners.musicxml` | pending | |
-| `34b-Colors.musicxml` | pending | |
-| `34c-Font-Size.musicxml` | pending | |
-| `34d-Note-Attributes.musicxml` | pending | |
+| `31a-Directions.musicxml` | findings | #5062 (`principal-voice` stop corner stacks over start note, m. 14), #5063 (below-staff `dashes`/`bracket`/`octave-shift`/`pedal` collide with lyrics, mm. 9-11); rehearsal and segno/coda barline alignment follow Behind Bars; `<image>` is optional |
+| `31b-Directions-Order.musicxml` | findings | #5064: diminuendo `<wedge>` with positive `<offset>` stopping after the last note is dropped (m. 2); m. 1 `Lento` + offset metronome passes |
+| `31c-MetronomeMarks.musicxml` | pass | All four dotted and parenthesized metronome marks render cleanly |
+| `31d-Directions-Compounds.musicxml` | findings | #5065 (compound `<direction-type>` children stack vertically instead of inline, mm. 1, 2, 4, 5), #5066 (`<beat-unit>long</beat-unit>` draws a stemless breve instead of longa, m. 1) |
+| `31f-Direction-Multiline-Compounds.musicxml` | pass | Three-line boxed `<words>` and `p` dynamic render cleanly without overlap (vertical stacking matches MuseScore and OSMD) |
+| `32a-Notations.musicxml` | findings | #5067 (note-attached `<notations><dynamics>` dropped, m. 23), #5068 (`<accidental-mark placement="below">` collides with `<turn>`, m. 11), #5069 (mixed `above`/`below` `<fingering>` elements collapse onto one side, m. 15), #5070 (fractional `<bend-alter>` `-0.5`/`3.5` format as `-0`/`1`, m. 20) |
+| `32b-Articulations-Texts.musicxml` | pass | All seven text markups with CSS font sizes, weights, and red color render cleanly |
+| `32c-MultipleNotationChildren.musicxml` | pass | Staccato and accent render on all three notes regardless of `<notations>`/`<articulations>` grouping |
+| `32d-Arpeggio.musicxml` | findings | #5071: partial `<arpeggiate/>` on E5-G5 spans the full chord including C4 (m. 3); normal, up, down, full and partial `<non-arpeggiate>` brackets pass |
+| `32e-Arpeggios-Cross.musicxml` | findings | #5072: `<arpeggiate number="...">` ignores `number` across staves (m. 1 not connected) and voices (m. 3 merged into one wave) |
+| `32e-Fermatas.musicxml` | pass | All seven fermata shapes (`normal`, `angled`, `square`, `double-dot`, `half-curve`, `double-square`, `double-angled`) render cleanly |
+| `33a-Spanners.musicxml` | findings | #5060 (crash on m. 19 two-note half-note tremolo with `<beam>`), #5068 (m. 6 natural collides with trill `wavy-line`), #5075 (m. 16 `glissando` `wavy` draws solid) |
+| `33b-Spanners-Tie.musicxml` | pass | Two whole notes with a tie render cleanly |
+| `33c-Spanners-Slurs.musicxml` | pass | Chained, nested, and cross-voice slurs render cleanly |
+| `33d-Spanners-OctaveShifts.musicxml` | pass | All four octave shifts (`15ma`, `15mb`, `8va`, `8vb`) render cleanly |
+| `33da-Spanners-OctaveShifts-before.musicxml` | pass | Octave shifts with `<octave-shift type="stop"/>` before the note end on the right notes |
+| `33db-Spanners-OctaveShifts-after.musicxml` | findings | #5073: `<octave-shift type="stop"/>` placed after its last note anchors one note too far (m. 1) |
+| `33e-Spanners-OctaveShifts-InvalidSize.musicxml` | pass | Invalid sizes 27 and 11 render without crashing (OSMD crashes) |
+| `33f-Trill-EndingOnGraceNote.musicxml` | findings | #5074: trill `wavy-line` cuts through the spanned grace note A5 instead of lifting clear above it (m. 25) |
+| `33g-Slur-ChordedNotes.musicxml` | pass | Slurs attached to non-first `<chord/>` notes render cleanly |
+| `33h-Spanners-Glissando.musicxml` | findings | #5075: `line-type="wavy"` draws a straight solid line and `<glissando>`/`<slide>` text labels are dropped (mm. 1, 3, 4, 5) |
+| `33i-Ties-NotEnded.musicxml` | pass | Ties A to C and D to E render cleanly; unended tie at C is omitted |
+| `33j-Beams-Tremolos.musicxml` | findings | #5060: two-note tremolos on half and quarter notes carrying `<beam>` crash VexFlow `Beam` |
+| `33k-Tie-Types.musicxml` | pass | Cross-voice tie, enharmonic tie, arpeggio ties into chord, and laissez-vibrer tie render cleanly |
+| `34a-Print-Object-Spanners.musicxml` | findings | #5076: spanners starting from `<note print-object="no">` draw hanging from invisible notes instead of being suppressed (mm. 2-9) |
+| `34b-Colors.musicxml` | findings | #5060 (crash on m. 9 two-note half-note tremolo), #5061 (red `<octave-shift>` in m. 6 leaks red canvas color into all subsequent systems) |
+| `34c-Font-Size.musicxml` | pass | Scales rehearsal, dynamics, tempo text, lyrics, and crescendo cleanly (non-text glyph scaling is application-dependent; vexml exceeds MuseScore and OSMD) |
+| `34d-Note-Attributes.musicxml` | findings | #5077: `<note print-object="no">` still shows lyrics (m. 1 E, m. 2 F/G), `<note print-dot="no">` on a chord note draws all dots (m. 1 C), and `<lyric print-object="yes">` fails to override `print-lyric="no"` (m. 3 J2/L2) |
 
 ## 41-43: Parts
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `41a-MultiParts-Partorder.musicxml` | pending | |
-| `41b-MultiParts-MoreThan10.musicxml` | pending | |
-| `41c-StaffGroups.musicxml` | pending | |
-| `41d-StaffGroups-Nested.musicxml` | pending | |
-| `41e-StaffGroups-InstrumentNames-Linebroken.musicxml` | pending | |
-| `41f-StaffGroups-Overlapping.musicxml` | pending | |
-| `41g-PartNoId.invalid.musicxml` | pending | |
-| `41g-StaffGroups-NestingOrder.musicxml` | pending | |
-| `41h-TooManyParts.musicxml` | pending | |
-| `41i-PartNameDisplay-Override.musicxml` | pending | |
-| `41j-PartNameDisplay-Multiple-DisplayText-Children.musicxml` | pending | |
-| `41k-PartName-Print.musicxml` | pending | |
-| `41l-GroupNameDisplay-Override.musicxml` | pending | |
-| `42a-MultiVoice-TwoVoicesOnStaff-Lyrics.musicxml` | pending | |
-| `42b-MultiVoice-MidMeasureClefChange.musicxml` | pending | |
-| `43a-PianoStaff.musicxml` | pending | |
-| `43b-MultiStaff-DifferentKeys.musicxml` | pending | |
-| `43c-MultiStaff-DifferentKeysAfterBackup.musicxml` | pending | |
-| `43d-MultiStaff-StaffChange.musicxml` | pending | |
-| `43e-Multistaff-ClefDynamics.musicxml` | pending | |
-| `43f-MultiStaff-Lyrics.musicxml` | pending | |
-| `43g-MultiStaff-PartSymbol.musicxml` | pending | |
-| `43h-MultiStaff-Chords.musicxml` | pending | |
-| `43i-MultiStaff-StaffChange-SingleVoice.musicxml` | pending | |
-| `43j-MultiStaff-TimeSignatureAfterBackup.musicxml` | pending | |
+| `41a-MultiParts-Partorder.musicxml` | pass | All four parts render in order (`Part 1`-`Part 4` with `showPartLabels`) |
+| `41b-MultiParts-MoreThan10.musicxml` | pass | All 20 parts (`P0`-`P19`) render in numerical order |
+| `41c-StaffGroups.musicxml` | findings | #5085 (nested bracket/brace overlap on Organ), #5086 (symbolless `<part-group>` names `Flute`/`Clarinet in Bb`/`Bassoon` dropped), #5087 (Organ `<part-symbol top-staff="1" bottom-staff="2">` ignored), #5088 (`xml:space="preserve"` `1\n2` collapsed) |
+| `41d-StaffGroups-Nested.musicxml` | findings | #5085: nested bracket (staves 2-4) and brace (staves 3-4) overlap horizontally |
+| `41e-StaffGroups-InstrumentNames-Linebroken.musicxml` | pass | Collapsing newlines without `xml:space="preserve"` is implementation-dependent per description; full name and `St. Nm.` abbreviations render cleanly |
+| `41f-StaffGroups-Overlapping.musicxml` | pass | Overlapping brackets (staves 1-4 and 3-5) both draw cleanly offset horizontally |
+| `41g-PartNoId.invalid.musicxml` | skipped | Invalid MusicXML: `<part>` omits required `id` attribute; vexml, OSMD, and MuseScore all reject it |
+| `41g-StaffGroups-NestingOrder.musicxml` | pass | Nested braces and two-staff Mensurstrich barlines render cleanly; `<group-symbol default-x>` ordering is optional (neither OSMD nor MuseScore honors it) |
+| `41h-TooManyParts.musicxml` | pass | Renders all three parts cleanly without crashing (valid per description) |
+| `41i-PartNameDisplay-Override.musicxml` | findings | #5088: `<display-text xml:space="preserve">` newlines collapse onto one line and wider display override clips off the left edge |
+| `41j-PartNameDisplay-Multiple-DisplayText-Children.musicxml` | findings | #5089: multiple `<display-text>` children inherit the first child's style instead of per-span color/size/italic, and large font clips off the left edge |
+| `41k-PartName-Print.musicxml` | findings | #5088: `<print><part-name-display>` overrides apply, but `xml:space="preserve"` newlines collapse into spaces |
+| `41l-GroupNameDisplay-Override.musicxml` | findings | #5088: `<group-name-display>` `xml:space="preserve"` newlines collapse onto one line and clip off the left edge |
+| `42a-MultiVoice-TwoVoicesOnStaff-Lyrics.musicxml` | findings | #5090 (`<lyric placement="above">` renders below the staff), #5091 (m. 2 voice 2 pitched quarter rest suppressed); m. 3 default-position whole rest passes |
+| `42b-MultiVoice-MidMeasureClefChange.musicxml` | findings | #5092 (m. 84 mid-measure bass clef collides with simultaneous quarter rest in voice 3), #5067 (m. 85 `<notations><dynamics><fp/></dynamics></notations>` dropped) |
+| `43a-PianoStaff.musicxml` | pass | Two-staff piano brace, treble/bass clefs, and whole notes render cleanly |
+| `43b-MultiStaff-DifferentKeys.musicxml` | pass | Independent per-staff key signatures (C major and D major) render cleanly |
+| `43c-MultiStaff-DifferentKeysAfterBackup.musicxml` | findings | #5093: `<key number="2">` in `<attributes>` after `<backup>` is dropped on staff 2 |
+| `43d-MultiStaff-StaffChange.musicxml` | pass | Cross-staff beaming (m. 1) and cross-staff chords with beam below staff 2 (m. 2) render cleanly (better than OSMD and MuseScore) |
+| `43e-Multistaff-ClefDynamics.musicxml` | pass | Per-staff clef changes, dynamics, hairpin, and shared D-major key change on both staves render cleanly |
+| `43f-MultiStaff-Lyrics.musicxml` | findings | #5090: voice 1 `<lyric placement="above">` renders below staff 1 instead of above |
+| `43g-MultiStaff-PartSymbol.musicxml` | findings | #5087: `<part-symbol top-staff="2" bottom-staff="3">square</part-symbol>` ignored; draws a 4-staff brace instead |
+| `43h-MultiStaff-Chords.musicxml` | findings | #5094: cross-staff chords split unbeamed stems per staff (m. 1), draw double vertical stems when beamed (mm. 2-4), and flip m. 4 beats 1-2 to down-stems |
+| `43i-MultiStaff-StaffChange-SingleVoice.musicxml` | pass | Single voice crossing between staff 2 and staff 1 beams cleanly |
+| `43j-MultiStaff-TimeSignatureAfterBackup.musicxml` | findings | #5093: unnumbered `<key>`, `<time>3/4</time>`, and `<clef>F</clef>` after `<backup>` drop key/time and leave staff 2 in treble clef |
 
 ## 45-46: Repeats, barlines, measures
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `45a-SimpleRepeat.musicxml` | pending | |
-| `45b-RepeatWithAlternatives.musicxml` | pending | |
-| `45c-RepeatMultipleTimes.musicxml` | pending | |
-| `45c-SimpleRepeat-Nested.musicxml` | pending | |
-| `45d-Repeats-MultipleEndings.musicxml` | pending | |
-| `45d-Repeats-Nested-Alternatives.musicxml` | pending | |
-| `45e-Repeats-Combination.musicxml` | pending | |
-| `45e-Repeats-Nested-Alternatives.musicxml` | pending | |
-| `45f-Repeats-InvalidEndings.musicxml` | pending | |
-| `45g-Repeats-NotEnded.musicxml` | pending | |
-| `45h-Repeats-Partial.musicxml` | pending | |
-| `45i-Repeats-Nested.musicxml` | pending | |
-| `45j-SimpleRepeat-Start.musicxml` | pending | |
-| `45k-Repeats-Chords-FiguredBass.musicxml` | pending | |
-| `46a-Barlines.musicxml` | pending | |
-| `46b-MidmeasureBarline.musicxml` | pending | |
-| `46c-Midmeasure-Clef.musicxml` | pending | |
-| `46d-PickupMeasure-ImplicitMeasures.musicxml` | pending | |
-| `46e-PickupMeasure-SecondVoiceStartsLater.musicxml` | pending | |
-| `46f-IncompleteMeasures.musicxml` | pending | |
-| `46g-PickupMeasure-Chordnames-FiguredBass.musicxml` | pending | |
-| `46h-Barline-Fermata.musicxml` | pending | |
-| `46i-OverfullMeasures.musicxml` | pending | |
-| `46j-EmptyMeasure.musicxml` | pending | |
+| `45a-SimpleRepeat.musicxml` | pass | Simple backward repeat with `5x` count renders cleanly |
+| `45b-RepeatWithAlternatives.musicxml` | pass | Closed `1.` and open `2.` volta brackets render cleanly |
+| `45c-RepeatMultipleTimes.musicxml` | pass | Nested inner (`5x`) and outer (`3x`) repeats render cleanly |
+| `45c-SimpleRepeat-Nested.musicxml` | pass | Nested inner (`5x`) and outer (`times="1"`, no label) repeats render cleanly |
+| `45d-Repeats-MultipleEndings.musicxml` | pass | Multiple volta brackets (`1.`, `2.`, `3. 5. 7.` across system break, `Foo`, open `8.`) render cleanly |
+| `45d-Repeats-Nested-Alternatives.musicxml` | pass | Five sequential alternative endings across system break render cleanly |
+| `45e-Repeats-Combination.musicxml` | findings | #5098: consecutive `<ending number="">` brackets (mm. 2–3) merge into one bracket and print a stray `.` label; back-to-back repeats and `1.`/`2.` endings pass |
+| `45e-Repeats-Nested-Alternatives.musicxml` | pass | Back-to-back repeats (mm. 5–6 and across system break mm. 7–8) and alternative endings render cleanly |
+| `45f-Repeats-InvalidEndings.musicxml` | pass | Invalid repeat/ending stress test renders cleanly without crashing (application-dependent sanitizing per description) |
+| `45g-Repeats-NotEnded.musicxml` | pass | Forward repeat without closing backward repeat renders cleanly (OSMD invents an end repeat) |
+| `45h-Repeats-Partial.musicxml` | pass | Partial-bar pickup and `heavy-heavy` back-to-back repeat render cleanly (OSMD invents an end repeat) |
+| `45i-Repeats-Nested.musicxml` | pass | Nested repeats inside first and second endings render cleanly |
+| `45j-SimpleRepeat-Start.musicxml` | pass | Explicit forward repeat at start of measure 1 renders cleanly |
+| `45k-Repeats-Chords-FiguredBass.musicxml` | pass | Split `<barline>` repeat/ending, chord names, and durationless figured bass render cleanly |
+| `46a-Barlines.musicxml` | pass | All 12 non-repeat barline styles (default, regular, dotted, dashed, heavy, light-light, light-heavy, heavy-light, heavy-heavy, tick, short, none) render cleanly |
+| `46b-MidmeasureBarline.musicxml` | pass | Mid-measure dotted barline (`location="middle"`) renders cleanly |
+| `46c-Midmeasure-Clef.musicxml` | pass | Mid-measure clef changes via implicit measure (m. 2) and mid-measure `<attributes>` (m. 3) render cleanly |
+| `46d-PickupMeasure-ImplicitMeasures.musicxml` | pass | 3/8 pickup, split implicit measure with invisible barline, and incomplete 3/4 measure render cleanly |
+| `46e-PickupMeasure-SecondVoiceStartsLater.musicxml` | pass | Pickup measure and second voice starting on beat 2 after `<backup>` render cleanly |
+| `46f-IncompleteMeasures.musicxml` | pass | Incomplete two-quarter measures in 4/4 render cleanly |
+| `46g-PickupMeasure-Chordnames-FiguredBass.musicxml` | pass | Pickup measure with chord names and figured bass renders cleanly |
+| `46h-Barline-Fermata.musicxml` | pass | Red fermata above barline 1–2 and upright plus larger inverted fermata on barline 2–3 render cleanly |
+| `46i-OverfullMeasures.musicxml` | pass | Overfull five-quarter measures in 4/4 render cleanly |
+| `46j-EmptyMeasure.musicxml` | pass | Rectifies empty measure 2 with `3/4` and breaks cleanly to measure 3 (semantically questionable non-portable pattern per description) |
 
 ## 51-59: Page layout and positioning
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `51a-Header-Credits.musicxml` | pending | |
-| `51b-Header-Quotes.musicxml` | pending | |
-| `51c-MultipleMetadata.musicxml` | pending | |
-| `51c-MultipleRights.musicxml` | pending | |
-| `51d-EmptyTitle.musicxml` | pending | |
-| `52a-PageLayout.musicxml` | pending | |
-| `52b-Breaks.musicxml` | pending | |
+| `51a-Header-Credits.musicxml` | findings | #5100 (typed `composer`/`lyricist` credits below `pageHeight/2` dropped), #5101 (`documentLayout` header `<credit-words default-y>` clipped off top), #5102 (`<credit-words enclosure="rectangle">` ignored); `<print blank-page="1"/>` without `new-page="yes"` ignored per spec; `page number` and custom `foo`/`bar` credits optional; `MusicXML Part` left-edge clip covered by #5088 |
+| `51b-Header-Quotes.musicxml` | pass | Double quotes in title, composer, part name, and rights footer render cleanly |
+| `51c-MultipleMetadata.musicxml` | pass | Both composers and both rights lines render cleanly stacked (better than MuseScore) |
+| `51c-MultipleRights.musicxml` | pass | Both `<rights>` lines render cleanly stacked in the footer |
+| `51d-EmptyTitle.musicxml` | pass | Falls back cleanly to `<movement-title>` when `<work-title>` is empty; `part-name print-object="no"` hidden |
+| `52a-PageLayout.musicxml` | findings | #5101 (title `Layout options` vanishes under standard `documentLayout: "follow"` due to `default-y` crop mismatch); page size, margins, system indents/distances, line/page breaks, page numbers 8 and 12, and all four CSS `<words>` font sizes pass |
+| `52b-Breaks.musicxml` | pass | `<print new-system="yes"/>` (m. 2) and `<print new-page="yes"/>` (m. 3) break systems and pages cleanly |
 
 ## 61: Lyrics
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `61a-Lyrics.musicxml` | pending | |
-| `61b-MultipleLyrics.musicxml` | pending | |
-| `61c-Lyrics-Pianostaff.musicxml` | pending | |
-| `61d-Lyrics-Melisma.musicxml` | pending | |
-| `61e-Lyrics-Chords.musicxml` | pending | |
-| `61f-Lyrics-GracedNotes.musicxml` | pending | |
-| `61g-Lyrics-NameNumber.musicxml` | pending | |
-| `61h-Lyrics-BeamsMelismata.musicxml` | pending | |
-| `61i-Lyrics-Chords.musicxml` | pending | |
-| `61j-Lyrics-Elisions.musicxml` | pending | |
-| `61k-Lyrics-SpannersExtenders.musicxml` | pending | |
+| `61a-Lyrics.musicxml` | pass | Simple syllables (`begin`, `middle`, `end`, `single`) and skipped-note hyphens render cleanly |
+| `61b-MultipleLyrics.musicxml` | findings | #5104: bare `<extend/>` without `type` on m. 1 beat 4 draws no extender across the barline; explicit `start`/`stop` in stanza `iij` and stanza ordering pass |
+| `61c-Lyrics-Pianostaff.musicxml` | pass | Lyrics under both staves of a piano staff render cleanly |
+| `61d-Lyrics-Melisma.musicxml` | pass | Slurred and tied melismata render cleanly with hyphens and extender |
+| `61e-Lyrics-Chords.musicxml` | pass | Lyrics attached to chorded notes render cleanly |
+| `61f-Lyrics-GracedNotes.musicxml` | findings | #5105: m. 2 bare `<extend/>` on `notes` overshoots beat 2 to beat 3's grace note before `with`; m. 1 grace notes and syllable assignment pass |
+| `61g-Lyrics-NameNumber.musicxml` | pass | Application-dependent per description; all `number`/`name` combinations render cleanly without dropping any syllable |
+| `61h-Lyrics-BeamsMelismata.musicxml` | findings | #5106 (mm. 1, 3, 4 bare `<extend/>` runs through trailing eighth rest), #5107 (m. 2 `<extend color="#FF0000"/>` draws black), #5108 (m. 3 above-staff slurs collide with upward eighth-note flags) |
+| `61i-Lyrics-Chords.musicxml` | pass | Three lyrics on separate chord notes render cleanly as three stacked stanzas |
+| `61j-Lyrics-Elisions.musicxml` | findings | #5109: m. 4 per-span `<elision color="#00FF00">` and `<text color="#0000FF" font-style="italic">` render red and upright; empty `<elision/>` and mm. 1-3 pass |
+| `61k-Lyrics-SpannersExtenders.musicxml` | findings | #5106: m. 3 bare `<extend/>` on `eee` runs through beat 4 quarter rest; `justify="left"`/`"right"` and mm. 1-2 pass |
 
 ## 71-75: Instrument-specific
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `71a-Chordnames.musicxml` | pending | |
-| `71b-Chordnames-Kinds.musicxml` | pending | |
-| `71c-ChordsFrets.musicxml` | pending | |
-| `71d-ChordsFrets-Multistaff.musicxml` | pending | |
-| `71e-TabStaves.musicxml` | pending | |
-| `71f-AllChordTypes.musicxml` | pending | |
-| `71g-MultipleChordnames.musicxml` | pending | |
-| `72a-TransposingInstruments.musicxml` | pending | |
-| `72b-TransposingInstruments-Full.musicxml` | pending | |
-| `72c-TransposingInstruments-Change.musicxml` | pending | |
-| `72d-TransposingInstruments-scorePitch.musicxml` | pending | |
-| `73a-Percussion.musicxml` | pending | |
-| `74a-FiguredBass.musicxml` | pending | |
-| `74b-FiguredBass.invalid.musicxml` | pending | |
-| `75a-AccordionRegistrations.musicxml` | pending | |
-| `75b-Accordion.invalid.musicxml` | pending | |
+| `71a-Chordnames.musicxml` | pass | All 8 chord names and degree alterations render cleanly |
+| `71b-Chordnames-Kinds.musicxml` | findings | #5111: `<kind>none</kind>` renders root chord `C` instead of `N.C.` (m. 7 beat 3); all 31 other chord kinds pass |
+| `71c-ChordsFrets.musicxml` | findings | #5112: `<frame-note><fingering>` labels dropped on 10-string chord diagram (m. 2 beat 4); custom string/fret counts and position labels pass |
+| `71d-ChordsFrets-Multistaff.musicxml` | pass | User confirmed `<harmony>` omitting `<staff>` stays above staff 1, matching MuseScore and OSMD |
+| `71e-TabStaves.musicxml` | pass | All 8 tab staves (4/5/6-string tunings and French lute letter frets) render cleanly |
+| `71f-AllChordTypes.musicxml` | findings | #5113 (`Fbb/C` drops double-flat `root-alter="-2"`, m. 9), #5114 (`<degree-type>subtract</degree-type>` dropped on single-chord harmony, m. 10), #5115 (lyric on quarter rest dropped, m. 9) |
+| `71g-MultipleChordnames.musicxml` | findings | #5116: user chose spreading consecutive offsetless `<harmony>` elements horizontally across the note's duration (matching OSMD) instead of stacking vertically |
+| `72a-TransposingInstruments.musicxml` | pass | Trumpet in Bb (2 sharps), Horn in Eb (3 sharps), and Piano C major scales render cleanly |
+| `72b-TransposingInstruments-Full.musicxml` | pass | All 11 transposing staves including bass 8vb with 6 sharps render cleanly |
+| `72c-TransposingInstruments-Change.musicxml` | pass | Clarinet Eb to Bb key change and `<accidental-text>flat</accidental-text>` part labels (`Clarinet in E♭`, `Cl. (B♭)`) render cleanly |
+| `72d-TransposingInstruments-scorePitch.musicxml` | pass | All 11 score-pitch transposing staves render cleanly |
+| `73a-Percussion.musicxml` | pass | Timpani 5-line bass clef, 5-line percussion clef, and 1-line unpitched percussion staff render cleanly |
+| `74a-FiguredBass.musicxml` | pass | Altered, parenthesized `(6)`, and slashed (`5/`, `b127/`) figures render cleanly |
+| `74b-FiguredBass.invalid.musicxml` | pass | Empty trailing `<figured-bass/>` handled gracefully without crashing; valid figures render cleanly |
+| `75a-AccordionRegistrations.musicxml` | pass | All 16 accordion registration dot combinations render cleanly |
+| `75b-Accordion.invalid.musicxml` | pass | Malformed `<accordion-middle>` values handled gracefully without crashing |
 
 ## 90-99: Compressed formats, broken files
 
-Status: pending
+Status: swept 2026-11-29
 
 | File | Status | Notes |
 | --- | --- | --- |
-| `90a-Compressed-MusicXML.mxl` | pending | |
-| `99a-Sibelius5-IgnoreBeaming.musicxml` | pending | |
-| `99b-Lyrics-BeamsMelismata-IgnoreBeams.musicxml` | pending | |
-| `99c-Wavy-Lines-No-Numbers.musicxml` | pending | |
+| `90a-Compressed-MusicXML.mxl` | pass | Compressed `.mxl` archive inflates and renders identically to its uncompressed XML (A major, cut time, four C♯4 quarters) |
+| `99a-Sibelius5-IgnoreBeaming.musicxml` | findings | #5121: `<supports element="accidental" type="no"/>` ignored, omitting sharps on F♯6 and G♯6; unclosed Dolet 3 / Sibelius 5 beams close cleanly without crashing |
+| `99b-Lyrics-BeamsMelismata-IgnoreBeams.musicxml` | findings | #5106 (bare `<extend/>` runs through trailing eighth rest, mm. 1–4); #5108 (m. 3 slur-flag collision, fixed on main); all lyric syllables assign to the right notes |
+| `99c-Wavy-Lines-No-Numbers.musicxml` | findings | #5122: standalone `<wavy-line placement="below"/>` renders above the staff; unnumbered stop-before-start wavy-line pairing renders cleanly as two end-to-end spans (better than OSMD, MuseScore, and alphaTab) |

@@ -1,5 +1,9 @@
+import type { Note } from '@stringsync/mdom';
+import { Rect } from 'core/geometry';
 import {
 	Accidental,
+	Element,
+	Metrics,
 	Modifier,
 	type Stave,
 	type StaveNote,
@@ -20,10 +24,18 @@ const TRILL_CENTER_RATIO = 0.55;
 const MIN_SINGLE_WIGGLE_RATIO = 0.7;
 /* Default SMuFL wiggleTrill glyph codepoint used by VexFlow's Vibrato. */
 const DEFAULT_VIBRATO_CODE = 0xeab0;
+/* Air between the top ink of the wavy line and a mid-trill accidental-mark above it. */
+const ACCIDENTAL_GAP = 4;
 
 export type TrillLineEnd =
 	| { kind: 'before-note'; note: StaveNote }
 	| { kind: 'barline'; stave: Stave };
+
+export interface TrillLineAccidental {
+	readonly note: StaveNote;
+	readonly code: string;
+	readonly color?: string;
+}
 
 /*
  * A trill extension line (<notations><ornaments><wavy-line>) engraved to Behind Bars p. 136:
@@ -33,18 +45,82 @@ export type TrillLineEnd =
  */
 export class TrillLine extends VibratoBracket {
 	private vibratoCode = DEFAULT_VIBRATO_CODE;
+	private liftPx = 0;
+	private dropPx = 0;
+	private topY: number | undefined;
+	private bottomY: number | undefined;
 
 	constructor(
 		readonly startNote: StaveNote,
 		stopNote: StaveNote,
 		readonly end: TrillLineEnd,
+		readonly startLead?: Note,
+		readonly accidentals: readonly TrillLineAccidental[] = [],
+		private readonly explicitBelow = false,
 	) {
 		super({ start: startNote, stop: stopNote });
+	}
+
+	getTopY(): number | undefined {
+		return this.topY;
+	}
+
+	getBottomY(): number | undefined {
+		return this.bottomY;
 	}
 
 	override setVibratoCode(code: number): this {
 		this.vibratoCode = code;
 		return super.setVibratoCode(code);
+	}
+
+	setLift(px: number): this {
+		this.liftPx = Math.max(0, px);
+		return this;
+	}
+
+	setDrop(px: number): this {
+		this.dropPx = Math.max(0, px);
+		return this;
+	}
+
+	get trillSign(): StaveOrnament | undefined {
+		return this.startNote
+			.getModifiers()
+			.find(
+				(mod): mod is StaveOrnament =>
+					mod instanceof StaveOrnament && mod.isTrill,
+			);
+	}
+
+	get below(): boolean {
+		const trill = this.trillSign;
+		return trill
+			? trill.getPosition() === Modifier.Position.BELOW
+			: this.explicitBelow;
+	}
+
+	/* Bounding box of the wavy line's ink at its current lift/drop, or null if zero-width. */
+	inkRect(): Rect | null {
+		const stave = this.startNote.getStave();
+		if (!stave) {
+			return null;
+		}
+		const space = stave.getSpacingBetweenLines();
+		const { startX, y } = this.startOrigin(stave, space);
+		const stopX = this.stopEdge(space);
+		if (stopX <= startX) {
+			return null;
+		}
+		const code = String.fromCodePoint(this.vibratoCode);
+		this.vibrato.setText(code);
+		const ink = this.vibrato.getTextInk(0, 0);
+		return new Rect(
+			startX,
+			y - this.liftPx + this.dropPx + ink.y,
+			stopX - startX,
+			ink.h,
+		);
 	}
 
 	override draw(): void {
@@ -73,25 +149,47 @@ export class TrillLine extends VibratoBracket {
 		}
 		this.vibrato.setText(code.repeat(count));
 		const ink = this.vibrato.getTextInk(0, 0);
-		this.vibrato.renderText(ctx, startX - ink.x, y);
+		const drawX = startX - ink.x;
+		const drawY = y - this.liftPx + this.dropPx;
+		this.vibrato.renderText(ctx, drawX, drawY);
+		const wavyInk = this.vibrato.getTextInk(drawX, drawY);
+		this.topY = wavyInk.y;
+		this.bottomY = wavyInk.y + wavyInk.h;
+		for (const mark of this.accidentals) {
+			const acc = new Element().setText(new Accidental(mark.code).getText());
+			acc.setFontSize(Metrics.get('Accidental.grace.fontSize'));
+			if (mark.color) {
+				acc.setStyle({ fillStyle: mark.color, strokeStyle: mark.color });
+			}
+			const metrics = acc.getTextMetrics();
+			const noteStart = mark.note.getModifierStartXY(
+				Modifier.Position.ABOVE,
+				0,
+			);
+			const accX = noteStart.x - acc.getWidth() / 2;
+			const accY =
+				wavyInk.y - ACCIDENTAL_GAP - metrics.actualBoundingBoxDescent;
+			acc.renderText(ctx, accX, accY);
+			const accTop = accY - metrics.actualBoundingBoxAscent;
+			if (accTop < this.topY) {
+				this.topY = accTop;
+			}
+		}
 	}
 
 	/* Where the wavy line starts: right after the `tr` sign and level with it, or at the
-	 * start note's x and default top text line for a standalone wavy line with no `tr`. */
+	 * start note's x and default top/bottom text line for a standalone wavy line with no `tr`. */
 	private startOrigin(
 		stave: Stave,
 		space: number,
 	): { startX: number; y: number } {
-		const trill = this.startNote
-			.getModifiers()
-			.find(
-				(mod): mod is StaveOrnament =>
-					mod instanceof StaveOrnament && mod.isTrill,
-			);
+		const trill = this.trillSign;
 		if (!trill) {
 			return {
 				startX: this.startNote.getAbsoluteX(),
-				y: stave.getYForTopText(this.line),
+				y: this.below
+					? stave.getYForBottomText(this.line + 1)
+					: stave.getYForTopText(this.line),
 			};
 		}
 		const trBox = trill.getBoundingBox();

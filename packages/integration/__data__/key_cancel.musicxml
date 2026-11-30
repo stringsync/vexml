@@ -130,5 +130,28 @@
         <staff>2</staff>
       </note>
     </measure>
+    <!-- M6: forced system break to Cb major (7 flats): M5 ends system 1 with a cautionary key
+         (2 naturals + 7 flats) that needs its own room before the barline. -->
+    <measure number="6">
+      <print new-system="yes"/>
+      <attributes>
+        <key>
+          <fifths>-7</fifths>
+        </key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><alter>-1</alter><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+        <staff>1</staff>
+      </note>
+      <backup><duration>4</duration></backup>
+      <note>
+        <pitch><step>C</step><alter>-1</alter><octave>3</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+        <staff>2</staff>
+      </note>
+    </measure>
   </part>
 </score-partwise>

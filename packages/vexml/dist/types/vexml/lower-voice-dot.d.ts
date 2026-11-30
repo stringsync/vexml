@@ -9,7 +9,7 @@ import { Dot, type StaveNote } from 'vexflow/core';
 export declare class LowerVoiceDot extends Dot {
     private below;
     /** Attach one dot per head, pinning line-note dots below when no heads are a second apart. */
-    static attach(note: StaveNote, count: number): void;
+    static attach(note: StaveNote, count: number, includedIndices?: readonly number[]): void;
     /** Release the note's dots to VexFlow's own row, as crossed voices need. */
     static release(note: StaveNote): void;
     getInkBounds(): import("vexflow/core").BoundingBox;

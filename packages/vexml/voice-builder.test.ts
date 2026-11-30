@@ -20,7 +20,11 @@ import type { ScoreReader, StaffVoice } from './score-reader';
 import type { SpannerBuilder } from './spanner-builder';
 import type { PendingStave } from './system-formatter';
 import type { TabVoiceTranslator } from './tab-voice-translator';
-import { type BuildNotesOptions, VoiceBuilder } from './voice-builder';
+import {
+	type BuildNotesOptions,
+	crossStaffStems,
+	VoiceBuilder,
+} from './voice-builder';
 import type {
 	VoiceTickablesOptions,
 	VoiceTranslator,
@@ -831,6 +835,69 @@ describe('VoiceBuilder', () => {
 		expect(scaledNote.multipliers).toEqual([[2, 3]]);
 		expect(tupletedNote.multipliers).toEqual([]);
 		expect(voiceBuilds).toBe(2);
+	});
+
+	it('propagates explicit stems across every staff of beamed and unbeamed cross-staff chords', () => {
+		const s1a = lead({
+			staff: '1',
+			stem: 'up',
+			beams: [{ number: '1', text: 'begin' }],
+		});
+		const s2a = lead({ staff: '2', isChordMember: true });
+		const s3a = lead({ staff: '3', isChordMember: true });
+		const s2b = lead({
+			staff: '2',
+			stem: 'up',
+			beams: [{ number: '1', text: 'end' }],
+		});
+		const s1b = lead({ staff: '1', isChordMember: true });
+		const s3b = lead({ staff: '3', isChordMember: true });
+		const u1 = lead({ staff: '1', stem: 'up' });
+		const u2 = lead({ staff: '2', isChordMember: true });
+		const u3 = lead({ staff: '3', isChordMember: true });
+		const chords = [
+			{ lead: s1a, notes: [s1a, s2a, s3a], measureBeat: 0 },
+			{ lead: s2b, notes: [s2b, s1b, s3b], measureBeat: 0.5 },
+			{ lead: u1, notes: [u1, u2, u3], measureBeat: 1 },
+		] as unknown as Chord[];
+		const reader = {
+			staffVoices: (_m: Measure, staff: string) =>
+				staff === '1' ? [staffVoice(chords, chords)] : [],
+			beamRuns: (notes: Note[]) => groupBeamRuns(notes),
+			ornamentsOf: () => [],
+		} as unknown as ScoreReader;
+
+		const stems = crossStaffStems(reader, {} as Measure, ['1', '2', '3']);
+		expect(
+			[s1a, s2a, s3a, s2b, s1b, s3b, u1, u2, u3].map((note) => stems.get(note)),
+		).toEqual(['up', 'up', 'up', 'up', 'up', 'up', 'up', 'up', 'up']);
+	});
+
+	it('assigns a consistent stem direction to unstemmed unbeamed cross-staff chords regardless of XML note order', () => {
+		const a1 = lead({ staff: '1' });
+		const a2 = lead({ staff: '2', isChordMember: true });
+		const a3 = lead({ staff: '3', isChordMember: true });
+		const b3 = lead({ staff: '3' });
+		const b2 = lead({ staff: '2', isChordMember: true });
+		const b1 = lead({ staff: '1', isChordMember: true });
+		const chords = [
+			{ lead: a1, notes: [a1, a2, a3], measureBeat: 0 },
+			{ lead: b3, notes: [b3, b2, b1], measureBeat: 0.5 },
+		] as unknown as Chord[];
+		const reader = {
+			staffVoices: (_m: Measure, staff: string) =>
+				staff === '1' ? [staffVoice(chords, chords)] : [],
+			beamRuns: (notes: Note[]) => groupBeamRuns(notes),
+			ornamentsOf: () => [],
+		} as unknown as ScoreReader;
+
+		const stems = crossStaffStems(reader, {} as Measure, ['1', '2', '3']);
+		expect(stems.get(a1)).toBe('down');
+		expect(stems.get(a2)).toBe('down');
+		expect(stems.get(a3)).toBe('down');
+		expect(stems.get(b3)).toBe('down');
+		expect(stems.get(b2)).toBe('down');
+		expect(stems.get(b1)).toBe('down');
 	});
 });
 

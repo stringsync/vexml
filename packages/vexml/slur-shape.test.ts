@@ -7,7 +7,7 @@ import {
 	StaveNote,
 	Voice,
 } from 'vexflow/core';
-import { SLUR_FERMATA_GAP } from './constants';
+import { SLUR_FERMATA_GAP, SLUR_FLAG_GAP } from './constants';
 import { FakePaintProbe } from './fake-paint-probe';
 import { PaintContext } from './paint-context';
 import { PaintList } from './paint-list';
@@ -153,6 +153,81 @@ describe('SlurShape interior fermata clearance', () => {
 			}),
 		);
 		expect(minClearance).toBeGreaterThanOrEqual(SLUR_FERMATA_GAP - 0.1);
+		expect(shape.blocked).toBe(false);
+	});
+});
+
+describe('SlurShape interior upward flag clearance', () => {
+	let ctx: CanvasContext;
+
+	beforeEach(() => {
+		new ProbeTextCanvas(new FakePaintProbe()).install();
+		ctx = new CanvasContext(
+			new PaintContext(
+				new PaintList(),
+				new FakePaintProbe(),
+				null,
+			) as unknown as CanvasRenderingContext2D,
+		);
+	});
+
+	it('arches cleanly above an intermediate upward eighth-note flag on a compact slur', () => {
+		const stave = new Stave(10, 40, 100);
+		stave.setContext(ctx).draw();
+		const n1 = new StaveNote({
+			keys: ['c/5'],
+			duration: '8',
+			stemDirection: -1,
+		});
+		const n2 = new StaveNote({
+			keys: ['a/4'],
+			duration: '8',
+			stemDirection: 1,
+		});
+		const n3 = new StaveNote({
+			keys: ['c/5'],
+			duration: '8',
+			stemDirection: -1,
+		});
+		const voice = new Voice({ numBeats: 3, beatValue: 8 }).addTickables([
+			n1,
+			n2,
+			n3,
+		]);
+		new Formatter().joinVoices([voice]).format([voice], 70);
+		voice.draw(ctx, stave);
+
+		const obstacles = new SlurObstacles();
+		const bow = new SlurBow(obstacles, {
+			from: n1,
+			to: n3,
+			isGrace: false,
+			crossStave: false,
+			mayGhost: false,
+			bulgeUp: true,
+			ghost: false,
+			tiedFrom: false,
+			tiedTo: false,
+		});
+		const chord = {
+			xL: n1.getAbsoluteX(),
+			xR: n3.getAbsoluteX(),
+			yL: bow.endpointY(n1),
+			yR: bow.endpointY(n3),
+		};
+		const shape = new SlurShape(bow, [n1, n2, n3], chord);
+		const flag = obstacles.upwardFlagSpan(n2);
+		expect(flag).not.toBeNull();
+		const flagWidth = (flag?.right ?? 0) - (flag?.left ?? 0);
+		const minClearance = Math.min(
+			...[0, 0.35].map((f) => {
+				const x = (flag?.left ?? 0) + f * flagWidth;
+				const s = (x - chord.xL) / (chord.xR - chord.xL);
+				const chordY = chord.yL + s * (chord.yR - chord.yL);
+				return (flag?.top ?? 0) - (chordY - shape.riseAt(s));
+			}),
+		);
+		expect(minClearance).toBeGreaterThanOrEqual(SLUR_FLAG_GAP - 0.1);
 		expect(shape.blocked).toBe(false);
 	});
 });

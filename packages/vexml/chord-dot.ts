@@ -37,10 +37,13 @@ export class ChordDot extends Dot {
 		note: StaveNote,
 		dotsPerRow: number,
 		placeAdjacentRows: boolean,
+		includedIndices?: readonly number[],
 	): boolean {
+		const included = includedIndices ? new Set(includedIndices) : null;
 		const heads = note
 			.getKeyProps()
 			.map(({ line }, index) => ({ line, index }))
+			.filter(({ index }) => included === null || included.has(index))
 			.sort((a, b) => a.line - b.line);
 		const unison = heads.length === 2 && heads[0]?.line === heads[1]?.line;
 		if (

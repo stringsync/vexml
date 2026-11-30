@@ -20,7 +20,9 @@ export class TremoloBuilder {
 		const beamWidth = this.appearance.lineWidth('beam') ?? DEFAULT_BEAM_WIDTH;
 		const levelDistance = this.appearance.distance('beam') ?? beamWidth * 1.5;
 		const out: BowedTremolo[] = [];
-		let open: { note: StaveNote; marks: number } | undefined;
+		let open:
+			| { lead: Note; note: StaveNote; marks: number; visible: boolean }
+			| undefined;
 		for (const { lead } of chords) {
 			const staveNote = byLead.get(lead);
 			const tremolo = this.reader
@@ -30,14 +32,34 @@ export class TremoloBuilder {
 				continue;
 			}
 			if (tremolo.tremoloType === 'start') {
-				open = { note: staveNote, marks: tremolo.tremoloMarks || 1 };
+				open = {
+					lead,
+					note: staveNote,
+					marks: tremolo.tremoloMarks ?? 0,
+					visible: lead.printObject,
+				};
 			} else if (tremolo.tremoloType === 'stop' && open) {
-				out.push(
-					new BowedTremolo(open.note, staveNote, open.marks, {
-						beamWidth,
-						levelDistance,
-					}),
-				);
+				if (open.visible) {
+					// Two-note tremolos on half/quarter notes may encode some or all bars as <beam>
+					// elements (e.g. 1 <beam> + <tremolo>2</tremolo>, or 3 <beam>s + <tremolo>0</tremolo>).
+					// When VexFlow Beam was skipped for those durations, fold those levels into marks.
+					const beam = open.note.getBeam();
+					const sharesBeam =
+						beam !== null && beam !== undefined && beam === staveNote.getBeam();
+					const unbuiltBeams = sharesBeam
+						? 0
+						: Math.min(
+								this.reader.beamsOf(open.lead).length,
+								this.reader.beamsOf(lead).length,
+							);
+					const marks = open.marks + unbuiltBeams || 1;
+					out.push(
+						new BowedTremolo(open.note, staveNote, marks, {
+							beamWidth,
+							levelDistance,
+						}),
+					);
+				}
 				open = undefined;
 			}
 		}

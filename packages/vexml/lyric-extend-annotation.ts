@@ -1,5 +1,5 @@
 import { Modifier } from 'vexflow/core';
-import type { LyricExtendMark } from './lyric-mark';
+import type { LyricExtendMark, LyricPlacement } from './lyric-mark';
 
 /*
  * Zero-width, non-drawing modifier carrying a textless `<lyric><extend type="continue|stop"/></lyric>`
@@ -15,9 +15,12 @@ export class LyricExtendAnnotation extends Modifier implements LyricExtendMark {
 	constructor(
 		public verseIndex: number,
 		readonly extendType: 'continue' | 'stop',
+		readonly placement: LyricPlacement = 'below',
 	) {
 		super();
-		this.setPosition(Modifier.Position.BELOW);
+		this.setPosition(
+			placement === 'above' ? Modifier.Position.ABOVE : Modifier.Position.BELOW,
+		);
 		this.setWidth(0);
 	}
 

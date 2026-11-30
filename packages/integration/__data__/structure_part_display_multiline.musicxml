@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <part-list>
+    <part-group number="1" type="start">
+      <group-name>Group Name</group-name>
+      <group-name-display>
+        <display-text xml:space="preserve">Group Name
+Override</display-text>
+      </group-name-display>
+      <group-abbreviation>Grp.</group-abbreviation>
+      <group-abbreviation-display>
+        <display-text xml:space="preserve">Grp.
+Abbr.</display-text>
+      </group-abbreviation-display>
+      <group-symbol>bracket</group-symbol>
+    </part-group>
+    <score-part id="P1">
+      <part-name>Part name</part-name>
+      <part-name-display>
+        <display-text xml:space="preserve">Part Name
+Override</display-text>
+      </part-name-display>
+      <part-abbreviation>Pt. 1</part-abbreviation>
+      <part-abbreviation-display>
+        <display-text xml:space="preserve">Pt. 1
+Abbr.</display-text>
+      </part-abbreviation-display>
+    </score-part>
+    <score-part id="P2">
+      <part-name>Part name</part-name>
+      <part-name-display>
+        <display-text xml:space="preserve">Line 1
+
+Line 3</display-text>
+      </part-name-display>
+      <part-abbreviation>Pt. 2</part-abbreviation>
+    </score-part>
+    <part-group number="1" type="stop"/>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <print new-system="yes">
+        <part-name-display>
+          <display-text xml:space="preserve">Print
+Override</display-text>
+        </part-name-display>
+      </print>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>

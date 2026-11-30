@@ -11,11 +11,11 @@ import {
   ElementFactory,
   ScoreEngraver,
   CanvasPaintProbe
-} from "./index-keeebe21.js";
+} from "./index-sdxcdtx8.js";
 import {
   SNAPSHOT_VERSION2,
   PaintDecoder
-} from "./index-7b954e05.js";
+} from "./index-dv24drjm.js";
 
 // detached-viewport.ts
 class DetachedViewport {

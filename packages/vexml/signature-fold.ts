@@ -29,7 +29,15 @@ type FoldState = { x: number; measureIndex: number };
  * connectors that join them. */
 type FoldColumn = {
 	staves: Stave[];
-	partStaves: Array<{ part: Part; top: Stave; bottom: Stave } | undefined>;
+	partStaves: Array<
+		| {
+				part: Part;
+				top: Stave;
+				bottom: Stave;
+				staveByNumber: Map<string, Stave>;
+		  }
+		| undefined
+	>;
 };
 
 /*
@@ -137,8 +145,7 @@ export class SignatureFold implements Fold {
 			if (entry) {
 				connectors.drawPartSymbol(
 					entry.part,
-					entry.top,
-					entry.bottom,
+					entry.staveByNumber,
 					this.systemX,
 				);
 			}
@@ -191,6 +198,7 @@ export class SignatureFold implements Fold {
 				continue;
 			}
 			const built: Stave[] = [];
+			const staveByNumber = new Map<string, Stave>();
 			for (const staffNumber of numbers) {
 				const placed = this.factory.create(
 					part,
@@ -210,11 +218,14 @@ export class SignatureFold implements Fold {
 				placed.stave.setEndBarType(Barline.type.NONE);
 				this.factory.addOpening(placed, measure, staffNumber);
 				built.push(placed.stave);
+				staveByNumber.set(staffNumber, placed.stave);
 				row++;
 			}
 			const top = built[0];
 			const bottom = built.at(-1);
-			partStaves.push(top && bottom ? { part, top, bottom } : undefined);
+			partStaves.push(
+				top && bottom ? { part, top, bottom, staveByNumber } : undefined,
+			);
 			staves.push(...built);
 		}
 		return { staves, partStaves };

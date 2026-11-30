@@ -1,6 +1,6 @@
 {
 	"name": "@stringsync/vexml",
-	"version": "1.16.0",
+	"version": "2.0.0",
 	"type": "module",
 	"license": "MIT",
 	"repository": {
@@ -29,7 +29,7 @@
 	"main": "./index.js",
 	"types": "./types/vexml/index.d.ts",
 	"dependencies": {
-		"@stringsync/mdom": "^0.8.20",
+		"@stringsync/mdom": "^0.8.21",
 		"@types/fontkit": "2.0.9",
 		"fontkit": "2.0.4",
 		"vexflow": "5.11.0"

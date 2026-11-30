@@ -4,7 +4,10 @@ import {
 	BRACE_LEFT_OVERHANG,
 	BRACKET_GLYPH_OVERHANG,
 	BRACKET_X_SHIFT,
+	PART_GROUP_STEP,
+	SQUARE_BRACKET_ARM,
 } from './constants';
+import { DefaultScoreParser } from './default-score-parser';
 import { FakeReadCounter } from './fake-read-counter';
 import type { PartGroup } from './score-reader';
 import { StavePlan, type StaveVisibility } from './stave-plan';
@@ -140,6 +143,143 @@ describe('StavePlan', () => {
 
 		expect(plan().systemOverhang(parts, [pianoGroup])).toBe(
 			BRACE_LEFT_OVERHANG,
+		);
+	});
+
+	it('resolves <part-symbol> kind and top-staff/bottom-staff range', async () => {
+		const document =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Square</part-name></score-part>
+    <score-part id="P2"><part-name>Organ</part-name></score-part>
+    <score-part id="P3"><part-name>Line</part-name></score-part>
+    <score-part id="P4"><part-name>None</part-name></score-part>
+  </part-list>
+  <part id="P1"><measure number="1"><attributes><divisions>1</divisions><staves>4</staves><part-symbol top-staff="2" bottom-staff="3">square</part-symbol></attributes></measure></part>
+  <part id="P2"><measure number="1"><attributes><divisions>1</divisions><staves>3</staves><part-symbol top-staff="1" bottom-staff="2">brace</part-symbol></attributes></measure></part>
+  <part id="P3"><measure number="1"><attributes><divisions>1</divisions><staves>2</staves><part-symbol>line</part-symbol></attributes></measure></part>
+  <part id="P4"><measure number="1"><attributes><divisions>1</divisions><staves>2</staves><part-symbol>none</part-symbol></attributes></measure></part>
+</score-partwise>`);
+		const [squarePart, organPart, linePart, nonePart] = document.score.parts;
+		const sp = plan();
+
+		expect(sp.partSymbolOf(required(squarePart, 'square'))).toEqual({
+			kind: 'square',
+			topStaff: '2',
+			bottomStaff: '3',
+			partial: true,
+		});
+		expect(sp.partSymbolOf(required(organPart, 'organ'))).toEqual({
+			kind: 'brace',
+			topStaff: '1',
+			bottomStaff: '2',
+			partial: true,
+		});
+		expect(sp.partSymbolOf(required(linePart, 'line'))).toEqual({
+			kind: 'line',
+			topStaff: '1',
+			bottomStaff: '2',
+			partial: false,
+		});
+		expect(sp.partSymbolOf(required(nonePart, 'none'))).toBeNull();
+		expect(sp.systemOverhang([required(squarePart, 'square')])).toBe(
+			BRACKET_X_SHIFT + SQUARE_BRACKET_ARM,
+		);
+		expect(sp.systemOverhang([required(linePart, 'line')])).toBe(
+			BRACKET_X_SHIFT + 1,
+		);
+	});
+
+	it('offsets an outer part-group bracket clear of an inner part-group brace', () => {
+		const document = score([1, 1, 1]);
+		const parts = document.score.parts;
+		const outer: PartGroup = {
+			fromPart: 0,
+			toPart: 2,
+			symbol: 'bracket',
+			depth: 0,
+			name: null,
+			abbreviation: null,
+		};
+		const inner: PartGroup = {
+			fromPart: 1,
+			toPart: 2,
+			symbol: 'brace',
+			depth: 1,
+			name: null,
+			abbreviation: null,
+		};
+		const groups = [outer, inner];
+		const sp = plan();
+
+		expect(sp.partGroupOffset(inner, parts, groups)).toBe(0);
+		expect(sp.partGroupOffset(outer, parts, groups)).toBe(
+			BRACKET_X_SHIFT + BRACE_LEFT_OVERHANG,
+		);
+		expect(sp.systemOverhang(parts, groups)).toBe(
+			BRACKET_X_SHIFT +
+				BRACKET_GLYPH_OVERHANG +
+				BRACKET_X_SHIFT +
+				BRACE_LEFT_OVERHANG,
+		);
+	});
+
+	it('offsets an outer part-group bracket past a single-stave inner brace without double-counting duplicate grand-staff braces', () => {
+		const singleStaveDoc = score([1, 1]);
+		const outerSingle: PartGroup = {
+			fromPart: 0,
+			toPart: 1,
+			symbol: 'bracket',
+			depth: 0,
+			name: null,
+			abbreviation: null,
+		};
+		const innerSingle: PartGroup = {
+			fromPart: 1,
+			toPart: 1,
+			symbol: 'brace',
+			depth: 1,
+			name: null,
+			abbreviation: null,
+		};
+		expect(
+			plan().partGroupOffset(outerSingle, singleStaveDoc.score.parts, [
+				outerSingle,
+				innerSingle,
+			]),
+		).toBe(BRACE_LEFT_OVERHANG);
+
+		const grandStaffDoc = score([1, 2]);
+		expect(
+			plan().partGroupOffset(outerSingle, grandStaffDoc.score.parts, [
+				outerSingle,
+				innerSingle,
+			]),
+		).toBe(BRACE_LEFT_OVERHANG);
+	});
+
+	it('keeps PART_GROUP_STEP for non-brace nested part groups', () => {
+		const document = score([1, 1, 1]);
+		const parts = document.score.parts;
+		const outer: PartGroup = {
+			fromPart: 0,
+			toPart: 2,
+			symbol: 'line',
+			depth: 0,
+			name: null,
+			abbreviation: null,
+		};
+		const inner: PartGroup = {
+			fromPart: 1,
+			toPart: 2,
+			symbol: 'bracket',
+			depth: 1,
+			name: null,
+			abbreviation: null,
+		};
+		expect(plan().partGroupOffset(outer, parts, [outer, inner])).toBe(
+			PART_GROUP_STEP,
 		);
 	});
 });

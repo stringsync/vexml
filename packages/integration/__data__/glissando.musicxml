@@ -6,13 +6,17 @@
     </score-part>
   </part-list>
   <part id="P1">
-    <!-- Treble stave, 4/4: <glissando> start/stop pairs on a notation stave.
+    <!-- Treble stave, 4/4: <glissando> and <slide> pairs on a notation stave.
          M1: a glissando up (C4 -> E4) then down (G4 -> D4), each a straight line between the
          two noteheads.
          M2: a glissando that starts at the end of the bar and stops on the first note of M3's
          opening, crossing the barline.
          M3: the stop of M2's glissando, then a lone stop with no start (a glissando into the
-         note). -->
+         note).
+         M4: <glissando line-type="wavy"> up (G4 -> F5) and <glissando line-type="solid">gliss.</glissando>
+         down (F5 -> G4).
+         M5: <slide line-type="wavy">text</slide> up (G4 -> F5) and <slide line-type="solid">slide</slide>
+         down (F5 -> G4). -->
     <measure number="1">
       <attributes>
         <divisions>1</divisions>
@@ -69,6 +73,50 @@
       <note>
         <rest/>
         <duration>1</duration><voice>1</voice><type>quarter</type>
+      </note>
+    </measure>
+    <measure number="4">
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><glissando line-type="wavy" number="1" type="start"/></notations>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><glissando line-type="wavy" number="1" type="stop"/></notations>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><glissando line-type="solid" number="1" type="start">gliss.</glissando></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><glissando line-type="solid" number="1" type="stop"/></notations>
+      </note>
+    </measure>
+    <measure number="5">
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><slide line-type="wavy" number="1" type="start">text</slide></notations>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><slide line-type="wavy" number="1" type="stop"/></notations>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><slide line-type="solid" number="1" type="start">slide</slide></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><slide line-type="solid" number="1" type="stop"/></notations>
       </note>
       <barline location="right"><bar-style>light-heavy</bar-style></barline>
     </measure>

@@ -2,6 +2,7 @@ import { Stroke, type Note as VexNote } from 'vexflow/core';
 export interface ArpeggioRange {
     low: number;
     high: number;
+    indices?: readonly number[];
 }
 export declare class UnbrokenArpeggio extends Stroke {
     readonly number: number;

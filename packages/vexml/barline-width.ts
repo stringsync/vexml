@@ -161,6 +161,15 @@ export function thinDoubleGap(staveSpace: number): number {
 	);
 }
 
+export function thinDoubleInset(
+	spacing: number,
+	appearance: Appearance,
+): number {
+	const thin = appearance.lineWidth('light barline') ?? ORDINARY;
+	const gap = Math.max(1, spacing * THIN_DOUBLE_SPACING - thin);
+	return 2 * thin + gap - LIGHT;
+}
+
 export function drawsFinalBarline(
 	style: string | null,
 	last: boolean,

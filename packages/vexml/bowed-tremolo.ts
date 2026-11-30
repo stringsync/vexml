@@ -53,7 +53,7 @@ export class BowedTremolo extends Element {
 	constructor(
 		readonly from: StaveNote,
 		readonly to: StaveNote,
-		private readonly marks: number,
+		readonly marks: number,
 		opts: BowedTremoloOptions = {},
 	) {
 		super();

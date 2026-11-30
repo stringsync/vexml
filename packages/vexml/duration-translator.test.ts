@@ -48,6 +48,26 @@ describe('DurationTranslator', () => {
 		expect(durations.code(note)).toBe('1/2');
 	});
 
+	it('maps a long and a maxima to vexflow’s 1/4 and 1/8 codes, typed or not', () => {
+		const time = '<time><beats>32</beats><beat-type>4</beat-type></time>';
+		const pitch = '<pitch><step>C</step><octave>5</octave></pitch>';
+		const long = noteOf(
+			time,
+			`<note>${pitch}<duration>48</duration><type>long</type></note>`,
+		);
+		const maxima = noteOf(
+			time,
+			`<note>${pitch}<duration>96</duration><type>maxima</type></note>`,
+		);
+		const typelessLong = noteOf(
+			time,
+			`<note>${pitch}<duration>48</duration></note>`,
+		);
+		expect(durations.code(long)).toBe('1/4');
+		expect(durations.code(maxima)).toBe('1/8');
+		expect(durations.code(typelessLong)).toBe('1/4');
+	});
+
 	it('draws a typeless rest lasting its whole 3/4 bar as a whole rest', () => {
 		const note = noteOf(
 			THREE_FOUR,

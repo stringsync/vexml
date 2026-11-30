@@ -1,5 +1,14 @@
 import type { Measure, Part } from '@stringsync/mdom';
 import { type PartGroup } from './score-reader.js';
+export type PartSymbolKind = 'brace' | 'bracket' | 'square' | 'line';
+export interface PartSymbolSpec {
+    kind: PartSymbolKind;
+    /** First and last visible staff numbers spanned by the symbol (e.g. '2', '3'). */
+    topStaff: string;
+    bottomStaff: string;
+    /** True when `<part-symbol>` narrows the connector to a strict subset of the part's visible staves. */
+    partial: boolean;
+}
 export interface StaveVisibility {
     showTabs: boolean;
     showNotation: boolean;
@@ -50,11 +59,14 @@ export declare class StavePlan {
     isAllTab(part: Part): boolean;
     pairsTabWithNotation(part: Part): boolean;
     partsPairTabWithNotation(parts: Part[]): boolean;
-    symbolOf(part: Part): 'brace' | 'bracket' | null;
-    systemSymbol(parts: Part[], partGroups?: readonly PartGroup[]): 'brace' | 'bracket' | null;
+    partSymbolOf(part: Part): PartSymbolSpec | null;
+    symbolOf(part: Part): PartSymbolKind | null;
+    systemSymbol(parts: Part[], partGroups?: readonly PartGroup[]): PartSymbolKind | null;
     partGroupOffset(group: PartGroup, parts: readonly Part[], partGroups: readonly PartGroup[]): number;
+    private partGroupStep;
+    private isDuplicatePartBrace;
     systemOverhang(parts: Part[], partGroups?: readonly PartGroup[]): number;
-    private readSymbol;
+    private readPartSymbol;
     /** True when `<staff-details>` gives this staff both string tunings and an explicit
      * `<staff-lines>`: the MusicXML signal for tablature that doesn't depend on the clef.
      *

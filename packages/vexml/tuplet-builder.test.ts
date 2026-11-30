@@ -841,6 +841,59 @@ describe('TupletBuilder cross-barline tuplets', () => {
 		expect(tuplets).toHaveLength(1);
 		expect(tuplets[0]?.getLocation()).toBe(Tuplet.LOCATION_BOTTOM);
 	});
+
+	it('suppresses tuplets starting on print-object="no" while still rescaling ticks, and keeps tuplets ending on one', async () => {
+		const { reader, chords } = await parseScore(`
+      <note print-object="no">
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>eighth</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="start"/></notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>eighth</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>eighth</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="stop"/></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>eighth</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="start"/></notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>eighth</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+      </note>
+      <note print-object="no">
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>eighth</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="stop"/></notations>
+      </note>
+    `);
+		const notes = chords.map(() => makeNote('g/4', '8', Stem.UP));
+		const byLead = mapByLead(chords, notes);
+		const tuplets = new TupletBuilder(reader, Appearance.NONE).build(
+			chords,
+			byLead,
+		);
+		expect(tuplets).toHaveLength(1);
+		// Suppressed triplet still rescales ticks (2048 * 2 / 3) without attaching a drawn tuplet.
+		expect(notes[0]?.getTuplet()).toBeUndefined();
+		expect(notes[1]?.getTuplet()).toBeUndefined();
+		expect(notes[1]?.getTicks().value()).toBeCloseTo((2048 * 2) / 3, 2);
+		// Kept triplet attaches its drawn tuplet and rescales ticks.
+		expect(notes[3]?.getTuplet()).toBe(tuplets[0]);
+		expect(notes[5]?.getTuplet()).toBe(tuplets[0]);
+	});
 });
 
 async function parseScore(measureXml: string) {

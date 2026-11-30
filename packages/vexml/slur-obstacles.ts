@@ -1,4 +1,4 @@
-import { Articulation, Modifier, type StaveNote } from 'vexflow/core';
+import { Articulation, Modifier, type StaveNote, Stem } from 'vexflow/core';
 import { StaveArticulation } from './stave-articulation';
 
 /** How many px cheaper the other side must score before it replaces the rules' side. */
@@ -125,6 +125,24 @@ export class SlurObstacles {
 					mod.getPosition() === side &&
 					mod.type === 'a-',
 			);
+	}
+
+	/** Horizontal span and top Y of an upward stem's drawn flag, or null when absent. */
+	upwardFlagSpan(
+		note: StaveNote,
+	): { left: number; right: number; top: number } | null {
+		if (!note.shouldDrawFlag() || note.getStemDirection() !== Stem.UP) {
+			return null;
+		}
+		const { topY, baseY } = note.getStemExtents();
+		const left = note.getStemX();
+		const flag = (note as unknown as { flag?: { getWidth(): number } }).flag;
+		const width = flag ? flag.getWidth() : 0;
+		return {
+			left,
+			right: left + width,
+			top: Math.min(topY, baseY),
+		};
 	}
 
 	accidentalBoxes(note: StaveNote) {

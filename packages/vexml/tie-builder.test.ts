@@ -621,3 +621,58 @@ describe('TieBuilder cross-staff ties', () => {
 		expect(wrapped[1]?.getNotes().lastNote).toBe(second);
 	});
 });
+
+describe('TieBuilder chord pitch-order directions', () => {
+	const parser = new DefaultScoreParser();
+
+	const buildChordDirections = async (
+		keys: string[],
+		stemDirection: 1 | -1,
+	): Promise<number[]> => {
+		const chordXml = (type: 'start' | 'stop') =>
+			keys
+				.map((key, i) => {
+					const [step, octave] = key.split('/');
+					return `<note>${i > 0 ? '<chord/>' : ''}<pitch><step>${step?.toUpperCase()}</step><octave>${octave}</octave></pitch><duration>8</duration><voice>1</voice><staff>1</staff><type>half</type><notations><tied type="${type}"/></notations></note>`;
+				})
+				.join('');
+		const doc = await parser.parse(
+			`<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P1</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><clef><sign>G</sign><line>2</line></clef></attributes>${chordXml('start')}${chordXml('stop')}</measure></part></score-partwise>`,
+		);
+		const chords: Chord[] = doc.score.parts[0]?.measures[0]?.chords ?? [];
+		const stave = new Stave(0, 40, 300);
+		const byLead = new Map<Note, StaveNote>();
+		chords.forEach((chord, idx) => {
+			const staveNote = new StaveNote({
+				keys,
+				duration: 'h',
+				stemDirection,
+			}).setStave(stave);
+			new TickContext()
+				.addTickable(staveNote)
+				.preFormat()
+				.setX(idx === 0 ? 40 : 140);
+			byLead.set(chord.lead, staveNote);
+		});
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const connectors = new CurveConnectors(reader);
+		return new TieBuilder(connectors, Appearance.NONE)
+			.build(chords, byLead)
+			.map((tie) => tie.getDirection());
+	};
+
+	it('curves a descending two-note chord by pitch order (top up, bottom down)', async () => {
+		expect(await buildChordDirections(['a/4', 'f/4'], 1)).toEqual([-1, 1]);
+	});
+
+	it('curves descending and arbitrary-order triads by pitch order', async () => {
+		// Stem up: middle note (a/4) bows down (1); c/5 up (-1), f/4 down (1).
+		expect(await buildChordDirections(['c/5', 'a/4', 'f/4'], 1)).toEqual([
+			-1, 1, 1,
+		]);
+		// Stem down: middle note (a/4) bows up (-1); c/5 up (-1), f/4 down (1).
+		expect(await buildChordDirections(['a/4', 'c/5', 'f/4'], -1)).toEqual([
+			-1, -1, 1,
+		]);
+	});
+});

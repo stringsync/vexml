@@ -77,8 +77,9 @@ describe('ConnectorDrawer', () => {
 		overrides: Partial<ConnectorDrawerOptions> = {},
 		staves: Partial<StavePlan> = {},
 	) => {
-		// Captures every filled bar and brace curve so custom barlines and braces are assertable.
+		// Captures every filled bar, brace curve, and text label so connectors and group names are assertable.
 		const rects: FillRect[] = [];
+		const labels: Array<{ text: string; x: number; y: number }> = [];
 		let braces = 0;
 		const context = {
 			openGroup() {},
@@ -87,7 +88,12 @@ describe('ConnectorDrawer', () => {
 			restore() {},
 			setFillStyle() {},
 			setFont() {},
-			fillText() {},
+			measureText(text: string) {
+				return { width: text.length * 6 };
+			},
+			fillText(text: string, x: number, y: number) {
+				labels.push({ text, x, y });
+			},
 			beginPath() {},
 			moveTo() {},
 			bezierCurveTo() {},
@@ -125,7 +131,7 @@ describe('ConnectorDrawer', () => {
 				...overrides,
 			},
 		);
-		return { drawer, rects, getBraces: () => braces };
+		return { drawer, rects, labels, getBraces: () => braces };
 	};
 
 	it('runs one barline over the whole system when no breaks are declared', () => {
@@ -649,5 +655,172 @@ describe('ConnectorDrawer', () => {
 			{ y: 80, h: 40 },
 			{ y: 160, h: 40 },
 		]);
+	});
+
+	it('prints group-name and group-abbreviation for a symbolless part-group without drawing a connector', () => {
+		const s1 = stave({ x: 80, lineTop: 40, lineBottom: 80 });
+		const { drawer, rects, getBraces, labels } = makeDrawer({
+			totalStaves: 1,
+			labelIndent: 60,
+			partLabelIndent: 20,
+			laterLabelIndent: 50,
+			abbreviationIndent: 20,
+			partGroups: [
+				{
+					fromPart: 0,
+					toPart: 0,
+					symbol: null,
+					depth: 0,
+					name: 'Flute',
+					abbreviation: 'Fl.',
+				},
+			],
+		});
+		drawer.drawSystemStart(
+			column({
+				isSystemStart: true,
+				systemIndex: 0,
+				measureX: 80,
+				systemTop: s1,
+				systemBottom: s1,
+				partStaves: [{ top: s1, bottom: s1 }],
+			}),
+		);
+		drawer.drawSystemStart(
+			column({
+				isSystemStart: true,
+				systemIndex: 1,
+				measureX: 80,
+				systemTop: s1,
+				systemBottom: s1,
+				partStaves: [{ top: s1, bottom: s1 }],
+			}),
+		);
+		expect(rects).toEqual([]);
+		expect(getBraces()).toBe(0);
+		expect(labels.map((l) => l.text)).toEqual(['Flute', 'Fl.']);
+	});
+
+	it('draws a square <part-symbol> spanning only its top-staff..bottom-staff range', () => {
+		const s1 = stave({ x: 30, width: 100, lineTop: 40, lineBottom: 80 });
+		const s2 = stave({ x: 30, width: 100, lineTop: 120, lineBottom: 160 });
+		const s3 = stave({ x: 30, width: 100, lineTop: 200, lineBottom: 240 });
+		const s4 = stave({ x: 30, width: 100, lineTop: 280, lineBottom: 320 });
+		const part = {} as Part;
+		const { drawer, rects } = makeDrawer(
+			{ parts: [part], totalStaves: 4 },
+			{
+				partSymbolOf: () => ({
+					kind: 'square',
+					topStaff: '2',
+					bottomStaff: '3',
+					partial: true,
+				}),
+			},
+		);
+		drawer.drawPartSymbol(
+			part,
+			new Map([
+				['1', s1],
+				['2', s2],
+				['3', s3],
+				['4', s4],
+			]),
+			30,
+		);
+		const rightX = 30 - BRACKET_X_SHIFT;
+		const leftX = rightX - SQUARE_BRACKET_ARM;
+		const topY = 120;
+		const botY = 240 + DEFAULT_STAFF_LINE_WIDTH;
+		expect(rects).toEqual([
+			{ x: leftX, y: topY, w: SQUARE_BRACKET_THICKNESS, h: botY - topY },
+			{ x: leftX, y: topY, w: SQUARE_BRACKET_ARM, h: SQUARE_BRACKET_THICKNESS },
+			{
+				x: leftX,
+				y: botY - SQUARE_BRACKET_THICKNESS,
+				w: SQUARE_BRACKET_ARM,
+				h: SQUARE_BRACKET_THICKNESS,
+			},
+		]);
+	});
+
+	it('splits internal barline runs outside a partial <part-symbol> staff range', () => {
+		const s1 = stave();
+		const s2 = stave();
+		const s3 = stave();
+		const s4 = stave();
+		const part = {} as Part;
+		const { drawer } = makeDrawer(
+			{ parts: [part], totalStaves: 4 },
+			{
+				visibleNumbers: () => ['1', '2', '3', '4'],
+				partSymbolOf: () => ({
+					kind: 'square',
+					topStaff: '2',
+					bottomStaff: '3',
+					partial: true,
+				}),
+			},
+		);
+		expect(
+			drawer.barlineRuns(
+				column({
+					systemTop: s1,
+					systemBottom: s4,
+					partStaves: [{ top: s1, bottom: s4 }],
+					partAllStaves: [[s1, s2, s3, s4]],
+				}),
+			),
+		).toEqual([
+			{ top: s1, bottom: s1 },
+			{ top: s2, bottom: s3 },
+			{ top: s4, bottom: s4 },
+		]);
+	});
+
+	it('draws multiline group names as right-aligned stacked lines preserving empty lines', () => {
+		const s1 = stave({ x: 300, lineTop: 40, lineBottom: 80 });
+		const s2 = stave({ x: 300, lineTop: 120, lineBottom: 160 });
+		const { drawer, labels } = makeDrawer(
+			{
+				totalStaves: 2,
+				labelIndent: 260,
+				partLabelIndent: 120,
+				partGroups: [
+					{
+						fromPart: 0,
+						toPart: 1,
+						symbol: 'bracket',
+						depth: 0,
+						name: 'Group Name\n\nOverride',
+						abbreviation: null,
+					},
+				],
+			},
+			{ partsPairTabWithNotation: () => false },
+		);
+		drawer.drawSystemStart(
+			column({
+				isSystemStart: true,
+				measureX: 300,
+				systemTop: s1,
+				systemBottom: s2,
+				partStaves: [
+					{ top: s1, bottom: s1 },
+					{ top: s2, bottom: s2 },
+				],
+			}),
+		);
+		const groupLabels = labels.filter((t) => /^[A-Za-z]/.test(t.text));
+		expect(groupLabels.map((t) => t.text)).toEqual(['Group Name', 'Override']);
+		// Right edge is measureX - partLabelIndent - LABEL_GAP (28) = 152.
+		expect(groupLabels[0]?.x).toBe(152 - 'Group Name'.length * 6);
+		expect(groupLabels[1]?.x).toBe(152 - 'Override'.length * 6);
+		// Empty middle line keeps a two-step vertical gap centered on cy + 1.5 (101.5).
+		const midY = ((groupLabels[0]?.y ?? 0) + (groupLabels[1]?.y ?? 0)) / 2;
+		expect(midY).toBeCloseTo(101.5, 5);
+		expect((groupLabels[1]?.y ?? 0) - (groupLabels[0]?.y ?? 0)).toBeGreaterThan(
+			30,
+		);
 	});
 });

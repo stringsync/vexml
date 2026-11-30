@@ -29,7 +29,7 @@ export declare class StaveFactory {
     addClefChange(stave: Stave, measure: Measure, staffNumber: string): void;
     addEndClefChange(stave: Stave, measure: Measure, staffNumber: string): void;
     addEndCancel(stave: Stave, cancel: KeyCancel, clef: Clef | null): void;
-    addEndKey(stave: Stave, key: Key, cancel: KeyCancel | null, clef: Clef | null): void;
+    addEndKey(stave: Stave, key: Key, cancel: KeyCancel | null, clef: Clef | null, endBarInset?: number): void;
     addEndTimeSignature(stave: Stave, time: Time, timeSpec: string): void;
     addKey(stave: Stave, measure: Measure, staffNumber: string, cancel?: KeyCancel, clefOverride?: Clef | null): void;
     customKey(measure: Measure, staffNumber: string, clefOverride?: Clef | null): ReturnType<SignatureTranslator['customKeyAccidentals']>;

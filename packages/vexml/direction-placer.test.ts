@@ -966,6 +966,47 @@ describe('DirectionPlacer', () => {
 		expect(pageBottoms).toEqual([y + DIRECTION_LINE_HOOK]);
 	});
 
+	it('drops a below-stave bracket and dashes clear of lyrics, including upward hooks', () => {
+		const { placer, segments } = makePlacer();
+		const anchorStave = stave();
+		const lyric = new Rect(100, 145, 90, 20);
+		placer.drawDirectionLines(
+			[
+				{
+					span: {
+						kind: 'dashes',
+						above: false,
+						dash: [5, 5],
+						startEnd: 'none',
+						stopEnd: 'none',
+					} as unknown as DirectionLineSpan,
+					start: note(100, anchorStave),
+					stop: note(200, anchorStave),
+				},
+				{
+					span: {
+						kind: 'bracket',
+						above: false,
+						dash: null,
+						startEnd: 'down',
+						stopEnd: 'down',
+					} as unknown as DirectionLineSpan,
+					start: note(100, anchorStave),
+					stop: note(200, anchorStave),
+				},
+			],
+			() => [lyric],
+		);
+		const dashY = lyric.bottom + WORDS_NOTE_CLEARANCE;
+		const bracketY = lyric.bottom + WORDS_NOTE_CLEARANCE + DIRECTION_LINE_HOOK;
+		expect(segments).toEqual([
+			{ x1: 100, y1: dashY, x2: 210, y2: dashY },
+			{ x1: 100, y1: bracketY - DIRECTION_LINE_HOOK, x2: 100, y2: bracketY },
+			{ x1: 100, y1: bracketY, x2: 210, y2: bracketY },
+			{ x1: 210, y1: bracketY, x2: 210, y2: bracketY - DIRECTION_LINE_HOOK },
+		]);
+	});
+
 	it.each(['above', 'below'] as const)(
 		'starts dashes after a leading word on its line (%s the stave)',
 		(placement) => {
@@ -1839,5 +1880,85 @@ describe('DirectionPlacer', () => {
 		expect(texts[0]?.x).toBe(212);
 		expect(texts[1]?.x).toBe(212);
 		expect(scales).toEqual([[1, -1]]);
+	});
+
+	it('lays out compound words + dynamics, words + words, and rehearsals inline on one baseline', () => {
+		const s = stave();
+		const dynDir = {} as Direction;
+		const wordsDir = {} as Direction;
+		const rehDir = {} as Direction;
+		const { placer, texts } = makePlacer({
+			navigationsOf: () => [],
+			rehearsalsOf: () => [
+				{ text: '12', direction: rehDir, format: PLAIN, position: null },
+				{
+					text: 'bis',
+					direction: rehDir,
+					format: { ...PLAIN, italic: true },
+					position: null,
+				},
+			],
+		});
+		placer.placeColumn(
+			column({
+				topStave: s,
+				measure: {} as Measure,
+				dynamics: [
+					{
+						direction: dynDir,
+						directionOrder: 1,
+						stave: s,
+						text: 'f',
+						glyph: true,
+						anchor: note(160, s),
+						placement: 'above',
+					},
+				],
+				words: [
+					{
+						direction: dynDir,
+						dynamicDirection: dynDir,
+						directionOrder: 0,
+						stave: s,
+						text: 'molto ',
+						anchor: note(160, s),
+						placement: 'above',
+					},
+					{
+						direction: wordsDir,
+						directionOrder: 0,
+						stave: s,
+						text: 'bold',
+						anchor: note(220, s),
+						placement: 'below',
+						format: { ...PLAIN, bold: true },
+					},
+					{
+						direction: wordsDir,
+						directionOrder: 1,
+						stave: s,
+						text: 'italic',
+						anchor: note(220, s),
+						placement: 'below',
+						format: { ...PLAIN, italic: true },
+					},
+				],
+			}),
+		);
+		const molto = texts.find((t) => t.text === 'molto ');
+		const f = texts.find((t) => t.text === '\uE522');
+		const bold = texts.find((t) => t.text === 'bold');
+		const italic = texts.find((t) => t.text === 'italic');
+		const twelve = texts.find((t) => t.text === '12');
+		const bis = texts.find((t) => t.text === 'bis');
+		if (!molto || !f || !bold || !italic || !twelve || !bis) {
+			throw new Error('expected all compound direction texts to be drawn');
+		}
+		expect(molto.y).toBeCloseTo(f.y);
+		expect(molto.x).toBeLessThan(f.x);
+		expect(bold.y).toBeCloseTo(italic.y);
+		expect(italic.x).toBe(bold.x + 40);
+		expect(twelve.y).toBeCloseTo(bis.y);
+		expect(bis.x).toBe(twelve.x + 20);
 	});
 });

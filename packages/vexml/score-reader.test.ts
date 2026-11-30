@@ -9,7 +9,7 @@ import { DefaultScoreParser } from './default-score-parser';
 import { DynamicGlyphs } from './dynamic-glyphs';
 import { FakeHistory } from './fake-history';
 import { FakeReadCounter } from './fake-read-counter';
-import { ScoreReader } from './score-reader';
+import { partGroupInnerDepth, ScoreReader } from './score-reader';
 
 describe('ScoreReader', () => {
 	let reader: ScoreReader;
@@ -29,6 +29,34 @@ describe('ScoreReader', () => {
 		expect(stop?.lead.staff).toBe('1');
 		expect(stop?.lead).toBe(measure.notes[3]);
 		expect(stop?.trailing).toBe(true);
+	});
+
+	it('marks a hairpin stop after the final note of a measure as trailing, not a downbeat', async () => {
+		const doc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
+			<score-partwise version="4.0">
+				<part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+				<part id="P1">
+					<measure number="1">
+						<attributes><divisions>8</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+						<direction placement="below">
+							<direction-type><wedge type="diminuendo"/></direction-type>
+							<offset>8.1</offset>
+						</direction>
+						<note><pitch><step>C</step><octave>4</octave></pitch><duration>32</duration><voice>1</voice><type>whole</type></note>
+						<direction>
+							<direction-type><wedge type="stop"/></direction-type>
+						</direction>
+					</measure>
+				</part>
+			</score-partwise>`);
+		const measure = required(doc.score.parts[0]?.measures[0], 'measure 1');
+		const [start, stop] = reader.wedgesOf(measure);
+		expect(start?.type).toBe('start');
+		expect(start?.subBeat?.fraction).toBeCloseTo(8.1 / 32, 5);
+		expect(stop?.type).toBe('stop');
+		expect(stop?.lead).toBe(measure.notes[0]);
+		expect(stop?.trailing).toBe(true);
+		expect(stop?.downbeat).toBe(false);
 	});
 
 	it('reads harmony and frame positions separately, preserving zero default-x', async () => {
@@ -330,6 +358,23 @@ describe('ScoreReader', () => {
 		]);
 	});
 
+	it('routes <beat-unit>long</beat-unit> to MetronomeGlyph instead of StaveTempo', async () => {
+		const m = await measureOf(
+			'<direction><direction-type><metronome><beat-unit>long</beat-unit>' +
+				'<per-minute>100</per-minute></metronome></direction-type></direction>',
+		);
+		const mark = reader.rateModulationOf(m);
+		expect(mark?.rate).toBe('100');
+		expect(mark?.left).toMatchObject([{ type: 'long', dots: 0 }]);
+		const groups = reader.temposOf(m);
+		expect(groups).toHaveLength(1);
+		expect(groups[0]?.tempo).toBeNull();
+		expect(groups[0]?.modulations).toHaveLength(1);
+		expect(groups[0]?.modulations[0]?.left).toMatchObject([
+			{ type: 'long', dots: 0 },
+		]);
+	});
+
 	it('leaves an untied <beat-unit> mark to StaveTempo', async () => {
 		const m = await measureOf(
 			'<direction><direction-type><metronome><beat-unit>quarter</beat-unit>' +
@@ -492,6 +537,35 @@ describe('ScoreReader', () => {
 			open: true,
 			hidden: false,
 		});
+	});
+
+	it('keeps consecutive empty-number endings separate', async () => {
+		const result = await repeatsOf(
+			scoreOf(
+				start('') + stop('', 'stop') + BACKWARD,
+				start('') + stop('', 'discontinue'),
+			),
+		);
+		expect(result.map((r) => r.ending)).toEqual([
+			{
+				number: '',
+				text: null,
+				system: null,
+				first: true,
+				last: true,
+				open: false,
+				hidden: false,
+			},
+			{
+				number: '',
+				text: null,
+				system: null,
+				first: true,
+				last: true,
+				open: true,
+				hidden: false,
+			},
+		]);
 	});
 
 	it('reads repeat wings and each ending edge its own jog and label offset', async () => {
@@ -710,6 +784,63 @@ describe('ScoreReader', () => {
 		expect(s2n0).toBeDefined();
 	});
 
+	it('anchors a post-note octave-shift stop with a positive print-only offset to the preceding note', async () => {
+		const mdoc =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+	<identification><encoding><software>MuseScore</software></encoding></identification>
+	<part-list><score-part id="P1"><part-name>P1</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes><divisions>8</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+			<direction><direction-type><octave-shift size="15" type="down"/></direction-type><offset>-1</offset></direction>
+			<note><pitch><step>A</step><octave>6</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type></note>
+			<direction><direction-type><octave-shift size="15" type="stop"/></direction-type><offset>1</offset></direction>
+			<direction><direction-type><octave-shift size="15" type="up"/></direction-type><offset>-1</offset></direction>
+			<note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type></note>
+			<note><pitch><step>B</step><octave>2</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type></note>
+			<direction><direction-type><octave-shift size="15" type="stop"/></direction-type><offset>1</offset></direction>
+			<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type></note>
+		</measure>
+	</part>
+</score-partwise>`);
+		const part = mdoc.score.parts[0];
+		const [n0, n1, n2, n3] = part?.measures[0]?.notes ?? [];
+		if (!part || !n0 || !n1 || !n2 || !n3) {
+			throw new Error('expected part with four notes');
+		}
+		const spans = reader.octaveShiftsOf(part);
+		expect(spans.map((span) => span.notes)).toEqual([[n0], [n1, n2]]);
+	});
+
+	it('keeps Finale stop-before-note octave-shift anchoring when software is Finale', async () => {
+		const mdoc =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+	<identification><encoding><software>Finale</software></encoding></identification>
+	<part-list><score-part id="P1"><part-name>P1</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes><divisions>8</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+			<direction><direction-type><octave-shift size="15" type="down"/></direction-type><offset>-1</offset></direction>
+			<direction><direction-type><octave-shift size="15" type="stop"/></direction-type><offset>1</offset></direction>
+			<note><pitch><step>A</step><octave>6</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type></note>
+			<direction><direction-type><octave-shift size="15" type="up"/></direction-type><offset>-1</offset></direction>
+			<note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type></note>
+			<direction><direction-type><octave-shift size="15" type="stop"/></direction-type><offset>1</offset></direction>
+			<note><pitch><step>B</step><octave>2</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type></note>
+		</measure>
+	</part>
+</score-partwise>`);
+		const part = mdoc.score.parts[0];
+		const [n0, n1, n2] = part?.measures[0]?.notes ?? [];
+		if (!part || !n0 || !n1 || !n2) {
+			throw new Error('expected part with three notes');
+		}
+		const spans = reader.octaveShiftsOf(part);
+		expect(spans.map((span) => span.notes)).toEqual([[n0], [n1, n2]]);
+	});
+
 	it('reads an other-direction as its smufl glyph, else its text', async () => {
 		const other = (attrs: string, text: string) =>
 			`<direction><direction-type><other-direction${attrs}>${text}</other-direction></direction-type></direction>`;
@@ -838,12 +969,31 @@ describe('ScoreReader', () => {
 			'<direction><direction-type><rehearsal enclosure="none">A</rehearsal>' +
 				'<rehearsal>B</rehearsal></direction-type></direction>',
 		);
-		expect(
-			reader.rehearsalsOf(measure).map((r) => [r.text, r.format.enclosure]),
-		).toEqual([
+		const rehearsals = reader.rehearsalsOf(measure);
+		expect(rehearsals.map((r) => [r.text, r.format.enclosure])).toEqual([
 			['A', 'none'],
 			['B', null],
 		]);
+		expect(rehearsals[0]?.direction).toBeDefined();
+		expect(rehearsals[0]?.direction).toBe(rehearsals[1]?.direction);
+	});
+
+	it('records inline document order across compound words and dynamics in one direction', async () => {
+		const measure = await measureOf(
+			'<direction placement="above"><direction-type><words xml:space="preserve">molto </words></direction-type>' +
+				'<direction-type><dynamics><f/></dynamics></direction-type></direction>' +
+				'<direction><direction-type><words>sub.</words></direction-type>' +
+				'<direction-type><dynamics><p/></dynamics></direction-type></direction>',
+		);
+		const words = reader.wordsOf(measure);
+		const dynamics = reader.dynamicsOf(measure);
+		expect(words[0]?.directionOrder).toBe(0);
+		expect(dynamics[0]?.directionOrder).toBe(1);
+		expect(words[0]?.dynamicDirection).toBe(dynamics[0]?.direction);
+		expect(words[0]?.subitoAfterDynamic).toBeUndefined();
+		expect(words[1]?.directionOrder).toBe(0);
+		expect(dynamics[1]?.directionOrder).toBe(1);
+		expect(words[1]?.subitoAfterDynamic).toBe(true);
 	});
 
 	it('reads percussion pictograms as their glyphs, else as their words', async () => {
@@ -1055,8 +1205,24 @@ describe('ScoreReader', () => {
 			'A♭',
 		],
 		[
+			'<root><root-step>F</root-step><root-alter>-2</root-alter></root><kind>major</kind>',
+			'F𝄫',
+		],
+		[
+			'<root><root-step>G</root-step><root-alter>2</root-alter></root><kind>major</kind>',
+			'G𝄪',
+		],
+		[
+			'<root><root-step>G</root-step><root-alter>+2</root-alter></root><kind>major</kind>',
+			'G𝄪',
+		],
+		[
 			'<root><root-step>A</root-step><root-alter print-object="no">1</root-alter></root><kind>major</kind>',
 			'A',
+		],
+		[
+			'<root><root-step>F</root-step><root-alter print-object="no">-2</root-alter></root><kind>major</kind>',
+			'F',
 		],
 		[
 			'<root><root-step>C</root-step></root><kind>major</kind><bass><bass-step>A</bass-step><bass-alter >0</bass-alter></bass>',
@@ -1077,6 +1243,14 @@ describe('ScoreReader', () => {
 		[
 			'<root><root-step>C</root-step></root><kind>major</kind><bass><bass-step>A</bass-step><bass-alter >-1</bass-alter></bass>',
 			'C/A♭',
+		],
+		[
+			'<root><root-step>C</root-step></root><kind>major</kind><bass><bass-step>D</bass-step><bass-alter>-2</bass-alter></bass>',
+			'C/D𝄫',
+		],
+		[
+			'<root><root-step>C</root-step></root><kind>major</kind><bass><bass-step>F</bass-step><bass-alter>2</bass-alter></bass>',
+			'C/F𝄪',
 		],
 		[
 			'<root><root-step>C</root-step></root><kind>major</kind><bass><bass-step>A</bass-step><bass-alter print-object="no">1</bass-alter></bass>',
@@ -1184,6 +1358,12 @@ describe('ScoreReader', () => {
 			tail: ')/E',
 			hang: false,
 		});
+	});
+
+	it('prints N.C. (or kind text override) for kind=none, ignoring root', async () => {
+		expect(await textOf('<kind>none</kind>')).toBe('N.C.');
+		expect(await textOf('<kind text="no chord">none</kind>')).toBe('no chord');
+		expect(await textOf('<kind text="">none</kind>')).toBeUndefined();
 	});
 
 	it('keeps inline degrees in the head', async () => {
@@ -1339,6 +1519,22 @@ describe('ScoreReader', () => {
 		expect(harmony?.text).toBe('C');
 	});
 
+	it('reads frame-note fingering labels into the chord tuple', async () => {
+		const harmony = await harmonyOf(
+			'<kind>major</kind><frame><frame-strings>4</frame-strings><frame-frets>3</frame-frets>' +
+				'<frame-note><string>4</string><fret>1</fret><fingering> 2 </fingering></frame-note>' +
+				'<frame-note><string>3</string><fret>3</fret></frame-note>' +
+				'<frame-note><string>1</string><fret>0</fret><fingering>  </fingering></frame-note>' +
+				'</frame>',
+		);
+		expect(harmony?.frame?.chord).toEqual([
+			[1, 0],
+			[2, 'x'],
+			[3, 3],
+			[4, 1, '2'],
+		]);
+	});
+
 	it('reads the header from the page-one credits, dropping the footers', async () => {
 		const header = await headerOf(
 			'<defaults><page-layout><page-height>1000</page-height><page-width>900</page-width></page-layout></defaults>' +
@@ -1376,6 +1572,24 @@ describe('ScoreReader', () => {
 			right: ['Brahms'],
 			symbols: [],
 			footer: ['Public domain'],
+		});
+	});
+
+	it('keeps explicitly typed header credits even when default-y sits below page mid-height', async () => {
+		const header = await headerOf(
+			'<defaults><page-layout><page-height>660</page-height><page-width>860</page-width></page-layout></defaults>' +
+				'<credit><credit-type>title</credit-type><credit-words default-x="430" default-y="440" justify="center">The Title</credit-words></credit>' +
+				'<credit><credit-type>composer</credit-type><credit-words default-x="780" default-y="280" justify="right">The Composer</credit-words></credit>' +
+				'<credit><credit-type>lyricist</credit-type><credit-words default-x="80" default-y="280">The Lyricist</credit-words></credit>' +
+				'<credit><credit-words default-x="430" default-y="60" justify="center">Untyped footer</credit-words></credit>',
+		);
+		expect(header).toEqual({
+			title: 'The Title',
+			subtitles: [],
+			left: ['The Lyricist'],
+			right: ['The Composer'],
+			symbols: [],
+			footer: [],
 		});
 	});
 
@@ -1526,6 +1740,69 @@ describe('ScoreReader', () => {
 		]);
 	});
 
+	it('reads note-attached <notations><dynamics> in document order with placement, print-object, and chord anchoring', async () => {
+		const mdoc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+			<direction><direction-type><dynamics><p/></dynamics></direction-type></direction>
+			<note>
+				<pitch><step>C</step><octave>5</octave></pitch>
+				<duration>1</duration><voice>1</voice><type>quarter</type>
+				<notations>
+					<dynamics><f/></dynamics>
+					<dynamics print-object="no"><pp/></dynamics>
+				</notations>
+				<notations print-object="no"><dynamics><ff/></dynamics></notations>
+			</note>
+			<note>
+				<chord/>
+				<pitch><step>E</step><octave>5</octave></pitch>
+				<duration>1</duration><voice>1</voice><type>quarter</type>
+				<notations><dynamics placement="above"><sfp/></dynamics></notations>
+			</note>
+			<note>
+				<pitch><step>G</step><octave>5</octave></pitch>
+				<duration>1</duration><voice>1</voice><type>quarter</type>
+				<notations><dynamics><other-dynamics>sfffz</other-dynamics></dynamics></notations>
+			</note>
+			<note>
+				<pitch><step>A</step><octave>5</octave></pitch>
+				<duration>1</duration><voice>1</voice><type>quarter</type>
+				<notations><dynamics><other-dynamics>dolce</other-dynamics></dynamics></notations>
+			</note>
+		</measure>
+	</part>
+</score-partwise>`);
+		const measure = mdoc.score.parts[0]?.measures[0];
+		if (!measure) {
+			throw new Error('missing measure');
+		}
+		const [n0, , n2, n3] = measure.notes;
+		if (!n0 || !n2 || !n3) {
+			throw new Error('missing notes');
+		}
+		const localReader = new ScoreReader(new DynamicGlyphs());
+		expect(
+			localReader
+				.dynamicsOf(measure)
+				.map(({ text, glyph, placement, lead }) => ({
+					text,
+					glyph,
+					placement,
+					lead,
+				})),
+		).toEqual([
+			{ text: 'p', glyph: true, placement: 'below', lead: n0 },
+			{ text: 'f', glyph: true, placement: 'below', lead: n0 },
+			{ text: 'sfp', glyph: true, placement: 'above', lead: n0 },
+			{ text: 'sfffz', glyph: true, placement: 'below', lead: n2 },
+			{ text: 'dolce', glyph: false, placement: 'below', lead: n3 },
+		]);
+	});
+
 	it('slashes a compound meter on its dotted-quarter beats', async () => {
 		const measures = await styledMeasures(
 			[STYLE('<slash type="start"/>')],
@@ -1564,6 +1841,44 @@ describe('ScoreReader', () => {
 		expect(reader.measureStyleOf(measure as never, '1')).toBeNull();
 		expect(reader.noteStyleOf(first as never).hidden).toBe(true);
 		expect(first?.voice).toBe('1');
+	});
+
+	it('falls back to per-note signs when a stemless slash measure carries printed lyrics', async () => {
+		const [measure] = await styledMeasures(
+			[
+				STYLE(
+					'<slash type="start" use-stems="no"><slash-type>quarter</slash-type></slash>',
+				),
+			],
+			'<beats>2</beats><beat-type>4</beat-type>',
+			`<note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><lyric number="1"><text>slashes,</text></lyric></note>${QUARTER}`,
+		);
+		expect(reader.measureStyleOf(measure as never, '1')).toBeNull();
+		expect(
+			measure?.notes.map((note) => {
+				const { hidden, sign } = reader.noteStyleOf(note);
+				return [hidden, sign?.kind ?? null];
+			}),
+		).toEqual([
+			[true, 'beat-slash'],
+			[true, 'beat-slash'],
+		]);
+	});
+
+	it('keeps whole-measure slashes when lyrics are hidden via print-lyric="no" or print-object="no"', async () => {
+		const [measure] = await styledMeasures(
+			[
+				STYLE(
+					'<slash type="start" use-stems="no"><slash-type>quarter</slash-type></slash>',
+				),
+			],
+			'<beats>2</beats><beat-type>4</beat-type>',
+			`<note print-lyric="no"><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><lyric number="1"><text>hidden</text></lyric></note><note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><lyric number="1" print-object="no"><text>also hidden</text></lyric></note>`,
+		);
+		expect(reader.measureStyleOf(measure as never, '1')).toMatchObject({
+			kind: 'beat-slash',
+			beats: [0, 1],
+		});
 	});
 
 	const bendOf = async (bend: string) => {
@@ -1903,12 +2218,18 @@ describe('ScoreReader', () => {
 			<direction placement="above"><direction-type><principal-voice type="stop" symbol="Hauptstimme"/></direction-type></direction>
 			<note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>half</type></note>
 		</measure>
+		<measure number="4">
+			<direction placement="above"><direction-type><principal-voice type="start" symbol="Hauptstimme"/></direction-type></direction>
+			<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+			<direction placement="above"><direction-type><principal-voice type="stop" symbol="plain"/></direction-type></direction>
+			<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+		</measure>
 	</part>
 </score-partwise>`);
 		const reader = new ScoreReader(new DynamicGlyphs());
-		const [m1, m2, m3] = mdoc.score.parts[0]?.measures ?? [];
-		if (!m1 || !m2 || !m3) {
-			throw new Error('expected 3 measures');
+		const [m1, m2, m3, m4] = mdoc.score.parts[0]?.measures ?? [];
+		if (!m1 || !m2 || !m3 || !m4) {
+			throw new Error('expected 4 measures');
 		}
 		const s1 = reader.symbolsOf(m1);
 		expect(s1).toHaveLength(2);
@@ -1943,6 +2264,21 @@ describe('ScoreReader', () => {
 		expect(s3[0]).toMatchObject({
 			glyph: '\uE863',
 			lead: m3.notes[0],
+			anchorEnd: false,
+			flipBelow: true,
+		});
+
+		const s4 = reader.symbolsOf(m4);
+		expect(s4).toHaveLength(2);
+		expect(s4[0]).toMatchObject({
+			glyph: '\uE860',
+			lead: m4.notes[0],
+			anchorEnd: false,
+			flipBelow: true,
+		});
+		expect(s4[1]).toMatchObject({
+			glyph: '\uE863',
+			lead: m4.notes[1],
 			anchorEnd: false,
 			flipBelow: true,
 		});
@@ -2015,6 +2351,93 @@ describe('ScoreReader', () => {
 			['1', 'C', '1'],
 			['2', 'C', '2'],
 			['2', 'G7', '1'],
+		]);
+	});
+
+	it('spreads consecutive offsetless harmonies evenly across the note duration without mixing staves, placements, or offsets', async () => {
+		const mdoc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes>
+				<divisions>1</divisions>
+				<time><beats>4</beats><beat-type>4</beat-type></time>
+			</attributes>
+			<harmony><root><root-step>C</root-step></root><kind text="">major</kind></harmony>
+			<harmony><root><root-step>F</root-step><root-alter>1</root-alter></root><kind text="m6">minor-sixth</kind></harmony>
+			<note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+			<harmony><root><root-step>D</root-step></root><kind text="m7">minor-seventh</kind></harmony>
+			<harmony><root><root-step>G</root-step></root><kind text="7">dominant</kind></harmony>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+		</measure>
+		<measure number="2">
+			<harmony><root><root-step>C</root-step></root><kind text="">major</kind></harmony>
+			<harmony><numeral><numeral-root>1</numeral-root></numeral><kind>major</kind></harmony>
+			<harmony><root><root-step>G</root-step></root><kind text="">major</kind><offset>3</offset></harmony>
+			<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+		</measure>
+	</part>
+</score-partwise>`);
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const m1 = mdoc.score.parts[0]?.measures[0];
+		const m2 = mdoc.score.parts[0]?.measures[1];
+		const [firstNote, secondNote] = m1?.notes ?? [];
+		if (!m1 || !m2 || !firstNote || !secondNote) {
+			throw new Error('expected measures 1 and 2 with two notes');
+		}
+		const h1 = reader.harmoniesOf(m1);
+		expect(
+			h1.map((h) => ({
+				text: h.text,
+				lead: h.lead,
+				fraction: h.subBeat?.fraction,
+				nextLead: h.subBeat?.nextLead,
+				spread: h.spread,
+			})),
+		).toEqual([
+			{
+				text: 'C',
+				lead: firstNote,
+				fraction: undefined,
+				nextLead: undefined,
+				spread: true,
+			},
+			{
+				text: 'F♯m6',
+				lead: firstNote,
+				fraction: 0.5,
+				nextLead: secondNote,
+				spread: true,
+			},
+			{
+				text: 'Dm7',
+				lead: secondNote,
+				fraction: undefined,
+				nextLead: undefined,
+				spread: true,
+			},
+			{
+				text: 'G7',
+				lead: secondNote,
+				fraction: 0.5,
+				nextLead: null,
+				spread: true,
+			},
+		]);
+
+		const h2 = reader.harmoniesOf(m2);
+		expect(
+			h2.map((h) => ({
+				text: h.text,
+				placement: h.placement,
+				fraction: h.subBeat?.fraction,
+				spread: h.spread,
+			})),
+		).toEqual([
+			{ text: 'C', placement: 'above', fraction: undefined, spread: undefined },
+			{ text: 'I', placement: 'below', fraction: undefined, spread: undefined },
+			{ text: 'G', placement: 'above', fraction: 0.75, spread: undefined },
 		]);
 	});
 
@@ -2166,6 +2589,66 @@ describe('ScoreReader', () => {
 		expect(reader.barlineBreaks(mdoc.score).has(0)).toBe(true);
 	});
 
+	it('preserves explicit newlines and empty lines in xml:space="preserve" display-text labels', async () => {
+		const mdoc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+	<part-list>
+		<part-group type="start" number="1">
+			<group-name>Group Name</group-name>
+			<group-name-display><display-text xml:space="preserve">Group Name
+Override</display-text></group-name-display>
+			<group-abbreviation-display><display-text xml:space="preserve">Grp.
+Abbr.</display-text></group-abbreviation-display>
+			<group-symbol>bracket</group-symbol>
+		</part-group>
+		<score-part id="P1">
+			<part-name>Part name</part-name>
+			<part-name-display><display-text xml:space="preserve">Part Name
+Override</display-text></part-name-display>
+			<part-abbreviation-display><display-text xml:space="preserve">Pt. 1
+
+Abbr.</display-text></part-abbreviation-display>
+		</score-part>
+		<score-part id="P2">
+			<part-name xml:space="preserve">1
+2</part-name>
+		</score-part>
+		<part-group type="stop" number="1"/>
+	</part-list>
+	<part id="P1">
+		<measure number="1"><note><rest measure="yes"/><duration>4</duration></note></measure>
+		<measure number="2">
+			<print new-system="yes">
+				<part-name-display><display-text xml:space="preserve">Print
+Override</display-text></part-name-display>
+			</print>
+			<note><rest measure="yes"/><duration>4</duration></note>
+		</measure>
+	</part>
+	<part id="P2">
+		<measure number="1"><note><rest measure="yes"/><duration>4</duration></note></measure>
+		<measure number="2"><note><rest measure="yes"/><duration>4</duration></note></measure>
+	</part>
+</score-partwise>`);
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const groups = reader.partGroups(mdoc.score);
+		expect(groups[0]?.name).toBe('Group Name\nOverride');
+		expect(groups[0]?.abbreviation).toBe('Grp.\nAbbr.');
+		const part1 = required(mdoc.score.parts[0], 'part1');
+		const part2 = required(mdoc.score.parts[1], 'part2');
+		expect(reader.partLabelsAt(part1, 0)).toEqual({
+			name: 'Part Name\nOverride',
+			abbreviation: 'Pt. 1\n\nAbbr.',
+			nameHere: false,
+		});
+		expect(reader.partLabelsAt(part1, 1)).toEqual({
+			name: 'Print\nOverride',
+			abbreviation: 'Pt. 1\n\nAbbr.',
+			nameHere: true,
+		});
+		expect(reader.partLabels(part2).name).toBe('1\n2');
+	});
+
 	it('reads colors, print-object, text decorations, polychords, multi-metronomes, and non-note editorial marks', async () => {
 		const mdoc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
 <score-partwise version="4.0">
@@ -2291,6 +2774,59 @@ describe('ScoreReader', () => {
 
 		const editorials = reader.editorialMarksOf(measure);
 		expect(editorials.map((e) => e.text)).toEqual(['m-fn', 'dir-fn', 'bar-fn']);
+	});
+
+	it('keeps symbolless part-groups that carry a group-name or group-abbreviation without shifting outer brackets', async () => {
+		const mdoc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+	<part-list>
+		<part-group number="1" type="start">
+			<group-symbol>bracket</group-symbol>
+			<group-barline>yes</group-barline>
+		</part-group>
+		<score-part id="P1"><part-name>Piccolo</part-name></score-part>
+		<part-group number="2" type="start">
+			<group-name>Flute</group-name>
+			<group-abbreviation>Fl.</group-abbreviation>
+		</part-group>
+		<score-part id="P2"><part-name>1, 2</part-name></score-part>
+		<part-group number="2" type="stop"/>
+		<part-group number="3" type="start">
+			<group-barline>yes</group-barline>
+		</part-group>
+		<score-part id="P3"><part-name>Oboe</part-name></score-part>
+		<part-group number="3" type="stop"/>
+		<part-group number="1" type="stop"/>
+	</part-list>
+	<part id="P1"><measure number="1"><note><rest measure="yes"/><duration>4</duration></note></measure></part>
+	<part id="P2"><measure number="1"><note><rest measure="yes"/><duration>4</duration></note></measure></part>
+	<part id="P3"><measure number="1"><note><rest measure="yes"/><duration>4</duration></note></measure></part>
+</score-partwise>`);
+		const groups = reader.partGroups(mdoc.score);
+		expect(groups).toEqual([
+			{
+				fromPart: 0,
+				toPart: 2,
+				symbol: 'bracket',
+				depth: 0,
+				name: null,
+				abbreviation: null,
+				nameSpans: null,
+				abbreviationSpans: null,
+			},
+			{
+				fromPart: 1,
+				toPart: 1,
+				symbol: null,
+				depth: 1,
+				name: 'Flute',
+				abbreviation: 'Fl.',
+				nameSpans: [{ text: 'Flute', format: null }],
+				abbreviationSpans: [{ text: 'Fl.', format: null }],
+			},
+		]);
+		const [outer] = groups;
+		expect(outer && partGroupInnerDepth(outer, groups)).toBe(0);
 	});
 });
 

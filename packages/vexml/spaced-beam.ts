@@ -23,7 +23,9 @@ export class SpacedBeam extends Beam {
 	private crossStaffLayout: CrossStaffBeamLayout | null = null;
 	/* Explicit `<beam>` hook directions keyed by `${vexflowDuration}:${noteIndex}`. */
 	private hooks = new Map<string, BeamHookDirection>();
-	private secondaryBreaks = new Set<number>();
+	/* Secondary breaks: note index -> the lowest beam level (2 for the first secondary) that
+	 * stops after it. Levels below it run on through the note. */
+	private secondaryBreaks = new Map<number, number>();
 
 	setDistance(distance: number | null): this {
 		this.distance = distance;
@@ -36,11 +38,32 @@ export class SpacedBeam extends Beam {
 	}
 
 	override breakSecondaryAt(indices: number[]): this {
-		this.secondaryBreaks = new Set(indices);
-		return super.breakSecondaryAt(indices);
+		return this.breakSecondaryLevelsAt(new Map(indices.map((i) => [i, 2])));
+	}
+
+	/* Break only the levels from `level` up after each index (MusicXML numbers each beam
+	 * level, so `<beam number="2">continue</beam><beam number="3">end</beam>` breaks the
+	 * third level alone). */
+	breakSecondaryLevelsAt(levels: ReadonlyMap<number, number>): this {
+		this.secondaryBreaks = new Map(levels);
+		return super.breakSecondaryAt([...levels.keys()]);
+	}
+
+	/* The breaks that cut the level `duration` draws (getBeamLines('8') draws level 2). */
+	private breaksAt(duration: string): Set<number> {
+		const level = Math.log2(Number.parseInt(duration, 10)) - 1;
+		const indices = new Set<number>();
+		for (const [index, from] of this.secondaryBreaks) {
+			if (from <= level) {
+				indices.add(index);
+			}
+		}
+		return indices;
 	}
 
 	override getBeamLines(duration: string): { start: number; end?: number }[] {
+		const breaks = this.breaksAt(duration);
+		super.breakSecondaryAt([...breaks]);
 		if (this.hooks.size === 0) {
 			return super.getBeamLines(duration);
 		}
@@ -69,7 +92,7 @@ export class SpacedBeam extends Beam {
 			tickTally += note.getTicks().value();
 			let shouldBreak = false;
 			if (Number.parseInt(duration, 10) >= 8) {
-				shouldBreak = this.secondaryBreaks.has(i);
+				shouldBreak = breaks.has(i);
 				if (
 					this.renderOptions.secondaryBreakTicks &&
 					tickTally >= this.renderOptions.secondaryBreakTicks
@@ -397,7 +420,11 @@ export class SpacedBeam extends Beam {
 			return false;
 		}
 		const dir = this.getStemDirection();
-		if (this.notes.some((note) => note.getStemDirection() !== dir)) {
+		if (
+			this.notes.some(
+				(note) => note.getStemDirection() !== dir || note.getStave() !== stave,
+			)
+		) {
 			return false;
 		}
 		const dx = last.getStemX() - first.getStemX();

@@ -72,5 +72,117 @@
       <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type></note>
       <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type></note>
     </measure>
+    <!-- M9: tuplets starting on print-object="no" (suppressed, timing kept) vs ending on one (kept). -->
+    <measure number="9">
+      <attributes><divisions>6</divisions></attributes>
+      <note print-object="no">
+        <pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="start" /></notations>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="stop" /></notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="start" /></notations>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+      </note>
+      <note print-object="no">
+        <pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type>
+        <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+        <notations><tuplet number="1" type="stop" /></notations>
+      </note>
+    </measure>
+    <!-- M10: slurs starting on print-object="no" (suppressed) vs ending on one (kept). -->
+    <measure number="10">
+      <note print-object="no"><pitch><step>A</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slur number="1" placement="above" type="start" /></notations></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slur number="1" type="stop" /></notations></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slur number="1" placement="below" type="start" /></notations></note>
+      <note print-object="no"><pitch><step>C</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slur number="1" type="stop" /></notations></note>
+    </measure>
+    <!-- M11: trill + wavy-line starting on print-object="no" (suppressed) vs ending on one (kept). -->
+    <measure number="11">
+      <note print-object="no"><pitch><step>B</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><ornaments><trill-mark /><wavy-line number="1" type="start" /></ornaments></notations></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><ornaments><wavy-line number="1" type="stop" /></ornaments></notations></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><ornaments><trill-mark /><wavy-line number="1" type="start" /></ornaments></notations></note>
+      <note print-object="no"><pitch><step>B</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><ornaments><wavy-line number="1" type="stop" /></ornaments></notations></note>
+    </measure>
+    <!-- M12: glissando starting on print-object="no" (suppressed) vs ending on one (kept). -->
+    <measure number="12">
+      <print new-system="yes" />
+      <note print-object="no"><pitch><step>E</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><glissando number="1" type="start" /></notations></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><glissando number="1" type="stop" /></notations></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><glissando number="1" type="start" /></notations></note>
+      <note print-object="no"><pitch><step>C</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><glissando number="1" type="stop" /></notations></note>
+    </measure>
+    <!-- M13: slide starting on print-object="no" (suppressed) vs ending on one (kept). -->
+    <measure number="13">
+      <note print-object="no"><pitch><step>E</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slide number="1" type="start" /></notations></note>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slide number="1" type="stop" /></notations></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slide number="1" type="start" /></notations></note>
+      <note print-object="no"><pitch><step>C</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slide number="1" type="stop" /></notations></note>
+    </measure>
+    <!-- M14: two-note tremolo starting on print-object="no" (suppressed) vs ending on one (kept). -->
+    <measure number="14">
+      <note print-object="no"><pitch><step>G</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><ornaments><tremolo type="start">2</tremolo></ornaments></notations></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><ornaments><tremolo type="stop">2</tremolo></ornaments></notations></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><ornaments><tremolo type="start">2</tremolo></ornaments></notations></note>
+      <note print-object="no"><pitch><step>A</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><ornaments><tremolo type="stop">2</tremolo></ornaments></notations></note>
+    </measure>
+    <!-- M15: hammer-on starting on print-object="no" (suppressed) vs pull-off ending on one (kept). -->
+    <measure number="15">
+      <note print-object="no"><pitch><step>A</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><technical><hammer-on number="1" type="start">H</hammer-on></technical></notations></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><technical><hammer-on number="1" type="stop" /></technical></notations></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><technical><pull-off number="1" type="start">P</pull-off></technical></notations></note>
+      <note print-object="no"><pitch><step>A</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><technical><pull-off number="1" type="stop" /></technical></notations></note>
+    </measure>
+    <!-- M16: chord with print-dot="no" on the middle note, then print-object="no" suppressing its lyric unless print-lyric="yes". -->
+    <measure number="16">
+      <attributes><divisions>4</divisions></attributes>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>6</duration><type>quarter</type><dot /><lyric number="1"><text>C</text></lyric></note>
+      <note print-dot="no"><chord /><pitch><step>F</step><octave>5</octave></pitch><duration>6</duration><type>quarter</type><dot /></note>
+      <note><chord /><pitch><step>A</step><octave>5</octave></pitch><duration>6</duration><type>quarter</type><dot /></note>
+      <note><pitch><step>A</step><octave>5</octave></pitch><duration>2</duration><type>eighth</type></note>
+      <note print-object="no"><pitch><step>A</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type><lyric number="1"><text>E</text></lyric></note>
+      <note print-object="no" print-lyric="yes"><pitch><step>A</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type><lyric number="1"><text>H</text></lyric></note>
+    </measure>
+    <!-- M17: <lyric print-object="yes|no"> overrides on visible, print-lyric="no", and print-object="no" notes. -->
+    <measure number="17">
+      <note>
+        <pitch><step>A</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type>
+        <lyric number="1"><text>I1</text></lyric>
+        <lyric number="2" print-object="no"><text>I2</text></lyric>
+        <lyric number="3"><text>I3</text></lyric>
+      </note>
+      <note print-lyric="no">
+        <pitch><step>A</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type>
+        <lyric number="1"><text>J1</text></lyric>
+        <lyric number="2" print-object="yes"><text>J2</text></lyric>
+        <lyric number="3"><text>J3</text></lyric>
+      </note>
+      <note print-object="no" print-lyric="yes">
+        <pitch><step>A</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type>
+        <lyric number="1"><text>K1</text></lyric>
+        <lyric number="2" print-object="no"><text>K2</text></lyric>
+        <lyric number="3"><text>K3</text></lyric>
+      </note>
+      <note print-object="no" print-lyric="no">
+        <pitch><step>A</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type>
+        <lyric number="1"><text>L1</text></lyric>
+        <lyric number="2" print-object="yes"><text>L2</text></lyric>
+        <lyric number="3"><text>L3</text></lyric>
+      </note>
+    </measure>
   </part>
 </score-partwise>

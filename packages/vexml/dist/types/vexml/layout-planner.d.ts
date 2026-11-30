@@ -24,6 +24,7 @@ export declare class LayoutPlanner {
     private tupletGroupCount;
     private minNoteWidth;
     private gapLabelWidth;
+    private spreadHarmonyFloor;
     private trailingWordsPad;
     private leadingWordsPad;
     private pageOf;

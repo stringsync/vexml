@@ -6,7 +6,19 @@ import {
 	PART_GROUP_STEP,
 	SQUARE_BRACKET_ARM,
 } from './constants';
-import { type PartGroup, partGroupInnerDepth } from './score-reader';
+
+import { type PartGroup, partSymbolOf } from './score-reader';
+
+export type PartSymbolKind = 'brace' | 'bracket' | 'square' | 'line';
+
+export interface PartSymbolSpec {
+	kind: PartSymbolKind;
+	/** First and last visible staff numbers spanned by the symbol (e.g. '2', '3'). */
+	topStaff: string;
+	bottomStaff: string;
+	/** True when `<part-symbol>` narrows the connector to a strict subset of the part's visible staves. */
+	partial: boolean;
+}
 
 /* Which kinds of stave the caller asked to see. See Config.showTabs/showNotation. */
 export interface StaveVisibility {
@@ -34,7 +46,7 @@ export class StavePlan {
 	private readonly visible = new Map<Part, string[]>();
 	// Likewise the part's connector: mdom finds <part-symbol> by scanning the part's
 	// measures, all of them when it's never declared, and buildStave asks every measure.
-	private readonly symbols = new Map<Part, 'brace' | 'bracket' | null>();
+	private readonly symbols = new Map<Part, PartSymbolSpec | null>();
 
 	constructor(private readonly visibility: StaveVisibility) {}
 
@@ -207,18 +219,22 @@ export class StavePlan {
 	}
 
 	/*
-	 * The stave connector that joins a multi-staff part's own staves. An explicit
-	 * <part-symbol> in any measure's attributes wins: bracket, none (no connector), or
-	 * brace (the MusicXML default; line/square fall back to it). With none declared, a
-	 * guitar notation+tab pair brackets by convention; a tab+tab stack (two tunings, or a
-	 * "played" and "written" pair) gets nothing (a brace would claim a grand staff that
-	 * isn't one), and everything else (piano grand staves, …) braces.
+	 * The stave connector and visible staff range that joins a multi-staff part's own staves.
+	 * An explicit `<part-symbol>` in any measure's attributes wins (`brace`, `bracket`,
+	 * `square`, `line`, or `none`) along with its `top-staff`/`bottom-staff` range. With none
+	 * declared, a guitar notation+tab pair brackets by convention; a tab+tab stack gets
+	 * nothing, and everything else braces across all visible staves.
 	 */
-	symbolOf(part: Part): 'brace' | 'bracket' | null {
+	partSymbolOf(part: Part): PartSymbolSpec | null {
 		if (!this.symbols.has(part)) {
-			this.symbols.set(part, this.readSymbol(part));
+			this.symbols.set(part, this.readPartSymbol(part));
 		}
 		return this.symbols.get(part) ?? null;
+	}
+
+	/* The symbol kind joining a multi-staff part's own staves, or null when none. */
+	symbolOf(part: Part): PartSymbolKind | null {
+		return this.partSymbolOf(part)?.kind ?? null;
 	}
 
 	/* The symbol opening a system's left edge: a bracket (a notation+tab pair split across
@@ -227,26 +243,34 @@ export class StavePlan {
 	systemSymbol(
 		parts: Part[],
 		partGroups: readonly PartGroup[] = [],
-	): 'brace' | 'bracket' | null {
+	): PartSymbolKind | null {
 		let bracket = this.partsPairTabWithNotation(parts);
 		let brace = false;
+		let square = false;
+		let line = false;
 		for (const part of parts) {
-			const count = this.visibleNumbers(part).length;
-			if (count <= 1) {
-				continue;
-			}
 			const symbol = this.symbolOf(part);
 			bracket ||= symbol === 'bracket';
 			brace ||= symbol === 'brace';
+			square ||= symbol === 'square';
+			line ||= symbol === 'line';
 		}
 		for (const group of partGroups) {
-			bracket ||= group.symbol === 'bracket' || group.symbol === 'square';
+			bracket ||= group.symbol === 'bracket';
+			square ||= group.symbol === 'square';
 			brace ||= group.symbol === 'brace';
+			line ||= group.symbol === 'line';
 		}
 		if (bracket) {
 			return 'bracket';
 		}
-		return brace ? 'brace' : null;
+		if (brace) {
+			return 'brace';
+		}
+		if (square) {
+			return 'square';
+		}
+		return line ? 'line' : null;
 	}
 
 	/*
@@ -260,21 +284,67 @@ export class StavePlan {
 		parts: readonly Part[],
 		partGroups: readonly PartGroup[],
 	): number {
-		let innerSymbol = 0;
+		let offset = 0;
 		for (let i = group.fromPart; i <= group.toPart; i++) {
 			const part = parts[i];
-			if (!part || this.visibleNumbers(part).length <= 1) {
+			if (!part) {
 				continue;
 			}
 			const symbol = this.symbolOf(part);
 			if (symbol === 'brace') {
-				innerSymbol = Math.max(innerSymbol, BRACE_LEFT_OVERHANG);
-			} else if (symbol === 'bracket') {
-				innerSymbol = Math.max(innerSymbol, PART_GROUP_STEP);
+				offset = Math.max(offset, BRACE_LEFT_OVERHANG);
+			} else if (
+				symbol === 'bracket' ||
+				symbol === 'square' ||
+				symbol === 'line'
+			) {
+				offset = Math.max(offset, PART_GROUP_STEP);
 			}
 		}
+		for (const other of partGroups) {
+			if (
+				other.symbol === null ||
+				other.depth <= group.depth ||
+				other.fromPart > group.toPart ||
+				other.toPart < group.fromPart ||
+				this.isDuplicatePartBrace(other, parts)
+			) {
+				continue;
+			}
+			offset = Math.max(
+				offset,
+				this.partGroupOffset(other, parts, partGroups) +
+					this.partGroupStep(other, parts),
+			);
+		}
+		return offset;
+	}
+
+	/* How far left of its own anchor an inner `<part-group>` reaches so an outer
+	 * group clears it: braces are wider than brackets/squares/lines, and multi-stave
+	 * `<part-group>` braces also carry `BRACKET_X_SHIFT`. */
+	private partGroupStep(group: PartGroup, parts: readonly Part[]): number {
+		if (group.symbol === 'brace') {
+			return (
+				(this.groupStaveCount(parts, group) <= 1 ? 0 : BRACKET_X_SHIFT) +
+				BRACE_LEFT_OVERHANG
+			);
+		}
+		return PART_GROUP_STEP;
+	}
+
+	/* True for a single-part braced `<part-group>` on a multi-stave part, which
+	 * ConnectorDrawer skips because drawPartSymbol already drew the part's brace. */
+	private isDuplicatePartBrace(
+		group: PartGroup,
+		parts: readonly Part[],
+	): boolean {
+		const singlePart =
+			group.fromPart === group.toPart ? parts[group.fromPart] : undefined;
 		return (
-			PART_GROUP_STEP * partGroupInnerDepth(group, partGroups) + innerSymbol
+			!!singlePart &&
+			group.symbol === 'brace' &&
+			this.visibleNumbers(singlePart).length > 1
 		);
 	}
 
@@ -282,25 +352,30 @@ export class StavePlan {
 	 * Layout reserves it in front of the system when a gap sits there or when nested brackets
 	 * outgrow the default left page margin; draw measures the system's left furniture with it. */
 	systemOverhang(parts: Part[], partGroups: readonly PartGroup[] = []): number {
-		let overhang = 0;
-		switch (this.systemSymbol(parts, [])) {
-			case 'bracket':
-				overhang = BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG;
-				break;
-			case 'brace':
-				overhang = BRACE_LEFT_OVERHANG;
-				break;
+		let overhang = this.partsPairTabWithNotation(parts)
+			? BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG
+			: 0;
+		for (const part of parts) {
+			switch (this.symbolOf(part)) {
+				case 'bracket':
+					overhang = Math.max(
+						overhang,
+						BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG,
+					);
+					break;
+				case 'square':
+					overhang = Math.max(overhang, BRACKET_X_SHIFT + SQUARE_BRACKET_ARM);
+					break;
+				case 'brace':
+					overhang = Math.max(overhang, BRACE_LEFT_OVERHANG);
+					break;
+				case 'line':
+					overhang = Math.max(overhang, BRACKET_X_SHIFT + 1);
+					break;
+			}
 		}
 		for (const group of partGroups) {
-			// Skip a duplicate single-part braced <part-group> on a multi-stave part:
-			// ConnectorDrawer skips it because drawPartSymbol already drew the brace.
-			const singlePart =
-				group.fromPart === group.toPart ? parts[group.fromPart] : undefined;
-			if (
-				singlePart &&
-				group.symbol === 'brace' &&
-				this.visibleNumbers(singlePart).length > 1
-			) {
+			if (group.symbol === null || this.isDuplicatePartBrace(group, parts)) {
 				continue;
 			}
 			const step = this.partGroupOffset(group, parts, partGroups);
@@ -313,7 +388,10 @@ export class StavePlan {
 					reach = BRACKET_X_SHIFT + SQUARE_BRACKET_ARM + step;
 					break;
 				case 'brace':
-					reach = BRACE_LEFT_OVERHANG + step;
+					reach =
+						(this.groupStaveCount(parts, group) <= 1 ? 0 : BRACKET_X_SHIFT) +
+						BRACE_LEFT_OVERHANG +
+						step;
 					break;
 				case 'line':
 					reach = BRACKET_X_SHIFT + 1 + step;
@@ -324,18 +402,62 @@ export class StavePlan {
 		return overhang;
 	}
 
-	private readSymbol(part: Part): 'brace' | 'bracket' | null {
-		const symbol = part.partSymbol;
-		if (symbol === null) {
-			if (this.pairsTabWithNotation(part)) {
-				return 'bracket';
-			}
-			return this.isAllTab(part) ? null : 'brace';
-		}
-		if (symbol === 'none') {
+	private readPartSymbol(part: Part): PartSymbolSpec | null {
+		const visible = this.visibleNumbers(part);
+		if (visible.length <= 1) {
 			return null;
 		}
-		return symbol === 'bracket' ? 'bracket' : 'brace';
+		const raw = partSymbolOf(part);
+		if (raw === null) {
+			if (this.pairsTabWithNotation(part)) {
+				return {
+					kind: 'bracket',
+					topStaff: visible[0] as string,
+					bottomStaff: visible[visible.length - 1] as string,
+					partial: false,
+				};
+			}
+			if (this.isAllTab(part)) {
+				return null;
+			}
+			return {
+				kind: 'brace',
+				topStaff: visible[0] as string,
+				bottomStaff: visible[visible.length - 1] as string,
+				partial: false,
+			};
+		}
+		if (raw.kind === 'none') {
+			return null;
+		}
+		const topNum = raw.topStaff
+			? Number.parseInt(raw.topStaff, 10)
+			: Number.NaN;
+		const botNum = raw.bottomStaff
+			? Number.parseInt(raw.bottomStaff, 10)
+			: Number.NaN;
+		const inRange = visible.filter((n) => {
+			const num = Number.parseInt(n, 10);
+			if (Number.isFinite(topNum) && num < topNum) {
+				return false;
+			}
+			if (Number.isFinite(botNum) && num > botNum) {
+				return false;
+			}
+			return true;
+		});
+		if (inRange.length <= 1) {
+			return null;
+		}
+		const topStaff = inRange[0] as string;
+		const bottomStaff = inRange[inRange.length - 1] as string;
+		return {
+			kind: raw.kind,
+			topStaff,
+			bottomStaff,
+			partial:
+				topStaff !== visible[0] || bottomStaff !== visible[visible.length - 1],
+		};
 	}
 
 	/** True when `<staff-details>` gives this staff both string tunings and an explicit

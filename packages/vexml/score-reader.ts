@@ -6,6 +6,7 @@ import {
 	Clef,
 	Dashes,
 	Direction,
+	Dynamics,
 	type EndingSystem,
 	type Harmony,
 	type Key,
@@ -13,7 +14,7 @@ import {
 	type Measure,
 	type Metronome,
 	type MetronomeNote,
-	type Note,
+	Note,
 	type Part,
 	type PartGroupSpan,
 	type Score,
@@ -31,6 +32,10 @@ import {
 } from './document-layout';
 import type { DynamicGlyphs } from './dynamic-glyphs';
 import { fontScaleOf } from './font-scale';
+import {
+	inferMeasureAccidentals,
+	scoreInfersAccidentals,
+} from './inferred-accidentals';
 import type { ModulationNote, TempoModulation } from './metronome-glyph';
 import type { PaintVoice } from './paint-op';
 import {
@@ -89,6 +94,11 @@ export class ScoreReader {
 	private readonly wordFonts = new WeakMap<Score, MElement | null>();
 	// Staves of a part that carry lyrics anywhere in the score, walked once per part.
 	private readonly lyricStavesByPart = new WeakMap<Part, Set<string>>();
+	private readonly inferredAccidentalScores = new WeakMap<Score, boolean>();
+	private readonly inferredAccidentalCache = new WeakMap<
+		Measure,
+		Map<string, Map<Note, number>>
+	>();
 
 	// Only to answer whether a dynamic marking can be drawn as music (see dynamicsOf). The
 	// spelling itself belongs to the draw pass, not to a read.
@@ -246,9 +256,17 @@ export class ScoreReader {
 	}
 
 	lyricsOf(note: Note): Note['lyrics'] {
-		return this.readNote(note, 'lyrics', () =>
-			note.lyrics.filter((lyric) => isPrinted(lyric)),
-		);
+		return this.readNote(note, 'lyrics', () => {
+			// MusicXML 4.0: <lyric print-object> overrides <note print-lyric>, which
+			// overrides <note print-object> (when print-object="no", print-lyric defaults to "no").
+			const notePrintLyric = note.getAttribute('print-lyric');
+			const defaultVisible =
+				notePrintLyric !== null ? notePrintLyric !== 'no' : note.printObject;
+			return note.lyrics.filter((lyric) => {
+				const lyricPrint = lyric.getAttribute('print-object');
+				return lyricPrint !== null ? lyricPrint !== 'no' : defaultVisible;
+			});
+		});
 	}
 
 	ornamentsOf(note: Note): Note['ornaments'] {
@@ -270,6 +288,42 @@ export class ScoreReader {
 
 	accidentalOf(note: Note): Note['accidental'] {
 		return this.readNote(note, 'accidental', () => note.accidental);
+	}
+
+	/*
+	 * Whether `score` declares `<supports element="accidental" type="no"/>`, meaning printed
+	 * accidentals should be inferred from `<pitch><alter>`, the key signature, and bar state.
+	 */
+	infersAccidentals(score: Score): boolean {
+		let infers = this.inferredAccidentalScores.get(score);
+		if (infers === undefined) {
+			infers = scoreInfersAccidentals(score);
+			this.inferredAccidentalScores.set(score, infers);
+		}
+		return infers;
+	}
+
+	/*
+	 * The inferred printed accidental alteration for `note` when its score declares
+	 * `<supports element="accidental" type="no"/>`, or undefined when no sign is inferred.
+	 */
+	inferredAccidentalOf(note: Note): number | undefined {
+		const measure = note.measure;
+		if (!this.infersAccidentals(measure.part.score)) {
+			return undefined;
+		}
+		const staffNumber = note.staff;
+		let byStaff = this.inferredAccidentalCache.get(measure);
+		if (!byStaff) {
+			byStaff = new Map();
+			this.inferredAccidentalCache.set(measure, byStaff);
+		}
+		let byNote = byStaff.get(staffNumber);
+		if (!byNote) {
+			byNote = inferMeasureAccidentals(measure, staffNumber, this);
+			byStaff.set(staffNumber, byNote);
+		}
+		return byNote.get(note);
 	}
 
 	tiesOf(note: Note): Note['ties'] {
@@ -822,8 +876,9 @@ export class ScoreReader {
 	 *
 	 * A <measure-repeat> covers whole measures, from the measure its start sits in up to the
 	 * one its stop sits in. A <beat-repeat>, or a <slash> without stems, replaces the notes
-	 * as a whole only when its span covers the whole measure and excepts no voice; any other
-	 * span hides its notes one by one (see noteStyleOf).
+	 * as a whole only when its span covers the whole measure, excepts no voice, and carries
+	 * no printed lyrics; any other span hides its notes one by one (see noteStyleOf) so
+	 * excepted voices and lyrics still draw.
 	 */
 	measureStyleOf(
 		measure: Measure,
@@ -835,6 +890,12 @@ export class ScoreReader {
 		}
 		if (style.repeat) {
 			return { kind: 'measure-repeat', ...style.repeat };
+		}
+		const hasLyrics = this.notesOf(measure).some(
+			(note) => note.staff === staffNumber && this.lyricsOf(note).length > 0,
+		);
+		if (hasLyrics) {
+			return null;
 		}
 		const covers = (span: Span & { except: string[] }) =>
 			span.from <= EPSILON &&
@@ -1291,10 +1352,11 @@ export class ScoreReader {
 				const [firstUnit, secondUnit] = units;
 				if (firstUnit) {
 					const hasTied = units.some((u) => u.length > 1);
+					const hasLong = units.some((u) => u.some((b) => b.type === 'long'));
 					const bpm =
 						Number(metronome.perMinute ?? direction.soundTempo) ||
 						DEFAULT_TEMPO_BPM;
-					if (hasTied || hasArrows) {
+					if (hasTied || hasArrows || hasLong) {
 						modulations.push({
 							left: this.unitNotesOf(firstUnit),
 							right: secondUnit ? this.unitNotesOf(secondUnit) : [],
@@ -1448,7 +1510,8 @@ export class ScoreReader {
 
 	/*
 	 * The <beat-unit> form as note glyphs, for a mark StaveTempo cannot draw: one whose units
-	 * carry <beat-unit-tied> or <metronome-arrows>. Null for every other mark, which
+	 * carry <beat-unit-tied>, <metronome-arrows>, or <beat-unit>long</beat-unit> (StaveTempo
+	 * draws a stemless square breve for long). Null for every other mark, which
 	 * {@link tempoOf} hands to StaveTempo.
 	 */
 	rateModulationOf(measure: Measure): TempoModulation | null {
@@ -1463,7 +1526,13 @@ export class ScoreReader {
 				const units = this.tiedUnitsOf(metronome);
 				const [first, second] = units;
 				const hasArrows = metronome.child('metronome-arrows') !== null;
-				if (!first || (!units.some((unit) => unit.length > 1) && !hasArrows)) {
+				const hasLong = units.some((unit) =>
+					unit.some((item) => item.type === 'long'),
+				);
+				if (
+					!first ||
+					(!units.some((unit) => unit.length > 1) && !hasArrows && !hasLong)
+				) {
 					continue;
 				}
 				const bpm =
@@ -1688,7 +1757,10 @@ export class ScoreReader {
 		text: string;
 		glyph: boolean;
 		source?: MElement;
+		direction?: Direction;
+		directionOrder?: number;
 		dynamicDirection?: Direction;
+		subitoAfterDynamic?: boolean;
 		tempoDirection?: Direction;
 		staffNumber: string;
 		lead: Note | null;
@@ -1756,23 +1828,47 @@ export class ScoreReader {
 					levelWrap = ['[', ']'];
 				}
 			}
+			const inlineOrder = this.inlineOrderOf(d);
+			const printedDynamics = d.dynamics.filter(
+				(dyn) => isPrinted(dyn) && dyn.marks.some(Boolean),
+			);
+			const firstDynamicOrder =
+				printedDynamics.length > 0
+					? Math.min(
+							...printedDynamics.map(
+								(dyn) => inlineOrder.get(dyn) ?? Number.POSITIVE_INFINITY,
+							),
+						)
+					: null;
 			const words = d.wordsElements
 				.filter((words) => isPrinted(words) && words.text)
-				.map((words) => ({
-					...at,
-					text: levelWrap
-						? `${levelWrap[0]}${words.text}${levelWrap[1]}`
-						: words.text,
-					glyph: false,
-					tempo,
-					explicitSize: words.getAttribute('font-size') !== null,
-					dynamicDirection: /^(sub\.|subito)$/i.test(words.text.trim())
-						? d
-						: undefined,
-					tempoDirection: beforeMetronome?.has(words) ? d : undefined,
-					format: this.formatOf(words, tempo ? null : wordFont, wordFont, d),
-					position: this.positionOf(words, d),
-				}));
+				.map((words) => {
+					const order = inlineOrder.get(words);
+					// Behind Bars p. 107 (dyn-subito-placement): a bare `sub.`/`subito`
+					// before a dynamic in the same direction still prints to the right of
+					// the dynamic so the dynamic stays centered under its note.
+					const subitoAfterDynamic =
+						firstDynamicOrder !== null &&
+						order !== undefined &&
+						order < firstDynamicOrder &&
+						/^(sub\.|subito)$/i.test(words.text.trim());
+					return {
+						...at,
+						direction: d,
+						...(order !== undefined ? { directionOrder: order } : {}),
+						text: levelWrap
+							? `${levelWrap[0]}${words.text}${levelWrap[1]}`
+							: words.text,
+						glyph: false,
+						tempo,
+						explicitSize: words.getAttribute('font-size') !== null,
+						dynamicDirection: printedDynamics.length > 0 ? d : undefined,
+						...(subitoAfterDynamic ? { subitoAfterDynamic: true } : {}),
+						tempoDirection: beforeMetronome?.has(words) ? d : undefined,
+						format: this.formatOf(words, tempo ? null : wordFont, wordFont, d),
+						position: this.positionOf(words, d),
+					};
+				});
 			const others = d
 				.childrenNamed('direction-type')
 				.flatMap((type) => type.childrenNamed('other-direction'))
@@ -1989,16 +2085,17 @@ export class ScoreReader {
 	}
 
 	/*
-	 * A measure's <direction><direction-type><dynamics> markings (p, mf, sfz, …), in
-	 * document order. MusicXML names the marking by the TAG (<dynamics><sfz/>), with
-	 * <other-dynamics> carrying free text for anything outside the vocabulary, so the tag
-	 * name is the text to print.
+	 * A measure's `<direction><direction-type><dynamics>` and `<note><notations><dynamics>`
+	 * markings (p, mf, sfz, …), in document order. MusicXML names the marking by the TAG
+	 * (`<dynamics><sfz/>`), with `<other-dynamics>` carrying free text for anything outside
+	 * the vocabulary, so the tag name is the text to print.
 	 * `glyph` says the marking is spelled entirely out of the SMuFL dynamic letters and so
-	 * draws in the notation font; an <other-dynamics> (or any tag with a stray letter)
+	 * draws in the notation font; an `<other-dynamics>` (or any tag with a stray letter)
 	 * falls back to plain italic text.
-	 * `staffNumber` and `lead` bind it the same way {@link wordsOf} binds a directive, and
-	 * `format` is the <dynamics> element's own (see {@link TextFormat}), `position` its
-	 * document position (see {@link positionOf}).
+	 * `staffNumber` and `lead` bind it the same way {@link wordsOf} binds a directive (or
+	 * to the owning chord's lead note for `<notations><dynamics>`), and `format` is the
+	 * `<dynamics>` element's own (see {@link TextFormat}), `position` its document position
+	 * (see {@link positionOf}).
 	 * Dynamics engrave BELOW the staff by convention, except on vocal staves carrying lyrics
 	 * where they default ABOVE the staff (Behind Bars p. 434); an explicit placement or
 	 * default-y side still wins.
@@ -2006,7 +2103,9 @@ export class ScoreReader {
 	dynamicsOf(measure: Measure): {
 		text: string;
 		glyph: boolean;
-		direction: Direction;
+		source: MElement;
+		direction?: Direction;
+		directionOrder?: number;
 		staffNumber: string;
 		lead: Note | null;
 		subBeat?: SubBeatAnchor;
@@ -2018,46 +2117,135 @@ export class ScoreReader {
 		const wordFont = this.wordFontOf(measure);
 		const musicFont =
 			measure.part.score.child('defaults')?.child('music-font') ?? null;
-		return measure.directions.flatMap((d) => {
-			if (!isPrinted(d)) {
-				return [];
-			}
-			const staffNumber = d.staff;
-			const voice = this.directionVoiceOf(d, measure.part);
-			const shifted = this.offsetAnchorOf(d, measure);
-			const lead =
-				shifted.offset !== 0 && shifted.beat !== null
-					? (shifted.lead ?? d.nextNote)
-					: d.nextNote;
-			const subBeat =
-				shifted.offset !== 0 && shifted.beat !== null
-					? shifted.subBeat
-					: undefined;
-			const hasLyrics = this.staffHasLyrics(measure.part, staffNumber);
-			return d.dynamics
-				.filter((dynamics) => isPrinted(dynamics))
-				.flatMap((dynamics) => {
-					const base = (text: string) =>
-						this.dynamics.canSpell(text) ? musicFont : wordFont;
-					const position = this.positionOf(dynamics, d);
+		const base = (glyph: boolean) => (glyph ? musicFont : wordFont);
+		const entries: {
+			text: string;
+			glyph: boolean;
+			source: MElement;
+			direction?: Direction;
+			directionOrder?: number;
+			staffNumber: string;
+			lead: Note | null;
+			subBeat?: SubBeatAnchor;
+			placement: Placement;
+			format: TextFormat;
+			position: DocumentPosition | null;
+			voice?: PaintVoice;
+		}[] = [];
+		let lastLead: Note | null = null;
+		for (const child of measure.children) {
+			if (child instanceof Direction) {
+				if (!isPrinted(child)) {
+					continue;
+				}
+				const staffNumber = child.staff;
+				const voice = this.directionVoiceOf(child, measure.part);
+				const shifted = this.offsetAnchorOf(child, measure);
+				const lead =
+					shifted.offset !== 0 && shifted.beat !== null
+						? (shifted.lead ?? child.nextNote)
+						: child.nextNote;
+				const subBeat =
+					shifted.offset !== 0 && shifted.beat !== null
+						? shifted.subBeat
+						: undefined;
+				const hasLyrics = this.staffHasLyrics(measure.part, staffNumber);
+				const inlineOrder = this.inlineOrderOf(child);
+				for (const dynamics of child.dynamics) {
+					if (!isPrinted(dynamics)) {
+						continue;
+					}
+					const position = this.positionOf(dynamics, child);
 					const placement = this.placementOf(
-						d,
+						child,
 						hasLyrics ? (position?.side ?? 'above') : 'below',
 					);
-					return dynamics.marks.filter(Boolean).map((text) => ({
-						text,
-						direction: d,
-						glyph: this.dynamics.canSpell(text),
-						format: this.formatOf(dynamics, null, base(text), d),
-						staffNumber,
-						lead,
-						...(subBeat ? { subBeat } : {}),
-						placement,
-						position,
-						...(voice ? { voice } : {}),
-					}));
-				});
-		});
+					const order = inlineOrder.get(dynamics);
+					for (const text of dynamics.marks) {
+						if (!text) {
+							continue;
+						}
+						const glyph = this.dynamics.canSpell(text);
+						entries.push({
+							text,
+							source: child,
+							direction: child,
+							...(order !== undefined ? { directionOrder: order } : {}),
+							glyph,
+							format: this.formatOf(dynamics, null, base(glyph), child),
+							staffNumber,
+							lead,
+							...(subBeat ? { subBeat } : {}),
+							placement,
+							position,
+							...(voice ? { voice } : {}),
+						});
+					}
+				}
+			} else if (child instanceof Note) {
+				if (!child.isChordMember) {
+					lastLead = child;
+				}
+				const lead = child.isChordMember ? (lastLead ?? child) : child;
+				const staffNumber = child.staff;
+				const voice: PaintVoice = {
+					partId: measure.part.id,
+					staff: Number(staffNumber) || 1,
+					voiceId: child.voice,
+				};
+				const hasLyrics = this.staffHasLyrics(measure.part, staffNumber);
+				for (const notations of child.childrenNamed('notations')) {
+					if (!isPrinted(notations)) {
+						continue;
+					}
+					for (const dynamics of notations.childrenOfType(Dynamics)) {
+						if (!isPrinted(dynamics)) {
+							continue;
+						}
+						const position = this.positionOf(dynamics);
+						const placement =
+							dynamics.placement ??
+							(hasLyrics ? (position?.side ?? 'above') : 'below');
+						for (const text of dynamics.marks) {
+							if (!text) {
+								continue;
+							}
+							const glyph = this.dynamics.canSpell(text);
+							entries.push({
+								text,
+								source: dynamics,
+								glyph,
+								format: this.formatOf(dynamics, null, base(glyph), child),
+								staffNumber,
+								lead,
+								placement,
+								position,
+								voice,
+							});
+						}
+					}
+				}
+			}
+		}
+		return entries;
+	}
+
+	/** Document-order index of each printed `<words>` and `<dynamics>` across a direction's `<direction-type>` blocks. */
+	private inlineOrderOf(d: Direction): Map<MElement, number> {
+		const order = new Map<MElement, number>();
+		let index = 0;
+		for (const type of d.childrenNamed('direction-type')) {
+			for (const child of type.children) {
+				if (
+					child instanceof MElement &&
+					(child.tag === 'words' || child.tag === 'dynamics') &&
+					isPrinted(child)
+				) {
+					order.set(child, index++);
+				}
+			}
+		}
+		return order;
 	}
 
 	/*
@@ -2112,8 +2300,9 @@ export class ScoreReader {
 							? (child.getAttribute('symbol') ?? '')
 							: '';
 						const isStop = pvType === 'stop';
-						const stopLead = isStop ? d.previousNote : null;
-						const nativeLead = isStop ? (stopLead ?? d.nextNote) : d.nextNote;
+						const trailsNote =
+							isStop && d.nextNote === null && d.previousNote !== null;
+						const nativeLead = trailsNote ? d.previousNote : d.nextNote;
 						const lead = hasOffset ? (shifted.lead ?? nativeLead) : nativeLead;
 						const subBeat = hasOffset ? shifted.subBeat : undefined;
 						return [
@@ -2125,7 +2314,7 @@ export class ScoreReader {
 								...(subBeat ? { subBeat } : {}),
 								placement: d.placement ?? null,
 								opensBar,
-								anchorEnd: !hasOffset && stopLead !== null,
+								anchorEnd: !hasOffset && trailsNote,
 								flipBelow:
 									isPrincipalVoice &&
 									(isStop ||
@@ -2268,6 +2457,7 @@ export class ScoreReader {
 	 */
 	rehearsalsOf(measure: Measure): {
 		text: string;
+		direction?: Direction;
 		format: TextFormat;
 		position: DocumentPosition | null;
 		lead?: Note;
@@ -2283,6 +2473,7 @@ export class ScoreReader {
 				.filter((rehearsal) => isPrinted(rehearsal) && rehearsal.text)
 				.map((rehearsal) => ({
 					text: rehearsal.text,
+					direction: d,
 					format: this.formatOf(rehearsal, null, wordFont, d),
 					position: this.positionOf(rehearsal),
 					...(shifted.lead ? { lead: shifted.lead } : {}),
@@ -2788,10 +2979,13 @@ export class ScoreReader {
 						direction.nextNote ??
 							(type === 'stop' ? direction.previousNote : null),
 					);
-					// A stop trailing its staff's last note, with only the other staff's notes
-					// after it, closes on its own staff's last note, not on the other hand's.
+					// A stop trailing its staff's last note (either after the measure's last note,
+					// or with only another staff's notes after it) closes on its own staff's last
+					// note and runs to the barline rather than collapsing onto the same note.
 					const last =
-						type === 'stop' && next && next.staff !== direction.staff
+						type === 'stop' &&
+						(!direction.nextNote ||
+							(next !== null && next.staff !== direction.staff))
 							? this.lastOnStaff(
 									measure,
 									direction.staff,
@@ -2802,7 +2996,7 @@ export class ScoreReader {
 					trailing = last !== null;
 					downbeat =
 						type === 'stop' &&
-						last === null &&
+						!trailing &&
 						lead !== null &&
 						this.measureBeatOf(lead) === 0;
 				}
@@ -2862,6 +3056,7 @@ export class ScoreReader {
 	octaveShiftsOf(part: Part): OctaveShiftSpan[] {
 		const notes = part.measures.flatMap((measure) => this.notesOf(measure));
 		const indexOf = new Map(notes.map((note, index) => [note, index]));
+		const finaleStopBefore = this.isFinaleSoftware(part.score);
 		const spans: OctaveShiftSpan[] = [];
 		const open = new Map<
 			string,
@@ -2912,9 +3107,16 @@ export class ScoreReader {
 					}
 					const opened = open.get(marker.number);
 					open.delete(marker.number);
-					const to = hasOffset
-						? (shifted.lead ?? direction.previousNote)
-						: direction.previousNote;
+					// Pitch transposition only follows `<offset>` when `sound="yes"`, or for
+					// Finale's stop-before-note convention where a positive `<offset>` points
+					// at the last shifted note. Otherwise (MuseScore / standard stop-after-note),
+					// a print-only `<offset>` leaves the stop anchored to the preceding note.
+					const to =
+						hasOffset &&
+						(direction.offset?.sound ||
+							(finaleStopBefore && shifted.offset > 0))
+							? (shifted.lead ?? direction.previousNote)
+							: direction.previousNote;
 					if (!opened || !to) {
 						continue;
 					}
@@ -2947,6 +3149,19 @@ export class ScoreReader {
 			}
 		}
 		return spans;
+	}
+
+	/*
+	 * Whether `<identification><encoding><software>` names Finale, which places
+	 * `<octave-shift type="stop"/>` before the last shifted note with a positive `<offset>`
+	 * rather than after it (see W3C `33da` vs `33db`).
+	 */
+	private isFinaleSoftware(score: Score): boolean {
+		return score
+			.childrenNamed('identification')
+			.flatMap((id) => id.childrenNamed('encoding'))
+			.flatMap((enc) => enc.childrenNamed('software'))
+			.some((sw) => /\bfinale\b/i.test(sw.text ?? ''));
 	}
 
 	/*
@@ -3090,6 +3305,8 @@ export class ScoreReader {
 	harmoniesOf(measure: Measure): {
 		lead: Note;
 		subBeat?: SubBeatAnchor;
+		beat: number | null;
+		spread?: true;
 		staff: string;
 		text: string;
 		symbol: HarmonySymbol;
@@ -3102,9 +3319,11 @@ export class ScoreReader {
 		format: TextFormat;
 	}[] {
 		const wordFont = this.wordFontOf(measure);
-		const harmonies: {
+		type HarmonyEntry = {
 			lead: Note;
 			subBeat?: SubBeatAnchor;
+			beat: number | null;
+			spread?: true;
 			staff: string;
 			text: string;
 			symbol: HarmonySymbol;
@@ -3115,7 +3334,9 @@ export class ScoreReader {
 			position: DocumentPosition | null;
 			color: string | null;
 			format: TextFormat;
-		}[] = [];
+		};
+		const harmonies: HarmonyEntry[] = [];
+		const offsetlessGroups = new Map<Note, Map<string, HarmonyEntry[]>>();
 		const seen = new Set<string>();
 		for (const harmony of measure.harmonies) {
 			if (!isPrinted(harmony)) {
@@ -3168,9 +3389,10 @@ export class ScoreReader {
 			}
 			seen.add(key);
 			const placement = harmony.placement ?? (analysis ? 'below' : 'above');
-			harmonies.push({
+			const entry: HarmonyEntry = {
 				lead,
 				...(subBeat ? { subBeat } : {}),
+				beat: targetBeat ?? this.measureBeatOf(lead),
 				staff,
 				text,
 				symbol,
@@ -3181,7 +3403,59 @@ export class ScoreReader {
 				position: this.positionOf(harmony, harmony),
 				color: colorOf(harmony),
 				format: this.formatOf(harmony, null, wordFont),
-			});
+			};
+			harmonies.push(entry);
+			if (offset === 0) {
+				let bySlot = offsetlessGroups.get(lead);
+				if (!bySlot) {
+					bySlot = new Map();
+					offsetlessGroups.set(lead, bySlot);
+				}
+				const slotKey = `${staff}|${placement}`;
+				const group = bySlot.get(slotKey);
+				if (group) {
+					group.push(entry);
+				} else {
+					bySlot.set(slotKey, [entry]);
+				}
+			}
+		}
+		// Multiple offsetless <harmony> elements before a single note represent harmony
+		// changes during that note's duration; spread them evenly across the note's span.
+		for (const bySlot of offsetlessGroups.values()) {
+			for (const group of bySlot.values()) {
+				if (group.length < 2) {
+					continue;
+				}
+				const first = group[0];
+				if (!first) {
+					continue;
+				}
+				const leadBeat = this.measureBeatOf(first.lead);
+				const noteBeats = this.beatsOf(first.lead);
+				if (leadBeat === null || noteBeats === null || noteBeats <= EPSILON) {
+					continue;
+				}
+				first.spread = true;
+				for (let i = 1; i < group.length; i++) {
+					const entry = group[i];
+					if (!entry) {
+						continue;
+					}
+					const spreadBeat = leadBeat + (i / group.length) * noteBeats;
+					const anchored = this.anchorAtBeat(measure, spreadBeat, entry.staff);
+					entry.spread = true;
+					entry.beat = spreadBeat;
+					if (anchored.lead) {
+						entry.lead = anchored.lead;
+						if (anchored.subBeat) {
+							entry.subBeat = anchored.subBeat;
+						} else {
+							delete entry.subBeat;
+						}
+					}
+				}
+			}
 		}
 		return harmonies;
 	}
@@ -3302,13 +3576,15 @@ export class ScoreReader {
 	}
 
 	/*
-	 * The `<part-group>` spans that draw a connector, outermost first.
+	 * The `<part-group>` spans that draw a connector or print a group label, outermost first.
 	 *
-	 * Groups whose `<group-symbol>` is absent or 'none' draw nothing: they exist only to carry
-	 * a name or a barline rule (see barlineBreaks). Single-part groups draw when they declare
-	 * a `brace` (single-stave organ manual, Behind Bars p. 343), `bracket` (single-stave
-	 * orchestral or electronic section, pp. 516, 597), or `square`; a single-part `line` is
-	 * redundant with the stave's own left barline.
+	 * Groups whose `<group-symbol>` is absent or 'none' (and single-part `line` groups, which
+	 * are redundant with the stave's own left barline) carry `symbol: null`: they draw no
+	 * connector, and are kept only when they carry a `<group-name>` or `<group-abbreviation>`
+	 * to print (barline rules are read separately by `barlineBreaks`). Single-part groups draw
+	 * their connector when they declare a `brace` (single-stave organ manual, Behind Bars
+	 * p. 343), `bracket` (single-stave orchestral or electronic section, pp. 516, 597), or
+	 * `square`.
 	 *
 	 * Names resolve through the display override and print-object (see labelOf), and
 	 * the abbreviation is the short name later systems carry.
@@ -3316,30 +3592,45 @@ export class ScoreReader {
 	partGroups(score: Score): PartGroup[] {
 		const starts = this.groupStarts(score);
 		const taken = new Map<number, number>();
+		const wordFont = score.child('defaults')?.child('word-font') ?? null;
 		return score.partGroups
 			.flatMap((group) => {
 				const k = taken.get(group.fromPartIndex) ?? 0;
 				taken.set(group.fromPartIndex, k + 1);
 				const marker = starts.get(group.fromPartIndex)?.[k] ?? null;
-				const symbol = this.groupSymbol(group.symbol);
-				return symbol &&
-					(group.toPartIndex > group.fromPartIndex || symbol !== 'line')
+				const rawSymbol = this.groupSymbol(group.symbol);
+				const symbol =
+					rawSymbol &&
+					(group.toPartIndex > group.fromPartIndex || rawSymbol !== 'line')
+						? rawSymbol
+						: null;
+				const nameSpans = this.labelSpansOf(
+					marker?.child('group-name') ?? null,
+					marker?.child('group-name-display') ?? null,
+					group.name,
+					wordFont,
+				);
+				const abbreviationSpans = this.labelSpansOf(
+					marker?.child('group-abbreviation') ?? null,
+					marker?.child('group-abbreviation-display') ?? null,
+					group.abbreviation,
+					wordFont,
+				);
+				const name = nameSpans ? nameSpans.map((s) => s.text).join('') : null;
+				const abbreviation = abbreviationSpans
+					? abbreviationSpans.map((s) => s.text).join('')
+					: null;
+				return symbol || name || abbreviation
 					? [
 							{
 								fromPart: group.fromPartIndex,
 								toPart: group.toPartIndex,
 								symbol,
 								depth: group.depth,
-								name: this.labelOf(
-									marker?.child('group-name') ?? null,
-									marker?.child('group-name-display') ?? null,
-									group.name,
-								),
-								abbreviation: this.labelOf(
-									marker?.child('group-abbreviation') ?? null,
-									marker?.child('group-abbreviation-display') ?? null,
-									group.abbreviation,
-								),
+								name,
+								abbreviation,
+								nameSpans,
+								abbreviationSpans,
 							},
 						]
 					: [];
@@ -3348,26 +3639,47 @@ export class ScoreReader {
 	}
 
 	/*
+	 * A part's printed names as styled spans, from its <score-part>: the full name for the first
+	 * system and the abbreviation for the systems after it. Each is null when the part declares
+	 * none or hides it with print-object="no".
+	 */
+	partLabelSpans(part: Part): {
+		name: readonly LabelSpan[] | null;
+		abbreviation: readonly LabelSpan[] | null;
+	} {
+		const entry = part.score
+			.child('part-list')
+			?.childrenNamed('score-part')
+			.find((scorePart) => scorePart.getAttribute('id') === part.id);
+		const wordFont = part.score.child('defaults')?.child('word-font') ?? null;
+		return {
+			name: this.labelSpansOf(
+				entry?.child('part-name') ?? null,
+				entry?.child('part-name-display') ?? null,
+				null,
+				wordFont,
+			),
+			abbreviation: this.labelSpansOf(
+				entry?.child('part-abbreviation') ?? null,
+				entry?.child('part-abbreviation-display') ?? null,
+				null,
+				wordFont,
+			),
+		};
+	}
+
+	/*
 	 * A part's printed names, from its <score-part>: the full name for the first system and
 	 * the abbreviation for the systems after it. Each is null when the part declares none or
 	 * hides it with print-object="no".
 	 */
 	partLabels(part: Part): { name: string | null; abbreviation: string | null } {
-		const entry = part.score
-			.child('part-list')
-			?.childrenNamed('score-part')
-			.find((scorePart) => scorePart.getAttribute('id') === part.id);
+		const spans = this.partLabelSpans(part);
 		return {
-			name: this.labelOf(
-				entry?.child('part-name') ?? null,
-				entry?.child('part-name-display') ?? null,
-				null,
-			),
-			abbreviation: this.labelOf(
-				entry?.child('part-abbreviation') ?? null,
-				entry?.child('part-abbreviation-display') ?? null,
-				null,
-			),
+			name: spans.name ? spans.name.map((s) => s.text).join('') : null,
+			abbreviation: spans.abbreviation
+				? spans.abbreviation.map((s) => s.text).join('')
+				: null,
 		};
 	}
 
@@ -3391,15 +3703,20 @@ export class ScoreReader {
 	}
 
 	/*
-	 * A part's printed labels in effect at `measureIndex`, folding in any mid-score `<print>`
+	 * A part's printed label spans in effect at `measureIndex`, folding in any mid-score `<print>`
 	 * `<part-name-display>` and `<part-abbreviation-display>` overrides up to that measure.
 	 * `nameHere` is true when `measureIndex` itself declares `<part-name-display>` on its `<print>`.
 	 */
-	partLabelsAt(
+	partLabelSpansAt(
 		part: Part,
 		measureIndex: number,
-	): { name: string | null; abbreviation: string | null; nameHere: boolean } {
-		const base = this.partLabels(part);
+	): {
+		name: readonly LabelSpan[] | null;
+		abbreviation: readonly LabelSpan[] | null;
+		nameHere: boolean;
+	} {
+		const base = this.partLabelSpans(part);
+		const wordFont = part.score.child('defaults')?.child('word-font') ?? null;
 		let name = base.name;
 		let abbreviation = base.abbreviation;
 		let nameHere = false;
@@ -3411,17 +3728,36 @@ export class ScoreReader {
 			}
 			const nameDisplay = print.child('part-name-display');
 			if (nameDisplay) {
-				name = this.labelOf(null, nameDisplay, null);
+				name = this.labelSpansOf(null, nameDisplay, null, wordFont);
 				if (m === measureIndex) {
 					nameHere = true;
 				}
 			}
 			const abbrevDisplay = print.child('part-abbreviation-display');
 			if (abbrevDisplay) {
-				abbreviation = this.labelOf(null, abbrevDisplay, null);
+				abbreviation = this.labelSpansOf(null, abbrevDisplay, null, wordFont);
 			}
 		}
 		return { name, abbreviation, nameHere };
+	}
+
+	/*
+	 * A part's printed labels in effect at `measureIndex`, folding in any mid-score `<print>`
+	 * `<part-name-display>` and `<part-abbreviation-display>` overrides up to that measure.
+	 * `nameHere` is true when `measureIndex` itself declares `<part-name-display>` on its `<print>`.
+	 */
+	partLabelsAt(
+		part: Part,
+		measureIndex: number,
+	): { name: string | null; abbreviation: string | null; nameHere: boolean } {
+		const spans = this.partLabelSpansAt(part, measureIndex);
+		return {
+			name: spans.name ? spans.name.map((s) => s.text).join('') : null,
+			abbreviation: spans.abbreviation
+				? spans.abbreviation.map((s) => s.text).join('')
+				: null,
+			nameHere: spans.nameHere,
+		};
 	}
 
 	/*
@@ -3685,8 +4021,10 @@ export class ScoreReader {
 		const pageWidth = Number(layout?.childrenNamed('page-width')[0]?.text);
 		const pageHeight = Number(layout?.childrenNamed('page-height')[0]?.text);
 		const styleOfWord = (el: MElement): CreditStyle | null => {
-			const x = Number(el.getAttribute('default-x'));
-			const y = Number(el.getAttribute('default-y'));
+			const rawX = el.getAttribute('default-x');
+			const rawY = el.getAttribute('default-y');
+			const x = rawX !== null ? Number(rawX) : Number.NaN;
+			const y = rawY !== null ? Number(rawY) : Number.NaN;
 			const rawSize = Number(el.getAttribute('font-size'));
 			const fontSize =
 				Number.isFinite(rawSize) && rawSize > 0 ? rawSize : undefined;
@@ -3727,7 +4065,8 @@ export class ScoreReader {
 					.filter((el) => isPrinted(el))
 					.map((symbol) => smuflGlyph(symbol.text?.trim() ?? '') || undefined)
 					.filter((glyph): glyph is string => glyph !== undefined);
-				const y = Number(first?.getAttribute('default-y'));
+				const rawFirstY = first?.getAttribute('default-y') ?? null;
+				const y = rawFirstY !== null ? Number(rawFirstY) : Number.NaN;
 				const docY = Number.isFinite(y) ? y : null;
 				// Track the `<credit-words>` element that starts each output line so sibling
 				// runs with different font-size/color inside one `<credit>` keep their own style.
@@ -3751,7 +4090,12 @@ export class ScoreReader {
 							flushLine();
 						}
 						if (currentText.trim() === '' && part.trim() !== '') {
-							currentStyle = runStyle;
+							if (idx > 0 && runStyle?.defaultY !== undefined) {
+								const { defaultY: _, ...rest } = runStyle;
+								currentStyle = Object.keys(rest).length > 0 ? rest : null;
+							} else {
+								currentStyle = runStyle;
+							}
 						}
 						currentText += part;
 					});
@@ -3769,21 +4113,17 @@ export class ScoreReader {
 		const footerCredits = credits.filter((credit) => credit.type === 'rights');
 		const footer = footerCredits.flatMap((credit) => credit.lines);
 		const footerStyles = footerCredits.flatMap((credit) => credit.lineStyles);
-		const placed = credits
-			.filter(
-				(credit) =>
-					credit.type !== 'rights' &&
-					(credit.lines.length > 0 || credit.symbols.length > 0),
-			)
-			.filter(
-				(credit) =>
-					(credit.lines.length > 0 || credit.symbols.length > 0) &&
+		const placed = credits.filter(
+			(credit) =>
+				credit.type !== 'rights' &&
+				(credit.lines.length > 0 || credit.symbols.length > 0) &&
+				(CREDIT_ROLES.has(credit.type ?? '') ||
 					!(
 						credit.y !== null &&
 						Number.isFinite(pageHeight) &&
 						credit.y < pageHeight / 2
-					),
-			);
+					)),
+		);
 		// MusicXML's y runs up the page, so the highest default-y prints first. Sorted only when
 		// every credit is placed; otherwise document order is the only order there is.
 		if (placed.every((credit) => credit.y !== null)) {
@@ -3957,32 +4297,68 @@ export class ScoreReader {
 	 * else `fallback`. Null when the winning element says print-object="no" or has no text.
 	 * <accidental-text> runs print as their Unicode sign.
 	 */
-	private labelOf(
+	private labelSpansOf(
 		plain: MElement | null,
 		display: MElement | null,
 		fallback: string | null,
-	): string | null {
+		wordFont: MElement | null,
+	): readonly LabelSpan[] | null {
 		const source = display ?? plain;
 		if (source?.getAttribute('print-object') === 'no') {
 			return null;
 		}
 		if (display) {
-			const text = display.children
-				.map((run) => {
-					if (!(run instanceof MElement)) {
-						return '';
-					}
-					if (run.tag === 'accidental-text') {
-						return ACCIDENTAL_TEXT[run.text?.trim() ?? ''] ?? '';
-					}
-					return run.tag === 'display-text' ? (run.text ?? '') : '';
-				})
-				.join('');
-			if (text.trim()) {
-				return text;
+			const spans: LabelSpan[] = [];
+			for (const run of display.children) {
+				if (!(run instanceof MElement)) {
+					continue;
+				}
+				let text = '';
+				if (run.tag === 'accidental-text') {
+					text = ACCIDENTAL_TEXT[run.text?.trim() ?? ''] ?? '';
+				} else if (run.tag === 'display-text') {
+					text = (run.text ?? '').replace(/\r\n?/g, '\n');
+				}
+				if (text.length > 0) {
+					spans.push({
+						text,
+						format: this.optionalFormatOf(run, wordFont),
+					});
+				}
+			}
+			if (
+				spans
+					.map((s) => s.text)
+					.join('')
+					.trim().length > 0
+			) {
+				return spans;
 			}
 		}
-		return plain?.text?.trim() || fallback;
+		if (plain?.getAttribute('xml:space') === 'preserve') {
+			const preserved = (plain.text ?? '').replace(/\r\n?/g, '\n');
+			if (preserved.trim()) {
+				return [
+					{
+						text: preserved,
+						format: this.optionalFormatOf(plain, wordFont),
+					},
+				];
+			}
+		}
+		const plainText =
+			plain?.text?.replace(/\r\n?/g, '\n').trim() ||
+			fallback?.replace(/\r\n?/g, '\n') ||
+			null;
+		if (!plainText) {
+			return null;
+		}
+		return [
+			{
+				text: plainText,
+				format: plain ? this.optionalFormatOf(plain, wordFont) : null,
+			},
+		];
 	}
 
 	/*
@@ -4016,7 +4392,11 @@ export class ScoreReader {
 			const number: string | null = r.started ?? open;
 			const first = number !== null && open === null;
 			const restated: boolean =
-				r.closed !== null && read[i + 1]?.started === number;
+				r.closed === 'stop' &&
+				!r.repeatEnd &&
+				number !== null &&
+				number.trim() !== '' &&
+				read[i + 1]?.started === number;
 			const last: boolean = r.closed !== null && !restated;
 			open = number === null || last ? null : number;
 			out.push({
@@ -4353,6 +4733,7 @@ export class ScoreReader {
 			format.italic !== null ||
 			format.bold !== null ||
 			format.scale !== 1 ||
+			format.enclosure !== null ||
 			format.underline > 0 ||
 			(format.overline ?? 0) > 0 ||
 			(format.lineThrough ?? 0) > 0 ||
@@ -4486,12 +4867,25 @@ export class ScoreReader {
 		chord: Harmony['chords'][number] | null,
 		chordIndex: number,
 	): HarmonySymbol {
+		const kindEl = harmony.childrenNamed('kind')[chordIndex] ?? null;
+		const kindValue =
+			chord?.kind?.value ?? harmony.kind?.value ?? kindEl?.text?.trim() ?? '';
+		// MusicXML 4.0: kind="none" encodes the absence of harmony; any <root> carries no
+		// musical meaning and must not print.
+		if (kindValue === 'none') {
+			const text = chord?.kind?.text ?? kindEl?.getAttribute('text') ?? 'N.C.';
+			return {
+				text,
+				head: text,
+				stack: [],
+				tail: '',
+				hang: false,
+			};
+		}
 		const root = chord?.root ?? harmony.root;
 		const step = root?.text ?? root?.step ?? '';
 		const rootEl = harmony.childrenNamed('root')[chordIndex];
 		const alter = this.harmonyAlter(rootEl?.child('root-alter'));
-		const kindEl = harmony.childrenNamed('kind')[chordIndex] ?? null;
-		const kindValue = chord?.kind?.value ?? harmony.kind?.value ?? '';
 		const symbols = kindEl?.getAttribute('use-symbols') === 'yes';
 		const kind = this.harmonyExtensionSigns(
 			(symbols ? HARMONY_KIND_SYMBOLS[kindValue] : undefined) ??
@@ -4718,11 +5112,11 @@ export class ScoreReader {
 
 	private harmonyAlter(element: MElement | null | undefined): string {
 		const print = element?.getAttribute('print-object');
-		const alter = element?.text ?? '';
-		if (print === 'no' || (Number(alter) === 0 && print !== 'yes')) {
+		const alter = element?.text?.trim() ?? '';
+		if (print === 'no' || !alter || (Number(alter) === 0 && print !== 'yes')) {
 			return '';
 		}
-		return HARMONY_ALTER[alter] ?? '';
+		return HARMONY_ALTER[String(Number(alter))] ?? '';
 	}
 
 	/*
@@ -4802,11 +5196,16 @@ export class ScoreReader {
 		const toRelative = (abs: number) => (abs === 0 ? 0 : abs - firstFret + 1);
 
 		const played = new Map<number, number>(); // string -> relative fret
+		const fingerings = new Map<number, string>(); // string -> fingering label
 		const barreStart = new Map<number, number>(); // relative fret -> from string
 		const barres: ChordFrame['barres'] = [];
 		for (const fn of frameNotes) {
 			const relFret = toRelative(fn.fret);
 			played.set(fn.string, relFret);
+			const fingering = fn.fingering?.trim();
+			if (fingering) {
+				fingerings.set(fn.string, fingering);
+			}
 			if (fn.barre === 'start') {
 				barreStart.set(relFret, fn.string);
 			} else if (fn.barre === 'stop') {
@@ -4839,7 +5238,9 @@ export class ScoreReader {
 
 		const chord: ChordFrame['chord'] = [];
 		for (let s = 1; s <= numStrings; s += 1) {
-			chord.push([s, played.has(s) ? (played.get(s) as number) : 'x']);
+			const fret = played.has(s) ? (played.get(s) as number) : 'x';
+			const fingering = fingerings.get(s);
+			chord.push(fingering ? [s, fret, fingering] : [s, fret]);
 		}
 		const unplayed = frame.getAttribute('unplayed');
 		return {
@@ -5339,7 +5740,13 @@ export function lineDashOf(
 
 // Chord accidentals use real Unicode music symbols. Zero prints a natural only
 // when print-object="yes" is explicit; exporters often write zero for plain roots.
-const HARMONY_ALTER: Record<string, string> = { '1': '♯', '-1': '♭', '0': '♮' };
+const HARMONY_ALTER: Record<string, string> = {
+	'2': '𝄪',
+	'1': '♯',
+	'0': '♮',
+	'-1': '♭',
+	'-2': '𝄫',
+};
 
 // <degree-type> value -> the word printed before the degree when <degree-type text> is
 // absent: "Cadd9", and an alteration prints just its sign ("C7♭5"). A subtraction has no
@@ -5489,7 +5896,8 @@ const HARMONY_KIND_SYMBOLS: Record<string, string> = {
 
 // Fallback suffix per <kind> value, for the exporters that omit the text attribute;
 // without it a D power chord prints as a bare "D", which reads as a major triad.
-// An empty string is the right answer for 'major' and 'none' (the bare root).
+// An empty string is the right answer for 'major' (the bare root) and for Roman numeral
+// analysis with kind='none'; chord symbols handle kind='none' as 'N.C.' before this lookup.
 const HARMONY_KIND_SUFFIX: Record<string, string> = {
 	major: '',
 	minor: 'm',
@@ -5563,21 +5971,32 @@ const ACCIDENTAL_TEXT: Record<string, string> = {
 	'flat-flat': '\uD834\uDD2B',
 };
 
+/** One styled run within a part or part-group label (`<display-text>`, `<accidental-text>`, or plain name). */
+export type LabelSpan = {
+	text: string;
+	format: TextFormat | null;
+};
+
 /** A `<part-group>` span: the run of parts it brackets, and the connector to draw. */
 export type PartGroup = {
 	/** Index into the rendered `parts` array of the group's first and last part. */
 	fromPart: number;
 	toPart: number;
-	symbol: 'brace' | 'bracket' | 'square' | 'line';
+	/** Connector drawn at system start; null for a label-only group without a symbol. */
+	symbol: 'brace' | 'bracket' | 'square' | 'line' | null;
 	/** Nesting depth: 0 is outermost, and each level draws further left of the system. */
 	depth: number;
 	/** The group's `<group-name>`, printed left of its symbol; null when it declares none. */
 	name: string | null;
 	/** The group's `<group-abbreviation>`, printed in its place on systems after the first. */
 	abbreviation: string | null;
+	/** Per-span styled `<group-name>` / `<group-name-display>` runs, when resolved from MusicXML. */
+	nameSpans?: readonly LabelSpan[] | null;
+	/** Per-span styled `<group-abbreviation>` / `<group-abbreviation-display>` runs, when resolved from MusicXML. */
+	abbreviationSpans?: readonly LabelSpan[] | null;
 };
 
-/** How many nested `<part-group>` levels sit inside `group` (0 when it wraps no inner group). */
+/** How many nested connector-bearing `<part-group>` levels sit inside `group` (0 when none). */
 export function partGroupInnerDepth(
 	group: PartGroup,
 	groups: readonly PartGroup[],
@@ -5585,14 +6004,50 @@ export function partGroupInnerDepth(
 	let maxInner = 0;
 	for (const other of groups) {
 		if (
+			other.symbol !== null &&
 			other.depth > group.depth &&
 			other.fromPart <= group.toPart &&
 			other.toPart >= group.fromPart
 		) {
-			maxInner = Math.max(maxInner, other.depth - group.depth);
+			maxInner = Math.max(maxInner, 1 + partGroupInnerDepth(other, groups));
 		}
 	}
 	return maxInner;
+}
+
+/** A part's `<part-symbol>` declaration, read from the first measure that sets one. */
+export type RawPartSymbol = {
+	kind: 'none' | 'line' | 'bracket' | 'brace' | 'square';
+	topStaff: string | null;
+	bottomStaff: string | null;
+};
+
+const PART_SYMBOL_KINDS = new Set<RawPartSymbol['kind']>([
+	'none',
+	'line',
+	'bracket',
+	'brace',
+	'square',
+]);
+
+/** First `<part-symbol>` declared in `part`'s attributes, or null when never declared. */
+export function partSymbolOf(part: Part): RawPartSymbol | null {
+	for (const measure of part.measures) {
+		for (const attrs of measure.childrenNamed('attributes')) {
+			const node = attrs.child('part-symbol');
+			if (!node) {
+				continue;
+			}
+			const raw = node.text?.trim() ?? '';
+			const kind = PART_SYMBOL_KINDS.has(raw as RawPartSymbol['kind'])
+				? (raw as RawPartSymbol['kind'])
+				: 'brace';
+			const topStaff = node.getAttribute('top-staff')?.trim() || null;
+			const bottomStaff = node.getAttribute('bottom-staff')?.trim() || null;
+			return { kind, topStaff, bottomStaff };
+		}
+	}
+	return null;
 }
 
 /** Styling and document position carried by a `<credit-words>` element. */

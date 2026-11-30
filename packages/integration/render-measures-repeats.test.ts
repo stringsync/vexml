@@ -74,7 +74,7 @@ describe('render measures-repeats', () => {
 		);
 	});
 
-	// Repeat barlines and volta brackets: back-to-back repeats, multi-ending blocks, discontinue.
+	// Repeat barlines and volta brackets: back-to-back repeats, multi-ending blocks, discontinue, blank-number endings.
 	// Brackets clear chord symbols, high notes, accidentals and slurs at one shared height per system.
 	it.concurrent('renders repeats.png', async () => {
 		expect(await testing.render('repeats.musicxml')).toMatchScreenshot(

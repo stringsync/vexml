@@ -132,10 +132,22 @@ export class MetronomeGlyph {
 				this.x += notes[i - 1]?.tiesToNext ? TIE_GAP : GAP;
 			}
 			const left = this.x;
+			const isLong =
+				!note.beamed && (note.type === 'long' || note.type === '1/4');
 			this.putGlyph(
 				note.beamed ? BEAMED_GLYPH : (NOTE_GLYPHS[note.type] ?? BEAMED_GLYPH),
 				0,
 			);
+			if (isLong) {
+				// SMuFL has no metNoteLongaUp glyph; extend metNoteDoubleWhole's right bar up to noteAscent.
+				const stemWidth = this.noteAscent * LONGA_STEM_WIDTH;
+				this.bars.push({
+					x: this.x - stemWidth,
+					y: -this.noteAscent,
+					width: stemWidth,
+					height: this.noteAscent,
+				});
+			}
 			for (let dot = 0; dot < note.dots; dot++) {
 				this.x += GAP;
 				// StaveTempo nudges its augmentation dots 2px down; match it so a dotted unit in
@@ -342,8 +354,8 @@ export class MetronomeGlyph {
  * metNoteWhole, then the stem-up metNoteHalfUp through metNote128thUp.
  */
 const NOTE_GLYPHS: Record<string, string> = {
-	long: '\uECA1',
-	'1/4': '\uECA1',
+	long: '\uECA0',
+	'1/4': '\uECA0',
 	breve: '\uECA0',
 	'1/2': '\uECA0',
 	whole: '\uECA2',
@@ -393,14 +405,12 @@ const BEAMED_GLYPH = '\uECA5';
 
 /** metAugmentationDot: the dot StaveTempo trails a dotted unit with. */
 const DOT_GLYPH = '\uECB7';
-
 /** Gap between adjacent pieces, matching the 3px StaveTempo advances each of its own pieces by. */
 const GAP = 3;
-
-/** Beam thickness and the stem width a beam has to reach back over, as fractions of a note's ascent. */
+/** Beam thickness, beam stem overlap, and composed longa stem width, as fractions of noteAscent. */
 const BEAM_THICKNESS = 0.09;
 const STEM_WIDTH = 0.03;
-
+const LONGA_STEM_WIDTH = 0.052;
 /** Air between stacked beams (16ths and finer), as a fraction of the beam thickness. */
 const BEAM_SPACING = 0.75;
 

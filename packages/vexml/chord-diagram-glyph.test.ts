@@ -96,4 +96,53 @@ describe('ChordDiagramGlyph', () => {
 		// draw() sets drawnTop; the fallback getter no longer applies.
 		expect(diagram.top).not.toBe(before);
 	});
+
+	it('draws fingering labels below the fretboard aligned under each string', () => {
+		const drawn: Array<{ text: string; x: number; y: number }> = [];
+		const spy = new Proxy(
+			{},
+			{
+				get(_target, prop) {
+					if (prop === 'measureText') {
+						return (msg: string) => ({ width: msg.length * 6 });
+					}
+					if (prop === 'fillText') {
+						return (text: string, x: number, y: number) => {
+							drawn.push({ text, x, y });
+						};
+					}
+					return () => spy;
+				},
+			},
+		) as unknown as RenderContext;
+
+		const diagram = new ChordDiagramGlyph(0, 0, {
+			chord: [
+				[6, 'x'],
+				[5, 3, '3'],
+				[4, 2, '2'],
+				[3, 0],
+				[2, 1, '1'],
+				[1, 0],
+			],
+			stringCount: 6,
+			fretCount: 4,
+			width: 88,
+			height: 84,
+			showTuning: false,
+		});
+		diagram.draw(spy);
+
+		const fingerTexts = drawn.filter((d) => ['3', '2', '1'].includes(d.text));
+		expect(fingerTexts.map((d) => d.text)).toEqual(['3', '2', '1']);
+		const [first, second, third] = fingerTexts;
+		if (!first || !second || !third) {
+			throw new Error('expected three fingering labels');
+		}
+		// Strings 5, 4, 2 sit left-to-right on the same bottom row.
+		expect(first.x).toBeLessThan(second.x);
+		expect(second.x).toBeLessThan(third.x);
+		expect(first.y).toBe(second.y);
+		expect(second.y).toBe(third.y);
+	});
 });

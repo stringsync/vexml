@@ -22,15 +22,14 @@ describe('render lyrics-tab', () => {
 	// Concurrent: each render borrows its own tab from the pool (see pool.ts), so
 	// bun runs up to POOL_SIZE of them in parallel across separate renderer processes.
 
-	// <lyric> basics: hyphenated syllables, gaps, multiple verses, varied pitches, below-stave marks, multi-word syllables.
+	// <lyric> basics: hyphenated syllables, gaps, multiple verses, varied pitches, below-stave marks, multi-word syllables, non-first chord notes, and lyrics on rests.
 	it.concurrent('renders lyrics.png', async () => {
 		expect(await testing.render('lyrics.musicxml')).toMatchScreenshot(
 			'lyrics.png',
 		);
 	});
 
-	// Melismas: <lyric><extend/> draws an extender line; a syllable without <extend/> draws none.
-	// TODO: extenders stop at the stave's end rather than crossing barlines or system breaks.
+	// Melismas: <lyric><extend/> draws an extender line within a measure and across barlines (stopping before a trailing rest or a following syllable's grace note, honoring <extend color> and <lyric color>); a syllable without <extend/> draws none.
 	it.concurrent('renders lyrics_melisma.png', async () => {
 		expect(await testing.render('lyrics_melisma.musicxml')).toMatchScreenshot(
 			'lyrics_melisma.png',
@@ -44,7 +43,7 @@ describe('render lyrics-tab', () => {
 		);
 	});
 
-	// <elision>: several syllables on one note; an empty <elision/> draws an undertie.
+	// <elision>: several syllables on one note, empty <elision/> underties, and per-span <text>/<elision> styling.
 	it.concurrent('renders lyrics_elision.png', async () => {
 		expect(await testing.render('lyrics_elision.musicxml')).toMatchScreenshot(
 			'lyrics_elision.png',
@@ -58,7 +57,7 @@ describe('render lyrics-tab', () => {
 		);
 	});
 
-	// Lyrics under two voices: each voice's verse rows offset below rows earlier voices used.
+	// Lyrics under two voices: per-side verse rows, plus <lyric placement="above"> clearing stems, high notes, and slurs.
 	// See also lilypond_61c-Lyrics-Pianostaff.xml and lilypond_61e-Lyrics-Chords.xml.
 	it.concurrent('renders lyrics_two_voices.png', async () => {
 		expect(

@@ -15,13 +15,13 @@ import {
 	BRACKET_X_SHIFT,
 	CONNECTOR_VERTICAL_OVERHANG,
 	DEFAULT_STAFF_LINE_WIDTH,
-	LABEL_FONT_SIZE,
 	LABEL_GAP,
 	SQUARE_BRACKET_ARM,
 	SQUARE_BRACKET_THICKNESS,
 } from './constants';
 import { alignBarline } from './document-barline';
 import type { GroupTimeSignature } from './group-time-signature';
+import { drawLabelSpans } from './label-spans';
 import type { PartGroup, ScoreReader } from './score-reader';
 import type { StavePlan } from './stave-plan';
 
@@ -94,6 +94,7 @@ export class ConnectorDrawer {
 	private readonly laterLabelIndent: number;
 	private readonly abbreviationIndent: number;
 	private readonly labelFont: string;
+	private readonly documentFonts: boolean;
 	private readonly notationColor: string;
 	private readonly textColor: string;
 
@@ -121,6 +122,7 @@ export class ConnectorDrawer {
 		this.laterLabelIndent = opts.laterLabelIndent;
 		this.abbreviationIndent = opts.abbreviationIndent;
 		this.labelFont = opts.labelFont;
+		this.documentFonts = opts.documentFonts ?? false;
 		this.notationColor = opts.notationColor;
 		this.textColor = opts.textColor;
 	}
@@ -337,29 +339,38 @@ export class ConnectorDrawer {
 	}
 
 	/*
-	 * Join a part's own staves at a system start with the symbol its <part-symbol> names
-	 * (brace by default; bracket for guitar notation+tab pairs; nothing for 'none').
+	 * Join a part's own staves at a system start with the symbol and staff range its
+	 * <part-symbol> names (brace by default; bracket for guitar notation+tab pairs;
+	 * square, line, or nothing for 'none').
 	 */
 	drawPartSymbol(
 		part: Part,
-		top: Stave,
-		bottom: Stave,
+		stavesByNumber: ReadonlyMap<string, Stave>,
 		measureX: number,
 	): void {
-		const symbol = this.staves.symbolOf(part);
-		if (top === bottom || !symbol) {
+		const spec = this.staves.partSymbolOf(part);
+		if (!spec) {
 			return;
 		}
-		// Match the cross-part path: a bracket's x comes entirely from its top stave, so
-		// nudge it 4px left to sit just outside the system line with a small gap, then
+		const top = stavesByNumber.get(spec.topStaff);
+		const bottom = stavesByNumber.get(spec.bottomStaff);
+		if (!top || !bottom || top === bottom) {
+			return;
+		}
+		if (spec.kind === 'square') {
+			this.drawSquareBracket(top, bottom, measureX - BRACKET_X_SHIFT);
+			return;
+		}
+		// Match the cross-part path: a bracket or line's x comes entirely from its top stave,
+		// so nudge it 4px left to sit just outside the system line with a small gap, then
 		// restore. A brace keeps its own placement.
-		if (symbol === 'bracket') {
+		if (spec.kind === 'bracket' || spec.kind === 'line') {
 			top.setX(measureX - BRACKET_X_SHIFT);
 		}
 		this.context.openGroup('vexml-staveconnector');
 		try {
 			new StaveConnector(top, bottom)
-				.setType(symbol)
+				.setType(spec.kind === 'line' ? 'singleLeft' : spec.kind)
 				.setContext(this.context)
 				.draw();
 		} finally {
@@ -416,7 +427,14 @@ export class ConnectorDrawer {
 			(column.partBarStyles !== undefined
 				? column.partBarStyles.some((style) => style === 'none')
 				: column.barStyle === 'none');
-		if (this.barlineBreaks.size === 0 && !anySuppressed) {
+		const hasPartialPartSymbol = this.parts.some(
+			(part) => this.staves.partSymbolOf?.(part)?.partial === true,
+		);
+		if (
+			this.barlineBreaks.size === 0 &&
+			!anySuppressed &&
+			!hasPartialPartSymbol
+		) {
 			return [{ top: systemTop, bottom: systemBottom }];
 		}
 		if (column.partStaves.length === 0) {
@@ -435,6 +453,52 @@ export class ConnectorDrawer {
 					bottom = undefined;
 				}
 				continue;
+			}
+			const part = this.parts[partIndex];
+			const spec = part ? this.staves.partSymbolOf?.(part) : null;
+			const partAll = column.partAllStaves?.[partIndex];
+			if (part && spec?.partial && partAll && partAll.length > 1) {
+				const visible = this.staves.visibleNumbers(part);
+				const topIdx = visible.indexOf(spec.topStaff);
+				const botIdx = visible.indexOf(spec.bottomStaff);
+				if (
+					topIdx >= 0 &&
+					botIdx > topIdx &&
+					partAll.length === visible.length
+				) {
+					if (topIdx > 0) {
+						if (top && bottom) {
+							runs.push({ top, bottom });
+							top = undefined;
+							bottom = undefined;
+						}
+						for (let i = 0; i < topIdx; i++) {
+							const lone = partAll[i];
+							if (lone) {
+								runs.push({ top: lone, bottom: lone });
+							}
+						}
+					}
+					top ??= partAll[topIdx];
+					bottom = partAll[botIdx];
+					if (
+						(botIdx < partAll.length - 1 ||
+							this.barlineBreaks.has(partIndex)) &&
+						top &&
+						bottom
+					) {
+						runs.push({ top, bottom });
+						top = undefined;
+						bottom = undefined;
+					}
+					for (let i = botIdx + 1; i < partAll.length; i++) {
+						const lone = partAll[i];
+						if (lone) {
+							runs.push({ top: lone, bottom: lone });
+						}
+					}
+					continue;
+				}
 			}
 			// A part with no measure in this column has no staves; it can't close a run, and
 			// leaving the open one running past it matches what the single-connector path did.
@@ -611,8 +675,16 @@ export class ConnectorDrawer {
 	 * The nudge is restored right after each draw, so nothing downstream sees a moved stave.
 	 */
 	private drawPartGroupConnectors(column: ConnectorColumn): void {
-		const drawable: Array<{ group: PartGroup; top: Stave; bottom: Stave }> = [];
+		const drawable: Array<{
+			group: PartGroup;
+			symbol: NonNullable<PartGroup['symbol']>;
+			top: Stave;
+			bottom: Stave;
+		}> = [];
 		for (const group of this.partGroups) {
+			if (group.symbol === null) {
+				continue;
+			}
 			const top = column.partStaves[group.fromPart]?.top;
 			const bottom = column.partStaves[group.toPart]?.bottom;
 			if (!top || !bottom) {
@@ -629,15 +701,15 @@ export class ConnectorDrawer {
 			) {
 				continue;
 			}
-			drawable.push({ group, top, bottom });
+			drawable.push({ group, symbol: group.symbol, top, bottom });
 		}
-		for (const { group, top, bottom } of drawable) {
+		for (const { group, symbol, top, bottom } of drawable) {
 			const offset = this.staves.partGroupOffset(
 				group,
 				this.parts,
 				this.partGroups,
 			);
-			if (group.symbol === 'square') {
+			if (symbol === 'square') {
 				this.drawSquareBracket(
 					top,
 					bottom,
@@ -645,7 +717,7 @@ export class ConnectorDrawer {
 				);
 				continue;
 			}
-			const singleStaveBrace = group.symbol === 'brace' && top === bottom;
+			const singleStaveBrace = symbol === 'brace' && top === bottom;
 			// Groups with no inner sub-group or inner part symbol hug the system; each
 			// nested level inside steps the outer connector further left. A single-stave
 			// brace keeps the same x as a part's own grand-staff brace (no BRACKET_X_SHIFT)
@@ -656,7 +728,7 @@ export class ConnectorDrawer {
 			this.context.openGroup('vexml-staveconnector');
 			try {
 				new StaveConnector(top, bottom)
-					.setType(group.symbol === 'line' ? 'singleLeft' : group.symbol)
+					.setType(symbol === 'line' ? 'singleLeft' : symbol)
 					.setContext(this.context)
 					.draw();
 			} finally {
@@ -706,27 +778,29 @@ export class ConnectorDrawer {
 		if (column.partStaves.length === 0 || total <= inner) {
 			return;
 		}
-		this.context.save();
-		this.context.setFont(this.labelFont, LABEL_FONT_SIZE);
-		this.context.setFillStyle(this.textColor);
 		for (const group of this.partGroups) {
 			const top = column.partStaves[group.fromPart]?.top;
 			const bottom = column.partStaves[group.toPart]?.bottom;
-			const text = first ? group.name : group.abbreviation;
-			if (!text || !top || !bottom) {
+			const spans = first
+				? (group.nameSpans ??
+					(group.name ? [{ text: group.name, format: null }] : null))
+				: (group.abbreviationSpans ??
+					(group.abbreviation
+						? [{ text: group.abbreviation, format: null }]
+						: null));
+			if (!spans || spans.length === 0 || !top || !bottom) {
 				continue;
 			}
-			const width = this.context.measureText(text).width;
-			// Centered on the staff lines the group spans, the same measure (and the same
-			// +1.5 baseline nudge) a part label uses.
+			// Centered on the staff lines the group spans, the same measure a part label uses.
 			const cy = (top.getYForLine(0) + bottom.getBottomLineY()) / 2;
-			this.context.fillText(
-				text,
-				column.measureX - inner - LABEL_GAP - width,
-				cy + 1.5,
-			);
+			drawLabelSpans(this.context, spans, {
+				rightX: column.measureX - inner - LABEL_GAP,
+				cy,
+				labelFont: this.labelFont,
+				textColor: this.textColor,
+				documentFonts: this.documentFonts,
+			});
 		}
-		this.context.restore();
 	}
 
 	/*
@@ -837,6 +911,7 @@ export interface ConnectorDrawerOptions {
 	laterLabelIndent: number;
 	abbreviationIndent: number;
 	labelFont: string;
+	documentFonts?: boolean;
 	notationColor: string;
 	textColor: string;
 }

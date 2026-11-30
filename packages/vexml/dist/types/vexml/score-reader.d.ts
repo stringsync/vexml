@@ -1,4 +1,4 @@
-import { type Barline, type BeamRun, Chord, Clef, Direction, type EndingSystem, type Harmony, type Key, MElement, type Measure, type Note, type Part, type Score, type Time } from '@stringsync/mdom';
+import { type Barline, type BeamRun, Chord, Clef, Direction, type EndingSystem, type Harmony, type Key, MElement, type Measure, Note, type Part, type Score, type Time } from '@stringsync/mdom';
 import { Appearance } from './appearance.js';
 import type { ChordFrame } from './chord-diagram-glyph.js';
 import { DocumentLayout } from './document-layout.js';
@@ -22,6 +22,8 @@ export declare class ScoreReader {
     private readonly staffStyleCache;
     private readonly wordFonts;
     private readonly lyricStavesByPart;
+    private readonly inferredAccidentalScores;
+    private readonly inferredAccidentalCache;
     constructor(dynamics: DynamicGlyphs);
     measureBeatOf(note: Note): number | null;
     beatsOf(note: Note): number | null;
@@ -38,6 +40,8 @@ export declare class ScoreReader {
     accidentalMarksOf(note: Note): MElement[];
     dotsOf(note: Note): number;
     accidentalOf(note: Note): Note['accidental'];
+    infersAccidentals(score: Score): boolean;
+    inferredAccidentalOf(note: Note): number | undefined;
     tiesOf(note: Note): Note['ties'];
     isChordMember(note: Note): boolean;
     beamRuns(notes: Note[]): BeamRun[];
@@ -106,7 +110,10 @@ export declare class ScoreReader {
         text: string;
         glyph: boolean;
         source?: MElement;
+        direction?: Direction;
+        directionOrder?: number;
         dynamicDirection?: Direction;
+        subitoAfterDynamic?: boolean;
         tempoDirection?: Direction;
         staffNumber: string;
         lead: Note | null;
@@ -135,7 +142,9 @@ export declare class ScoreReader {
     dynamicsOf(measure: Measure): {
         text: string;
         glyph: boolean;
-        direction: Direction;
+        source: MElement;
+        direction?: Direction;
+        directionOrder?: number;
         staffNumber: string;
         lead: Note | null;
         subBeat?: SubBeatAnchor;
@@ -144,6 +153,8 @@ export declare class ScoreReader {
         position: DocumentPosition | null;
         voice?: PaintVoice;
     }[];
+    /** Document-order index of each printed `<words>` and `<dynamics>` across a direction's `<direction-type>` blocks. */
+    private inlineOrderOf;
     symbolsOf(measure: Measure): {
         glyph: string;
         staffNumber: string;
@@ -170,6 +181,7 @@ export declare class ScoreReader {
     }[];
     rehearsalsOf(measure: Measure): {
         text: string;
+        direction?: Direction;
         format: TextFormat;
         position: DocumentPosition | null;
         lead?: Note;
@@ -192,10 +204,13 @@ export declare class ScoreReader {
     private lastOnStaff;
     wedgesOf(measure: Measure): WedgeMark[];
     octaveShiftsOf(part: Part): OctaveShiftSpan[];
+    private isFinaleSoftware;
     directionLinesOf(part: Part): DirectionLineSpan[];
     harmoniesOf(measure: Measure): {
         lead: Note;
         subBeat?: SubBeatAnchor;
+        beat: number | null;
+        spread?: true;
         staff: string;
         text: string;
         symbol: HarmonySymbol;
@@ -221,11 +236,20 @@ export declare class ScoreReader {
         toPart: number;
     }>;
     partGroups(score: Score): PartGroup[];
+    partLabelSpans(part: Part): {
+        name: readonly LabelSpan[] | null;
+        abbreviation: readonly LabelSpan[] | null;
+    };
     partLabels(part: Part): {
         name: string | null;
         abbreviation: string | null;
     };
     partLabelFormat(part: Part, kind: 'name' | 'abbreviation'): TextFormat | null;
+    partLabelSpansAt(part: Part, measureIndex: number): {
+        name: readonly LabelSpan[] | null;
+        abbreviation: readonly LabelSpan[] | null;
+        nameHere: boolean;
+    };
     partLabelsAt(part: Part, measureIndex: number): {
         name: string | null;
         abbreviation: string | null;
@@ -246,7 +270,7 @@ export declare class ScoreReader {
     private creditSide;
     private catalogHeader;
     private identificationRights;
-    private labelOf;
+    private labelSpansOf;
     measureRepeats(measures: readonly Measure[]): MeasureRepeat[];
     measureJumps(measures: readonly Measure[]): Jump[][];
     private navigationJumps;
@@ -565,21 +589,39 @@ export declare const LINE_TYPE_DASH: Record<string, number[] | null>;
 export declare function lineDashOf(element: {
     getAttribute(name: string): string | null;
 }, defaultLineType?: string): number[] | null;
+/** One styled run within a part or part-group label (`<display-text>`, `<accidental-text>`, or plain name). */
+export type LabelSpan = {
+    text: string;
+    format: TextFormat | null;
+};
 /** A `<part-group>` span: the run of parts it brackets, and the connector to draw. */
 export type PartGroup = {
     /** Index into the rendered `parts` array of the group's first and last part. */
     fromPart: number;
     toPart: number;
-    symbol: 'brace' | 'bracket' | 'square' | 'line';
+    /** Connector drawn at system start; null for a label-only group without a symbol. */
+    symbol: 'brace' | 'bracket' | 'square' | 'line' | null;
     /** Nesting depth: 0 is outermost, and each level draws further left of the system. */
     depth: number;
     /** The group's `<group-name>`, printed left of its symbol; null when it declares none. */
     name: string | null;
     /** The group's `<group-abbreviation>`, printed in its place on systems after the first. */
     abbreviation: string | null;
+    /** Per-span styled `<group-name>` / `<group-name-display>` runs, when resolved from MusicXML. */
+    nameSpans?: readonly LabelSpan[] | null;
+    /** Per-span styled `<group-abbreviation>` / `<group-abbreviation-display>` runs, when resolved from MusicXML. */
+    abbreviationSpans?: readonly LabelSpan[] | null;
 };
-/** How many nested `<part-group>` levels sit inside `group` (0 when it wraps no inner group). */
+/** How many nested connector-bearing `<part-group>` levels sit inside `group` (0 when none). */
 export declare function partGroupInnerDepth(group: PartGroup, groups: readonly PartGroup[]): number;
+/** A part's `<part-symbol>` declaration, read from the first measure that sets one. */
+export type RawPartSymbol = {
+    kind: 'none' | 'line' | 'bracket' | 'brace' | 'square';
+    topStaff: string | null;
+    bottomStaff: string | null;
+};
+/** First `<part-symbol>` declared in `part`'s attributes, or null when never declared. */
+export declare function partSymbolOf(part: Part): RawPartSymbol | null;
 /** Styling and document position carried by a `<credit-words>` element. */
 export type CreditStyle = {
     format?: TextFormat;

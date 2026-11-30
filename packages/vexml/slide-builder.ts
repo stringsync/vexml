@@ -20,6 +20,8 @@ type OpenTabSlide = {
 	fret: number;
 	source: Note;
 	dash: number[] | null;
+	lineType: string | null;
+	text: string | null;
 };
 
 /* Builds the slide lines and ticks of a tab stave. */
@@ -53,11 +55,15 @@ export class SlideBuilder {
 						number: s.number,
 						type: s.slideType,
 						dash: lineDashOf(s),
+						lineType: s.lineType,
+						text: s.text,
 					})),
 					...note.glissandos.map((g) => ({
 						number: g.number,
 						type: g.glissandoType,
 						dash: lineDashOf(g),
+						lineType: g.lineType,
+						text: g.text,
 					})),
 				];
 				for (const marker of markers) {
@@ -69,6 +75,8 @@ export class SlideBuilder {
 							fret,
 							source: note,
 							dash: marker.dash,
+							lineType: marker.lineType,
+							text: marker.text,
 						});
 					} else if (marker.type === 'stop') {
 						const from = open.get(number);
@@ -76,7 +84,7 @@ export class SlideBuilder {
 						if (!from) {
 							// A stop with no matching start is a slide *into* this note from an
 							// indeterminate origin: a "/8" tick left of the fret, not a line.
-							if (scope.owns(tabNote, tabNote)) {
+							if (note.printObject && scope.owns(tabNote, tabNote)) {
 								slides.push(
 									new SingleSlide(tabNote, index, 'in', SINGLE_SLIDE_GAP, {
 										dash: marker.dash,
@@ -85,7 +93,7 @@ export class SlideBuilder {
 							}
 							continue;
 						}
-						if (!scope.owns(from.note, tabNote)) {
+						if (!from.source.printObject || !scope.owns(from.note, tabNote)) {
 							continue;
 						}
 						const notes: TieNotes = {
@@ -94,14 +102,19 @@ export class SlideBuilder {
 							firstIndexes: [from.index],
 							lastIndexes: [index],
 						};
+						const lineType = from.lineType ?? marker.lineType;
+						const label = from.text?.trim() || marker.text?.trim() || undefined;
 						const slide = new CrispTabSlide(
 							notes,
 							fret > from.fret ? TabSlide.SLIDE_UP : TabSlide.SLIDE_DOWN,
 							{
 								dash: from.dash ?? marker.dash,
+								wavy: lineType === 'wavy',
 							},
 						);
-						if (!showText) {
+						if (label) {
+							slide.setText(label);
+						} else if (!showText) {
 							// The line always draws; clear the "sl." label when the text is off.
 							slide.setText('');
 						}
@@ -113,7 +126,7 @@ export class SlideBuilder {
 		// A start left unclosed is a slide *out* of that note to an indeterminate target: a
 		// tick right of the fret. (showText only labels paired "sl." lines, not these ticks.)
 		for (const { note, index, source, dash } of open.values()) {
-			if (scope.ownsOpen(source)) {
+			if (source.printObject && scope.ownsOpen(source)) {
 				slides.push(
 					new SingleSlide(note, index, 'out', SINGLE_SLIDE_GAP, {
 						dash,

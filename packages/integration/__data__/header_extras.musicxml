@@ -11,7 +11,7 @@
   </defaults>
   <credit page="1">
     <credit-type>title</credit-type>
-    <credit-words default-x="600" default-y="1500" justify="center">Sonata</credit-words>
+    <credit-words default-x="600" default-y="1500" justify="center" enclosure="rectangle">Sonata</credit-words>
   </credit>
   <credit page="1">
     <credit-symbol default-x="600" default-y="1450" justify="center">segno</credit-symbol>

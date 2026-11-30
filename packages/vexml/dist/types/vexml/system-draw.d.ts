@@ -44,6 +44,7 @@ export declare class SystemDraw {
     private readonly voltaLifts;
     private readonly hairpinBands;
     private readonly ottavaBands;
+    private readonly trillLifts;
     private readonly marks;
     private activeFloorHeight;
     private settled;

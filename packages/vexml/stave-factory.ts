@@ -15,6 +15,7 @@ import {
 	type TabStave,
 	TimeSignature,
 } from 'vexflow/core';
+import { BeforeBarlineCancel } from './before-barline-cancel';
 import { CancellingKeySignature } from './cancelling-key-signature';
 import {
 	DEFAULT_STAFF_LINE_WIDTH,
@@ -374,7 +375,7 @@ export class StaveFactory {
 		// print-object="no" on the <clef> keeps it in force (the notes still sit by it) but draws no glyph.
 		if (clef?.getAttribute('print-object') !== 'no') {
 			const { size, scale } = this.signatures.clefSize(clef, false);
-			const name = clef ? this.signatures.clefName(clef) : 'treble';
+			const name = clef ? this.signatures.drawnClefName(clef) : 'treble';
 			const annotation = this.signatures.vexflowClefAnnotation(
 				clef?.octaveChange ?? null,
 			);
@@ -388,7 +389,7 @@ export class StaveFactory {
 	 * drawn at mid-system (small) size unless its size attribute says otherwise. */
 	addCueClef(stave: Stave, clef: Clef): void {
 		const { size, scale } = this.signatures.clefSize(clef, true);
-		const name = this.signatures.clefName(clef);
+		const name = this.signatures.drawnClefName(clef);
 		const annotation = this.signatures.vexflowClefAnnotation(clef.octaveChange);
 		const cueClef = new CueClef(name, size, annotation);
 		stave.addModifier(cueClef, StaveModifierPosition.BEGIN);
@@ -407,7 +408,7 @@ export class StaveFactory {
 			return;
 		}
 		const { size, scale } = this.signatures.clefSize(clef, true);
-		const name = this.signatures.clefName(clef);
+		const name = this.signatures.drawnClefName(clef);
 		const annotation = this.signatures.vexflowClefAnnotation(clef.octaveChange);
 		stave.addClef(name, size, annotation);
 		this.dressClef(stave, scale, this.signatures.clefGlyph(name, annotation));
@@ -421,7 +422,7 @@ export class StaveFactory {
 			return;
 		}
 		const { size, scale } = this.signatures.clefSize(clef, true);
-		const name = this.signatures.clefName(clef);
+		const name = this.signatures.drawnClefName(clef);
 		const annotation = this.signatures.vexflowClefAnnotation(clef.octaveChange);
 		const clefGlyph = new ClefGlyph(name, size, annotation);
 		stave.addModifier(clefGlyph, StaveModifierPosition.END);
@@ -448,11 +449,9 @@ export class StaveFactory {
 	// vet-ignore noop-objects-over-null: an absent value is part of this public shape, and a Noop stand-in would change what callers and tests see
 	addEndCancel(stave: Stave, cancel: KeyCancel, clef: Clef | null): void {
 		stave.addModifier(
-			new CancellingKeySignature(
-				'C',
+			new BeforeBarlineCancel(
 				cancel.spec,
 				clef ? this.signatures.clefName(clef) : 'treble',
-				false,
 			).setPosition(StaveModifierPosition.END),
 			StaveModifierPosition.END,
 		);
@@ -467,20 +466,37 @@ export class StaveFactory {
 		key: Key,
 		cancel: KeyCancel | null,
 		clef: Clef | null,
+		endBarInset = 0,
 	): void {
 		const spec = this.signatures.vexflowKeySpec(key);
 		if (!spec) {
 			return;
 		}
-		stave.addModifier(
-			new CancellingKeySignature(
-				spec,
-				cancel?.spec,
-				clef ? this.signatures.clefName(clef) : 'treble',
-				cancel?.location === 'right',
-			).setPosition(StaveModifierPosition.END),
-			StaveModifierPosition.END,
-		);
+		const sig = new CancellingKeySignature(
+			spec,
+			cancel?.spec,
+			clef ? this.signatures.clefName(clef) : 'treble',
+			cancel?.location === 'right',
+		).setPosition(StaveModifierPosition.END);
+		stave.addModifier(sig, StaveModifierPosition.END);
+		if (endBarInset > 0) {
+			sig.format();
+			const [barline] = stave.getModifiers(
+				StaveModifierPosition.END,
+				Barline.CATEGORY,
+			);
+			const barPadding = barline?.getLayoutMetrics()?.paddingLeft ?? 0;
+			const clearance = endBarInset + stave.getSpacingBetweenLines() * 0.6;
+			const paddingRight = Math.max(0, clearance - barPadding);
+			if (paddingRight > 0) {
+				sig.setLayoutMetrics({
+					xMin: 0,
+					xMax: sig.getWidth(),
+					paddingLeft: 5,
+					paddingRight,
+				});
+			}
+		}
 	}
 
 	/*

@@ -1,12 +1,12 @@
 import { Rect } from 'core/geometry';
 import type { RenderContext, Stave, StaveNote, TabNote } from 'vexflow/core';
 import type { CollisionResolver } from './collision-resolver';
-import { LYRIC_LINE_HEIGHT } from './constants';
+import { LYRIC_ABOVE_Y_OFFSET, LYRIC_LINE_HEIGHT } from './constants';
 import {
 	drawSystemHyphens as drawHyphensForSystem,
 	type RestSpan,
 } from './lyric-hyphens';
-import { isLyricMark, type LyricMark } from './lyric-mark';
+import { isLyricMark, type LyricMark, type LyricPlacement } from './lyric-mark';
 import {
 	drawSystemMelismas as drawMelismasForSystem,
 	type PinnedMeasure,
@@ -49,6 +49,8 @@ export interface PinnedSyllable {
 type PinOptions = {
 	/** The system the row sits in; the first when absent. */
 	system?: number;
+	/** Baseline y for `<lyric placement="above">` verses on this row. */
+	aboveBaseline?: number;
 };
 
 export interface DrawSystemMelismasOptions {
@@ -76,13 +78,18 @@ export class LyricPlacer {
 	// disagreed (see recordDrop).
 	private observedLyricDrops = new Map<string, number>();
 	private readonly steppedSystems = new Set<number>();
+	private readonly steppedAboveSystems = new Set<number>();
+	private readonly aboveSystems = new Set<number>();
 	private readonly pinned: PinnedSyllable[] = [];
 	private readonly rests = new Map<number, Map<number, RestSpan[]>>();
 	private readonly systemMeasures = new Map<
 		number,
 		Map<number, PinnedMeasure[]>
 	>();
-	private readonly openMelismasAfter = new Map<number, Set<string>>();
+	private readonly openMelismasAfter = new Map<
+		number,
+		Map<string, string | null>
+	>();
 
 	constructor(
 		private readonly translator: VoiceTranslator,
@@ -99,46 +106,82 @@ export class LyricPlacer {
 	}
 
 	/** Key for one stave row of one system, the scope a verse's baseline is shared over. */
-	private rowKey(system: number, row: number): string {
-		return `${system}:${row}`;
+	private rowKey(
+		system: number,
+		row: number,
+		placement: LyricPlacement = 'below',
+	): string {
+		return placement === 'above'
+			? `${system}:${row}:above`
+			: `${system}:${row}`;
 	}
 
-	/*
-	 * Remember how far this measure column pushed its verse below the staff, and whether any
-	 * other column of the same row wanted a different drop. The max is what the next pass
-	 * pins every column of the row to; `stepped` is what tells the driver a second pass is
-	 * worth running (a row whose columns already agree redraws to the same pixels).
-	 */
-	recordDrop(system: number, row: number, drop: number): void {
-		const key = this.rowKey(system, row);
+	private recordExtent(
+		system: number,
+		row: number,
+		value: number,
+		placement: LyricPlacement,
+	): void {
+		const key = this.rowKey(system, row, placement);
 		const seen = this.observedLyricDrops.get(key);
-		if (seen !== undefined && seen !== drop) {
-			this.steppedSystems.add(system);
+		if (seen !== undefined && seen !== value) {
+			(placement === 'above'
+				? this.steppedAboveSystems
+				: this.steppedSystems
+			).add(system);
 		}
-		this.observedLyricDrops.set(key, Math.max(seen ?? 0, drop));
+		this.observedLyricDrops.set(key, Math.max(seen ?? 0, value));
 	}
 
-	/*
-	 * A bow drawn after the verse was pinned hangs `drop` below the bottom staff line: ask for
-	 * the verse to clear it on the next pass. Nothing is asked when the row already hangs at
-	 * least that far (what this pass observed or the last one carried), so a settled verse
-	 * doesn't cost another pass.
-	 */
-	requestDrop(system: number, row: number, drop: number): void {
-		const key = this.rowKey(system, row);
+	private requestExtent(
+		system: number,
+		row: number,
+		value: number,
+		placement: LyricPlacement,
+	): void {
+		const key = this.rowKey(system, row, placement);
 		const hung = Math.max(
 			this.observedLyricDrops.get(key) ?? 0,
 			this.lyricDrops.get(key) ?? 0,
 		);
-		if (drop > hung) {
-			this.recordDrop(system, row, drop);
-			this.steppedSystems.add(system);
+		if (value > hung) {
+			this.recordExtent(system, row, value, placement);
+			(placement === 'above'
+				? this.steppedAboveSystems
+				: this.steppedSystems
+			).add(system);
 		}
+	}
+
+	/* Remember how far this measure column pushed its below-stave verse below the staff. */
+	recordDrop(system: number, row: number, drop: number): void {
+		this.recordExtent(system, row, drop, 'below');
+	}
+
+	/* Above-stave mirror of {@link recordDrop}: how far above the top staff line an
+	 * above-placed verse row must sit to clear this column's stems and high notes. */
+	recordRise(system: number, row: number, rise: number): void {
+		this.recordExtent(system, row, rise, 'above');
+	}
+
+	/* Ask a below-stave verse row to drop clear of an obstacle drawn after pinning. */
+	requestDrop(system: number, row: number, drop: number): void {
+		this.requestExtent(system, row, drop, 'below');
+	}
+
+	/* Ask an above-stave verse row to rise clear of an obstacle drawn after pinning. */
+	requestRise(system: number, row: number, rise: number): void {
+		this.requestExtent(system, row, rise, 'above');
 	}
 
 	/* The drop the previous pass reserved for this row, 0 when it reserved none. */
 	carriedDrop(system: number, row: number): number {
-		return this.lyricDrops.get(this.rowKey(system, row)) ?? 0;
+		return this.lyricDrops.get(this.rowKey(system, row, 'below')) ?? 0;
+	}
+
+	/* The above-stave rise the previous pass reserved for this row, 0 when it reserved none. */
+	carriedRise(system: number, row: number): number {
+		return this.lyricDrops.get(this.rowKey(system, row, 'above')) ?? 0;
 	}
 
 	/*
@@ -161,13 +204,22 @@ export class LyricPlacer {
 		opts: PinOptions = {},
 	): void {
 		const { system = 0 } = opts;
+		const firstStave = notes[0]?.checkStave();
+		const aboveBaseline =
+			opts.aboveBaseline ??
+			(firstStave ? firstStave.getYForLine(0) - LYRIC_ABOVE_Y_OFFSET : 0);
 		this.recordRests(system, row, notes);
-		this.recordMeasure(system, row, notes, baseline);
+		this.recordMeasure(system, row, notes, baseline, aboveBaseline);
 		const lyricNotes = notes
 			.map((note) => ({ note, lyrics: this.lyricsOf(note) }))
 			.filter(({ lyrics }) => lyrics.length > 0);
 		if (lyricNotes.length === 0) {
 			return;
+		}
+		for (const { lyrics } of lyricNotes) {
+			if (lyrics.some((lyric) => lyric.placement === 'above')) {
+				this.aboveSystems.add(system);
+			}
 		}
 		// Keep document baselines per verse in the same pass feedback as note clearance.
 		// A later measure can supply the baseline an earlier syllable leaves implicit.
@@ -177,18 +229,22 @@ export class LyricPlacer {
 					if (lyric.documentPosition?.y == null) {
 						continue;
 					}
-					const key = `${system}:${row}:${lyric.verseIndex}`;
-					const drop =
-						note.checkStave().getYForLine(0) -
-						lyric.documentPosition.y -
-						note.checkStave().getBottomLineY();
+					const isAbove = lyric.placement === 'above';
+					const key = `${this.rowKey(system, row, lyric.placement)}:${lyric.verseIndex}`;
+					const extent = isAbove
+						? lyric.documentPosition.y
+						: note.checkStave().getYForLine(0) -
+							lyric.documentPosition.y -
+							note.checkStave().getBottomLineY();
 					const desired = Math.max(
 						this.observedLyricDrops.get(key) ?? -Infinity,
-						drop,
+						extent,
 					);
 					this.observedLyricDrops.set(key, desired);
 					if (desired > (this.lyricDrops.get(key) ?? -Infinity)) {
-						this.steppedSystems.add(system);
+						(isAbove ? this.steppedAboveSystems : this.steppedSystems).add(
+							system,
+						);
 					}
 				}
 			}
@@ -201,6 +257,7 @@ export class LyricPlacer {
 					row,
 					system,
 					baseline,
+					aboveBaseline,
 				);
 				lyric.setPositionX(
 					this.documentPositions ? (lyric.documentPosition?.dx ?? 0) : 0,
@@ -243,6 +300,7 @@ export class LyricPlacer {
 		row: number,
 		notes: StaveNote[],
 		baseline: number,
+		aboveBaseline: number,
 	): void {
 		const stave = notes[0]?.checkStave();
 		if (!stave) {
@@ -258,7 +316,7 @@ export class LyricPlacer {
 			list = [];
 			byRow.set(row, list);
 		}
-		list.push({ stave, notes, baseline });
+		list.push({ stave, notes, baseline, aboveBaseline });
 	}
 
 	private recordRests(system: number, row: number, notes: StaveNote[]): void {
@@ -283,6 +341,37 @@ export class LyricPlacer {
 		}
 	}
 
+	private resolveBaseline(
+		placement: LyricPlacement,
+		verseIndex: number,
+		stave: Stave,
+		row: number,
+		system: number,
+		rowBaseline: number,
+	): number {
+		const isAbove = placement === 'above';
+		const automatic = isAbove
+			? rowBaseline - verseIndex * LYRIC_LINE_HEIGHT
+			: rowBaseline + verseIndex * LYRIC_LINE_HEIGHT;
+		if (!this.documentPositions) {
+			return automatic;
+		}
+		const key = `${this.rowKey(system, row, placement)}:${verseIndex}`;
+		const extent = this.lyricDrops.get(key) ?? this.observedLyricDrops.get(key);
+		let document = automatic;
+		if (extent !== undefined) {
+			document = isAbove
+				? stave.getYForLine(0) - extent
+				: stave.getBottomLineY() + extent;
+		}
+		if (this.documentPositions === 'strict') {
+			return document;
+		}
+		return isAbove
+			? Math.min(automatic, document)
+			: Math.max(automatic, document);
+	}
+
 	/** Resolve a verse baseline, then apply only this syllable's relative-y. */
 	baselineOf(
 		lyric: LyricMark,
@@ -290,19 +379,21 @@ export class LyricPlacer {
 		row: number,
 		system: number,
 		baseline: number,
+		aboveBaseline?: number,
 	): number {
-		const automatic = baseline + lyric.verseIndex * LYRIC_LINE_HEIGHT;
-		if (!this.documentPositions) {
-			return automatic;
-		}
-		const key = `${system}:${row}:${lyric.verseIndex}`;
-		const drop = this.lyricDrops.get(key) ?? this.observedLyricDrops.get(key);
-		const document =
-			drop === undefined ? automatic : stave.getBottomLineY() + drop;
+		const rowBaseline =
+			lyric.placement === 'above'
+				? (aboveBaseline ?? stave.getYForLine(0) - LYRIC_ABOVE_Y_OFFSET)
+				: baseline;
 		return (
-			(this.documentPositions === 'strict'
-				? document
-				: Math.max(automatic, document)) - (lyric.documentPosition?.dy ?? 0)
+			this.resolveBaseline(
+				lyric.placement,
+				lyric.verseIndex,
+				stave,
+				row,
+				system,
+				rowBaseline,
+			) - (this.documentPositions ? (lyric.documentPosition?.dy ?? 0) : 0)
 		);
 	}
 
@@ -311,14 +402,18 @@ export class LyricPlacer {
 		return this.pinned;
 	}
 
-	/*
-	 * How far below the staff a row's verse ends up hanging: the worst drop any of its
-	 * columns asked for this pass, or the one the previous pass reserved. A column pins its
-	 * own syllables before the rest of the row is measured, so on the first pass they can sit
-	 * higher than the line they join on the next; this is the line's height either way.
-	 */
+	/* How far below the staff a row's below-stave verse ends up hanging. */
 	rowDrop(system: number, row: number): number {
-		const key = this.rowKey(system, row);
+		const key = this.rowKey(system, row, 'below');
+		return Math.max(
+			this.observedLyricDrops.get(key) ?? 0,
+			this.lyricDrops.get(key) ?? 0,
+		);
+	}
+
+	/* How far above the top staff line a row's above-stave verse ends up sitting. */
+	rowRise(system: number, row: number): number {
+		const key = this.rowKey(system, row, 'above');
 		return Math.max(
 			this.observedLyricDrops.get(key) ?? 0,
 			this.lyricDrops.get(key) ?? 0,
@@ -341,10 +436,25 @@ export class LyricPlacer {
 			context: this.context,
 			collisionResolver: this.collisionResolver,
 			noteVoices: this.noteVoices,
-			baselineOf: (lyric, stave, row, baseline) =>
-				this.baselineOf(lyric, stave, row, system, baseline),
-			verseBaselineOf: (verseIndex, stave, row, baseline) =>
-				this.verseBaselineOf(verseIndex, stave, row, system, baseline),
+			baselineOf: (lyric, stave, row, baseline, aboveBaseline) =>
+				this.baselineOf(lyric, stave, row, system, baseline, aboveBaseline),
+			verseBaselineOf: (
+				verseIndex,
+				stave,
+				row,
+				baseline,
+				placement,
+				aboveBaseline,
+			) =>
+				this.verseBaselineOf(
+					verseIndex,
+					stave,
+					row,
+					system,
+					baseline,
+					placement,
+					aboveBaseline,
+				),
 		});
 		this.openMelismasAfter.set(system, outgoing);
 	}
@@ -356,22 +466,33 @@ export class LyricPlacer {
 		row: number,
 		system: number,
 		baseline: number,
+		placement: LyricPlacement = 'below',
+		aboveBaseline?: number,
 	): number {
-		const drop = this.rowDrop(system, row);
 		const rowBaseline =
-			drop > 0 ? Math.max(baseline, stave.getBottomLineY() + drop) : baseline;
-		const automatic = rowBaseline + verseIndex * LYRIC_LINE_HEIGHT;
-		if (!this.documentPositions) {
-			return automatic;
-		}
-		const key = `${system}:${row}:${verseIndex}`;
-		const docDrop =
-			this.lyricDrops.get(key) ?? this.observedLyricDrops.get(key);
-		const document =
-			docDrop === undefined ? automatic : stave.getBottomLineY() + docDrop;
-		return this.documentPositions === 'strict'
-			? document
-			: Math.max(automatic, document);
+			placement === 'above'
+				? (() => {
+						const rise = this.rowRise(system, row);
+						const topBase =
+							aboveBaseline ?? stave.getYForLine(0) - LYRIC_ABOVE_Y_OFFSET;
+						return rise > 0
+							? Math.min(topBase, stave.getYForLine(0) - rise)
+							: topBase;
+					})()
+				: (() => {
+						const drop = this.rowDrop(system, row);
+						return drop > 0
+							? Math.max(baseline, stave.getBottomLineY() + drop)
+							: baseline;
+					})();
+		return this.resolveBaseline(
+			placement,
+			verseIndex,
+			stave,
+			row,
+			system,
+			rowBaseline,
+		);
 	}
 
 	/* Draw centred and rest-aware hyphens for all verses of `system`. */
@@ -401,7 +522,10 @@ export class LyricPlacer {
 	/* Whether any of `system`'s rows had measure columns that disagreed on their drop: the
 	 * signal that a redraw with the observed drops would land the verses on different pixels. */
 	stepped(system: number): boolean {
-		return this.steppedSystems.has(system);
+		return (
+			this.steppedSystems.has(system) ||
+			(this.steppedAboveSystems.has(system) && this.aboveSystems.has(system))
+		);
 	}
 
 	/* The drops `system`'s rows observed, keyed like {@link observedDrops}. */
@@ -428,6 +552,8 @@ export class LyricPlacer {
 	/* Forget what `system` observed, as its redraw observes it afresh. */
 	forgetSystem(system: number): void {
 		this.steppedSystems.delete(system);
+		this.steppedAboveSystems.delete(system);
+		this.aboveSystems.delete(system);
 		this.rests.delete(system);
 		this.systemMeasures.delete(system);
 		this.openMelismasAfter.delete(system);

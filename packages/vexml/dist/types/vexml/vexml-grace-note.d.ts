@@ -11,6 +11,8 @@ export declare class VexmlGraceNote extends GraceNote implements VexmlNoteOverri
     getFontScale(): number;
     applyCustomScale(scale: number): void;
     getFirstDotPx(): number;
+    getLeftParenthesisPx(index: number): number;
+    getRightParenthesisPx(index: number): number;
     getMetrics(): import("vexflow/core").NoteMetrics;
     drawLedgerLines(): void;
     drawNoteHeads(): void;

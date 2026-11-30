@@ -19,6 +19,7 @@ export type HeaderLine = {
 export declare class HeaderPlan {
     private readonly header;
     private readonly styles;
+    private readonly documentLayout;
     private constructor();
     static of(config: Config, header: ScoreHeader | null, styles?: ScoreHeaderStyles | null): HeaderPlan | null;
     height(width: number): number;
@@ -30,4 +31,7 @@ export declare class HeaderPlan {
     lines(width: number): HeaderLine[];
     private creditWidth;
     private stack;
+    private enclosurePad;
 }
+export declare function headerEnclosurePadding(size: number): number;
+export declare const HEADER_LINE_DESCENT = 0.35;

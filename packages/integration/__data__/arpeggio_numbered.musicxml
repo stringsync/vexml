@@ -65,5 +65,129 @@
         <notations><arpeggiate number="2" unbroken="yes"/></notations>
       </note>
     </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <backup><duration>2</duration></backup>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>2</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>2</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>2</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>2</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <backup><duration>2</duration></backup>
+      <note>
+        <rest/><duration>1</duration><voice>3</voice><type>quarter</type><staff>2</staff>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>2</octave></pitch>
+        <duration>1</duration><voice>3</voice><type>quarter</type><staff>2</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>B</step><octave>2</octave></pitch>
+        <duration>1</duration><voice>3</voice><type>quarter</type><staff>2</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+    </measure>
+    <measure number="3">
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="1"/></notations>
+      </note>
+      <backup><duration>2</duration></backup>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>2</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="2"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>2</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="2"/></notations>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>2</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="2"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>2</voice><type>quarter</type><staff>1</staff>
+        <notations><arpeggiate number="2"/></notations>
+      </note>
+      <backup><duration>2</duration></backup>
+      <note>
+        <rest/><duration>1</duration><voice>3</voice><type>quarter</type><staff>2</staff>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>2</octave></pitch>
+        <duration>1</duration><voice>3</voice><type>quarter</type><staff>2</staff>
+        <notations><arpeggiate number="3"/></notations>
+      </note>
+      <note>
+        <chord/>
+        <pitch><step>B</step><octave>2</octave></pitch>
+        <duration>1</duration><voice>3</voice><type>quarter</type><staff>2</staff>
+        <notations><arpeggiate number="3"/></notations>
+      </note>
+    </measure>
   </part>
 </score-partwise>

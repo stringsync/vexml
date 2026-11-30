@@ -11,5 +11,6 @@
     <measure number="7"><direction placement="above"><direction-type><principal-voice type="start" symbol="Hauptstimme"/></direction-type></direction><note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure>
     <measure number="8"><direction placement="above"><direction-type><principal-voice type="stop" symbol="Hauptstimme"/></direction-type></direction><note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure>
     <measure number="9"><direction placement="above"><direction-type><symbol>pluckedDamp</symbol></direction-type></direction><note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure>
+    <measure number="10"><direction placement="above"><direction-type><principal-voice type="start" symbol="Hauptstimme"/></direction-type></direction><note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>half</type></note><direction placement="above"><direction-type><principal-voice type="stop" symbol="plain"/></direction-type></direction><note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>half</type></note></measure>
   </part>
 </score-partwise>

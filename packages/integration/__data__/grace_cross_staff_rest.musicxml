@@ -56,5 +56,64 @@
         <staff>2</staff>
       </note>
     </measure>
+    <!-- M2: separate cross-staff grace groups on staff 2 before beats 1 and 3 of voice 1
+         (whose main half notes sit on staff 1) stay before their own beats rather than
+         collapsing into one beamed group before beat 1. -->
+    <measure number="2">
+      <attributes>
+        <time>
+          <beats>4</beats>
+          <beat-type>4</beat-type>
+        </time>
+      </attributes>
+      <note>
+        <grace slash="no" />
+        <pitch><step>B</step><octave>3</octave></pitch>
+        <voice>1</voice>
+        <type>16th</type>
+        <staff>2</staff>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>8</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <staff>1</staff>
+      </note>
+      <note>
+        <grace slash="no" />
+        <pitch><step>B</step><octave>3</octave></pitch>
+        <voice>1</voice>
+        <type>16th</type>
+        <staff>2</staff>
+        <beam number="1">begin</beam>
+        <beam number="2">begin</beam>
+      </note>
+      <note>
+        <grace slash="no" />
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <voice>1</voice>
+        <type>16th</type>
+        <staff>2</staff>
+        <beam number="1">end</beam>
+        <beam number="2">end</beam>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>8</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <staff>1</staff>
+      </note>
+      <backup>
+        <duration>16</duration>
+      </backup>
+      <note>
+        <rest measure="yes" />
+        <duration>16</duration>
+        <voice>5</voice>
+        <staff>2</staff>
+      </note>
+    </measure>
   </part>
 </score-partwise>

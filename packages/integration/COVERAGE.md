@@ -23,7 +23,7 @@ are picked by hand.
 | `*@default-x` | drawn | `document_positions.musicxml` M5-6, under documentLayout: notes, directions and harmony from the measure start; frame offsets from its musical anchor; individual chord heads and grace positions stay automatic |
 | `*@default-y` | drawn | `document_positions.musicxml`, under the documentLayout setting (off by default): words, other-direction, dynamics, rehearsal, metronome, harmony text, harp-pedals, figured-bass, segno/coda, the baseline in tenths over the top line; frames in M6; lyrics (`document_lyric_positions.musicxml`), notes and stems stay automatic |
 | `*@dir` | drawn | `text_decorations_fonts.musicxml`: words and formatted text directionality (`ltr`, `rtl`, `lro`, `rlo`) |
-| `*@enclosure` | drawn | `text_formatting.musicxml` M6-M13, M16-M18: every shape around words, rehearsal marks and dynamics; rehearsal still boxed by default |
+| `*@enclosure` | drawn | `text_formatting.musicxml` M6-M13, M16-M18, `header_extras.musicxml`: every shape around words, rehearsal marks, dynamics and credit-words; rehearsal still boxed by default |
 | `*@font-family` | drawn | `text_font_family.musicxml` M2-M6, `text_decorations_fonts.musicxml`, under the documentFonts setting (off by default, when vexml's text face is used): words, rehearsal marks, other-dynamics text, lyrics, credit-words, harmony, figured-bass, part-name and metronome in the face named, falling back to the text face for one the browser lacks; SMuFL dynamics keep the notation font |
 | `*@font-size` | drawn | `text_formatting.musicxml` M4, `text_decorations_fonts.musicxml`: words, rehearsal, other-dynamics, credit-words, harmony, figured-bass, part-name and metronome scaled against word-font; `text_lyric_music_font.musicxml` and `lyrics_time_only_verse_fonts.musicxml`: lyric text and per-verse lyric-font sizing, SMuFL dynamics against music-font |
 | `*@font-style` | drawn | `text_formatting.musicxml` M1-M2, M19, `text_decorations_fonts.musicxml`: words, other-dynamics, credit-words, harmony, figured-bass, part-name, metronome and lyric text |
@@ -33,7 +33,7 @@ are picked by hand.
 | `*@letter-spacing` | drawn | `text_decorations_fonts.musicxml`: character tracking in ems on formatted text |
 | `*@line-height` | drawn | `text_decorations_fonts.musicxml`: multi-line spacing percentage on formatted text |
 | `*@line-through` | drawn | `text_decorations_fonts.musicxml`: strike-through lines on formatted text |
-| `*@line-type` | drawn | `spanner_line_types.musicxml`, `slur_line_types.musicxml`, `tab_slide_styles.musicxml`, `direction_lines.musicxml`: solid, dashed, and dotted on slurs, ties, glissandos, slides (notation and tab), wedges, and brackets |
+| `*@line-type` | drawn | `spanner_line_types.musicxml`, `slur_line_types.musicxml`, `glissando.musicxml`, `tab_slide_styles.musicxml`, `direction_lines.musicxml`: solid, dashed, dotted, and wavy (glissandos/slides) on slurs, ties, glissandos, slides (notation and tab), wedges, and brackets |
 | `*@overline` | drawn | `text_decorations_fonts.musicxml`: overlines above formatted text |
 | `*@placement` | drawn | `direction_lines.musicxml`, `note_color.musicxml`: directions, slurs, tuplets, technical; `ornaments.musicxml`: ornaments above or below; notehead articulations other than marcato, tenuto, breath-mark and caesura ignore it |
 | `*@print-object` | drawn | `invisible_notes.musicxml`: notes; `print_object.musicxml`: notations, ending, staff-details; `print_object_signatures.musicxml`: clef, key and time; `structure_part_abbreviations.musicxml`: part-name and part-abbreviation; `styling_color_print_object.musicxml`: lyrics, barlines, harmony and direction children |
@@ -168,7 +168,7 @@ are picked by hand.
 | `ending@type` | drawn | `repeats.musicxml`: start and stop hooks; a discontinue close leaves the right end open |
 | `ensemble` | ignored | sound only (instrument definition) |
 | `except-voice` | drawn | `measure_style.musicxml` M15; the named voices keep their notes under a beat repeat or slash (`measure-repeat` has no such child) |
-| `extend` | drawn | `lyrics_melisma.musicxml`: lyric melisma line; `figured_bass_extenders_durations.musicxml`: figured-bass continuation lines |
+| `extend` | drawn | `lyrics_melisma.musicxml`: lyric melisma line and `color`; `figured_bass_extenders_durations.musicxml`: figured-bass continuation lines |
 | `eyeglasses` | drawn | `direction_symbols.musicxml`: miscEyeglasses glyph |
 | `f` | drawn | `dynamics.musicxml` |
 | `falloff` | drawn | `articulations_extended.musicxml` |
@@ -202,8 +202,8 @@ are picked by hand.
 | `function` | drawn | `harmony_analysis.musicxml` M6: T, S, D7 under the stave |
 | `fz` | drawn | `dynamics.musicxml` |
 | `glass` | drawn | `direction_pictograms.musicxml` M2: SMuFL pictogram |
-| `glissando` | drawn | `glissando.musicxml`: a straight line between the noteheads, across a barline, or a tick into a lone stop |
-| `glissando@line-type` | drawn | `spanner_line_types.musicxml` M6 |
+| `glissando` | drawn | `glissando.musicxml`: straight and wavy lines with optional text labels, across a barline, or a tick into a lone stop |
+| `glissando@line-type` | drawn | `spanner_line_types.musicxml` M6, `glissando.musicxml` M4 (solid, dashed, wavy) |
 | `glyph` | drawn | `defaults_appearance_glyphs.musicxml`, under documentLayout follow or strict: quarter rest, C, F and percussion clefs, G clef ottava bassa, and the octave-shift up and down labels by SMuFL name; the continue types have no continuation label to apply to |
 | `golpe` | drawn | `technical_marks.musicxml` M23: the golpe glyph above the note |
 | `grace` | drawn | `grace_notes.musicxml` |
@@ -390,7 +390,7 @@ are picked by hand.
 | `part-name` | drawn | `structure_part_labels.musicxml`: printed when showPartLabels is on |
 | `part-name@print-object` | drawn | `structure_part_abbreviations.musicxml`: print-object="no" hides the name |
 | `part-name-display` | drawn | `structure_part_abbreviations.musicxml`, `print_measure_distance_labels_page_number.musicxml`: display-text, accidental-text, and mid-score `<print>` overrides |
-| `part-symbol` | drawn | `clef_notation_and_tab_bracket.musicxml` |
+| `part-symbol` | drawn | `clef_notation_and_tab_bracket.musicxml`, `structure_part_symbol.musicxml`: `brace`, `bracket`, `square`, `line`, `none`, and `top-staff`/`bottom-staff` range |
 | `part-transpose` | ignored | for-part: applies to extracted transposed parts only |
 | `pedal` | drawn | `pedal.musicxml` |
 | `pedal@abbreviated` | drawn | `pedal.musicxml` M7: "P." for "Ped." |
@@ -464,8 +464,8 @@ are picked by hand.
 | `slash` | drawn | `measure_style.musicxml`: beat slashes, and rhythm slashes with `use-stems` |
 | `slash-dot` | drawn | `measure_style.musicxml`: M12's dotted beats |
 | `slash-type` | drawn | `measure_style.musicxml`: M12's quarter slashes |
-| `slide` | drawn | `slide_in.musicxml`, `tab_slide.musicxml`, `tab_slide_styles.musicxml` |
-| `slide@line-type` | drawn | `spanner_line_types.musicxml` M7, `tab_slide_styles.musicxml` M1-M2: notation and tab slides (solid, dashed, dotted) |
+| `slide` | drawn | `glissando.musicxml` M5, `slide_in.musicxml`, `tab_slide.musicxml`, `tab_slide_styles.musicxml` |
+| `slide@line-type` | drawn | `spanner_line_types.musicxml` M7, `glissando.musicxml` M5, `tab_slide_styles.musicxml` M1-M2: notation and tab slides (solid, dashed, dotted, wavy) |
 | `slur` | drawn | `slur_default.musicxml` |
 | `slur@bezier-x` | drawn | `document_curves.musicxml`: slur and tied endpoint bezier-x/y, continuation bezier-x2/y2, and division bezier-offset/offset2 under documentLayout follow/strict |
 | `slur@orientation` | drawn | `spanner_line_types.musicxml` M5: over/under when placement is absent |
@@ -516,7 +516,7 @@ are picked by hand.
 | `string-mute` | drawn | `direction_symbols.musicxml`: mute on/off glyphs |
 | `strong-accent` | drawn | `articulations_extended.musicxml`, `articulation_placement_marcato.musicxml`: upright and downward (`type="down"`) marcato |
 | `suffix` | drawn | `figured_bass.musicxml` |
-| `supports` | ignored | metadata |
+| `supports` | drawn | `accidentals_inferred.musicxml`: `<supports element="accidental" type="no"/>` infers printed accidentals from `<pitch><alter>`, active key signature, and bar-local state |
 | `swing` | drawn | `swing.musicxml`: swing applied to playback timing |
 | `swing-style` | ignored | sound only (descriptive style name, unread) |
 | `swing-type` | drawn | `swing.musicxml`: sets the swung unit (16th) in playback timing |

@@ -3,6 +3,7 @@ import type { Chord, Note } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import {
 	Font,
+	GraceNote,
 	type PedalMarking,
 	type RenderContext,
 	type Stave,
@@ -69,8 +70,8 @@ export interface SpannerReporter {
 	 * beam-extended stem tip ∪ above articulations) to its bottom, one notehead wide:
 	 * what a pedal band or ottava label has to drop/lift clear of. */
 	noteObstacle(note: StaveNote): Rect;
-	/** The lyric boxes pinned on `stave`, for hairpins resolving after the note pass. */
-	lyricObstacles(stave: Stave): readonly Rect[];
+	/** The lyric boxes pinned on `stave`, for hairpins and slurs resolving after the note pass. */
+	lyricObstacles(stave: Stave, placement?: 'above' | 'below'): readonly Rect[];
 	/** A slur bows `bottom` below the stave of `row` in `system`, over its lyrics: have the
 	 * verse hang clear of it on the next pass. */
 	dropLyricsBelow(
@@ -78,6 +79,14 @@ export interface SpannerReporter {
 		row: number,
 		stave: Stave,
 		bottom: number,
+	): void;
+	/** A slur bows `top` above the stave of `row` in `system`, under its above-stave lyrics:
+	 * have the verse lift clear of it on the next pass. */
+	raiseLyricsAbove?(
+		system: number,
+		row: number,
+		stave: Stave,
+		top: number,
 	): void;
 	/** Ink that reached `top`: keeps the page crop above it. */
 	growPageTop(top: number): void;
@@ -156,6 +165,9 @@ export class SpannerResolver {
 	// Per system, the above-stave ottava brackets an above-stave annotation ran into (see
 	// observeStackedOttava).
 	private readonly stackedOttavas = new Map<number, HairpinBand[]>();
+	// Per system, how far each trill sign (`tr`) had to lift so its wavy line clears spanned
+	// grace notes (see clearTrillLine).
+	private readonly liftedTrills = new Map<number, Map<Note, number>>();
 
 	constructor(opts: SpannerResolverOptions) {
 		this.context = opts.context;
@@ -205,6 +217,7 @@ export class SpannerResolver {
 		this.systemReach.delete(system);
 		this.stackedHairpins.delete(system);
 		this.stackedOttavas.delete(system);
+		this.liftedTrills.delete(system);
 		for (const [stave, placement] of this.staveRows) {
 			if (placement.system === system) {
 				this.belowOttavas.delete(stave);
@@ -651,6 +664,7 @@ export class SpannerResolver {
 						this.context.save();
 						this.context.setLineWidth(bracket.renderOptions.lineWidth);
 						this.context.setStrokeStyle(bracketColor);
+						this.context.setFillStyle(bracketColor);
 						bracket.setContext(this.context).draw();
 						this.context.restore();
 						this.context.closeGroup();
@@ -681,6 +695,7 @@ export class SpannerResolver {
 					? this.splitDirectionLine(span, start, stop)
 					: [];
 			}),
+			(stave) => this.lyricObstaclesOnRowOf(stave),
 		);
 		// Trill extension lines, resolved over the whole score like the other spanners so a
 		// trill can be held across a barline.
@@ -689,6 +704,9 @@ export class SpannerResolver {
 			anchors.byLead,
 			scope,
 		)) {
+			if (bracket instanceof TrillLine) {
+				this.clearTrillLine(bracket, anchors.byLead.values());
+			}
 			RecordingCanvasContext.withVoice(
 				this.context,
 				bracket instanceof TrillLine
@@ -698,6 +716,16 @@ export class SpannerResolver {
 					this.context.openGroup('vexml-trill-line');
 					bracket.setContext(this.context).draw();
 					this.context.closeGroup();
+					if (bracket instanceof TrillLine) {
+						const topY = bracket.getTopY();
+						if (topY !== undefined) {
+							this.reporter.growPageTop(topY);
+						}
+						const bottomY = bracket.getBottomY();
+						if (bottomY !== undefined) {
+							this.reporter.growPageBottom(bottomY);
+						}
+					}
 				},
 			);
 		}
@@ -868,6 +896,10 @@ export class SpannerResolver {
 		// sostenuto (Behind Bars pp. 332–333).
 		for (const rect of this.placedPedalsOnRowOf(stave)) {
 			scoped.add({ rect, kind: 'annotation' });
+		}
+		// Lyrics sit beneath the stave and cannot yield to a pedal line, so drop clear of them.
+		for (const rect of this.lyricObstaclesOnRowOf(stave)) {
+			scoped.add({ rect, kind: 'lyric' });
 		}
 		const placed = scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
 		this.addPlacedPedal(stave, placed);
@@ -1180,6 +1212,120 @@ export class SpannerResolver {
 		return this.stackedOttavas;
 	}
 
+	/* Per system, the lift in px each trill sign needs so its wavy line clears spanned grace
+	 * notes on the redraw pass. */
+	observedTrillLifts(): Map<number, Map<Note, number>> {
+		return this.liftedTrills;
+	}
+
+	/*
+	 * Clear a trill/wavy line of colliding ink:
+	 * - Above-stave trill lines lift clear of spanned grace notes (notehead and stem/beam),
+	 *   recording the lift when a `tr` sign is present so the redraw pass raises `tr` by the
+	 *   same amount and both stay level on one horizontal line.
+	 * - Standalone below-stave wavy lines drop clear of notes, stems, bows, and lyrics on
+	 *   their stave row through the collision resolver, reporting drop spill and page bottom.
+	 */
+	private clearTrillLine(line: TrillLine, notes: Iterable<StaveNote>): void {
+		const natural = line.inkRect();
+		const stave = line.startNote.getStave();
+		if (!natural || !stave) {
+			return;
+		}
+		const placement = this.staveRows.get(stave);
+		const scoped = new CollisionResolver(this.scratchViewport, {});
+		if (line.below) {
+			if (line.trillSign) {
+				return;
+			}
+			for (const note of notes) {
+				const noteStave = note.getStave();
+				if (!noteStave) {
+					continue;
+				}
+				if (placement) {
+					const notePlacement = this.staveRows.get(noteStave);
+					if (
+						notePlacement?.system !== placement.system ||
+						notePlacement.row !== placement.row
+					) {
+						continue;
+					}
+				} else if (noteStave !== stave) {
+					continue;
+				}
+				const rect = this.reporter.noteObstacle(note);
+				if (rect.right < natural.left || rect.left > natural.right) {
+					continue;
+				}
+				scoped.add({ rect, kind: 'note' });
+			}
+			for (const rect of this.bowsOnRowOf(stave)) {
+				scoped.add({ rect, kind: 'tie' });
+			}
+			for (const rect of this.lyricObstaclesOnRowOf(stave)) {
+				scoped.add({ rect, kind: 'lyric' });
+			}
+			const placed = scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
+			const drop = placed.y - natural.y;
+			if (drop > 0.5) {
+				line.setDrop(drop);
+			}
+			this.reporter.growPageBottom(placed.bottom);
+			if (placement) {
+				this.spill.recordDrop(placement.system, placement.row, stave, placed);
+			}
+			return;
+		}
+		for (const note of notes) {
+			if (!(note instanceof GraceNote)) {
+				continue;
+			}
+			const noteStave = note.getStave();
+			if (!noteStave) {
+				continue;
+			}
+			if (placement) {
+				const notePlacement = this.staveRows.get(noteStave);
+				if (
+					notePlacement?.system !== placement.system ||
+					notePlacement.row !== placement.row
+				) {
+					continue;
+				}
+			} else if (noteStave !== stave) {
+				continue;
+			}
+			const rect = this.reporter.noteObstacle(note);
+			if (rect.right < natural.left || rect.left > natural.right) {
+				continue;
+			}
+			scoped.add({ rect, kind: 'note' });
+		}
+		const placed = scoped.liftClear(natural, WORDS_NOTE_CLEARANCE, {});
+		const lift = natural.y - placed.y;
+		if (lift <= 0.5) {
+			return;
+		}
+		line.setLift(lift);
+		this.reporter.growPageTop(placed.y);
+		if (placement) {
+			this.spill.recordRise(placement.system, placement.row, stave, placed);
+			this.spill.growHighestTop(placement.system, placed.y);
+			if (line.startLead && line.trillSign) {
+				let lifts = this.liftedTrills.get(placement.system);
+				if (!lifts) {
+					lifts = new Map();
+					this.liftedTrills.set(placement.system, lifts);
+				}
+				lifts.set(
+					line.startLead,
+					Math.max(lifts.get(line.startLead) ?? 0, lift),
+				);
+			}
+		}
+	}
+
 	/*
 	 * Put hairpins that run end to end on one line: a crescendo straight into a diminuendo
 	 * reads as one swell, so each cleared on its own (one dropped under low notes, the next
@@ -1250,6 +1396,22 @@ export class SpannerResolver {
 		} else {
 			this.bows.set(stave, [rect]);
 		}
+	}
+
+	/* Every lyric box pinned on the stave row `stave` sits on, so a below-stave spanner
+	 * spanning multiple measures on that row clears every syllable beneath it. */
+	private lyricObstaclesOnRowOf(stave: Stave): Rect[] {
+		const placement = this.staveRows.get(stave);
+		if (!placement) {
+			return [...this.reporter.lyricObstacles(stave)];
+		}
+		const rects: Rect[] = [];
+		for (const [other, at] of this.staveRows) {
+			if (at.system === placement.system && at.row === placement.row) {
+				rects.push(...this.reporter.lyricObstacles(other));
+			}
+		}
+		return rects;
 	}
 
 	/* Every below-stave ottava bracket drawn on the stave row `stave` sits on, for pedals
@@ -1346,19 +1508,34 @@ export class SpannerResolver {
 		crossStave: boolean,
 	): void {
 		const placement = this.staveRows.get(stave);
-		if (!placement || crossStave || rect.bottom <= stave.getBottomLineY()) {
+		if (!placement || crossStave) {
 			return;
 		}
-		const over = this.reporter
-			.lyricObstacles(stave)
-			.some((lyric) => lyric.left < rect.right && lyric.right > rect.left);
-		if (over) {
-			this.reporter.dropLyricsBelow(
-				placement.system,
-				placement.row,
-				stave,
-				rect.bottom,
-			);
+		if (rect.bottom > stave.getBottomLineY()) {
+			const over = this.reporter
+				.lyricObstacles(stave, 'below')
+				.some((lyric) => lyric.left < rect.right && lyric.right > rect.left);
+			if (over) {
+				this.reporter.dropLyricsBelow(
+					placement.system,
+					placement.row,
+					stave,
+					rect.bottom,
+				);
+			}
+		}
+		if (rect.top < stave.getYForLine(0) && this.reporter.raiseLyricsAbove) {
+			const under = this.reporter
+				.lyricObstacles(stave, 'above')
+				.some((lyric) => lyric.left < rect.right && lyric.right > rect.left);
+			if (under) {
+				this.reporter.raiseLyricsAbove(
+					placement.system,
+					placement.row,
+					stave,
+					rect.top,
+				);
+			}
 		}
 	}
 
@@ -1550,6 +1727,11 @@ export class SpannerResolver {
 						kind: 'note',
 					});
 				}
+			}
+		}
+		if (!above) {
+			for (const rect of this.lyricObstaclesOnRowOf(stave)) {
+				scoped.add({ rect, kind: 'lyric' });
 			}
 		}
 		const placed = above

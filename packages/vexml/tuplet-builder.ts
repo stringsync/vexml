@@ -70,11 +70,16 @@ export class TupletBuilder {
 			for (const tuplet of chord.lead.tuplets) {
 				const number = tuplet.number;
 				if (tuplet.tupletType === 'start') {
-					const depth = open.size;
+					const visibleOpen = [...open.values()].filter(
+						(enclosing) => enclosing.lead.printObject,
+					);
+					const depth = visibleOpen.length;
 					let parent: TupletSpan<T> | null = null;
-					for (const enclosing of open.values()) {
-						enclosing.maxDepth = Math.max(enclosing.maxDepth, depth);
-						parent = enclosing;
+					if (chord.lead.printObject) {
+						for (const enclosing of visibleOpen) {
+							enclosing.maxDepth = Math.max(enclosing.maxDepth, depth);
+							parent = enclosing;
+						}
 					}
 					open.set(number, {
 						start: i,
@@ -101,7 +106,13 @@ export class TupletBuilder {
 					.map((c) => byLead.get(c.lead))
 					.filter((n): n is T => n !== undefined);
 				if (opened.group.length > 0) {
-					closed.push(opened);
+					// A tuplet starting on a print-object="no" note is suppressed visually,
+					// but its notes' ticks still rescale so the voice keeps its timing.
+					if (!opened.lead.printObject) {
+						this.rescaleSuppressed(opened.group, opened);
+					} else {
+						closed.push(opened);
+					}
 				}
 			}
 		});
@@ -216,7 +227,10 @@ export class TupletBuilder {
 						}
 						open.delete(number);
 						// Within-measure tuplets were already built by build().
-						if (opened.lead.measure === chord.lead.measure) {
+						if (
+							!opened.lead.printObject ||
+							opened.lead.measure === chord.lead.measure
+						) {
 							continue;
 						}
 						const group = voiceChords
@@ -250,6 +264,31 @@ export class TupletBuilder {
 			}
 		}
 		return tuplets;
+	}
+
+	private rescaleSuppressed<T extends StemmableNote>(
+		group: T[],
+		opened: OpenTuplet,
+	): void {
+		const first = group[0];
+		if (!first) {
+			return;
+		}
+		const ratio = opened.lead.timeModification;
+		const numNotes = opened.display?.numNotes ?? ratio?.actual;
+		const notesOccupied = opened.display?.notesOccupied ?? ratio?.normal;
+		if (!numNotes || !notesOccupied || numNotes <= 0 || notesOccupied <= 0) {
+			return;
+		}
+		if (
+			group.length === 1 &&
+			!needsTickRescale(opened.lead, first, this.reader)
+		) {
+			return;
+		}
+		for (const note of group) {
+			note.applyTickMultiplier(notesOccupied, numNotes);
+		}
 	}
 
 	private createTuplet<T extends StemmableNote>(

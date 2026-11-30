@@ -47,8 +47,8 @@ export class SignatureTranslator {
 
 	/*
 	 * MusicXML <time> -> vexflow time-signature spec: 'C' (common), 'C|' (cut), or
-	 * "beats/beat-type". null when there's nothing drawable. Doubles as the equality
-	 * key for detecting a mid-piece meter change.
+	 * "beats/beat-type". null when there's nothing drawable. Compare signatures with
+	 * timeSignatureKey, not this: a symbol hides the meter it stands for.
 	 */
 	// vet-ignore noop-objects-over-null: a measure can lack a time signature; absence is score data
 	timeSignatureSpec(time: Time | null): string | null {
@@ -74,6 +74,20 @@ export class SignatureTranslator {
 	}
 
 	/*
+	 * The equality key for detecting a meter change: the spec, plus the meter a symbol
+	 * stands for, so C over 2/2 then C over 4/4 is a change drawn again, as is 3/4 then
+	 * 3/8 under symbol="single-number". null when nothing is drawable.
+	 */
+	// vet-ignore noop-objects-over-null: a measure can lack a time signature; absence is score data
+	timeSignatureKey(time: Time | null): string | null {
+		const spec = this.timeSignatureSpec(time);
+		if (spec === null || !time?.symbol) {
+			return spec;
+		}
+		return `${spec}@${time.beats ?? ''}/${time.beatType ?? ''}`;
+	}
+
+	/*
 	 * The parts of a <time> vexflow's spec string cannot say: a note glyph as the denominator
 	 * (symbol="note"/"dotted-note"), several beats/beat-type pairs and an <interchangeable> second meter. Null for a plain
 	 * signature, which timeSignatureSpec hands to vexflow as before.
@@ -85,10 +99,15 @@ export class SignatureTranslator {
 		}
 		const symbol = time.symbol;
 		const noted = symbol === 'note' || symbol === 'dotted-note';
-		const interchangeable = time.child('interchangeable');
-		const other = interchangeable?.child('beats')?.text?.trim();
-		const otherType = interchangeable?.child('beat-type')?.text?.trim();
-		const hasOther = Boolean(other && otherType);
+		const interchangeable = time.interchangeable;
+		// Each beats/beat-type pair of the second meter is one fraction, joined by a plus sign.
+		const others = (interchangeable?.components ?? [])
+			.map((pair) => ({
+				beats: pair.beats.trim(),
+				beatType: pair.beatType.trim(),
+			}))
+			.filter((pair) => pair.beats && pair.beatType);
+		const hasOther = others.length > 0;
 		// A composite meter writes several beats/beat-type pairs, printed side by side as 2/4 + 3/8.
 		const pairs = time.components?.length
 			? time.components
@@ -102,23 +121,21 @@ export class SignatureTranslator {
 			faces: pairs.map((pair) =>
 				this.timeFace(pair.beats, pair.beatType, noted ? symbol : null),
 			),
-			interchange:
-				hasOther && other && otherType
-					? {
-							relation:
-								interchangeable?.child('time-relation')?.text?.trim() ?? null,
-							face: this.timeFace(
-								other,
-								otherType,
-								interchangeable?.getAttribute('symbol') === 'note' ||
-									interchangeable?.getAttribute('symbol') === 'dotted-note'
-									? (interchangeable.getAttribute('symbol') as
-											| 'note'
-											| 'dotted-note')
+			interchange: hasOther
+				? {
+						relation: interchangeable?.relation?.trim() ?? null,
+						faces: others.map((pair) =>
+							this.timeFace(
+								pair.beats,
+								pair.beatType,
+								interchangeable?.symbol === 'note' ||
+									interchangeable?.symbol === 'dotted-note'
+									? interchangeable.symbol
 									: null,
 							),
-						}
-					: null,
+						),
+					}
+				: null,
 		};
 	}
 
@@ -225,39 +242,23 @@ export class SignatureTranslator {
 	 * unaltered steps. Empty for C major / A minor or a missing key.
 	 */
 	keyAlters(key: Key | null): ReadonlyMap<string, number> {
-		const alters = new Map<string, number>();
-		if (!key) {
-			return alters;
-		}
-		if (key.alterations.length > 0) {
-			for (const alteration of key.alterations) {
-				alters.set(alteration.step, alteration.alter);
-			}
-			return alters;
-		}
-		// A theoretical key past ±7 doubles the first steps of the order, up to all seven.
-		const fifths = Math.max(-14, Math.min(14, key.fifths ?? 0));
-		const steps = fifths > 0 ? SHARP_STEPS : FLAT_STEPS;
-		const sign = Math.sign(fifths);
-		const count = Math.abs(fifths);
-		for (const [i, step] of steps.entries()) {
-			if (i < count) {
-				alters.set(step, sign * (i + 7 < count ? 2 : 1));
-			}
-		}
-		return alters;
+		return keyAltersOf(key);
 	}
 
 	/*
-	 * MusicXML <clef> sign + line -> vexflow clef name. Covers the common signs;
-	 * unknown combinations fall back to treble.
+	 * MusicXML <clef> sign + line -> vexflow clef name. A clef sits on the staff line its
+	 * <line> names (1 = bottom), so a G, F or C clef off its default line is a different clef:
+	 * French violin, baritone or sub-bass F, soprano, mezzo-soprano or baritone C. A line
+	 * vexflow has no clef for, or none at all, takes the sign's default; unknown signs draw treble.
 	 */
 	vexflowClef(sign: string, line: number | null): string {
 		switch (sign) {
 			case 'F':
-				return 'bass';
+				return line === null ? 'bass' : (F_CLEFS[line] ?? 'bass');
 			case 'C':
-				return line === 4 ? 'tenor' : 'alto';
+				return line === null ? 'alto' : (C_CLEFS[line] ?? 'alto');
+			case 'G':
+				return line === 1 ? 'french' : 'treble';
 			case 'percussion':
 				return 'percussion';
 			default:
@@ -274,6 +275,15 @@ export class SignatureTranslator {
 			clef.sign,
 			clef.getAttribute('additional') === 'yes' ? null : clef.line,
 		);
+	}
+
+	/*
+	 * The vexflow clef a <clef> draws its glyph as. Usually clefName, but a TAB clef on a
+	 * notation staff (a part that changes to TAB after opening on another clef) draws the
+	 * tab clef glyph while its notes keep clefName's treble placement.
+	 */
+	drawnClefName(clef: Clef): string {
+		return clef.sign === 'TAB' ? 'tab' : this.clefName(clef);
 	}
 
 	/*
@@ -305,8 +315,24 @@ export class SignatureTranslator {
 	// vet-ignore noop-objects-over-null: a measure can lack a clef; absence is score data
 	vexflowClefSpec(clef: Clef | null): string | null {
 		return clef
-			? `${this.clefName(clef)}|${this.vexflowClefAnnotation(clef.octaveChange) ?? ''}`
+			? `${this.drawnClefName(clef)}|${this.vexflowClefAnnotation(clef.octaveChange) ?? ''}`
 			: null;
+	}
+
+	/*
+	 * Whether `clef` engraves as a change from `prev`, the clef in effect before it. A
+	 * <sign>none</sign> clef shows nothing, so it is never a change, and the clef after one is
+	 * always a change even when `none` translates to the same vexflow clef.
+	 */
+	// vet-ignore noop-objects-over-null: a measure can lack a clef; absence is score data
+	isClefChange(clef: Clef, prev: Clef | null): boolean {
+		if (clef.sign === 'none') {
+			return false;
+		}
+		return (
+			prev?.sign === 'none' ||
+			this.vexflowClefSpec(clef) !== this.vexflowClefSpec(prev)
+		);
 	}
 
 	/*
@@ -321,10 +347,11 @@ export class SignatureTranslator {
 			return {
 				beat,
 				clef: this.clefName(clef),
+				drawn: this.drawnClefName(clef),
 				annotation: this.vexflowClefAnnotation(clef.octaveChange),
 				size: this.clefSize(clef, true),
 				glyph: this.clefGlyph(
-					this.clefName(clef),
+					this.drawnClefName(clef),
 					this.vexflowClefAnnotation(clef.octaveChange),
 				),
 				cue:
@@ -564,11 +591,42 @@ export function scaleClefGlyph(glyph: ClefGlyph, scale: number): void {
 	}
 }
 
+/*
+ * Each pitch step's alteration in `key` (1 sharp, -1 flat, 0 natural, ...), omitting
+ * unaltered steps. Empty for C major / A minor or a missing key.
+ */
+export function keyAltersOf(key: Key | null): ReadonlyMap<string, number> {
+	const alters = new Map<string, number>();
+	if (!key) {
+		return alters;
+	}
+	if (key.alterations.length > 0) {
+		for (const alteration of key.alterations) {
+			alters.set(alteration.step, alteration.alter);
+		}
+		return alters;
+	}
+	// A theoretical key past ±7 doubles the first steps of the order, up to all seven.
+	const fifths = Math.max(-14, Math.min(14, key.fifths ?? 0));
+	const steps = fifths > 0 ? SHARP_STEPS : FLAT_STEPS;
+	const sign = Math.sign(fifths);
+	const count = Math.abs(fifths);
+	for (const [i, step] of steps.entries()) {
+		if (i < count) {
+			alters.set(step, sign * (i + 7 < count ? 2 : 1));
+		}
+	}
+	return alters;
+}
+
 /** One mid-measure `<clef>` change, resolved to what vexflow draws and positions notes
  * against. See ScoreReader.midClefsOf. */
 export type MidClefSpec = {
 	beat: number;
+	/** The vexflow clef the notes after it are placed against. */
 	clef: string;
+	/** The vexflow clef its glyph draws as, when not `clef` (see drawnClefName). */
+	drawn?: string;
 	annotation: string | undefined;
 	size: ClefSize;
 	/** The document's glyph for it, or null for vexflow's own (see clefGlyph). */
@@ -586,3 +644,17 @@ export interface MidKeySpecsOptions {
 	midClefs: readonly MidClefSpec[];
 	keyIdentity: (key: Key | null) => string | null;
 }
+
+// The vexflow clef each staff line (1 = bottom) puts an F or C clef on.
+const F_CLEFS: Readonly<Record<number, string>> = {
+	3: 'baritone-f',
+	4: 'bass',
+	5: 'subbass',
+};
+const C_CLEFS: Readonly<Record<number, string>> = {
+	1: 'soprano',
+	2: 'mezzo-soprano',
+	3: 'alto',
+	4: 'tenor',
+	5: 'baritone-c',
+};

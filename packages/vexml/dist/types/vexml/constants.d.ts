@@ -87,6 +87,8 @@ export declare const FOOTER_GAP = 16;
 export declare const HEADER_GAP = 20;
 /** Part label font size. */
 export declare const LABEL_FONT_SIZE = 13;
+/** Line-height multiplier for stacked multiline part/group labels (relative to font size). */
+export declare const LABEL_LINE_HEIGHT = 1.45;
 /** Default gap-measure label font size (overridable per gap via GapStyle.fontSize).
  * Shared by layout (width estimate) and draw (drawn size) so they agree. */
 export declare const GAP_LABEL_FONT_SIZE = 16;
@@ -234,8 +236,14 @@ export declare const LYRIC_FONT_SIZE = 11;
 export declare const LYRIC_PADDING = 3;
 /** How far a lyric row's baseline sits below the bottom staff line. */
 export declare const LYRIC_Y_OFFSET = 18;
+/** How far an above-stave lyric row's baseline sits above the top staff line. */
+export declare const LYRIC_ABOVE_Y_OFFSET = 12;
 /** Clearance kept between a lyric row's baseline and the bottom of a note hanging below the stave. */
 export declare const LYRIC_NOTE_CLEARANCE = 26;
+/** Clearance kept between an above-stave lyric row's baseline and the top of a note, stem,
+ * or slur reaching above the stave. Matches WORDS_NOTE_CLEARANCE so above lyrics keep the
+ * same breathing room over stems and ledger lines. */
+export declare const LYRIC_ABOVE_NOTE_CLEARANCE = 14;
 /** Vertical pitch between stacked verses: each extra verse drops one row further below
  * the stave. Roomy enough that a descender ("g", "y") clears the row under it. */
 export declare const LYRIC_LINE_HEIGHT: number;
@@ -322,6 +330,8 @@ export declare const SLUR_MARGIN = 14;
 export declare const SLUR_ACCIDENTAL_GAP = 2;
 /** Minimum vertical air a slur arc keeps outside a mid-phrase fermata on its bulge side (Behind Bars p. 189). */
 export declare const SLUR_FERMATA_GAP = 6;
+/** Minimum vertical air an above-staff slur arc keeps above an intermediate upward flag tip. */
+export declare const SLUR_FLAG_GAP = 6;
 /** The air a slur end keeps past an articulation on its own note (a staccato it starts or
  * ends over), in px. Tighter than SLUR_MARGIN: the end is meant to read as attached to the
  * note, just clear of the mark. */

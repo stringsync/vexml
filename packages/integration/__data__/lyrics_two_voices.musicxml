@@ -160,5 +160,62 @@
         <lyric number="1"><syllabic>single</syllabic><text>voice</text></lyric>
       </note>
     </measure>
+    <!-- M4: voice 1 with placement="above" draws above the staff while voice 2 stays on row 1 below. -->
+    <measure number="4">
+      <note>
+        <pitch><step>E</step><octave>5</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <stem>up</stem>
+        <lyric number="1" placement="above"><syllabic>single</syllabic><text>Above</text></lyric>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>5</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <stem>up</stem>
+        <lyric number="1" placement="above"><syllabic>single</syllabic><text>line</text></lyric>
+      </note>
+      <backup><duration>4</duration></backup>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>2</duration>
+        <voice>2</voice>
+        <type>half</type>
+        <stem>down</stem>
+        <lyric number="1"><syllabic>single</syllabic><text>Below</text></lyric>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>2</duration>
+        <voice>2</voice>
+        <type>half</type>
+        <stem>down</stem>
+        <lyric number="1"><syllabic>single</syllabic><text>line</text></lyric>
+      </note>
+    </measure>
+    <!-- M5: above-placed lyrics clear high ledger-line notes and an above-staff slur. -->
+    <measure number="5">
+      <note>
+        <pitch><step>A</step><octave>5</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <stem>up</stem>
+        <notations><slur type="start" number="1" placement="above"/></notations>
+        <lyric number="1" placement="above"><syllabic>single</syllabic><text>High</text></lyric>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>5</octave></pitch>
+        <duration>2</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <stem>up</stem>
+        <notations><slur type="stop" number="1"/></notations>
+        <lyric number="1" placement="above"><syllabic>single</syllabic><text>slur</text></lyric>
+      </note>
+    </measure>
   </part>
 </score-partwise>

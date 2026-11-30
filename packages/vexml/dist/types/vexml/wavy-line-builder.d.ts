@@ -6,6 +6,7 @@ export declare class WavyLineBuilder {
     private readonly connectors;
     constructor(connectors: CurveConnectors);
     build(chords: Chord[], byLead: Map<Note, StaveNote>, scope?: SpanScope): VibratoBracket[];
+    private collectAccidentals;
     private resolveEnd;
     private isTiedWithinSpan;
     private groupByStave;

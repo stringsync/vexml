@@ -67,24 +67,45 @@ export function writeEngravingMarks(
 	dir = MARKS_DIR,
 	update = process.env.UPDATE_SCREENSHOTS === '1',
 ): { jsonPath: string; pngPath: string } | null {
+	return writeMarksFiles(engraving, marks, { dir, update, writePng: true });
+}
+
+interface WriteMarksOptions {
+	dir: string;
+	update: boolean;
+	writePng: boolean;
+}
+
+function writeMarksFiles(
+	engraving: Engraving,
+	marks: EngravingMark[],
+	opts: WriteMarksOptions,
+): { jsonPath: string; pngPath: string } | null {
 	if (!engraving.rule || !engraving.image) {
 		return null;
 	}
 	const base = `engraving_${engraving.rule}`;
-	const decoded = PNG.sync.read(engraving.image);
-	const payload: EngravingMarksFile = {
-		screenshot: `${base}.png`,
-		width: decoded.width,
-		height: decoded.height,
-		marks,
-	};
-	mkdirSync(dir, { recursive: true });
-	const jsonPath = path.join(dir, `${base}.marks.json`);
-	const pngPath = path.join(dir, `${base}.marked.png`);
-	if (update || !existsSync(jsonPath)) {
+	const jsonPath = path.join(opts.dir, `${base}.marks.json`);
+	const pngPath = path.join(opts.dir, `${base}.marked.png`);
+	const needJson = opts.update || !existsSync(jsonPath);
+	const needPng = opts.writePng || needJson;
+	if (!needJson && !needPng) {
+		return { jsonPath, pngPath };
+	}
+	mkdirSync(opts.dir, { recursive: true });
+	if (needJson) {
+		const decoded = PNG.sync.read(engraving.image);
+		const payload: EngravingMarksFile = {
+			screenshot: `${base}.png`,
+			width: decoded.width,
+			height: decoded.height,
+			marks,
+		};
 		writeFileSync(jsonPath, `${JSON.stringify(payload, null, '\t')}\n`);
 	}
-	writeFileSync(pngPath, renderMarkedImage(engraving.image, marks));
+	if (needPng) {
+		writeFileSync(pngPath, renderMarkedImage(engraving.image, marks));
+	}
 	return { jsonPath, pngPath };
 }
 
@@ -105,7 +126,11 @@ expect.extend({
 			expected,
 			pass,
 		);
-		const written = writeEngravingMarks(received.engraving, marks);
+		const written = writeMarksFiles(received.engraving, marks, {
+			dir: MARKS_DIR,
+			update: process.env.UPDATE_SCREENSHOTS === '1',
+			writePng: !pass,
+		});
 		return {
 			pass,
 			message: () => {

@@ -38,14 +38,28 @@ export abstract class BrowserRenderer<C> implements EvalRenderer<C> {
 
 	/** Mount, run `fn` against the live score, and return what it gives back, with no
 	 * screenshot: for checks that read the score itself and must work on scores too large to capture. */
-	async inspect<T>(fn: (ctx: C) => T | Promise<T>): Promise<T> {
+	async inspect<T, A = undefined>(
+		fn: (ctx: C, arg: A) => T | Promise<T>,
+		arg?: A,
+	): Promise<T> {
 		return this.pool().withTab(async (tab) => {
 			const viewport = this.viewport();
 			if (viewport) {
 				await tab.resize(viewport.width, viewport.height);
 			}
-			await tab.call('mount', await this.mountInput());
-			return tab.call<T>('evaluate', { fnSrc: fn.toString() });
+			const rate = this.cpuThrottle();
+			if (rate !== null) {
+				await tab.throttle(rate);
+			}
+			try {
+				await tab.call('mount', await this.mountInput());
+				return await tab.call<T>('evaluate', { fnSrc: fn.toString(), arg });
+			} finally {
+				// The tab goes back to its pool at full speed.
+				if (rate !== null) {
+					await tab.throttle(1);
+				}
+			}
 		});
 	}
 

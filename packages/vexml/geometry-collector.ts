@@ -17,6 +17,7 @@ import {
 	type TabStave,
 } from 'vexflow/core';
 import type { ChordFrame } from './chord-diagram-glyph';
+import { ChordParenthesis } from './chord-parenthesis';
 import { FRET_HALF_H, FRET_HALF_W, NOTEHEAD_HALF_H } from './constants';
 import type { MarkingCurve, MarkingKind } from './marking';
 import { StaveArticulation } from './stave-articulation';
@@ -334,8 +335,10 @@ export class GeometryCollector {
 	): Rect | null {
 		const category = mod.getCategory();
 		const stroke = category === Stroke.CATEGORY;
+		const chordParen = mod instanceof ChordParenthesis ? mod : null;
 		if (
 			!stroke &&
+			!chordParen?.indices.includes(index) &&
 			(!INK_CATEGORIES.has(category) || mod.getIndex() !== index)
 		) {
 			return null;
@@ -349,6 +352,15 @@ export class GeometryCollector {
 			forceFlagRight: true,
 		});
 		const w = mod.getWidth();
+		if (chordParen) {
+			const bounds = chordParen.verticalBounds(note);
+			if (!bounds) {
+				return null;
+			}
+			// Parenthesis.format already includes `w` in the left modifier's xShift.
+			const x = start.x + mod.getXShift();
+			return new Rect(x, bounds.top, w, bounds.bottom - bounds.top);
+		}
 		const x = start.x + mod.getXShift() - (left ? w : 0);
 		if (stroke) {
 			// The wiggle (or bracket) spans every head, overhanging each end by half a space,

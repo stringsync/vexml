@@ -58,6 +58,7 @@ export declare class ConnectorDrawer {
     private readonly laterLabelIndent;
     private readonly abbreviationIndent;
     private readonly labelFont;
+    private readonly documentFonts;
     private readonly notationColor;
     private readonly textColor;
     constructor(context: RenderContext, _reader: ScoreReader, staves: StavePlan, opts: ConnectorDrawerOptions);
@@ -65,7 +66,7 @@ export declare class ConnectorDrawer {
     private drawMensurstrichBarlines;
     private drawGroupTimes;
     drawSystemStart(column: ConnectorColumn): void;
-    drawPartSymbol(part: Part, top: Stave, bottom: Stave, measureX: number): void;
+    drawPartSymbol(part: Part, stavesByNumber: ReadonlyMap<string, Stave>, measureX: number): void;
     alignBarlines(column: ConnectorColumn, staves: readonly Stave[]): void;
     barlineRuns(column: ConnectorColumn, skipParts?: ReadonlySet<number>): Array<{
         top: Stave;
@@ -116,6 +117,7 @@ export interface ConnectorDrawerOptions {
     laterLabelIndent: number;
     abbreviationIndent: number;
     labelFont: string;
+    documentFonts?: boolean;
     notationColor: string;
     textColor: string;
 }

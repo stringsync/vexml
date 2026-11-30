@@ -1,5 +1,6 @@
 import type { Config } from './config';
 import {
+	ENCLOSURE_PADDING,
 	HEADER_CREDIT_SIZE,
 	HEADER_FOOTER_SIZE,
 	HEADER_SUBTITLE_SIZE,
@@ -44,6 +45,7 @@ export class HeaderPlan {
 	private constructor(
 		private readonly header: ScoreHeader,
 		private readonly styles: ScoreHeaderStyles | null = null,
+		private readonly documentLayout = false,
 	) {}
 
 	/* The plan for a render, or null when there is nothing to print: the header is off, the
@@ -54,7 +56,11 @@ export class HeaderPlan {
 		styles: ScoreHeaderStyles | null = null,
 	): HeaderPlan | null {
 		return config.showHeader && config.layout.type !== 'panoramic' && header
-			? new HeaderPlan(header, styles)
+			? new HeaderPlan(
+					header,
+					styles,
+					config.layout.documentLayout !== 'ignore',
+				)
 			: null;
 	}
 
@@ -71,7 +77,8 @@ export class HeaderPlan {
 		this.header.footer.forEach((text, i) => {
 			const style = styles?.[i] ?? null;
 			const size = style?.fontSize ?? HEADER_FOOTER_SIZE;
-			y += size;
+			const pad = this.enclosurePad(style, size);
+			y += pad + size;
 			lines.push(
 				this.decorate(
 					{
@@ -85,7 +92,7 @@ export class HeaderPlan {
 					style,
 				),
 			);
-			y += size * DESCENT;
+			y += size * DESCENT + pad;
 		});
 		return { lines, height: y };
 	}
@@ -146,7 +153,8 @@ export class HeaderPlan {
 		for (const { text, size: baseSize, style, defaultBold } of centered) {
 			const size = style?.fontSize ?? baseSize;
 			const bold = style?.explicitBold ?? defaultBold;
-			y += size;
+			const pad = this.enclosurePad(style, size);
+			y += pad + size;
 			lines.push(
 				this.decorate(
 					{
@@ -160,7 +168,7 @@ export class HeaderPlan {
 					style,
 				),
 			);
-			y += size * DESCENT;
+			y += size * DESCENT + pad;
 		}
 		if (this.header.symbols.length > 0) {
 			y += HEADER_SYMBOL_SIZE;
@@ -193,8 +201,11 @@ export class HeaderPlan {
 				!!right &&
 				this.creditWidth(left) + this.creditWidth(right) + SIDE_GAP >
 					width - 2 * PAGE_MARGIN_X;
+			const leftPad = this.enclosurePad(leftStyle, leftSize);
+			const rightPad = this.enclosurePad(rightStyle, rightSize);
 			const rowSize = stacked ? leftSize : Math.max(leftSize, rightSize);
-			y += rowSize;
+			const rowPad = stacked ? leftPad : Math.max(leftPad, rightPad);
+			y += rowPad + rowSize;
 			const sides = [
 				{
 					text: left,
@@ -216,7 +227,7 @@ export class HeaderPlan {
 					continue;
 				}
 				if (stacked && align === 'right') {
-					y += size;
+					y += rightPad + size;
 				}
 				lines.push(
 					this.decorate(
@@ -232,17 +243,57 @@ export class HeaderPlan {
 					),
 				);
 				if (stacked && align === 'left') {
-					y += size * DESCENT;
+					y += size * DESCENT + leftPad;
 				}
 			}
-			y += (stacked ? rightSize : rowSize) * DESCENT;
+			y +=
+				(stacked ? rightSize : rowSize) * DESCENT +
+				(stacked ? rightPad : rowPad);
+		}
+		if (this.documentLayout) {
+			const docLines = lines.filter(
+				(line): line is HeaderLine & { docY: number } => line.docY != null,
+			);
+			if (docLines.length > 0) {
+				// Anchor document-positioned credit lines relative to the highest credit's top
+				// so the header block preserves authored vertical spacing while staying above
+				// the first system inside the cropped canvas.
+				const docTop = Math.min(...docLines.map((l) => l.docY - l.size));
+				const lastBottomByAlign = new Map<HeaderLine['align'], number>();
+				let height = 0;
+				for (const line of lines) {
+					if (line.docY != null) {
+						line.baseline = line.docY - docTop;
+					} else {
+						const prevBottom = lastBottomByAlign.get(line.align);
+						if (prevBottom !== undefined) {
+							line.baseline = Math.max(line.baseline, prevBottom + line.size);
+						}
+					}
+					const bottom = line.baseline + line.size * DESCENT;
+					lastBottomByAlign.set(line.align, bottom);
+					height = Math.max(height, bottom);
+				}
+				return { lines, height };
+			}
 		}
 		return { lines, height: y };
 	}
+
+	private enclosurePad(style: CreditStyle | null, size: number): number {
+		const enclosure = style?.format?.enclosure;
+		return enclosure && enclosure !== 'none' ? headerEnclosurePadding(size) : 0;
+	}
+}
+
+/* Padding between a header or footer line's text and its enclosure, scaled to the font size. */
+export function headerEnclosurePadding(size: number): number {
+	return Math.max(ENCLOSURE_PADDING, Math.round(size * 0.2));
 }
 
 /* A line's descent plus leading, as a fraction of its font size. */
-const DESCENT = 0.35;
+export const HEADER_LINE_DESCENT = 0.35;
+const DESCENT = HEADER_LINE_DESCENT;
 
 /* Extra room between the centered lines and the side columns under them. */
 const SIDE_GAP = 6;

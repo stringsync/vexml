@@ -586,6 +586,28 @@ describe('SpannerResolver', () => {
 		expect(page.bottom).toBe(240);
 	});
 
+	it('drops a pedal band below lyrics on its stave', () => {
+		let line: number | undefined;
+		const marking = {
+			setLine: (l: number) => {
+				line = l;
+			},
+			setContext() {
+				return this;
+			},
+			draw() {},
+		};
+		const { resolver, lyrics, page } = resolverOf({
+			buildPedals: () => [{ marking, notes: [note] }],
+		} as unknown as Partial<SpannerBuilder>);
+		// A lyric reaching y=180 in the pedal's x-range.
+		lyrics.push(new Rect(90, 160, 40, 20));
+		resolver.resolve(anchors());
+		// Band top lands at 180 + 14 = 194, 58px below natural top 136: 5.8 stave lines.
+		expect(line).toBe(5.8);
+		expect(page.bottom).toBe(194 + 24 + 12);
+	});
+
 	it('grows the bottom crop under every pedal marker lead', () => {
 		const lead = {} as Note;
 		const { resolver, page } = resolverOf();

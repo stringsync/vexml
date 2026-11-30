@@ -50,6 +50,8 @@ import {
 	FAR,
 	GRACE_GROUP_SPACING_STAVE,
 	GRACE_SPACING,
+	LYRIC_ABOVE_NOTE_CLEARANCE,
+	LYRIC_ABOVE_Y_OFFSET,
 	LYRIC_NOTE_CLEARANCE,
 	LYRIC_Y_OFFSET,
 	TAB_CURVE_RISE,
@@ -81,55 +83,6 @@ import { VexmlStaveNote } from './vexml-stave-note';
 import { VoiceArticulationPlacer } from './voice-articulation-placer';
 import { offsetAdjacentVoices, type VoiceTieEnds } from './voice-note-offset';
 import type { VoiceTranslator } from './voice-translator';
-
-// One stave's notes, built but not yet formatted or drawn. A part's staves are
-// formatted together (see formatAndDraw) so notes at the same tick line up
-// vertically across staves, so the build (voice/spanner construction) is split from
-// the format+draw step.
-export type PendingStave = {
-	stave: Stave;
-	// Which global stave row this is, so the pass can attribute the content drawn on it
-	// to that row and report how far it spilled (see observedStaveSpill).
-	row: number;
-	isTab: boolean;
-	vexVoices: Voice[];
-	// Parallel to vexVoices: the musical voice tag for each voice's recorded paint ops.
-	voiceTags?: readonly (PaintVoice | null)[];
-	beams: ReturnType<SpannerBuilder['buildBeams']>;
-	// Beam groups read off this stave's voices, waiting on the rest of the part's staves
-	// before they can be built: a cross-staff run names notes another stave drew. Consumed
-	// (and emptied into `beams`) by VoiceBuilder.buildPartBeams.
-	beamPlans: Array<{
-		groups: BeamRun[];
-		defaultStem?: 'up' | 'down';
-		staffLines?: number;
-	}>;
-	tuplets: ReturnType<SpannerBuilder['buildTuplets']>;
-	tremolos: ReturnType<SpannerBuilder['buildTremolos']>;
-	// Each voice's chords, waiting alongside beamPlans: a tuplet hides its bracket when its
-	// notes are already beamed, so it has to be built AFTER the beams are.
-	tupletChords: Chord[][];
-	// Bar-wide unbracketed <time-modification> ratio when this stave is polymetrically scaled
-	// against another part (Behind Bars pp. 174–175).
-	polymetreRatio?: { actual: number; normal: number } | null;
-	// Real notes only (no gap-filling ghosts), for the bottom-bound calc.
-	staveNotes: StaveNote[];
-	// StaveNotes whose lead carries a tie, so they get a tie-apex collision obstacle once their
-	// stem direction is final (stem-down ties bow up over the noteheads). See tieApexRect.
-	tiedNotes: Set<StaveNote>;
-	// Each real (non-grace) note paired with its mdom chord, so the hit index can map every
-	// notehead/fret back to its note after formatting. One of these is populated per stave kind.
-	noteChords: Array<{ note: StaveNote; chord: Chord }>;
-	tabChords: Array<{ note: TabNote; chord: Chord }>;
-	// Grace noteheads, paired like noteChords. Captured into the hit index so playback can sound
-	// and light them, but kept out of the pointer tree (hit.ts) so they don't steal clicks.
-	graceChords: Array<{ note: StaveNote; chord: Chord }>;
-	// The tab analog of graceChords: grace fret glyphs, so a tab grace colors with its notation one.
-	graceTabChords: Array<{ note: TabNote; chord: Chord }>;
-	// Mid-measure dividers and their formatted BarNotes. Styles vexflow can't draw are painted
-	// after the voice; every visible one feeds the hit index.
-	midBars: Array<{ note: BarNote; style: string; source: MBarline }>;
-};
 
 /*
  * Justifies and draws one system's pending staves once its measure column completes: the
@@ -335,6 +288,7 @@ export class SystemFormatter {
 		for (const p of pending) {
 			this.articulationPlacer.place(p.vexVoices);
 			formatter.joinVoices(p.vexVoices);
+			this.pinSimultaneousPitchedRests(p);
 			offsetAdjacentVoices(
 				p.vexVoices,
 				p.vexVoices.length > 1 ? this.voiceTieEnds(p.noteChords) : undefined,
@@ -386,6 +340,7 @@ export class SystemFormatter {
 		this.placePauseMarks(pending, noteEndX);
 		for (const p of pending) {
 			this.orderFermatasOutsideOrnaments(p);
+			this.applyTrillLifts(p, column.trillLifts);
 			this.placeRests(p);
 			this.moveRestsOffBeams(p);
 		}
@@ -425,6 +380,7 @@ export class SystemFormatter {
 		// rest of the system needs arrives from the previous pass (see LyricPlacer);
 		// on the first pass each column still rides its own notes and the verse steps.
 		const lyricDrops = new Map<number, number>();
+		const lyricRises = new Map<number, number>();
 		for (const p of pending) {
 			if (p.isTab) {
 				continue;
@@ -440,17 +396,33 @@ export class SystemFormatter {
 				continue;
 			}
 			const floorY = p.stave.getBottomLineY();
+			const ceilY = p.stave.getYForLine(0);
 			let drop = Math.max(lyricDrops.get(p.row) ?? 0, LYRIC_Y_OFFSET);
+			let rise = Math.max(lyricRises.get(p.row) ?? 0, LYRIC_ABOVE_Y_OFFSET);
 			// Extend two-note tremolo stems now that all staves and x positions are set, so
 			// cross-staff pairs see both staves and lyric drops/spill see final stem tips.
 			for (const tremolo of p.tremolos) {
 				tremolo.extendStems();
 				tremolo.placeFermatas();
 			}
+			// Extend unbeamed cross-staff chord stems to reach the far stave's outermost notehead.
+			for (const { tip, base } of p.crossStaffChords ?? []) {
+				const baseYs = base.getYs();
+				if (baseYs.length > 0) {
+					tip.crossStaffStemBaseY =
+						tip.getStemDirection() === Stem.UP
+							? Math.max(...baseYs)
+							: Math.min(...baseYs);
+				}
+			}
 			for (const note of p.staveNotes) {
 				drop = Math.max(
 					drop,
 					this.noteBottom(note) + LYRIC_NOTE_CLEARANCE - floorY,
+				);
+				rise = Math.max(
+					rise,
+					ceilY - (this.noteGlyphTop(note) - LYRIC_ABOVE_NOTE_CLEARANCE),
 				);
 				// Marks stacked under the stave sit where the verse hangs: clear their bottom
 				// edge too. Their y comes from format state, so this is exact on pass one.
@@ -458,9 +430,18 @@ export class SystemFormatter {
 				if (marksBottom !== null) {
 					drop = Math.max(drop, marksBottom + LYRIC_NOTE_CLEARANCE - floorY);
 				}
+				const marksTop = this.aboveMarksTop(note, p.stave);
+				if (marksTop !== null) {
+					rise = Math.max(
+						rise,
+						ceilY - (marksTop - LYRIC_ABOVE_NOTE_CLEARANCE),
+					);
+				}
 			}
 			lyricDrops.set(p.row, drop);
 			this.lyricPlacer.recordDrop(column.systemIndex, p.row, drop);
+			lyricRises.set(p.row, rise);
+			this.lyricPlacer.recordRise(column.systemIndex, p.row, rise);
 		}
 		for (const p of pending) {
 			if (p.isTab) {
@@ -486,15 +467,31 @@ export class SystemFormatter {
 				this.stretchBends(p.stave, p.vexVoices);
 			}
 			this.pinTechnicals(p);
+			// Exclude grace notes from lyric placement and melisma bounds: a grace note
+			// belongs to its following host syllable rather than extending a prior melisma.
+			const graceNotes =
+				p.graceChords.length > 0
+					? new Set(p.graceChords.map((entry) => entry.note))
+					: null;
 			this.lyricPlacer.pin(
-				p.staveNotes,
+				graceNotes
+					? p.staveNotes.filter((note) => !graceNotes.has(note))
+					: p.staveNotes,
 				p.row,
 				p.stave.getBottomLineY() +
 					Math.max(
 						lyricDrops.get(p.row) ?? LYRIC_Y_OFFSET,
 						this.lyricPlacer.carriedDrop(column.systemIndex, p.row),
 					),
-				{ system: column.systemIndex },
+				{
+					system: column.systemIndex,
+					aboveBaseline:
+						p.stave.getYForLine(0) -
+						Math.max(
+							lyricRises.get(p.row) ?? LYRIC_ABOVE_Y_OFFSET,
+							this.lyricPlacer.carriedRise(column.systemIndex, p.row),
+						),
+				},
 			);
 			for (const vexVoice of p.vexVoices) {
 				for (const note of vexVoice.getTickables()) {
@@ -622,6 +619,27 @@ export class SystemFormatter {
 					const drop =
 						rect.bottom + LYRIC_Y_OFFSET - host.stave.getBottomLineY();
 					this.lyricPlacer.requestDrop(column.systemIndex, host.row, drop);
+				} else if (
+					hostHasLyrics &&
+					tuplet instanceof DisplayTuplet &&
+					tuplet.getLocation() === Tuplet.LOCATION_TOP &&
+					rect.top < host.stave.getYForLine(0)
+				) {
+					const rise =
+						host.stave.getYForLine(0) - (rect.top - LYRIC_ABOVE_Y_OFFSET);
+					this.lyricPlacer.requestRise(column.systemIndex, host.row, rise);
+				}
+			}
+			if (column.trillLifts && column.trillLifts.size > 0) {
+				for (const { note, chord } of p.noteChords) {
+					if (!column.trillLifts.has(chord.lead)) {
+						continue;
+					}
+					for (const mod of note.getModifiers()) {
+						if (mod instanceof StaveOrnament && mod.isTrill) {
+							top = Math.min(top, mod.getBoundingBox().getY());
+						}
+					}
 				}
 			}
 			for (const note of p.staveNotes) {
@@ -733,9 +751,28 @@ export class SystemFormatter {
 			// ponytail: within-measure slurs only. A bow crossing a barline has one endpoint
 			// outside `noteChords`, so slurSpans never pairs it and it registers nothing.
 			// Widen to the system's chords if a wrapping bow ever collides with text.
-			const hasLyrics = p.noteChords.some(({ chord }) =>
-				chord.notes.some((note) => this.opts.reader.lyricsOf(note).length > 0),
+			const hasBelowLyrics = p.noteChords.some(({ chord }) =>
+				chord.notes.some((note) =>
+					this.opts.reader
+						.lyricsOf(note)
+						.some((lyric) => lyric.placement !== 'above'),
+				),
 			);
+			const hasAboveLyrics = p.noteChords.some(({ chord }) =>
+				chord.notes.some((note) =>
+					this.opts.reader
+						.lyricsOf(note)
+						.some((lyric) => lyric.placement === 'above'),
+				),
+			);
+			if (hasAboveLyrics) {
+				const ceilY = p.stave.getYForLine(0);
+				for (const note of p.staveNotes) {
+					const noteRise =
+						ceilY - (this.noteTop(note) - LYRIC_ABOVE_NOTE_CLEARANCE);
+					this.lyricPlacer.requestRise(column.systemIndex, p.row, noteRise);
+				}
+			}
 			for (const slur of this.spanners.buildSlurs(
 				p.noteChords.map(({ chord }) => chord),
 				this.byLead,
@@ -758,8 +795,20 @@ export class SystemFormatter {
 					// same drop again reads as columns disagreeing and costs a pass.
 					const drop =
 						slur.bottom + LYRIC_NOTE_CLEARANCE - p.stave.getBottomLineY();
-					if (hasLyrics && drop > (lyricDrops.get(p.row) ?? LYRIC_Y_OFFSET)) {
+					if (
+						hasBelowLyrics &&
+						drop > (lyricDrops.get(p.row) ?? LYRIC_Y_OFFSET)
+					) {
 						this.lyricPlacer.recordDrop(column.systemIndex, p.row, drop);
+					}
+					const rise =
+						p.stave.getYForLine(0) - (slur.top - LYRIC_ABOVE_NOTE_CLEARANCE);
+					if (
+						hasAboveLyrics &&
+						slur.top < p.stave.getYForLine(0) &&
+						rise > (lyricRises.get(p.row) ?? LYRIC_ABOVE_Y_OFFSET)
+					) {
+						this.lyricPlacer.requestRise(column.systemIndex, p.row, rise);
 					}
 				}
 			}
@@ -1081,6 +1130,51 @@ export class SystemFormatter {
 	}
 
 	/*
+	 * Raise any trill sign whose wavy line had to lift clear of spanned grace notes on the
+	 * pass before this one, carrying any above-side fermata on the same note up with it so
+	 * fermatas stay outside the trill.
+	 */
+	private applyTrillLifts(
+		p: PendingStave,
+		trillLifts?: ReadonlyMap<Note, number>,
+	): void {
+		if (p.isTab || !trillLifts || trillLifts.size === 0) {
+			return;
+		}
+		const space = p.stave.getSpacingBetweenLines();
+		for (const { note, chord } of p.noteChords) {
+			const lift = trillLifts.get(chord.lead);
+			if (!lift || lift <= 0) {
+				continue;
+			}
+			const delta = lift / space;
+			let lifted = false;
+			for (const mod of note.getModifiers()) {
+				if (
+					mod instanceof StaveOrnament &&
+					mod.isTrill &&
+					mod.getPosition() !== Modifier.Position.BELOW
+				) {
+					mod.setTextLine(mod.getLine() + delta);
+					lifted = true;
+				}
+			}
+			if (!lifted) {
+				continue;
+			}
+			for (const mod of note.getModifiers()) {
+				if (
+					mod instanceof StaveArticulation &&
+					mod.fermata &&
+					mod.getPosition() === Modifier.Position.ABOVE
+				) {
+					mod.setTextLine(mod.getLine() + delta);
+				}
+			}
+		}
+	}
+
+	/*
 	 * VexFlow's ModifierContext formats Articulations before Ornaments, which puts a fermata
 	 * closer to the note than a trill on the same beat. Behind Bars p. 135 places `tr` closer
 	 * to the note than a fermata (while staying outside articulation marks). Re-stack any
@@ -1271,6 +1365,22 @@ export class SystemFormatter {
 		return bottom;
 	}
 
+	/* Above-stave mirror of {@link belowMarksBottom}: the highest y reached by above
+	 * <technical> labels stacked over `note`. Null when the note has none. */
+	private aboveMarksTop(note: StaveNote, stave: Stave): number | null {
+		let column = 0;
+		for (const mod of note.getModifiers()) {
+			if (isTechnicalMark(mod) && !mod.below) {
+				column += mod.rowHeight();
+			}
+		}
+		if (column === 0) {
+			return null;
+		}
+		const edge = Math.min(stave.getYForLine(0), this.noteGlyphTop(note));
+		return edge - TECHNICAL_EDGE_GAP - column;
+	}
+
 	/*
 	 * Stack each note's <technical> marks (fingering/pluck labels, string-number rings) into
 	 * a column running away from the stave, and register each one as a collision obstacle so
@@ -1372,6 +1482,54 @@ export class SystemFormatter {
 					art.setStackShiftY(shift);
 					ceiling = Math.min(ceiling, bounds.y + shift - TECHNICAL_ROW_GAP);
 				}
+			}
+		}
+	}
+
+	/* When two or more voices on one stave hold simultaneous rests with distinct explicit
+	 * display pitches, pin each rest's line before formatting so VexFlow's StaveNote.format
+	 * keeps every rest visible at its declared vertical position instead of suppressing one. */
+	private pinSimultaneousPitchedRests(p: PendingStave): void {
+		if (p.isTab || p.vexVoices.length < 2) {
+			return;
+		}
+		const pitched = new Map<StaveNote, string>();
+		for (const { note, chord } of p.noteChords) {
+			if (
+				note.isRest() &&
+				!(note instanceof InvisibleStaveNote) &&
+				chord.lead.restPosition
+			) {
+				const { step, octave } = chord.lead.restPosition;
+				pitched.set(note, `${step}/${octave}`);
+			}
+		}
+		if (pitched.size < 2) {
+			return;
+		}
+		const visited = new Set<object>();
+		for (const note of pitched.keys()) {
+			const context = note.getModifierContext();
+			if (!context || visited.has(context)) {
+				continue;
+			}
+			visited.add(context);
+			const rests = context
+				.getMembers(StaveNote.CATEGORY)
+				.filter(
+					(m): m is StaveNote => m instanceof StaveNote && pitched.has(m),
+				);
+			if (rests.length < 2) {
+				continue;
+			}
+			const positions = new Set(rests.map((r) => pitched.get(r)));
+			if (positions.size < 2) {
+				continue;
+			}
+			for (const rest of rests) {
+				rest.setRestLine(rest.getKeyLine(0));
+				rest.setStave(p.stave);
+				this.shrinkNoteheads(rest, p.stave);
 			}
 		}
 	}
@@ -1843,7 +2001,60 @@ export interface FormatColumn {
 	/** The same at the RIGHT end, so a words directive on the last note has room to print
 	 * before the barline (see MeasureBox). */
 	measureTrailingPad: number;
+	/** Per lead note, how far to lift its `tr` sign so its wavy line clears spanned grace notes. */
+	trillLifts?: ReadonlyMap<Note, number>;
 }
+
+// One stave's notes, built but not yet formatted or drawn. A part's staves are
+// formatted together (see formatAndDraw) so notes at the same tick line up
+// vertically across staves, so the build (voice/spanner construction) is split from
+// the format+draw step.
+export type PendingStave = {
+	stave: Stave;
+	// Which global stave row this is, so the pass can attribute the content drawn on it
+	// to that row and report how far it spilled (see observedStaveSpill).
+	row: number;
+	isTab: boolean;
+	vexVoices: Voice[];
+	// Parallel to vexVoices: the musical voice tag for each voice's recorded paint ops.
+	voiceTags?: readonly (PaintVoice | null)[];
+	beams: ReturnType<SpannerBuilder['buildBeams']>;
+	// Beam groups read off this stave's voices, waiting on the rest of the part's staves
+	// before they can be built: a cross-staff run names notes another stave drew. Consumed
+	// (and emptied into `beams`) by VoiceBuilder.buildPartBeams.
+	beamPlans: Array<{
+		groups: BeamRun[];
+		defaultStem?: 'up' | 'down';
+		staffLines?: number;
+	}>;
+	tuplets: ReturnType<SpannerBuilder['buildTuplets']>;
+	tremolos: ReturnType<SpannerBuilder['buildTremolos']>;
+	// Unbeamed cross-staff chords whose single stem (drawn by `tip`) extends across staves to `base`.
+	crossStaffChords?: Array<{ tip: VexmlStaveNote; base: StaveNote }>;
+	// Each voice's chords, waiting alongside beamPlans: a tuplet hides its bracket when its
+	// notes are already beamed, so it has to be built AFTER the beams are.
+	tupletChords: Chord[][];
+	// Bar-wide unbracketed <time-modification> ratio when this stave is polymetrically scaled
+	// against another part (Behind Bars pp. 174–175).
+	polymetreRatio?: { actual: number; normal: number } | null;
+	// Real notes only (no gap-filling ghosts), for the bottom-bound calc.
+	staveNotes: StaveNote[];
+	// StaveNotes whose lead carries a tie, so they get a tie-apex collision obstacle once their
+	// stem direction is final (stem-down ties bow up over the noteheads). See tieApexRect.
+	tiedNotes: Set<StaveNote>;
+	// Each real (non-grace) note paired with its mdom chord, so the hit index can map every
+	// notehead/fret back to its note after formatting. One of these is populated per stave kind.
+	noteChords: Array<{ note: StaveNote; chord: Chord }>;
+	tabChords: Array<{ note: TabNote; chord: Chord }>;
+	// Grace noteheads, paired like noteChords. Captured into the hit index so playback can sound
+	// and light them, but kept out of the pointer tree (hit.ts) so they don't steal clicks.
+	graceChords: Array<{ note: StaveNote; chord: Chord }>;
+	// The tab analog of graceChords: grace fret glyphs, so a tab grace colors with its notation one.
+	graceTabChords: Array<{ note: TabNote; chord: Chord }>;
+	// Mid-measure dividers and their formatted BarNotes. Styles vexflow can't draw are painted
+	// after the voice; every visible one feeds the hit index.
+	midBars: Array<{ note: BarNote; style: string; source: MBarline }>;
+};
 
 /*
  * The bookkeeping the draw pass keeps for itself while a column's notes land, handed over

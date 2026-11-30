@@ -1,6 +1,7 @@
 import {
 	type AlignmentTickContexts,
 	BarNote,
+	ClefNote,
 	Formatter,
 	Fraction,
 	ModifierContext,
@@ -13,17 +14,17 @@ import { MidKeyNote } from './mid-key-note';
 import { MidTimeNote } from './mid-time-note';
 
 /*
- * Formatter subclass that keeps mid-measure inline tickables (BarNote, MidKeyNote,
- * MidTimeNote) from shifting subsequent notes' ticks (Behind Bars p. 176). VexFlow's
- * Formatter advances its tick cursor by their intrinsic 'b' duration (64 ticks) even though
- * they set ignoreTicks = true, so an inline divider or signature in one part steals the tick
- * context of the simultaneous note in another part and pushes every later note in its own
- * voice out of alignment.
+ * Formatter subclass that keeps mid-measure inline tickables (BarNote, ClefNote,
+ * MidKeyNote, MidTimeNote) from shifting subsequent notes' ticks (Behind Bars p. 176).
+ * VexFlow's Formatter advances its tick cursor by their intrinsic 'b' duration (64 ticks)
+ * even though they set ignoreTicks = true, so an inline divider or signature in one voice
+ * or part steals the tick context of the simultaneous note or rest in another voice/part
+ * and pushes every later note in its own voice out of alignment.
  *
  * Here, each inline tickable gets its own tick context just before the beat it precedes
- * without advancing the voice's tick cursor, so simultaneous notes across parts (and across
- * voices on the same staff) keep sharing the same tick context while each mid-measure
- * divider or signature still reserves horizontal room to the left of its beat.
+ * without advancing the voice's tick cursor, so simultaneous notes and rests across parts
+ * (and across voices on the same staff) keep sharing the same tick context while each
+ * mid-measure divider or signature still reserves horizontal room to the left of its beat.
  */
 export class AlignedFormatter extends Formatter {
 	override createModifierContexts(voices: Voice[]): void {
@@ -130,6 +131,7 @@ export class AlignedFormatter extends Formatter {
 function isInlineTickable(tickable: Tickable): boolean {
 	return (
 		tickable instanceof BarNote ||
+		tickable instanceof ClefNote ||
 		tickable instanceof MidKeyNote ||
 		tickable instanceof MidTimeNote
 	);

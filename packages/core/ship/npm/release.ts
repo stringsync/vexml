@@ -136,18 +136,23 @@ export function release(opts: ReleaseOptions): Step[] {
 		(await view(ctx, opts.package, "version")) ?? "";
 
 	/**
-	 * Waits until npm serves `pkg@version`, since npm says a newly published
-	 * version "may take a few minutes to become available".
+	 * Waits until npm serves `pkg@version`, since npm's async package
+	 * processing ("may take a few minutes to become available") plus the
+	 * registry's 5-minute packument CDN cache can outlast a short poll window.
 	 */
 	const waitForVersion = async (
 		ctx: Ctx,
 		pkg: string,
 		version: string,
+		defaultAttempts = PUBLISH_WAIT_ATTEMPTS,
 	): Promise<boolean> => {
 		const spec = `${pkg}@${version}`;
-		const attempts = opts.waitAttempts ?? PUBLISH_WAIT_ATTEMPTS;
+		const attempts = opts.waitAttempts ?? defaultAttempts;
 		const delay = opts.waitDelay ?? PUBLISH_WAIT_DELAY;
 		for (let attempt = 0; attempt < attempts; attempt++) {
+			if (attempt === 1) {
+				ctx.update(`Waiting for ${spec} on npm`);
+			}
 			if (attempt > 0 && delay > 0) {
 				await new Promise((resolve) => setTimeout(resolve, delay));
 			}
@@ -402,8 +407,18 @@ export function release(opts: ReleaseOptions): Step[] {
 				// npm says a new version "may take a few minutes to become
 				// available": wait for the registry to serve it before
 				// advancing downstream targets (or, on a workflow failure like
-				// "cannot publish over", before treating the run as failed).
-				if (!(await waitForVersion(ctx, opts.package, version))) {
+				// "cannot publish over", wait briefly before treating the run
+				// as failed).
+				if (
+					!(await waitForVersion(
+						ctx,
+						opts.package,
+						version,
+						workflowError !== undefined
+							? WORKFLOW_ERROR_WAIT_ATTEMPTS
+							: PUBLISH_WAIT_ATTEMPTS,
+					))
+				) {
 					if (workflowError !== undefined) {
 						throw workflowError;
 					}
@@ -514,7 +529,7 @@ interface ReleaseBaseOptions {
 	retryDelay?: number;
 	/** Milliseconds between polls waiting for a newly published version to appear on npm (default 5000). */
 	waitDelay?: number;
-	/** Maximum polls waiting for a newly published version to appear on npm (default 60). */
+	/** Maximum polls waiting for a newly published version to appear on npm (default 180). */
 	waitAttempts?: number;
 	/** Where the mirror checkout and in-progress state live (default: `$XDG_CACHE_HOME/core-ship/npm` or `~/.cache/core-ship/npm`). */
 	cacheDir?: string;
@@ -540,8 +555,14 @@ const UNRESOLVED_UPSTREAM = /^the version (.+) releases$/;
 /** How many times a registry query that fails other than with E404 is tried. */
 const QUERY_ATTEMPTS = 3;
 
-/** Polls and interval (5 minutes total) waiting for a newly published version to appear on npm. */
-const PUBLISH_WAIT_ATTEMPTS = 60;
+/**
+ * Polls and interval (15 minutes total) waiting for a newly published version
+ * to appear on npm, covering async package processing and Cloudflare's 5-minute
+ * packument cache. A failed workflow uses a shorter 2-minute check in case a
+ * previous run already published the version.
+ */
+const PUBLISH_WAIT_ATTEMPTS = 180;
+const WORKFLOW_ERROR_WAIT_ATTEMPTS = 24;
 const PUBLISH_WAIT_DELAY = 5000;
 
 /** Persistent cache outside `tmpdir()` (so OS temp cleanup never reaps it) and outside mono. */

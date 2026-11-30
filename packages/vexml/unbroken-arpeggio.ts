@@ -8,16 +8,18 @@ const ARROWHEAD_DOWN = '\uEB7C';
 export interface ArpeggioRange {
 	low: number;
 	high: number;
+	indices?: readonly number[];
 }
 
 /*
  * An arpeggio roll line that extends VexFlow's Stroke with two MusicXML capabilities:
- * 1. `unbroken="yes"`: one roll line running across the staves of a part (a piano's hands)
- *    grouped by beat and `number`. Every chord it marks carries one of these so each stave
- *    reserves the same width left of its noteheads; only the top chord draws, and the rest
- *    stay silent.
- * 2. `range`: when a chord carries multiple distinct `arpeggiate@number` rolls covering
- *    different subsets of its noteheads, each roll draws only across its own notehead range.
+ * 1. Cross-voice and cross-staff joining: one roll line running across chords sharing the
+ *    same beat and `number` (via `unbroken="yes"` or an explicit `number` attribute). Every
+ *    chord it marks carries one of these so each stave reserves the same width left of its
+ *    noteheads; only the topmost chord draws, and the rest stay silent.
+ * 2. `range`: when an arpeggio covers only a subset of a chord's noteheads (a partial
+ *    arpeggio or multiple numbered rolls on one chord), each roll draws only across its own
+ *    marked noteheads.
  */
 export class UnbrokenArpeggio extends Stroke {
 	private readonly below: Array<{ stroke: UnbrokenArpeggio; note: VexNote }> =
@@ -30,7 +32,7 @@ export class UnbrokenArpeggio extends Stroke {
 		readonly unbroken = true,
 		private readonly range?: ArpeggioRange,
 	) {
-		super(type);
+		super(type, { allVoices: false });
 	}
 
 	/* Join `lower`'s arpeggio to this one: this chord draws the line, `lower` draws nothing. */
@@ -43,6 +45,11 @@ export class UnbrokenArpeggio extends Stroke {
 		const ys = note.getYs();
 		if (!this.range) {
 			return ys;
+		}
+		if (this.range.indices) {
+			return this.range.indices
+				.map((i) => ys[i])
+				.filter((y): y is number => y !== undefined);
 		}
 		return ys.slice(this.range.low, this.range.high + 1);
 	}

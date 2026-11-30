@@ -36,6 +36,7 @@ import {
 	DIRECTION_LINE_TEXT_LINE,
 	DIRECTION_LINE_WORD_GAP,
 	DYNAMICS_FONT_SIZE,
+	ENCLOSED_BASELINE,
 	ENCLOSURE_PADDING,
 	HARMONY_ACCIDENTAL_FONT_SIZE,
 	HARMONY_ACCIDENTAL_KERN,
@@ -89,7 +90,7 @@ import type {
 	TextFormat,
 } from './score-reader';
 import type { SpillTracker } from './spill-tracker';
-import type { EnclosureShape } from './text-enclosure';
+import { type EnclosureShape, TextEnclosure } from './text-enclosure';
 
 type RehearsalOptions = {
 	format?: TextFormat;
@@ -336,7 +337,58 @@ export class DirectionPlacer {
 		// document says otherwise. A dynamic stays centered on its note whatever its halign:
 		// exporters pair that with a default-x offset, which alone it would misplace.
 		const qualified = new Map<Direction, { box: Rect; placement: Placement }>();
+		// Group non-positioned words sharing a `<direction>` with a dynamic so
+		// compound `<words>` + `<dynamics>` lay out inline in document order.
+		// Bare `sub.`/`subito` before a dynamic keeps the Behind Bars p. 107
+		// post-dynamic path via `qualified`.
+		const compoundDynamicWords = new Map<Direction, WordsTask[]>();
+		for (const word of column.words) {
+			if (
+				word.dynamicDirection &&
+				!word.subitoAfterDynamic &&
+				!this.followed(word.position)
+			) {
+				const list = compoundDynamicWords.get(word.dynamicDirection);
+				if (list) {
+					list.push(word);
+				} else {
+					compoundDynamicWords.set(word.dynamicDirection, [word]);
+				}
+			}
+		}
+		const compoundDynamicsByDir = new Map<Direction, DynamicsTask[]>();
 		for (const d of column.dynamics) {
+			if (d.direction && !this.followed(d.position)) {
+				const list = compoundDynamicsByDir.get(d.direction);
+				if (list) {
+					list.push(d);
+				} else {
+					compoundDynamicsByDir.set(d.direction, [d]);
+				}
+			}
+		}
+		const handledCompoundDirections = new Set<Direction>();
+		for (const d of column.dynamics) {
+			const dir = d.direction;
+			if (dir && !this.followed(d.position)) {
+				const dirWords = compoundDynamicWords.get(dir);
+				const dirDynamics = compoundDynamicsByDir.get(dir) ?? [d];
+				if ((dirWords && dirWords.length > 0) || dirDynamics.length > 1) {
+					if (handledCompoundDirections.has(dir)) {
+						continue;
+					}
+					handledCompoundDirections.add(dir);
+					const placedDyn = this.placeCompoundDynamic(
+						column,
+						dirDynamics,
+						dirWords ?? [],
+					);
+					if (placedDyn && !qualified.has(dir)) {
+						qualified.set(dir, placedDyn);
+					}
+					continue;
+				}
+			}
 			const placement = this.sideOf(d.placement, d.position);
 			const interpolated = this.interpolateAnchorX(
 				d.stave,
@@ -416,6 +468,13 @@ export class DirectionPlacer {
 			),
 		);
 		for (const word of column.words) {
+			if (
+				word.dynamicDirection &&
+				!word.subitoAfterDynamic &&
+				handledCompoundDirections.has(word.dynamicDirection)
+			) {
+				continue;
+			}
 			const dynamic =
 				word.dynamicDirection && !this.followed(word.position)
 					? qualified.get(word.dynamicDirection)
@@ -434,7 +493,33 @@ export class DirectionPlacer {
 				otherWords.push(word);
 			}
 		}
-		for (const word of otherWords) {
+		for (let i = 0; i < otherWords.length; i++) {
+			const word = otherWords[i] as WordsTask;
+			if (word.direction && !this.followed(word.position) && !word.glyph) {
+				const group: WordsTask[] = [word];
+				while (i + 1 < otherWords.length) {
+					const next = otherWords[i + 1] as WordsTask;
+					if (
+						next.direction === word.direction &&
+						next.stave === word.stave &&
+						!this.followed(next.position) &&
+						!next.glyph
+					) {
+						group.push(next);
+						i++;
+					} else {
+						break;
+					}
+				}
+				if (group.length > 1) {
+					const placed = this.placeCompoundWords(column, group);
+					const tempoDir = group.find((w) => w.tempoDirection)?.tempoDirection;
+					if (tempoDir && tempoTaskDirections.has(tempoDir)) {
+						tempoWords.set(tempoDir, placed);
+					}
+					continue;
+				}
+			}
 			const placed = this.placeWord(column, word);
 			if (word.tempoDirection && tempoTaskDirections.has(word.tempoDirection)) {
 				tempoWords.set(word.tempoDirection, placed);
@@ -857,33 +942,53 @@ export class DirectionPlacer {
 			this.drawBarlineWavyLine(w, column.systemIndex, column.midBarlineX);
 		}
 		if (topStave && measure) {
-			for (const {
-				text,
-				format,
-				position,
-				lead,
-				subBeat,
-			} of this.reader.rehearsalsOf(measure)) {
-				const anchor = lead ? column.resolveNote?.(lead) : undefined;
+			const rehearsals = this.reader.rehearsalsOf(measure);
+			for (let i = 0; i < rehearsals.length; i++) {
+				const first = rehearsals[i];
+				if (!first) {
+					continue;
+				}
+				const group = [first];
+				if (first.direction && !this.followed(first.position)) {
+					while (i + 1 < rehearsals.length) {
+						const next = rehearsals[i + 1];
+						if (
+							next &&
+							next.direction === first.direction &&
+							!this.followed(next.position)
+						) {
+							group.push(next);
+							i++;
+						} else {
+							break;
+						}
+					}
+				}
+				const anchor = first.lead
+					? column.resolveNote?.(first.lead)
+					: undefined;
 				let anchorX: number | undefined;
 				if (anchor) {
-					const target = subBeat
+					const target = first.subBeat
 						? {
-								nextAnchor: subBeat.nextLead
-									? column.resolveNote?.(subBeat.nextLead)
+								nextAnchor: first.subBeat.nextLead
+									? column.resolveNote?.(first.subBeat.nextLead)
 									: undefined,
-								fraction: subBeat.fraction,
+								fraction: first.subBeat.fraction,
 							}
 						: undefined;
 					anchorX =
 						this.interpolateAnchorX(topStave, anchor, target) ??
 						anchor.getAbsoluteX();
 				}
-				const top = this.drawRehearsal(topStave, text, {
-					format,
-					position,
-					anchorX,
-				});
+				const top =
+					group.length > 1
+						? this.drawCompoundRehearsal(topStave, group, { anchorX })
+						: this.drawRehearsal(topStave, first.text, {
+								format: first.format,
+								position: first.position,
+								anchorX,
+							});
 				this.reporter.growPageTop(top);
 				this.spill.growDecorationTop(column.systemIndex, top);
 			}
@@ -1069,6 +1174,157 @@ export class DirectionPlacer {
 			);
 			this.reporter.recordAnnotationSpill(stave, placed);
 			formatted.draw(placed);
+			this.context.restore();
+			this.collisionResolver.add({ rect: placed, kind: 'annotation', band });
+			this.recordAboveMark(stave, placed);
+			return placed.y;
+		} finally {
+			this.context.closeGroup();
+		}
+	}
+
+	/**
+	 * Draw a compound rehearsal mark (multiple `<rehearsal>` elements in one `<direction>`,
+	 * e.g. `12` upright + `bis` italic) inline left-to-right on one baseline inside a single
+	 * shared enclosure box.
+	 */
+	private drawCompoundRehearsal(
+		stave: Stave,
+		runs: ReadonlyArray<{ text: string; format: TextFormat }>,
+		opts: CompoundRehearsalOptions = {},
+	): number {
+		const first = runs[0];
+		if (!first) {
+			return stave.getYForLine(0);
+		}
+		this.context.openGroup('vexml-rehearsal');
+		try {
+			this.context.save();
+			const enclosureName = first.format.enclosure ?? 'rectangle';
+			const enclosure =
+				enclosureName === 'none'
+					? null
+					: new TextEnclosure(enclosureName, REHEARSAL_PADDING);
+			const measured = runs.map((run) => {
+				const size = REHEARSAL_FONT_SIZE * (run.format.scale ?? 1);
+				const font = {
+					family: this.faceOf(run.format),
+					size,
+					weight: (run.format.bold ?? true) ? 'bold' : 'normal',
+					fontStyle: run.format.italic ? 'italic' : 'normal',
+				};
+				this.context.setFont(
+					font.family,
+					font.size,
+					font.weight,
+					font.fontStyle,
+				);
+				const formatted = new FormattedText(this.context, run.text, {
+					font,
+					textHeight: size,
+					underline: run.format.underline,
+					overline: run.format.overline,
+					lineThrough: run.format.lineThrough,
+					letterSpacing: run.format.letterSpacing,
+					lineHeight: run.format.lineHeight,
+					dir: run.format.dir,
+				});
+				return {
+					run,
+					font,
+					size,
+					formatted,
+					offsetX: 0,
+				};
+			});
+			let cursorX = 0;
+			for (const item of measured) {
+				item.offsetX = cursorX;
+				cursorX += item.formatted.w;
+			}
+			// Keep italic or glyph overhangs inside the shared enclosure.
+			let inkLeft = 0;
+			let trailingOverhang = 0;
+			const head = measured[0];
+			const tail = measured[measured.length - 1];
+			if (enclosure && head && tail) {
+				const headInk = new Element()
+					.setFont(
+						head.font.family,
+						head.font.size,
+						head.font.weight,
+						head.font.fontStyle,
+					)
+					.setText(head.run.text)
+					.getTextMetrics();
+				inkLeft = Math.max(headInk.actualBoundingBoxLeft, 0);
+				const tailInk = new Element()
+					.setFont(
+						tail.font.family,
+						tail.font.size,
+						tail.font.weight,
+						tail.font.fontStyle,
+					)
+					.setText(tail.run.text)
+					.getTextMetrics();
+				trailingOverhang = Math.max(
+					0,
+					tailInk.actualBoundingBoxRight - tail.formatted.w,
+				);
+			}
+			const textW = inkLeft + cursorX + trailingOverhang;
+			const maxSize = Math.max(...measured.map((m) => m.size));
+			const innerH = Math.max(...measured.map((m) => m.formatted.h));
+			const boxSize = enclosure
+				? enclosure.size(textW, innerH)
+				: { w: textW, h: innerH };
+			const x =
+				(opts.anchorX ?? stave.getX()) -
+				alignOffsetOf(first.format.align, boxSize.w);
+			let bottom = stave.getYForLine(0) - REHEARSAL_Y_OFFSET;
+			for (const mark of this.aboveMarks.get(stave) ?? []) {
+				bottom = Math.min(bottom, mark.y - REHEARSAL_NOTE_CLEARANCE);
+			}
+			const natural = new Rect(x, bottom - boxSize.h, boxSize.w, boxSize.h);
+			const band = this.reporter.rowOf(stave);
+			const placed = this.collisionResolver.nudgeInsideX(
+				this.collisionResolver.liftClear(natural, REHEARSAL_NOTE_CLEARANCE, {
+					kinds: TEXT_CLEAR_KINDS,
+					band,
+				}),
+				this.scratchViewport,
+				PAGE_MARGIN_X,
+			);
+			this.reporter.recordAnnotationSpill(stave, placed);
+			if (enclosure) {
+				this.context.setStrokeStyle(first.format.color ?? this.textColor);
+				this.context.setLineWidth(this.enclosureWidth ?? 1);
+				enclosure.draw(this.context, placed);
+			}
+			const inner = enclosure
+				? enclosure.textBox(placed, textW, innerH)
+				: placed;
+			const baselineY = inner.y + maxSize * (enclosure ? ENCLOSED_BASELINE : 1);
+			for (const item of measured) {
+				const color = item.run.format.color ?? this.textColor;
+				this.context.setFont(
+					item.font.family,
+					item.font.size,
+					item.font.weight,
+					item.font.fontStyle,
+				);
+				this.context.setFillStyle(color);
+				this.context.setStrokeStyle(color);
+				const top = item.formatted.topAt(baselineY, 'baseline');
+				item.formatted.draw(
+					new Rect(
+						inner.x + inkLeft + item.offsetX,
+						top,
+						item.formatted.w,
+						item.formatted.h,
+					),
+				);
+			}
 			this.context.restore();
 			this.collisionResolver.add({ rect: placed, kind: 'annotation', band });
 			this.recordAboveMark(stave, placed);
@@ -2078,6 +2334,397 @@ export class DirectionPlacer {
 		}
 	}
 
+	private placeCompoundDynamic(
+		column: DirectionColumn,
+		dynamics: readonly DynamicsTask[],
+		words: readonly WordsTask[],
+	): { box: Rect; placement: Placement } | null {
+		const primary = dynamics[0];
+		if (!primary) {
+			return null;
+		}
+		const placement = this.sideOf(primary.placement, primary.position);
+		const ordered = [
+			...dynamics.map((task, idx) => ({
+				order: task.directionOrder ?? idx,
+				subOrder: idx,
+				run: this.dynamicToRun(task),
+			})),
+			...words.map((task, idx) => ({
+				order: task.directionOrder ?? dynamics.length + idx,
+				subOrder: dynamics.length + idx,
+				run: this.wordToRun(task),
+			})),
+		]
+			.sort((a, b) => a.order - b.order || a.subOrder - b.subOrder)
+			.map((entry) => entry.run);
+		const interpolated = this.interpolateAnchorX(
+			primary.stave,
+			primary.anchor,
+			primary.subBeat,
+			true,
+		);
+		const anchor = interpolated ?? primary.anchor;
+		const { placed, results } = this.drawCompoundRuns(
+			primary.stave,
+			ordered,
+			anchor,
+			placement,
+			{
+				align: 'center',
+				centerOnDynamic: true,
+				kinds: DYNAMIC_CLEAR_KINDS,
+				keepsGap: true,
+				subBeatAnchored: interpolated !== undefined,
+			},
+		);
+		let firstDynRect: Rect | null = null;
+		for (const item of results) {
+			if (item.run.dynamicTask) {
+				const d = item.run.dynamicTask;
+				if (!firstDynRect) {
+					firstDynRect = item.rect;
+				}
+				const onStave = this.placedDynamics.get(d.stave);
+				if (onStave) {
+					onStave.push(item.rect);
+				} else {
+					this.placedDynamics.set(d.stave, [item.rect]);
+				}
+				this.recordMarking(
+					'dynamic',
+					d.stave,
+					column.measureIndex,
+					item.ink,
+					d.source ?? d.direction ?? null,
+					item.glyph,
+				);
+			} else if (item.run.wordTask) {
+				const w = item.run.wordTask;
+				this.recordMarking(
+					'text',
+					w.stave,
+					column.measureIndex,
+					item.ink,
+					w.source ?? null,
+					item.glyph,
+				);
+			}
+		}
+		if (placement === 'below') {
+			this.reporter.dropLyricsBelow(column.systemIndex, primary.stave, placed);
+			if (words.length > 0) {
+				const placedOnStave = this.belowWords.get(primary.stave);
+				if (placedOnStave) {
+					placedOnStave.push(placed);
+				} else {
+					this.belowWords.set(primary.stave, [placed]);
+				}
+			}
+		} else {
+			if (words.length > 0) {
+				const placedOnStave = this.aboveWords.get(primary.stave);
+				if (placedOnStave) {
+					placedOnStave.push(placed);
+				} else {
+					this.aboveWords.set(primary.stave, [placed]);
+				}
+			}
+			this.reporter.growPageTop(placed.y);
+			this.spill.growDecorationTop(column.systemIndex, placed.y);
+		}
+		return { box: firstDynRect ?? placed, placement };
+	}
+
+	private placeCompoundWords(
+		column: DirectionColumn,
+		words: readonly WordsTask[],
+	): Rect {
+		const first = words[0];
+		if (!first) {
+			return new Rect(0, 0, 0, 0);
+		}
+		const placement = this.sideOf(first.placement, first.position);
+		const runs = words.map((w) => this.wordToRun(w));
+		const underVolta = placement !== 'below';
+		const clearBase = underVolta ? UNDER_VOLTA_CLEAR_KINDS : TEXT_CLEAR_KINDS;
+		const { placed, results } = this.drawCompoundRuns(
+			first.stave,
+			runs,
+			this.wordsAnchor(first, column.isSystemStart),
+			placement,
+			{
+				align: first.format?.align ?? this.wordsAlign(first) ?? 'left',
+				centerOnDynamic: false,
+				kinds: [...clearBase, 'hairpin'],
+				underVolta,
+				subBeatAnchored: first.subBeat !== undefined,
+			},
+		);
+		for (const item of results) {
+			const w = item.run.wordTask;
+			if (!w) {
+				continue;
+			}
+			this.recordMarking(
+				w.tempo ? 'tempo' : 'text',
+				w.stave,
+				column.measureIndex,
+				item.ink,
+				w.source ?? null,
+				item.glyph,
+			);
+		}
+		if (placement === 'below') {
+			const placedOnStave = this.belowWords.get(first.stave);
+			if (placedOnStave) {
+				placedOnStave.push(placed);
+			} else {
+				this.belowWords.set(first.stave, [placed]);
+			}
+		} else {
+			const placedOnStave = this.aboveWords.get(first.stave);
+			if (placedOnStave) {
+				placedOnStave.push(placed);
+			} else {
+				this.aboveWords.set(first.stave, [placed]);
+			}
+			this.reporter.growPageTop(placed.y);
+			this.spill.growDecorationTop(column.systemIndex, placed.y);
+		}
+		return placed;
+	}
+
+	private dynamicToRun(d: DynamicsTask): CompoundRun {
+		const size =
+			(d.glyph ? DYNAMICS_FONT_SIZE : WORDS_FONT_SIZE) * (d.format?.scale ?? 1);
+		return {
+			kind: 'dynamic',
+			text: d.glyph ? this.dynamics.spell(d.text) : d.text,
+			rawText: d.text,
+			font: d.glyph
+				? {
+						family: this.notationFont,
+						size,
+						weight: 'normal',
+						fontStyle: 'normal',
+					}
+				: {
+						family: this.faceOf(d.format),
+						size,
+						weight: d.format?.bold ? 'bold' : 'normal',
+						fontStyle: (d.format?.italic ?? true) ? 'italic' : 'normal',
+					},
+			color: d.format?.color ?? (d.glyph ? this.notationColor : this.textColor),
+			textHeight: size,
+			...this.decorationOf(d.format),
+			voice: d.voice,
+			dynamicTask: d,
+		};
+	}
+
+	private wordToRun(w: WordsTask): CompoundRun {
+		const size =
+			(w.tempo && !w.explicitSize ? TEMPO_WORDS_FONT_SIZE : WORDS_FONT_SIZE) *
+			(w.format?.scale ?? 1);
+		return {
+			kind: 'word',
+			text: w.text,
+			rawText: w.text,
+			font: {
+				family: this.faceOf(w.format),
+				size,
+				weight: (w.format?.bold ?? Boolean(w.tempo)) ? 'bold' : 'normal',
+				fontStyle: w.format?.italic ? 'italic' : 'normal',
+			},
+			color: w.format?.color ?? this.textColor,
+			textHeight: size,
+			...this.decorationOf(w.format),
+			voice: w.voice,
+			wordTask: w,
+		};
+	}
+
+	private compoundRunGap(prev: CompoundRun, next: CompoundRun): number {
+		if (prev.kind === 'word' && next.kind === 'word') {
+			return 0;
+		}
+		if (prev.kind === 'dynamic' && next.kind === 'dynamic') {
+			return COMPOUND_DYNAMIC_GAP;
+		}
+		if (prev.kind === 'word') {
+			if (prev.enclosure) {
+				return COMPOUND_DYNAMIC_GAP;
+			}
+			return /\s$/.test(prev.rawText)
+				? COMPOUND_DYNAMIC_SPACE_PAD
+				: COMPOUND_DYNAMIC_GAP;
+		}
+		if (next.enclosure) {
+			return COMPOUND_DYNAMIC_GAP;
+		}
+		return /^\s/.test(next.rawText)
+			? COMPOUND_DYNAMIC_SPACE_PAD
+			: COMPOUND_DYNAMIC_GAP;
+	}
+
+	private drawCompoundRuns(
+		stave: Stave,
+		runs: readonly CompoundRun[],
+		anchor: StaveNote | TabNote | number | undefined,
+		placement: Placement,
+		opts: CompoundRunsOptions,
+	): {
+		placed: Rect;
+		results: {
+			run: CompoundRun;
+			rect: Rect;
+			ink: Rect;
+			glyph: NoteGlyph | null;
+		}[];
+	} {
+		this.context.openGroup('vexml-words');
+		try {
+			const below = placement === 'below';
+			const baseY = below
+				? stave.getBottomLineY() + WORDS_Y_OFFSET
+				: stave.getYForLine(0) - WORDS_Y_OFFSET;
+			let anchorX =
+				typeof anchor === 'number'
+					? anchor
+					: (anchor?.getAbsoluteX() ?? stave.getNoteStartX());
+			if (
+				anchor instanceof StaveNote &&
+				(opts.centerOnDynamic || opts.align === 'center')
+			) {
+				anchorX = (anchor.getNoteHeadBeginX() + anchor.getNoteHeadEndX()) / 2;
+			}
+			this.context.save();
+			const measured = runs.map((run) => {
+				this.context.setFont(
+					run.font.family,
+					run.font.size,
+					run.font.weight,
+					run.font.fontStyle,
+				);
+				const formatted = new FormattedText(this.context, run.text, {
+					font: run.font,
+					textHeight: run.textHeight,
+					underline: run.underline,
+					overline: run.overline,
+					lineThrough: run.lineThrough,
+					letterSpacing: run.letterSpacing,
+					lineHeight: run.lineHeight,
+					dir: run.dir,
+					rotation: run.rotation,
+					enclosure: run.enclosure,
+					padding: ENCLOSURE_PADDING,
+					enclosureWidth: this.enclosureWidth,
+				});
+				const ascent = -formatted.topAt(0, 'baseline');
+				const descent = formatted.h - ascent;
+				// Unenclosed SMuFL dynamics (e.g. `f`) have a slanted tail that hangs left of
+				// their origin; reserve that overhang when another run precedes them so the tail
+				// never kisses a preceding word or enclosure border.
+				let inkLeft = 0;
+				if (run.kind === 'dynamic' && !run.enclosure) {
+					const metrics = new Element()
+						.setFont(
+							run.font.family,
+							run.font.size,
+							run.font.weight,
+							run.font.fontStyle,
+						)
+						.setText(run.text)
+						.getTextMetrics();
+					inkLeft = Math.max(metrics.actualBoundingBoxLeft, 0);
+				}
+				return {
+					run,
+					formatted,
+					ascent,
+					descent,
+					inkLeft,
+					offsetX: 0,
+					offsetY: 0,
+				};
+			});
+			let cursorX = 0;
+			for (let i = 0; i < measured.length; i++) {
+				const item = measured[i];
+				if (!item) {
+					continue;
+				}
+				const prev = i > 0 ? measured[i - 1] : undefined;
+				if (prev) {
+					cursorX += this.compoundRunGap(prev.run, item.run) + item.inkLeft;
+				}
+				item.offsetX = cursorX;
+				cursorX += item.formatted.w;
+			}
+			const totalW = cursorX;
+			const maxAscent = Math.max(...measured.map((m) => m.ascent));
+			const maxDescent = Math.max(...measured.map((m) => m.descent));
+			const totalH = maxAscent + maxDescent;
+			for (const item of measured) {
+				item.offsetY = maxAscent - item.ascent;
+			}
+			let naturalX = anchorX - alignOffsetOf(opts.align, totalW);
+			if (opts.centerOnDynamic) {
+				const firstDyn = measured.find((m) => m.run.kind === 'dynamic');
+				if (firstDyn) {
+					naturalX = anchorX - (firstDyn.offsetX + firstDyn.formatted.w / 2);
+				}
+			}
+			const textTop = below ? baseY : baseY - totalH;
+			const natural = new Rect(naturalX, textTop, totalW, totalH);
+			const placed = this.placeBeside(
+				stave,
+				natural,
+				typeof anchor !== 'number' || Boolean(opts.subBeatAnchored),
+				{
+					below,
+					kinds: opts.kinds,
+					keepsGap: opts.keepsGap,
+					registerKind: opts.underVolta ? 'tempo' : 'annotation',
+				},
+			);
+			const results = measured.map((item) => {
+				const rect = new Rect(
+					placed.x + item.offsetX,
+					placed.y + item.offsetY,
+					item.formatted.w,
+					item.formatted.h,
+				);
+				RecordingCanvasContext.withVoice(
+					this.context,
+					item.run.voice ?? null,
+					() => {
+						this.context.setFont(
+							item.run.font.family,
+							item.run.font.size,
+							item.run.font.weight,
+							item.run.font.fontStyle,
+						);
+						this.context.setFillStyle(item.run.color);
+						this.context.setStrokeStyle(item.run.color);
+						item.formatted.draw(rect);
+					},
+				);
+				return {
+					run: item.run,
+					rect,
+					ink: item.formatted.inkRect(rect),
+					glyph: item.formatted.glyphAt(rect),
+				};
+			});
+			this.context.restore();
+			return { placed, results };
+		} finally {
+			this.context.closeGroup();
+		}
+	}
+
 	private placeWord(
 		column: DirectionColumn,
 		w: WordsTask,
@@ -2649,7 +3296,10 @@ export class DirectionPlacer {
 	 * ponytail: 'arrow' draws the same tick 'down' does; an arrowhead needs its own path and no
 	 * fixture asks for one.
 	 */
-	drawDirectionLines(lines: readonly DirectionLineTask[]): void {
+	drawDirectionLines(
+		lines: readonly DirectionLineTask[],
+		lyricObstacles?: (stave: Stave) => readonly Rect[],
+	): void {
 		for (const {
 			span,
 			start,
@@ -2671,6 +3321,25 @@ export class DirectionPlacer {
 			}
 			let left = rawLeft;
 			let right = rawRight;
+			// A hook drops toward the staff from an above-stave line and rises toward it from a
+			// below-stave one, so the whole bracket flips with its placement.
+			const toward = span.above ? 1 : -1;
+			const startLen = span.startEndLength ?? DIRECTION_LINE_HOOK;
+			const stopLen = span.stopEndLength ?? DIRECTION_LINE_HOOK;
+			const hookOf = (end: LineEnd, len: number): number =>
+				end === 'up' || end === 'down'
+					? (end === 'up' ? -1 : 1) * toward * len
+					: 0;
+			const riseOf = (end: LineEnd, len: number): number => {
+				if (end === 'both') {
+					return len;
+				}
+				if (end === 'arrow') {
+					return Math.max(5, Math.min(12, len)) * 0.55;
+				}
+				const hook = hookOf(end, len);
+				return hook < 0 ? -hook : 0;
+			};
 			// A <dashes> span, or a dashed/dotted hookless-start <bracket> (e.g. "sul G - - - ┐"
 			// or "poco accel. - - - ┐", Behind Bars pp. 185, 492-493), starting on a word
 			// continues inline after the word on its line rather than floating above or below it.
@@ -2693,15 +3362,28 @@ export class DirectionPlacer {
 				// Align with the lowercase x-height middle of the word (about 28% up from baseline).
 				y = leadingWord.bottom - leadingWord.h * 0.28;
 			} else if (!span.above) {
+				const topRise = Math.max(
+					riseOf(span.startEnd, startLen),
+					riseOf(span.stopEnd, stopLen),
+				);
 				const scoped = new CollisionResolver(this.scratchViewport, {});
 				for (const rect of this.belowWordsOn(stave)) {
 					scoped.add({ rect, kind: 'annotation' });
 				}
-				y = scoped.dropClear(
-					new Rect(left, naturalY, Math.max(1, right - left), 1),
+				for (const rect of lyricObstacles?.(stave) ?? []) {
+					scoped.add({ rect, kind: 'lyric' });
+				}
+				const placed = scoped.dropClear(
+					new Rect(
+						left,
+						naturalY - topRise,
+						Math.max(1, right - left),
+						Math.max(1, topRise),
+					),
 					WORDS_NOTE_CLEARANCE,
 					{},
-				).y;
+				);
+				y = placed.y + topRise;
 			}
 			if (span.kind === 'dashes' && stop) {
 				const stopStave = stop.checkStave();
@@ -2721,15 +3403,6 @@ export class DirectionPlacer {
 			if (right <= left) {
 				continue;
 			}
-			// A hook drops toward the staff from an above-stave line and rises toward it from a
-			// below-stave one, so the whole bracket flips with its placement.
-			const toward = span.above ? 1 : -1;
-			const startLen = span.startEndLength ?? DIRECTION_LINE_HOOK;
-			const stopLen = span.stopEndLength ?? DIRECTION_LINE_HOOK;
-			const hookOf = (end: LineEnd, len: number): number =>
-				end === 'up' || end === 'down'
-					? (end === 'up' ? -1 : 1) * toward * len
-					: 0;
 			RecordingCanvasContext.withVoice(this.context, span.voice ?? null, () => {
 				this.context.openGroup(
 					span.kind === 'dashes' ? 'vexml-dashes' : 'vexml-bracket',
@@ -2980,9 +3653,51 @@ export type HarmonyTask = {
 
 /** A queued words direction, drawn on its stave's `placement` side at the laid-out x of
  * the note it applies to. */
+const COMPOUND_DYNAMIC_GAP = 4;
+const COMPOUND_DYNAMIC_SPACE_PAD = 2;
+
+interface CompoundRehearsalOptions {
+	anchorX?: number;
+}
+
+interface CompoundRunsOptions {
+	align: 'left' | 'center' | 'right';
+	centerOnDynamic: boolean;
+	kinds: CollisionKind[];
+	keepsGap?: boolean;
+	underVolta?: boolean;
+	subBeatAnchored?: boolean;
+}
+
+type CompoundRun = {
+	kind: 'dynamic' | 'word';
+	text: string;
+	rawText: string;
+	font: { family: string; size: number; weight: string; fontStyle: string };
+	color: string;
+	textHeight: number;
+	underline?: number;
+	overline?: number;
+	lineThrough?: number;
+	letterSpacing?: number;
+	lineHeight?: number;
+	dir?: TextFormat['dir'];
+	rotation?: number;
+	enclosure?: EnclosureShape;
+	voice?: PaintVoice;
+	dynamicTask?: DynamicsTask;
+	wordTask?: WordsTask;
+};
+
 export type WordsTask = {
 	source?: MElement;
+	/** The `<direction>` holding this `<words>` element, for grouping compound runs. */
+	direction?: Direction;
+	/** Document-order index within its `<direction>` across `<words>` and `<dynamics>`. */
+	directionOrder?: number;
 	dynamicDirection?: Direction;
+	/** Bare `sub.`/`subito` written before a dynamic, kept to its right per Behind Bars p. 107. */
+	subitoAfterDynamic?: boolean;
 	/** The `<direction>` holding this word when a `<metronome>` follows it inline. */
 	tempoDirection?: Direction;
 	stave: Stave;
@@ -3044,6 +3759,8 @@ export type BarlineWavyLineTask = {
 export type DynamicsTask = {
 	source?: MElement;
 	direction?: Direction;
+	/** Document-order index within its `<direction>` across `<words>` and `<dynamics>`. */
+	directionOrder?: number;
 	stave: Stave;
 	text: string;
 	glyph: boolean;

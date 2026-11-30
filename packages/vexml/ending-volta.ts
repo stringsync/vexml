@@ -60,7 +60,7 @@ export class EndingVolta extends Volta {
 			if (type === Volta.type.END || type === Volta.type.BEGIN_END) {
 				ctx.fillRect(left + width, topY, line, px(endJog, defaultJog));
 			}
-			if (begins) {
+			if (begins && this.decoration.label.length > 0) {
 				this.renderText(
 					ctx,
 					x + px(textX, DEFAULT_TEXT_X),

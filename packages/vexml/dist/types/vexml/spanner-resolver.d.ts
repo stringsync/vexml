@@ -18,11 +18,14 @@ export interface SpannerReporter {
      * beam-extended stem tip ∪ above articulations) to its bottom, one notehead wide:
      * what a pedal band or ottava label has to drop/lift clear of. */
     noteObstacle(note: StaveNote): Rect;
-    /** The lyric boxes pinned on `stave`, for hairpins resolving after the note pass. */
-    lyricObstacles(stave: Stave): readonly Rect[];
+    /** The lyric boxes pinned on `stave`, for hairpins and slurs resolving after the note pass. */
+    lyricObstacles(stave: Stave, placement?: 'above' | 'below'): readonly Rect[];
     /** A slur bows `bottom` below the stave of `row` in `system`, over its lyrics: have the
      * verse hang clear of it on the next pass. */
     dropLyricsBelow(system: number, row: number, stave: Stave, bottom: number): void;
+    /** A slur bows `top` above the stave of `row` in `system`, under its above-stave lyrics:
+     * have the verse lift clear of it on the next pass. */
+    raiseLyricsAbove?(system: number, row: number, stave: Stave, top: number): void;
     /** Ink that reached `top`: keeps the page crop above it. */
     growPageTop(top: number): void;
     /** Ink that reached `bottom`: keeps the page crop below it. */
@@ -56,6 +59,7 @@ export declare class SpannerResolver {
     private readonly placedPedals;
     private readonly stackedHairpins;
     private readonly stackedOttavas;
+    private readonly liftedTrills;
     constructor(opts: SpannerResolverOptions);
     private voiceOfNote;
     mark(): SystemStart;
@@ -87,9 +91,12 @@ export declare class SpannerResolver {
     observedHairpinBands(): Map<number, HairpinBand[]>;
     private observeStackedOttava;
     observedOttavaBands(): Map<number, HairpinBand[]>;
+    observedTrillLifts(): Map<number, Map<Note, number>>;
+    private clearTrillLine;
     private alignWedgeChains;
     private bowsOnRowOf;
     private addBow;
+    private lyricObstaclesOnRowOf;
     private belowOttavasOnRowOf;
     private addBelowOttava;
     private placedPedalsOnRowOf;

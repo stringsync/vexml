@@ -14,6 +14,7 @@ export declare class TupletBuilder {
     constructor(reader: ScoreReader, appearance: Appearance);
     build<T extends StemmableNote>(chords: Chord[], byLead: Map<Note, T>): DisplayTuplet[];
     buildCrossBarline<T extends StemmableNote>(chords: Chord[], byLead: Map<Note, T>, opts?: CrossBarlineTupletOptions<T>): DisplayTuplet[];
+    private rescaleSuppressed;
     private createTuplet;
     private vocalAboveDefault;
     private tupletDisplay;

@@ -13,6 +13,7 @@ import { DefaultScoreParser } from './default-score-parser';
 import { DynamicGlyphs } from './dynamic-glyphs';
 import { FakePaintProbe } from './fake-paint-probe';
 import { ProbeTextCanvas } from './probe-text-canvas';
+import { renderedScore } from './render-harness';
 import { ScoreReader } from './score-reader';
 import { StaveOrnament } from './stave-ornament';
 import { TrillLine } from './trill-line';
@@ -132,6 +133,216 @@ describe('WavyLineBuilder and TrillLine', () => {
 		const sharpLeft = sharp.getInkBounds().getX();
 		expect(drawn.x).toBeGreaterThan(trBox.getX() + trBox.getW());
 		expect(drawn.x + drawn.text.length * 6).toBeLessThan(sharpLeft);
+	});
+
+	it('raises the drawn wavy line and its inkRect by setLift', () => {
+		const stave = new Stave(0, 40, 220);
+		const start = makeStaveNote(stave, 40, { trill: true });
+		const stop = makeStaveNote(stave, 140, { key: 'f/5' });
+		const line = new TrillLine(start, stop, {
+			kind: 'before-note',
+			note: stop,
+		});
+		const baseRect = line.inkRect();
+		const baseCalls = recordDrawnText(line).calls;
+		expect(baseRect).not.toBeNull();
+		line.setLift(14);
+		const liftedRect = line.inkRect();
+		const liftedCalls = recordDrawnText(line).calls;
+		expect(liftedRect).not.toBeNull();
+		if (!baseRect || !liftedRect || !baseCalls[0] || !liftedCalls[0]) {
+			throw new Error('expected baseline and lifted trill line geometry');
+		}
+		expect(liftedRect.y).toBeCloseTo(baseRect.y - 14, 5);
+		expect(liftedCalls[0].y).toBeCloseTo(baseCalls[0].y - 14, 5);
+	});
+
+	it('lifts both the tr sign and wavy line clear of a spanned grace note', async () => {
+		const document =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type><notations><ornaments><trill-mark/><wavy-line number="1" type="start"/></ornaments></notations></note>
+      <note><grace/><pitch><step>B</step><octave>5</octave></pitch><type>16th</type></note>
+      <note><pitch><step>A</step><octave>5</octave></pitch><duration>12</duration><type>half</type><dot/></note>
+      <note><grace/><pitch><step>G</step><octave>5</octave></pitch><type>16th</type><beam number="1">begin</beam><beam number="2">begin</beam></note>
+      <note><grace/><pitch><step>A</step><octave>5</octave></pitch><type>16th</type><beam number="1">end</beam><beam number="2">end</beam><notations><ornaments><wavy-line number="1" type="stop"/></ornaments></notations></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const { score, stage } = await renderedScore(document);
+		const engraving = stage.engravings.at(-1);
+		const ops = engraving?.ops ?? [];
+		const originY = engraving?.origin.y ?? 0;
+		const trillLineBounds = ops
+			.filter(
+				(op): op is typeof op & { bounds: NonNullable<typeof op.bounds> } =>
+					op.element?.kind === 'trill-line' && op.bounds !== null,
+			)
+			.map((op) => op.bounds);
+		const ornamentBounds = ops
+			.filter(
+				(op): op is typeof op & { bounds: NonNullable<typeof op.bounds> } =>
+					op.element?.kind === 'ornament' && op.bounds !== null,
+			)
+			.map((op) => op.bounds);
+		expect(trillLineBounds.length).toBeGreaterThan(0);
+		expect(ornamentBounds.length).toBeGreaterThan(0);
+
+		const trillBottom =
+			Math.max(...trillLineBounds.map((b) => b.bottom)) + originY;
+		const ornamentBottom =
+			Math.max(...ornamentBounds.map((b) => b.bottom)) + originY;
+		const graceNotes = score
+			.getParts()[0]
+			?.getMeasures()[0]
+			?.getVoices()[0]
+			?.getNotes()
+			.filter((n) => n.isGrace());
+		expect(graceNotes?.length).toBe(3);
+		const graceTop = Math.min(
+			...(graceNotes ?? []).map((n) => n.getInkRect().top),
+		);
+		expect(trillBottom).toBeLessThan(graceTop);
+		expect(ornamentBottom).toBeLessThan(graceTop);
+	});
+
+	it('collects mid-trill wavy-line accidental-marks and draws them clear above the wavy line', async () => {
+		const { chords, connectors } =
+			await buildFixture(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="6">
+      <attributes><divisions>3</divisions><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><type>quarter</type><notations><ornaments><trill-mark/><accidental-mark placement="above">sharp</accidental-mark><wavy-line number="1" type="start"/></ornaments></notations></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><type>quarter</type><notations><ornaments><wavy-line number="1" type="continue"/><accidental-mark placement="above">natural</accidental-mark></ornaments></notations></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><type>quarter</type><notations><ornaments><wavy-line number="1" type="stop"/></ornaments></notations></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const stave = new Stave(0, 40, 260);
+		const first = makeStaveNote(stave, 40, { key: 'b/4', trill: true });
+		const second = makeStaveNote(stave, 120, { key: 'b/4' });
+		const third = makeStaveNote(stave, 200, { key: 'b/4' });
+		const [line] = new WavyLineBuilder(connectors).build(
+			chords,
+			mapByLead(chords, [first, second, third]),
+		);
+		expect(line).toBeInstanceOf(TrillLine);
+		const trillLine = line as TrillLine;
+		expect(trillLine.accidentals).toHaveLength(1);
+		expect(trillLine.accidentals[0]?.code).toBe('n');
+		expect(trillLine.accidentals[0]?.note).toBe(second);
+
+		const { calls } = recordDrawnText(trillLine);
+		expect(calls).toHaveLength(2);
+		const wavyCall = calls[0];
+		const accCall = calls[1];
+		if (!wavyCall || !accCall) {
+			throw new Error('expected wavy line and accidental draw calls');
+		}
+		// Accidental baseline sits strictly above the wavy line's top ink.
+		expect(accCall.y).toBeLessThan(wavyCall.y - 3);
+		expect(trillLine.getTopY()).toBeLessThan(wavyCall.y - 3);
+	});
+
+	it('honors placement="below" on standalone wavy-line spanners and lowers them with setDrop', async () => {
+		const { chords, connectors } =
+			await buildFixture(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>half</type><notations><ornaments><wavy-line placement="below" type="start"/></ornaments></notations></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>half</type><notations><ornaments><wavy-line placement="below" type="stop"/></ornaments></notations></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const stave = new Stave(0, 40, 220);
+		const first = makeStaveNote(stave, 40, { key: 'c/5' });
+		const second = makeStaveNote(stave, 140, { key: 'c/5' });
+		const [line] = new WavyLineBuilder(connectors).build(
+			chords,
+			mapByLead(chords, [first, second]),
+		);
+		expect(line).toBeInstanceOf(TrillLine);
+		const trillLine = line as TrillLine;
+		expect(trillLine.below).toBe(true);
+
+		const baseRect = trillLine.inkRect();
+		const baseCalls = recordDrawnText(trillLine).calls;
+		expect(baseRect).not.toBeNull();
+		expect(baseCalls).toHaveLength(1);
+		if (!baseRect || !baseCalls[0]) {
+			throw new Error('expected baseline below wavy-line geometry');
+		}
+		expect(baseRect.y).toBeGreaterThan(stave.getBottomLineY());
+
+		trillLine.setDrop(16);
+		const droppedRect = trillLine.inkRect();
+		const droppedCalls = recordDrawnText(trillLine).calls;
+		expect(droppedRect).not.toBeNull();
+		if (!droppedRect || !droppedCalls[0]) {
+			throw new Error('expected dropped below wavy-line geometry');
+		}
+		expect(droppedRect.y).toBeCloseTo(baseRect.y + 16, 5);
+		expect(droppedCalls[0].y).toBeCloseTo(baseCalls[0].y + 16, 5);
+		expect(trillLine.getBottomY()).toBeCloseTo(droppedRect.bottom, 5);
+	});
+
+	it('draws standalone placement="below" wavy-line below the staff and clear of stems and lyrics', async () => {
+		const document =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type><notations><ornaments><wavy-line placement="below" type="start"/></ornaments></notations><lyric number="1"><text>wavy</text></lyric></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type><notations><ornaments><wavy-line placement="below" type="stop"/></ornaments></notations><lyric number="1"><text>line</text></lyric></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const { score, stage } = await renderedScore(document);
+		const engraving = stage.engravings.at(-1);
+		const ops = engraving?.ops ?? [];
+		const originY = engraving?.origin.y ?? 0;
+		const trillLineBounds = ops
+			.filter(
+				(op): op is typeof op & { bounds: NonNullable<typeof op.bounds> } =>
+					op.element?.kind === 'trill-line' && op.bounds !== null,
+			)
+			.map((op) => op.bounds);
+		const lyricBounds = ops
+			.filter(
+				(op): op is typeof op & { bounds: NonNullable<typeof op.bounds> } =>
+					op.element?.kind === 'lyric' && op.bounds !== null,
+			)
+			.map((op) => op.bounds);
+		expect(trillLineBounds.length).toBeGreaterThan(0);
+		expect(lyricBounds.length).toBeGreaterThan(0);
+
+		const stave = score.getParts()[0]?.getMeasures()[0]?.getStaves()[0];
+		if (!stave) {
+			throw new Error('expected stave');
+		}
+		const staveBottom = stave.getRect().bottom;
+		const wavyTop = Math.min(...trillLineBounds.map((b) => b.top)) + originY;
+		const wavyBottom =
+			Math.max(...trillLineBounds.map((b) => b.bottom)) + originY;
+		expect(wavyTop).toBeGreaterThan(staveBottom);
+
+		// Does not collide with any lyric ink box.
+		const overlappingLyrics = lyricBounds.filter(
+			(lyric) =>
+				wavyTop < lyric.bottom + originY && wavyBottom > lyric.top + originY,
+		);
+		expect(overlappingLyrics).toEqual([]);
 	});
 });
 

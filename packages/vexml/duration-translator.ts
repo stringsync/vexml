@@ -3,53 +3,6 @@ import { GhostNote } from 'vexflow/core';
 import { EPSILON } from './constants';
 import type { ScoreReader } from './score-reader';
 
-// MusicXML <type> -> vexflow duration code; rests append 'r'.
-const DURATION_CODES: Record<string, string> = {
-	breve: '1/2',
-	whole: 'w',
-	half: 'h',
-	quarter: 'q',
-	eighth: '8',
-	'16th': '16',
-	'32nd': '32',
-	'64th': '64',
-	'128th': '128',
-	'256th': '256',
-	'512th': '512',
-	'1024th': '1024',
-};
-
-// Quarter-note beats -> vexflow duration code, for a note that omits <type> (see code()).
-const BEAT_CODES: [beats: number, code: string][] = [
-	[8, '1/2'],
-	[4, 'w'],
-	[2, 'h'],
-	[1, 'q'],
-	[0.5, '8'],
-	[0.25, '16'],
-	[0.125, '32'],
-	[0.0625, '64'],
-	[0.03125, '128'],
-	[0.015625, '256'],
-	[0.0078125, '512'],
-	[0.00390625, '1024'],
-];
-
-// Largest first, because ghostNotes fills a gap greedily.
-const GHOST_DURATIONS: [code: string, beats: number][] = [
-	['w', 4],
-	['h', 2],
-	['q', 1],
-	['8', 0.5],
-	['16', 0.25],
-	['32', 0.125],
-	['64', 0.0625],
-	['128', 0.03125],
-	['256', 0.015625],
-	['512', 0.0078125],
-	['1024', 0.00390625],
-];
-
 /*
  * Translates an mdom note's length to the terms vexflow wants: a duration code for a note that
  * draws, and a run of invisible GhostNotes for time that passes without one. Every tickable
@@ -115,3 +68,54 @@ export class DurationTranslator {
 		return ghosts;
 	}
 }
+
+// MusicXML <type> -> vexflow duration code; rests append 'r'.
+const DURATION_CODES: Record<string, string> = {
+	maxima: '1/8',
+	long: '1/4',
+	breve: '1/2',
+	whole: 'w',
+	half: 'h',
+	quarter: 'q',
+	eighth: '8',
+	'16th': '16',
+	'32nd': '32',
+	'64th': '64',
+	'128th': '128',
+	'256th': '256',
+	'512th': '512',
+	'1024th': '1024',
+};
+
+// Quarter-note beats -> vexflow duration code, for a note that omits <type> (see code()).
+const BEAT_CODES: [beats: number, code: string][] = [
+	[32, '1/8'],
+	[16, '1/4'],
+	[8, '1/2'],
+	[4, 'w'],
+	[2, 'h'],
+	[1, 'q'],
+	[0.5, '8'],
+	[0.25, '16'],
+	[0.125, '32'],
+	[0.0625, '64'],
+	[0.03125, '128'],
+	[0.015625, '256'],
+	[0.0078125, '512'],
+	[0.00390625, '1024'],
+];
+
+// Largest first, because ghostNotes fills a gap greedily.
+const GHOST_DURATIONS: [code: string, beats: number][] = [
+	['w', 4],
+	['h', 2],
+	['q', 1],
+	['8', 0.5],
+	['16', 0.25],
+	['32', 0.125],
+	['64', 0.0625],
+	['128', 0.03125],
+	['256', 0.015625],
+	['512', 0.0078125],
+	['1024', 0.00390625],
+];

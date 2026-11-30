@@ -6,24 +6,13 @@ import { testing } from './setup';
 
 /** Renders one of the engraving fixtures and reads its geometry. */
 export async function engrave(file: string, rule = file): Promise<Engraving> {
-	const { result, image } = await testing.eval(
-		`engraving/${file}.musicxml`,
-		{},
-		collectEngraving,
-	);
-	const engraving = new Engraving(result, { rule, image });
-	writeGeometry(file, engraving);
-	return engraving;
+	const { base } = await renderFixture(file);
+	return base.withRule(rule);
 }
 
 /** Renders one of the engraving fixtures for its screenshot. */
 export async function draw(file: string): Promise<Image> {
-	const { result, image } = await testing.eval(
-		`engraving/${file}.musicxml`,
-		{},
-		collectEngraving,
-	);
-	writeGeometry(file, new Engraving(result));
+	const { image } = await renderFixture(file);
 	return image;
 }
 
@@ -39,4 +28,35 @@ export function must<T>(value: T | undefined | null, what: string): T {
 		throw new Error(`the fixture has no ${what}`);
 	}
 	return value;
+}
+
+interface CachedFixture {
+	base: Engraving;
+	image: Image;
+}
+
+const fixtures = new Map<string, Promise<CachedFixture>>();
+
+function renderFixture(file: string): Promise<CachedFixture> {
+	const existing = fixtures.get(file);
+	if (existing) {
+		return existing;
+	}
+	const pending = (async () => {
+		const { result, image } = await testing.eval(
+			`engraving/${file}.musicxml`,
+			{},
+			collectEngraving,
+		);
+		const base = new Engraving(result, { image });
+		writeGeometry(file, base);
+		return { base, image };
+	})();
+	pending.catch(() => {
+		if (fixtures.get(file) === pending) {
+			fixtures.delete(file);
+		}
+	});
+	fixtures.set(file, pending);
+	return pending;
 }

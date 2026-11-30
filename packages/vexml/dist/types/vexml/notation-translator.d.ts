@@ -20,11 +20,13 @@ export declare class NotationTranslator {
     private addAccidentalMarks;
     private addStandaloneAccidentalMark;
     private fingeringLabel;
+    private partitionTechnicalBySide;
     private addTechnicals;
     private isLowerOnlyChordCircle;
     private addFermata;
     private addArpeggio;
     private addNonArpeggiate;
+    private chordLyricsOf;
     private addLyrics;
     private justifyOf;
     private spansMultipleNotes;
@@ -32,6 +34,7 @@ export declare class NotationTranslator {
     private prevSoundingChord;
     private matchedLyricFontOf;
     private lyricFaceOf;
+    private lyricSpansOf;
     private lyricFontsOf;
     private soundOf;
     private syllableOf;

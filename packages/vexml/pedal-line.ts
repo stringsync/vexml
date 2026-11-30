@@ -57,17 +57,22 @@ export class PedalLine extends PedalMarking {
 	override draw(): void {
 		const ctx = this.checkContext();
 		this.setRendered();
-		if (this.renderOptions.color !== undefined) {
-			ctx.setStrokeStyle(this.renderOptions.color);
-			ctx.setFillStyle(this.renderOptions.color);
-		}
-		ctx.setFont(this.fontInfo);
-		ctx.setLineWidth(this.renderOptions.bracketLineWidth);
-		const y = this.down.checkStave().getYForBottomText(this.line + 3);
-		if (this.pedal.line) {
-			this.drawLine(y);
-		} else if (this.pedal.sign) {
-			this.drawSigns(y);
+		ctx.save();
+		try {
+			if (this.renderOptions.color !== undefined) {
+				ctx.setStrokeStyle(this.renderOptions.color);
+				ctx.setFillStyle(this.renderOptions.color);
+			}
+			ctx.setFont(this.fontInfo);
+			ctx.setLineWidth(this.renderOptions.bracketLineWidth);
+			const y = this.down.checkStave().getYForBottomText(this.line + 3);
+			if (this.pedal.line) {
+				this.drawLine(y);
+			} else if (this.pedal.sign) {
+				this.drawSigns(y);
+			}
+		} finally {
+			ctx.restore();
 		}
 	}
 

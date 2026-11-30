@@ -165,6 +165,67 @@ describe('LazyLayoutPlan', () => {
 		const tight16 = tight.boxes[16]?.width ?? 0;
 		expect(tight16 - tight4).toBeLessThan(m16 - m4);
 	});
+
+	it('reserves width for a system-end cautionary key signature', async () => {
+		const buildXml = (
+			nextKeyXml: string,
+		) => `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P1</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>-7</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note><pitch><step>C</step><alter>-1</alter><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>C</step><alter>-1</alter><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="3">
+      <print new-system="yes"/>
+      ${nextKeyXml}
+      <note><pitch><step>C</step><alter>1</alter><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+		const parser = new DefaultScoreParser();
+		const changed = (
+			await parser.parse(
+				buildXml('<attributes><key><fifths>7</fifths></key></attributes>'),
+			)
+		).score;
+		const unchanged = (await parser.parse(buildXml(''))).score;
+		const hidden = (
+			await parser.parse(
+				buildXml(
+					'<attributes><key print-object="no"><fifths>7</fifths></key></attributes>',
+				),
+			)
+		).score;
+
+		const config = {
+			...DEFAULT_CONFIG,
+			showPartLabels: false,
+			layout: { ...DEFAULT_STANDARD_LAYOUT, referenceWidth: 500 },
+		};
+		const changedLayout = planner().plan(changed, config);
+		const unchangedLayout = planner().plan(unchanged, config);
+		const hiddenLayout = planner().plan(hidden, config);
+
+		expect(changedLayout.boxes[1]?.isSystemEnd).toBe(true);
+		// M2 (index 1) ends system 1 before a 7-flat -> 7-sharp key change, so it reserves
+		// room for 7 naturals + 7 sharps and takes significantly more width than without one.
+		const delta =
+			(changedLayout.boxes[1]?.width ?? 0) -
+			(unchangedLayout.boxes[1]?.width ?? 0);
+		expect(delta).toBeGreaterThan(80);
+		// A hidden key change draws no cautionary key and reserves no extra width.
+		expect(hiddenLayout.boxes[1]?.width).toBe(unchangedLayout.boxes[1]?.width);
+	});
 });
 
 // The fixture's name when its lazy plan, placed a system at a time, differs from its whole

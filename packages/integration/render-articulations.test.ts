@@ -44,15 +44,14 @@ describe('render articulations', () => {
 	});
 
 	// <ornaments> vocabulary: trills, turns, mordents, long/compound mordents, <accidental-mark>, <other-ornament>.
-	// Source: lilypond_32a-Notations M7-10; see also ornaments.xml, lilypond_33f-Trill-EndingOnGraceNote.xml.
-	// ponytail: <accidental-mark> placement is ignored (first above, second below).
+	// Source: lilypond_32a-Notations M7-11, 33a-Spanners M6; see also ornaments.xml, lilypond_33f-Trill-EndingOnGraceNote.xml.
 	it.concurrent('renders ornaments.png', async () => {
 		expect(await testing.render('ornaments.musicxml')).toMatchScreenshot(
 			'ornaments.png',
 		);
 	});
 
-	// Single-note <tremolo> slashes on one-note tuplets, printing unbracketed tuplet numerals.
+	// Single-note <tremolo> slashes on one-note tuplets (unbracketed numerals) and on non-first chord notes.
 	// Start/stop tremolos are in beam_tremolo_extras.png.
 	it.concurrent('renders tremolo.png', async () => {
 		expect(await testing.render('tremolo.musicxml')).toMatchScreenshot(
@@ -84,7 +83,7 @@ describe('render articulations', () => {
 		);
 	});
 
-	// <fingering> on grand-staff chords, stacked in chord order above and below (placement="below").
+	// <fingering> on grand-staff chords (above and below) and mixed above/below fingerings on one note.
 	it.concurrent('renders fingering.png', async () => {
 		expect(await testing.render('fingering.musicxml')).toMatchScreenshot(
 			'fingering.png',
@@ -120,7 +119,7 @@ describe('render articulations', () => {
 		).toMatchScreenshot('arpeggio_unbroken.png');
 	});
 
-	// <arpeggiate> undirected, direction="up" and direction="down" on a chord.
+	// <arpeggiate> undirected, direction="up", direction="down", and partial subset on a chord.
 	it.concurrent('renders arpeggio.png', async () => {
 		expect(await testing.render('arpeggio.musicxml')).toMatchScreenshot(
 			'arpeggio.png',
@@ -155,7 +154,7 @@ describe('render articulations', () => {
 		).toMatchScreenshot('notation_bend_other_technical.png');
 	});
 
-	// Multiple numbered <arpeggiate number> rolls on one chord and numbered cross-staff unbroken rolls.
+	// Numbered <arpeggiate number> rolls: stacked ranges on one chord, shared-number cross-voice/cross-staff joins, and distinct-number voice separation.
 	it.concurrent('renders arpeggio_numbered.png', async () => {
 		expect(
 			await testing.render('arpeggio_numbered.musicxml'),

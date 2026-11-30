@@ -2,9 +2,11 @@ import {
 	type Element,
 	GraceNote,
 	type GraceNoteStruct,
+	Modifier,
 	type Stave,
 	Stem,
 } from 'vexflow/core';
+import { chordParenthesisPx } from './chord-parenthesis';
 import { STAVE_LINE_DISTANCE } from './constants';
 import { CUE_HEAD_SCALE } from './cue-note';
 import {
@@ -81,6 +83,18 @@ export class VexmlGraceNote extends GraceNote implements VexmlNoteOverrides {
 
 	override getFirstDotPx(): number {
 		return super.getFirstDotPx() + this.extraDotGap;
+	}
+
+	override getLeftParenthesisPx(index: number): number {
+		return chordParenthesisPx(this, index, Modifier.Position.LEFT, (i) =>
+			super.getLeftParenthesisPx(i),
+		);
+	}
+
+	override getRightParenthesisPx(index: number): number {
+		return chordParenthesisPx(this, index, Modifier.Position.RIGHT, (i) =>
+			super.getRightParenthesisPx(i),
+		);
 	}
 
 	override getMetrics() {

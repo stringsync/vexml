@@ -1,8 +1,8 @@
 import type { RenderContext } from 'vexflow/core';
 import { DEFAULT_TUNING, HARMONY_ACCIDENTALS } from './constants';
 
-/** A `[string, fret]` pair: fret `0` = open, `'x'` = muted, else a (relative) fret number. */
-export type ChordNote = [number, number | 'x'];
+/** A `[string, fret, fingering?]` tuple: fret `0` = open, `'x'` = muted, else a (relative) fret number. */
+export type ChordNote = [number, number | 'x', string?];
 
 /** A finger barring `fromString`..`toString` at `fret` (a single bar drawn across those strings). */
 export type Barre = { fromString: number; toString: number; fret: number };
@@ -58,10 +58,15 @@ export class ChordDiagramGlyph {
 		this.width = this.style.width * 0.75;
 		this.spacing = this.width / this.stringCount;
 		// Vertical bands filling `height`: 1.5 fret-rows of headroom for the open/mute
-		// markers above the nut, fretCount fret rows, then a tuning row when shown plus a
-		// little bottom pad. The title (when present) is drawn ABOVE y, outside this box,
-		// so it never shares the marker band. See the `top` getter.
-		const vRows = this.fretCount + 3 + (this.style.showTuning ? 1 : 0);
+		// markers above the nut, fretCount fret rows, then a bottom band holding any
+		// fingering labels (plus a tuning row when shown). The title (when present) is
+		// drawn ABOVE y, outside this box, so it never shares the marker band. See `top`.
+		const hasFingering = this.chord.some(([, , finger]) => Boolean(finger));
+		const vRows =
+			this.fretCount +
+			3 +
+			(this.style.showTuning ? 1 : 0) +
+			(this.style.showTuning && hasFingering ? 1 : 0);
 		this.fretSpacing = this.style.height / vRows;
 		// Inset so the dots on the outer strings have room on either side.
 		this.originX = x + this.style.width * 0.15 + this.spacing / 2;
@@ -166,20 +171,40 @@ export class ChordDiagramGlyph {
 				);
 			}
 
+			const hasFingering = chord.some(([, , finger]) => Boolean(finger));
+			const fingerFontSize = Math.min(
+				this.fontSize,
+				Math.max(7, Math.floor(spacing * 1.25)),
+			);
+			const fingerTopY = originY + this.fretCount * fretSpacing + overhang + 2;
+
 			if (this.style.showTuning && tuning.length > 0) {
+				const tuningTopY = hasFingering
+					? fingerTopY + fingerFontSize + 2
+					: originY + this.fretCount * fretSpacing + fretSpacing / 2;
 				for (let i = 0; i < Math.min(this.stringCount, tuning.length); i += 1) {
 					this.text(
 						context,
 						originX + spacing * i,
-						originY + this.fretCount * fretSpacing + fretSpacing / 2,
+						tuningTopY,
 						tuning[i] ?? '',
 						this.fontSize,
 					);
 				}
 			}
 
-			for (const [string, fret] of chord) {
+			for (const [string, fret, finger] of chord) {
 				this.lightUp(context, string, fret, position, positionText);
+				if (finger) {
+					const stringNum = this.stringCount - string;
+					this.text(
+						context,
+						originX + spacing * stringNum,
+						fingerTopY,
+						finger,
+						fingerFontSize,
+					);
+				}
 			}
 			for (const barre of barres) {
 				this.lightBar(context, barre, position, positionText);

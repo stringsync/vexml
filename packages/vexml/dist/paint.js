@@ -3,7 +3,7 @@ import {
   SnapshotMismatchError2,
   ScoreBox,
   TiledSurface
-} from "./index-rnkrrym6.js";
+} from "./index-rrdcmpbw.js";
 import {
   Rect2,
   TILE_BUDGET,
@@ -12,7 +12,7 @@ import {
   SNAPSHOT_VERSION2,
   SNAPSHOT_FORMAT,
   PaintDecoder
-} from "./index-7b954e05.js";
+} from "./index-dv24drjm.js";
 
 // painted-score.ts
 class PaintedScore {

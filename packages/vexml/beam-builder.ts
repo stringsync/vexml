@@ -1,7 +1,7 @@
 import type { BeamRun, Note } from '@stringsync/mdom';
 import { type Beam, type StaveNote, Stem } from 'vexflow/core';
 import type { Appearance } from './appearance';
-import { DEFAULT_BEAM_WIDTH } from './constants';
+import { DEFAULT_BEAM_WIDTH, QUARTER_NOTE_TICKS } from './constants';
 import { type BeamFan, FeatheredBeam } from './feathered-beam';
 import { InvisibleStaveNote } from './invisible-stave-note';
 import { staffMiddleLine } from './middle-line-stem';
@@ -19,6 +19,9 @@ export type BeamOptions = {
 	 * StaveNote per staff and only one of them is reachable through `byLead`, so the caller
 	 * supplies the whole set, already ordered the way the beam should run through them. */
 	notesByLead?: Map<Note, StaveNote[]>;
+	/* Stave row index for each StaveNote (top staff = 0), used to check whether a beam's
+	 * beam-side notes stay on one stave or cross staves. */
+	rowOf?: ReadonlyMap<StaveNote, number>;
 };
 
 /* Builds the beams of beam groups, to the document's beam widths. */
@@ -37,7 +40,13 @@ export class BeamBuilder {
 		byLead: Map<Note, StaveNote>,
 		opts: BeamOptions = {},
 	): Beam[] {
-		const { defaultStem, preserveStems, notesByLead, staffLines = 5 } = opts;
+		const {
+			defaultStem,
+			preserveStems,
+			notesByLead,
+			rowOf,
+			staffLines = 5,
+		} = opts;
 		const beams: Beam[] = [];
 		for (const group of groups) {
 			const pairs = group.notes
@@ -59,7 +68,12 @@ export class BeamBuilder {
 						!(pair.staveNote instanceof InvisibleStaveNote),
 				);
 			const notes = pairs.map((pair) => pair.staveNote);
-			if (notes.length > 1) {
+			// VexFlow Beam only accepts notes shorter than a quarter note; half and quarter notes
+			// carrying <beam> elements (such as two-note tremolos) are rendered by TremoloBuilder.
+			if (
+				notes.length > 1 &&
+				notes.every((note) => note.getIntrinsicTicks() < QUARTER_NOTE_TICKS)
+			) {
 				// auto_stem=true picks one direction for the whole group (notes' own
 				// autoStem would conflict). But explicit <stem>s (e.g. voice separation)
 				// and a multi-voice default direction must stand, so only auto-stem when
@@ -146,7 +160,7 @@ export class BeamBuilder {
 				const opposed = notes.some(
 					(note) => note.getStemDirection() !== notes[0]?.getStemDirection(),
 				);
-				if (!opposed && this.isFlatBeam(group, byLead)) {
+				if (!opposed && this.isFlatBeam(group, byLead, notesByLead, rowOf)) {
 					beam.renderOptions.flatBeams = true;
 					// vexflow parks a flat beam at the group's *average* stem tip, so a group
 					// spanning a wide range leaves the note closest to the beam with a stub of
@@ -156,8 +170,9 @@ export class BeamBuilder {
 					beam.renderOptions.minFlatBeamOffset =
 						Stem.HEIGHT - beam.levelDistance();
 				}
-				if (group.breaksAfter.length > 0) {
-					beam.breakSecondaryAt(group.breaksAfter);
+				const breaks = secondaryBreaksOf(pairs, this.reader);
+				if (breaks.size > 0) {
+					beam.breakSecondaryLevelsAt(breaks);
 				}
 				beams.push(beam);
 			}
@@ -195,17 +210,41 @@ export class BeamBuilder {
 	 * contour, and graces beam on their own. vexflow's own slope search (capped at +-0.25)
 	 * still shapes the slanted case.
 	 */
-	private isFlatBeam(group: BeamRun, byLead: Map<Note, StaveNote>): boolean {
-		const events = group.notes
-			.filter((note) => !note.isGrace && !note.isRest)
-			.map((note) => byLead.get(note))
+	private isFlatBeam(
+		group: BeamRun,
+		byLead: Map<Note, StaveNote>,
+		notesByLead?: Map<Note, StaveNote[]>,
+		rowOf?: ReadonlyMap<StaveNote, number>,
+	): boolean {
+		const leads = group.notes.filter((note) => !note.isGrace && !note.isRest);
+		const firstNote =
+			notesByLead?.get(leads[0] as Note)?.[0] ??
+			(leads[0] ? byLead.get(leads[0]) : undefined);
+		const up = firstNote?.getStemDirection() !== Stem.DOWN;
+		const events = leads
+			.map((note) => {
+				const halves = notesByLead?.get(note);
+				if (halves && halves.length > 0) {
+					return up ? halves[0] : halves.at(-1);
+				}
+				return byLead.get(note);
+			})
 			.filter((note): note is StaveNote => note !== undefined);
 		if (events.length < 2) {
 			return false;
 		}
+		if (rowOf && notesByLead && notesByLead.size > 0) {
+			const rows = new Set(
+				events
+					.map((note) => rowOf.get(note))
+					.filter((r): r is number => r !== undefined),
+			);
+			if (rows.size > 1) {
+				return false;
+			}
+		}
 		// vexflow's `line` counts upward from the bottom stave line, so a higher pitch is
 		// a larger number. Flip it so a larger number is nearer the beam.
-		const up = events[0]?.getStemDirection() !== Stem.DOWN;
 		const near = events.map((note) => {
 			const lines = note.getKeyProps().map((key) => key.line);
 			return up ? Math.max(...lines) : -Math.min(...lines);
@@ -310,6 +349,30 @@ const HOOK_LEVEL_DURATION: Record<string, string> = {
 	'7': '256',
 	'8': '512',
 };
+
+/* Each note after which a secondary level stops mid-group, with the lowest level that stops:
+ * a `<beam number="3">end</beam>` beside `<beam number="2">continue</beam>` breaks only
+ * level 3 and up. */
+function secondaryBreaksOf(
+	pairs: readonly { mdomNote: Note }[],
+	reader: ScoreReader,
+): Map<number, number> {
+	const breaks = new Map<number, number>();
+	pairs.forEach(({ mdomNote }, index) => {
+		if (index === pairs.length - 1 || mdomNote === pairs[index + 1]?.mdomNote) {
+			return;
+		}
+		const levels = reader
+			.beamsOf(mdomNote)
+			.filter((beam) => beam.number !== '1' && beam.text === 'end')
+			.map((beam) => Number.parseInt(beam.number, 10))
+			.filter((level) => level >= 2);
+		if (levels.length > 0) {
+			breaks.set(index, Math.min(...levels));
+		}
+	});
+	return breaks;
+}
 
 function hooksOf(
 	pairs: readonly { mdomNote: Note; staveNote: StaveNote }[],

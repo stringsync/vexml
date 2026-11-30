@@ -10,6 +10,7 @@ export declare class SignatureTranslator {
     useAppearance(appearance: Appearance): void;
     vexflowKeySpec(key: Key | null): string | null;
     timeSignatureSpec(time: Time | null): string | null;
+    timeSignatureKey(time: Time | null): string | null;
     extendedTimeSpec(time: Time | null): ExtendedTimeSpec | null;
     private timeSeparator;
     keyCancel(key: Key | null, prevKey: Key | null, cautionary?: boolean): KeyCancel | null;
@@ -18,8 +19,10 @@ export declare class SignatureTranslator {
     keyAlters(key: Key | null): ReadonlyMap<string, number>;
     vexflowClef(sign: string, line: number | null): string;
     clefName(clef: Clef): string;
+    drawnClefName(clef: Clef): string;
     clefSize(clef: Clef | null, change: boolean): ClefSize;
     vexflowClefSpec(clef: Clef | null): string | null;
+    isClefChange(clef: Clef, prev: Clef | null): boolean;
     midClefSpecs(changes: readonly {
         beat: number;
         clef: Clef;
@@ -48,11 +51,15 @@ export type ClefSize = {
 };
 export declare function setClefGlyph(clef: ClefGlyph, glyph: string | null): void;
 export declare function scaleClefGlyph(glyph: ClefGlyph, scale: number): void;
+export declare function keyAltersOf(key: Key | null): ReadonlyMap<string, number>;
 /** One mid-measure `<clef>` change, resolved to what vexflow draws and positions notes
  * against. See ScoreReader.midClefsOf. */
 export type MidClefSpec = {
     beat: number;
+    /** The vexflow clef the notes after it are placed against. */
     clef: string;
+    /** The vexflow clef its glyph draws as, when not `clef` (see drawnClefName). */
+    drawn?: string;
     annotation: string | undefined;
     size: ClefSize;
     /** The document's glyph for it, or null for vexflow's own (see clefGlyph). */

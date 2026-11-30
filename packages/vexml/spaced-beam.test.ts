@@ -165,4 +165,26 @@ describe('SpacedBeam', () => {
 		expect(flatReach('c/6', '16', Stem.DOWN)).toBeCloseTo(40);
 		expect(flatReach('a/3', '16', Stem.UP)).toBeCloseTo(40);
 	});
+
+	it('breaks only the levels from a break level up', () => {
+		const notes = [0, 1, 2, 3].map((index) => {
+			const note = new StaveNote({
+				keys: ['c/5'],
+				duration: '32',
+				stemDirection: Stem.UP,
+			});
+			note.setStave(new Stave(0, 40, 300));
+			new TickContext()
+				.addTickable(note)
+				.preFormat()
+				.setX(50 + index * 60);
+			return note;
+		});
+		const beam = new SpacedBeam(notes, false).breakSecondaryLevelsAt(
+			new Map([[1, 3]]),
+		);
+		// Level 2 (drawn for 16ths and shorter) runs through; level 3 splits after note 1.
+		expect(beam.getBeamLines('8')).toHaveLength(1);
+		expect(beam.getBeamLines('16')).toHaveLength(2);
+	});
 });

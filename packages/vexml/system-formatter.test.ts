@@ -8,6 +8,7 @@ import {
 	type Stave,
 	type StaveNote,
 	TimeSignature,
+	VexFlow,
 } from 'vexflow/core';
 import type { ChordTranslator } from './chord-translator';
 import { CollisionResolver } from './collision-resolver';
@@ -397,6 +398,117 @@ describe('SystemFormatter', () => {
 			...lyricOps.map((op) => op.bounds?.top ?? Infinity),
 		);
 		expect(highestLyricTop).toBeGreaterThan(lowestTupletBottom);
+	});
+
+	it('draws both simultaneous same-duration rests when two voices specify distinct display pitches', async () => {
+		const config = { ...DEFAULT_CONFIG, layout: DEFAULT_STANDARD_LAYOUT };
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const gaps = new Gaps([], new GapInserter(reader));
+		const engraver = ScoreEngraver.create(
+			config,
+			reader,
+			gaps,
+			new ElementFactory(),
+			new SequenceFactory(reader, gaps),
+		);
+		const document =
+			await new DefaultScoreParser().parse(`<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name>Part</part-name></score-part></part-list>
+	<part id="P1"><measure number="1">
+	<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+	<note><rest><display-step>A</display-step><display-octave>5</display-octave></rest><duration>1</duration><voice>1</voice><type>quarter</type></note>
+	<note><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration><voice>1</voice><type>half</type><dot/><stem>up</stem></note>
+	<backup><duration>4</duration></backup>
+	<note><rest><display-step>C</display-step><display-octave>4</display-octave></rest><duration>1</duration><voice>2</voice><type>quarter</type></note>
+	<note><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><voice>2</voice><type>half</type><dot/><stem>down</stem></note>
+	</measure></part></score-partwise>`);
+		const { drawn } = engraver.engrave(
+			document,
+			new FakePaintProbe(),
+			new DetachedViewport(),
+			{ color: new InertDecoration(), halo: new InertDecoration() },
+		);
+		const restOps = (drawn.engraving?.ops ?? []).filter(
+			(op) =>
+				op.call.kind === 'fillText' &&
+				op.call.text === VexFlow.Glyphs.restQuarter &&
+				op.bounds !== null,
+		);
+		expect(restOps).toHaveLength(2);
+		const [upper, lower] = restOps;
+		expect(upper?.bounds?.y).toBeLessThan(lower?.bounds?.y ?? -Infinity);
+		expect(
+			Math.abs((upper?.bounds?.x ?? 0) - (lower?.bounds?.x ?? 0)),
+		).toBeLessThan(1);
+	});
+
+	it('stops a bare lyric extender at the last melisma main note before a following grace note', async () => {
+		const config = { ...DEFAULT_CONFIG, layout: DEFAULT_STANDARD_LAYOUT };
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const gaps = new Gaps([], new GapInserter(reader));
+		const engraver = ScoreEngraver.create(
+			config,
+			reader,
+			gaps,
+			new ElementFactory(),
+			new SequenceFactory(reader, gaps),
+		);
+		const document =
+			await new DefaultScoreParser().parse(`<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name/></score-part></part-list>
+	<part id="P1"><measure number="1">
+	<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+	<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>notes</text><extend/></lyric></note>
+	<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+	<note><grace/><pitch><step>D</step><octave>5</octave></pitch><voice>1</voice><type>eighth</type></note>
+	<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>with</text></lyric></note>
+	</measure></part></score-partwise>`);
+		const { drawn } = engraver.engrave(
+			document,
+			new FakePaintProbe(),
+			new DetachedViewport(),
+			{ color: new InertDecoration(), halo: new InertDecoration() },
+		);
+		const notes = drawn.geometry.notes;
+		const mainNotes = notes.filter((n) => !n.mnote.isGrace);
+		const graceNote = notes.find((n) => n.mnote.isGrace);
+		expect(mainNotes).toHaveLength(3);
+		expect(graceNote).toBeDefined();
+		const heldNote = mainNotes[1];
+		expect(heldNote).toBeDefined();
+
+		const ops = drawn.engraving?.ops ?? [];
+		const notesOp = ops.find(
+			(op) => op.call.kind === 'fillText' && op.call.text === 'notes',
+		);
+		expect(notesOp?.call.kind).toBe('fillText');
+		const lyricBaselineY =
+			notesOp?.call.kind === 'fillText' ? notesOp.call.y : 0;
+		// The bare extender is a horizontal moveTo/lineTo stroke at the lyric baseline.
+		const extenderSegments = ops
+			.filter((op) => op.call.kind === 'stroke' && op.path?.length === 2)
+			.map((op) => {
+				const [move, line] = op.path ?? [];
+				if (move?.kind !== 'moveTo' || line?.kind !== 'lineTo') {
+					return null;
+				}
+				return {
+					x1: Number(move.args[0]),
+					y1: Number(move.args[1]),
+					x2: Number(line.args[0]),
+					y2: Number(line.args[1]),
+				};
+			})
+			.filter(
+				(seg): seg is NonNullable<typeof seg> =>
+					seg !== null &&
+					seg.y1 === seg.y2 &&
+					Math.abs(seg.y1 - lyricBaselineY) <= 2,
+			);
+		expect(extenderSegments).toHaveLength(1);
+		const extenderRight = extenderSegments[0]?.x2 ?? 0;
+		expect(extenderRight).toBeLessThanOrEqual((heldNote?.rect.right ?? 0) + 2);
+		expect(extenderRight).toBeLessThan((graceNote?.rect.x ?? 0) - 5);
 	});
 });
 

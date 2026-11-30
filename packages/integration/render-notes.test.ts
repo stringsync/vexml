@@ -67,7 +67,7 @@ describe('render notes', () => {
 		).toMatchScreenshot('rest_measure_explicit.png');
 	});
 
-	// Rests positioned by <display-step>/<display-octave>; rests take no ledger lines.
+	// Rests positioned by <display-step>/<display-octave>, including simultaneous dual-voice pitched rests; rests take no ledger lines.
 	// See also rest_positioning_*.xml for the realistic two-voice version.
 	it.concurrent('renders rest_pitched.png', async () => {
 		expect(await testing.render('rest_pitched.musicxml')).toMatchScreenshot(
@@ -95,7 +95,8 @@ describe('render notes', () => {
 		).toMatchScreenshot('rest_multi_measure_symbols.png');
 	});
 
-	// <measure-style> signs: one- and two-bar <measure-repeat>, <beat-repeat>, and <slash> notation.
+	// <measure-style> signs: one- and two-bar <measure-repeat>, <beat-repeat>, and <slash> notation
+	// (including lyrics on stemless slashes).
 	it.concurrent('renders measure_style.png', async () => {
 		expect(await testing.render('measure_style.musicxml')).toMatchScreenshot(
 			'measure_style.png',
@@ -110,6 +111,13 @@ describe('render notes', () => {
 		);
 	});
 
+	// <supports element="accidental" type="no"/> infers printed accidentals from pitch alter, key signature, and bar-local state.
+	it.concurrent('renders accidentals_inferred.png', async () => {
+		expect(
+			await testing.render('accidentals_inferred.musicxml'),
+		).toMatchScreenshot('accidentals_inferred.png');
+	});
+
 	// <divisions> changing mid-measure rescales <duration>; the rhythm must stay evenly spaced.
 	it.concurrent('renders divisions_change.png', async () => {
 		expect(await testing.render('divisions_change.musicxml')).toMatchScreenshot(
@@ -117,7 +125,7 @@ describe('render notes', () => {
 		);
 	});
 
-	// <note print-object="no">: hidden notes and rests keep their ticks; their lyrics still print.
+	// <note print-object="no">: hidden notes and rests keep their ticks and suppress their lyrics by default.
 	// Limit: hiding reads the chord's lead note; print-object on <staff>/<measure> is ignored.
 	it.concurrent('renders invisible_notes.png', async () => {
 		expect(await testing.render('invisible_notes.musicxml')).toMatchScreenshot(
@@ -125,7 +133,7 @@ describe('render notes', () => {
 		);
 	});
 
-	// print-dot, print-leger, print-lyric, <notations>/<ending> print-object and <staff-details> print-object.
+	// print-dot, print-leger, print-lyric, print-object on <notations>/<ending>/<staff-details>, and spanners suppressed from print-object="no" notes.
 	it.concurrent('renders print_object.png', async () => {
 		expect(await testing.render('print_object.musicxml')).toMatchScreenshot(
 			'print_object.png',
@@ -176,13 +184,14 @@ describe('render notes', () => {
 		);
 	});
 
-	// <notehead parentheses="yes">: notation heads and TAB frets wrapped in parentheses, single and chord.
+	// <notehead-text> labels and <accidental-text> glyphs centered inside noteheads.
 	it.concurrent('renders notehead_text.png', async () => {
 		expect(await testing.render('notehead_text.musicxml')).toMatchScreenshot(
 			'notehead_text.png',
 		);
 	});
 
+	// <notehead parentheses="yes">: notation heads, normal/pitched rests, and TAB frets wrapped in parentheses.
 	it.concurrent('renders notehead_parentheses.png', async () => {
 		expect(
 			await testing.render('notehead_parentheses.musicxml'),

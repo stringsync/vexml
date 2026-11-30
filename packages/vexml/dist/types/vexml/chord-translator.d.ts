@@ -29,6 +29,11 @@ export declare class ChordTranslator {
     private displayKey;
     private pitchedRestKey;
     private addAccidentals;
+    /**
+     * An explicit parentheses="yes|no" decides; without it, a cautionary accidental takes
+     * parentheses (MusicXML 4.0: parentheses="no" prints a cautionary sign bare).
+     */
+    private parenthesized;
     private accidentalSizeScale;
     private applyNoteHeadScales;
     private addParentheses;

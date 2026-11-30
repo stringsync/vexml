@@ -8,11 +8,10 @@ import { VexmlStaveNote } from './vexml-stave-note';
  * aligned, but draws nothing. Exporters lean on this to hide the spacer notes that keep a
  * voice open, so drawing them puts noteheads on the page that shouldn't be there.
  *
- * It stays a real StaveNote: it formats, reserves width, and pins its lyrics like any
- * other note, so only draw() changes. Lyrics still print: <lyric> carries its own
- * print-object, and the label an exporter hangs off a hidden note is the one thing about
- * it that IS meant to be seen (OSMD keeps them too). Annotation-only drawing mirrors
- * vexflow's own GhostNote.
+ * It stays a real StaveNote: it formats, reserves width, and pins any visible lyrics like any
+ * other note, so only draw() changes. Lyrics are suppressed by default when print-object="no"
+ * (ScoreReader.lyricsOf), and print only when print-lyric="yes" or <lyric print-object="yes">
+ * overrides it. Annotation-only drawing mirrors vexflow's own GhostNote.
  */
 export class InvisibleStaveNote extends VexmlStaveNote {
 	/*

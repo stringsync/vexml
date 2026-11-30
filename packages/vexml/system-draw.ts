@@ -1,4 +1,4 @@
-import type { Score } from '@stringsync/mdom';
+import type { Note, Score } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import type { BarlineTranslator } from './barline-translator';
 import type { ChordTranslator } from './chord-translator';
@@ -85,6 +85,7 @@ export class SystemDraw {
 	private readonly voltaLifts = new Map<number, number>();
 	private readonly hairpinBands = new Map<number, HairpinBand[]>();
 	private readonly ottavaBands = new Map<number, HairpinBand[]>();
+	private readonly trillLifts = new Map<number, Map<Note, number>>();
 	private readonly marks = new Map<number, SystemMark>();
 	// Grows as systems are re-spaced; the crop reads it.
 	private activeFloorHeight: number;
@@ -187,6 +188,7 @@ export class SystemDraw {
 			voltaLifts: this.voltaLifts,
 			hairpinBands: this.hairpinBands,
 			ottavaBands: this.ottavaBands,
+			trillLifts: this.trillLifts,
 		});
 		const { page } = layout;
 		this.walk = page
@@ -449,6 +451,7 @@ export class SystemDraw {
 				voltasLifted: seen.voltasLifted,
 				hairpinsStacked: seen.hairpinsStacked,
 				ottavasStacked: seen.ottavasStacked,
+				trillsLifted: seen.trillsLifted,
 			},
 			// Only whether a system has one above it matters: the next is placed by now.
 			this.plan.placedSystems(),
@@ -484,6 +487,9 @@ export class SystemDraw {
 		if (seen.ottavaBands) {
 			this.ottavaBands.set(system, seen.ottavaBands);
 		}
+		if (seen.trillLifts) {
+			this.trillLifts.set(system, seen.trillLifts);
+		}
 	}
 
 	// The header hangs off the first system once it is placed. Its ops come out of the list so
@@ -492,7 +498,11 @@ export class SystemDraw {
 	private drawHeader(): void {
 		this.pageWidth = this.layout.width;
 		const at = this.list.ops.length;
-		this.drawing.drawHeader();
+		const pageOriginY =
+			this.walk && this.layout.documentSystems?.[0]?.topSystemDistance != null
+				? this.walk.result().cropTop
+				: undefined;
+		this.drawing.drawHeader(pageOriginY);
 		this.headerOps = this.list.ops.splice(at);
 		const { pageTop } = this.drawing.collected();
 		for (const mark of this.marks.values()) {

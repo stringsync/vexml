@@ -13,7 +13,8 @@ export type TimeFace = {
 /** The second meter of an `<interchangeable>` and how it joins the first. */
 export type TimeInterchange = {
 	relation: string | null;
-	face: TimeFace;
+	/** One face per beats/beat-type pair, joined by a plus sign. */
+	faces: TimeFace[];
 };
 
 /** A `<time separator>` other than the default "none": how a face's two numbers are set. */
@@ -79,13 +80,18 @@ export class ExtendedTimeSignature extends TimeSignature {
 			place(face);
 		});
 		if (this.spec.interchange) {
-			const { relation, face } = this.spec.interchange;
+			const { relation, faces } = this.spec.interchange;
 			const [open, close] = this.joiner(relation);
 			x += gap;
 			if (open) {
 				x += this.add(open, x, 'middle', ratio);
 			}
-			place(face);
+			faces.forEach((face, index) => {
+				if (index > 0) {
+					x += this.add(GLYPH.timeSigPlus, x, 'middle', ratio);
+				}
+				place(face);
+			});
 			if (close) {
 				// Mirror the gap after the opening glyph so the face sits centred inside the pair.
 				x += gap;

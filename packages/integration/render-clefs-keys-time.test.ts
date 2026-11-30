@@ -101,7 +101,8 @@ describe('render clefs-keys-time', () => {
 		).toMatchScreenshot('clef_notation_and_tab_bracket.png');
 	});
 
-	// A clef change every measure (treble, alto, tenor, bass, percussion, treble-8vb) on one C4.
+	// A clef change every measure on one C4, each clef on the staff line its <line> names, a
+	// none clef, which shows nothing, so the treble after it is redrawn, and a TAB clef.
 	it.concurrent('renders clef_c.png', async () => {
 		expect(await testing.render('clef_c.musicxml')).toMatchScreenshot(
 			'clef_c.png',
@@ -187,7 +188,8 @@ describe('render clefs-keys-time', () => {
 		);
 	});
 
-	// Key signatures and mid-system changes, with naturals cancelling a sharps/flats flip.
+	// Key signatures and mid-system changes, with naturals cancelling a sharps/flats flip, and
+	// a before-barline cancel kept ahead of the barline a lone stave draws itself.
 	// M4's G# minor must render via the 'G#m' vexflow spec; bare 'G#' is invalid and throws.
 	it.concurrent('renders key.png', async () => {
 		expect(await testing.render('key.musicxml')).toMatchScreenshot('key.png');
@@ -228,7 +230,8 @@ describe('render clefs-keys-time', () => {
 		);
 	});
 
-	// <time> forms beyond vexflow's spec: note-glyph denominators, <interchangeable>, multiple pairs.
+	// <time> forms beyond vexflow's spec: note-glyph denominators, <interchangeable> (compound too, per
+	// 11i-TimeSignatures-Alternate.musicxml), multiple pairs.
 	it.concurrent('renders time_extended.png', async () => {
 		expect(await testing.render('time_extended.musicxml')).toMatchScreenshot(
 			'time_extended.png',
@@ -270,8 +273,8 @@ describe('render clefs-keys-time', () => {
 		);
 	});
 
-	// A different <key number> per staff of one part; the time signatures still align across staves.
-	// See also lilypond_43c-MultiStaff-DifferentKeysAfterBackup.xml.
+	// Per-staff <key number> at measure start and post-<backup> beat-0 <attributes>
+	// (numbered key/clef on staff 2, and unnumbered key/time on both staves with clef on staff 1 only).
 	it.concurrent('renders staves_different_keys.png', async () => {
 		expect(
 			await testing.render('staves_different_keys.musicxml'),

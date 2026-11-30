@@ -28,6 +28,7 @@ import {
 	type VoltaDecoration,
 } from './barline-translator';
 import { BarlineWidths } from './barline-width';
+import { BeforeBarlineCancel } from './before-barline-cancel';
 import type { ChordTranslator } from './chord-translator';
 import { CollisionResolver } from './collision-resolver';
 import type { Config, Gap } from './config';
@@ -44,6 +45,7 @@ import {
 	HEADER_GAP,
 	LABEL_FONT_SIZE,
 	LABEL_GAP,
+	LYRIC_ABOVE_NOTE_CLEARANCE,
 	LYRIC_NOTE_CLEARANCE,
 	STAVE_CLEARANCE,
 	VOLTA_NOTE_CLEARANCE,
@@ -64,6 +66,7 @@ import {
 	type WordsTask,
 } from './direction-placer';
 import { FontFamilies } from './font-families';
+import { FormattedText } from './formatted-text';
 import type { Gaps } from './gaps';
 import {
 	GeometryCollector,
@@ -77,8 +80,14 @@ import {
 } from './geometry-collector';
 import { GroupTimePlaceholder } from './group-time-placeholder';
 import type { GroupTimeSignature } from './group-time-signature';
-import { HeaderPlan } from './header-plan';
+import {
+	HEADER_LINE_DESCENT,
+	type HeaderLine,
+	HeaderPlan,
+	headerEnclosurePadding,
+} from './header-plan';
 import { Ink } from './ink';
+import { drawLabelSpans } from './label-spans';
 import type { DocumentSystem, MeasureBox, ScoreLayout } from './layout-planner';
 import { LyricPlacer } from './lyric-placer';
 import { MeasureStyleDrawer } from './measure-style-drawer';
@@ -190,6 +199,7 @@ export class DrawPass {
 	// The score header (showHeader), drawn above the first system once its ink is known, and
 	// the page width it centers on. headerTop is where it was drawn, for the crop and pages.
 	private readonly header: HeaderPlan | null;
+	private readonly enclosureWidth: number | undefined;
 	private headerWidth: number;
 	private headerTop: number | null = null;
 	// Each system's staff lines: the top line of its top stave to the bottom line of its bottom one.
@@ -370,6 +380,7 @@ export class DrawPass {
 	private readonly voltaLifts: Map<number, number>;
 	private readonly hairpinBands: Map<number, HairpinBand[]>;
 	private readonly ottavaBands: Map<number, HairpinBand[]>;
+	private readonly trillLifts: Map<number, Map<Note, number>>;
 
 	constructor(opts: DrawPassOptions) {
 		const {
@@ -407,6 +418,7 @@ export class DrawPass {
 		this.voltaLifts = opts.voltaLifts ?? new Map();
 		this.hairpinBands = opts.hairpinBands ?? new Map();
 		this.ottavaBands = opts.ottavaBands ?? new Map();
+		this.trillLifts = opts.trillLifts ?? new Map();
 		const {
 			boxes,
 			staveOffsets,
@@ -448,6 +460,7 @@ export class DrawPass {
 			this.reader.headerOf(this.score),
 			this.reader.headerStylesOf(this.score),
 		);
+		this.enclosureWidth = layout.appearance.lineWidth('enclosure') ?? undefined;
 		this.headerWidth = width;
 		// A notation+TAB pair split across parts is ONE instrument that just happens to be
 		// written as two parts, and it's bracketed as one (see partsPairTabWithNotation), so
@@ -468,6 +481,7 @@ export class DrawPass {
 			laterLabelIndent,
 			abbreviationIndent,
 			labelFont,
+			documentFonts: this.documentFonts,
 			notationColor: this.notationColor,
 			textColor: this.textColor,
 		});
@@ -620,10 +634,14 @@ export class DrawPass {
 			// live here with the rest of the page state.
 			reporter: {
 				noteObstacle: (note) => this.systemFormatter.noteRect(note),
-				lyricObstacles: (stave) =>
+				lyricObstacles: (stave, placement) =>
 					this.lyricPlacer
 						.pinnedSyllables()
-						.filter((syllable) => syllable.stave === stave)
+						.filter(
+							(syllable) =>
+								syllable.stave === stave &&
+								(!placement || syllable.lyric.placement === placement),
+						)
 						.map((syllable) => syllable.rect),
 				dropLyricsBelow: (system, row, stave, bottom) => {
 					this.lyricPlacer.requestDrop(
@@ -633,6 +651,14 @@ export class DrawPass {
 					);
 					// This system's verse spill was reported before a bow wrapping into a
 					// later system landed: report it again at the deeper drop.
+					this.reportVerseSpill(system, 0);
+				},
+				raiseLyricsAbove: (system, row, stave, top) => {
+					this.lyricPlacer.requestRise(
+						system,
+						row,
+						stave.getYForLine(0) - (top - LYRIC_ABOVE_NOTE_CLEARANCE),
+					);
 					this.reportVerseSpill(system, 0);
 				},
 				growPageTop: (top) => {
@@ -690,9 +716,9 @@ export class DrawPass {
 	}
 
 	/*
-	 * Chain the unbroken arpeggios of a measure's chords that start on the same beat and
-	 * arpeggio number across different staves into one line: the topmost staff's chord draws
-	 * it, the rest go quiet.
+	 * Chain joinable arpeggios (`unbroken="yes"` or explicit `number`) of a measure's chords
+	 * that start on the same beat and arpeggio number across voices and staves into one line:
+	 * the topmost chord draws it, the rest go quiet.
 	 */
 	private joinUnbrokenArpeggios(measure: Measure): void {
 		const byKey = new Map<
@@ -719,8 +745,17 @@ export class DrawPass {
 				byKey.set(key, group);
 			}
 		}
+		const topLine = (note: StaveNote): number => {
+			const props = note.getKeyProps();
+			return props.length > 0
+				? Math.max(...props.map((p) => p.line))
+				: Number.NEGATIVE_INFINITY;
+		};
 		for (const group of byKey.values()) {
-			group.sort((a, b) => a.staff - b.staff);
+			group.sort(
+				(a, b) =>
+					a.staff - b.staff || topLine(b.staveNote) - topLine(a.staveNote),
+			);
 			const [top, ...rest] = group;
 			if (!top) {
 				continue;
@@ -885,6 +920,7 @@ export class DrawPass {
 			.observedHairpinBands()
 			.get(system);
 		const ottavaBands = this.spannerResolver.observedOttavaBands().get(system);
+		const trillLifts = this.spannerResolver.observedTrillLifts().get(system);
 		return {
 			overflow: this.spill.observedOverflow().get(system) ?? 0,
 			staveSpill: this.spill.observedStaveSpill().get(system),
@@ -902,6 +938,10 @@ export class DrawPass {
 			// Above-stave annotations this pass drew through an ottava bracket it had no band for yet.
 			ottavasStacked:
 				ottavaBands !== undefined && !this.ottavaBands.has(system),
+			trillLifts,
+			// Trill wavy lines that lifted clear of spanned grace notes and need their `tr` sign
+			// raised to match on pass two.
+			trillsLifted: trillLifts !== undefined && !this.trillLifts.has(system),
 		};
 	}
 
@@ -1208,7 +1248,10 @@ export class DrawPass {
 				text,
 				glyph,
 				source,
+				direction,
+				directionOrder,
 				dynamicDirection,
+				subitoAfterDynamic,
 				tempoDirection,
 				staffNumber,
 				lead,
@@ -1233,10 +1276,13 @@ export class DrawPass {
 						: undefined;
 					this.wordsTasks.push({
 						source,
+						direction,
+						directionOrder,
 						stave: targetStave,
 						text,
 						glyph,
 						dynamicDirection,
+						subitoAfterDynamic,
 						tempoDirection,
 						anchor: anchor ?? target?.staveNotes[0],
 						subBeat: this.subBeatTarget(subBeat),
@@ -1258,7 +1304,9 @@ export class DrawPass {
 			for (const {
 				text,
 				glyph,
+				source,
 				direction,
+				directionOrder,
 				staffNumber,
 				lead,
 				subBeat,
@@ -1267,7 +1315,8 @@ export class DrawPass {
 				position,
 				voice,
 			} of this.reader.dynamicsOf(measure)) {
-				const qualified = qualifiedDirections.has(direction);
+				const qualified =
+					direction !== undefined && qualifiedDirections.has(direction);
 				const side = this.directionPlacer.sideOf(placement, position);
 				if (
 					this.directionPlacer.suppressesDynamic(
@@ -1286,11 +1335,12 @@ export class DrawPass {
 						? (this.byLead.get(lead) ?? this.byTabLead.get(lead))
 						: undefined;
 					this.dynamicsTasks.push({
-						source: direction,
+						source,
 						stave: target.stave,
 						text,
 						glyph,
-						direction: qualified ? direction : undefined,
+						direction,
+						directionOrder,
 						anchor: anchor ?? target.staveNotes[0],
 						subBeat: this.subBeatTarget(subBeat),
 						placement,
@@ -1481,56 +1531,41 @@ export class DrawPass {
 			this.spannerResolver.addPedals(this.reader.pedalsOf(measure));
 			this.spannerResolver.addWedges(this.reader.wedgesOf(measure));
 
-			// A part's own staves are joined at each system start by the symbol named in
-			// <part-symbol> (brace by default; bracket for guitar notation+tab pairs).
+			// A part's own staves are joined at each system start by the symbol and staff range
+			// named in <part-symbol> (brace by default; bracket for guitar notation+tab pairs).
 			if (partTop && partBottom && staves.length > 1 && this.isSystemStart) {
-				this.connectorDrawer.drawPartSymbol(
-					part,
-					partTop,
-					partBottom,
-					this.measureX,
-				);
+				this.connectorDrawer.drawPartSymbol(part, staveByNumber, this.measureX);
 			}
 
 			// Print the instrument name in the first system's reserved left indent (or on a later
 			// system whose opening <print> declares <part-name-display>), and its abbreviation in
 			// the one later systems reserve, right-aligned just before the stave and vertically
 			// centered on the part's staves.
-			const labels = this.reader.partLabelsAt(part, m);
+			const labels = this.reader.partLabelSpansAt(part, m);
 			const isFullName = this.systemIndex === 0 || labels.nameHere;
-			const text = isFullName ? labels.name : labels.abbreviation;
+			const spans = isFullName ? labels.name : labels.abbreviation;
 			if (
 				(this.systemIndex === 0 ? this.labelIndent : this.laterLabelIndent) >
 					0 &&
-				text &&
+				spans &&
+				spans.length > 0 &&
 				this.isSystemStart &&
 				partTop &&
 				partBottom
 			) {
-				const labelFmt = this.reader.partLabelFormat(
-					part,
-					isFullName ? 'name' : 'abbreviation',
-				);
-				const face =
-					this.documentFonts && labelFmt?.family
-						? FontFamilies.documentStack(labelFmt.family, this.labelFont)
-						: this.labelFont;
-				const size = LABEL_FONT_SIZE * (labelFmt?.scale ?? 1);
-				const weight = labelFmt?.bold ? 'bold' : 'normal';
-				const style = labelFmt?.italic ? 'italic' : 'normal';
-				this.context.save();
-				this.context.setFont(face, size, weight, style);
-				this.context.setFillStyle(labelFmt?.color ?? this.textColor);
-				const tw = this.context.measureText(text).width;
 				// Center on the staff lines themselves: top line of the part's first stave
 				// to bottom line of its last, so a single stave centers on its middle line
-				// and a multi-stave part centers on the group. +1.5 lands the cap-height
-				// visual center on cy (a plain baseline at cy sits ~2.5px low).
+				// and a multi-stave part centers on the group.
 				const cy = (partTop.getYForLine(0) + partBottom.getBottomLineY()) / 2;
-				// Right-align every label to a fixed gap before the stave, so all parts'
+				// Right-align every line to a fixed gap before the stave, so all parts'
 				// names end at the same x (the gap clears the brace on multi-stave parts).
-				this.context.fillText(text, this.measureX - LABEL_GAP - tw, cy + 1.5);
-				this.context.restore();
+				drawLabelSpans(this.context, spans, {
+					rightX: this.measureX - LABEL_GAP,
+					cy,
+					labelFont: this.labelFont,
+					textColor: this.textColor,
+					documentFonts: this.documentFonts,
+				});
 			}
 		}
 
@@ -1660,6 +1695,7 @@ export class DrawPass {
 			isSystemStart: this.isSystemStart,
 			measureLeadingPad: this.measureLeadingPad,
 			measureTrailingPad: this.measureTrailingPad,
+			trillLifts: this.trillLifts.get(this.systemIndex),
 		};
 	}
 
@@ -1885,7 +1921,7 @@ export class DrawPass {
 		this.reportVerseSpill(system, this.systemLyricStart);
 	}
 
-	/* Report the verses of `system` pinned since `from` as spill, at the drop their row hangs at. */
+	/* Report the verses of `system` pinned since `from` as spill, at the drop/rise their row uses. */
 	private reportVerseSpill(system: number, from: number): void {
 		for (const syllable of this.lyricPlacer
 			.pinnedSyllables()
@@ -1898,18 +1934,22 @@ export class DrawPass {
 				system,
 				syllable.stave.getBottomLineY() +
 					this.lyricPlacer.rowDrop(system, syllable.row),
+				syllable.stave.getYForLine(0) -
+					this.lyricPlacer.rowRise(system, syllable.row),
 			);
-			this.spill.recordDrop(
-				system,
-				syllable.row,
-				syllable.stave,
-				new Rect(
-					syllable.left,
-					baseline - syllable.textSize,
-					syllable.width,
-					syllable.textSize,
-				),
+			const rect = new Rect(
+				syllable.left,
+				baseline - syllable.textSize,
+				syllable.width,
+				syllable.textSize,
 			);
+			if (syllable.lyric.placement === 'above') {
+				this.spill.recordRise(system, syllable.row, syllable.stave, rect);
+				this.spill.growHighestTop(system, rect.y);
+				this.pageTop = Math.min(this.pageTop, rect.y);
+			} else {
+				this.spill.recordDrop(system, syllable.row, syllable.stave, rect);
+			}
 		}
 	}
 
@@ -2249,7 +2289,10 @@ export class DrawPass {
 					});
 				}
 				const keySource = targetMeasure.getKey(staffNumber);
-				for (const mod of stave.getModifiers(pos, KeySignature.CATEGORY)) {
+				for (const mod of [
+					...stave.getModifiers(pos, KeySignature.CATEGORY),
+					...stave.getModifiers(pos, BeforeBarlineCancel.CATEGORY),
+				]) {
 					let rect: Rect | null = null;
 					if (mod instanceof StaffKeySignature) {
 						const accs = mod.getAccidentals();
@@ -2667,7 +2710,10 @@ export class DrawPass {
 		}
 		const hasLyrics = this.lyricPlacer
 			.pinnedSyllables()
-			.some((syllable) => syllable.stave === stave);
+			.some(
+				(syllable) =>
+					syllable.stave === stave && syllable.lyric.placement !== 'above',
+			);
 		if (!hasLyrics) {
 			return;
 		}
@@ -2758,7 +2804,7 @@ export class DrawPass {
 	 * highest ink there, which nothing drawn later rises above. Lowers the page top to its own,
 	 * which a mark taken before it must learn (see SystemDraw). Drawn again when the page widens.
 	 */
-	drawHeader(): void {
+	drawHeader(pageOriginY?: number): void {
 		this.headerTop = null;
 		const inkTop = this.spill.systemTops().get(0);
 		if (
@@ -2772,34 +2818,77 @@ export class DrawPass {
 			Math.min(inkTop, this.pageTop) -
 			HEADER_GAP -
 			this.header.height(this.headerWidth);
+		const usePageCoords = this.documentLayout && pageOriginY !== undefined;
+		const lastBottomByAlign = new Map<HeaderLine['align'], number>();
+		let drawnTop = Infinity;
 		this.context.save();
 		for (const line of this.header.lines(this.headerWidth)) {
-			let face = this.labelFont;
-			if (line.glyph) {
-				face = this.notationFont;
-			} else if (this.documentFonts && line.family) {
-				face = FontFamilies.documentStack(line.family, this.labelFont);
-			}
-			this.context.setFont(
-				face,
-				line.size,
-				line.weight,
-				line.italic ? 'italic' : 'normal',
-			);
-			this.context.setFillStyle(line.color ?? this.textColor);
-			const width = this.context.measureText(line.text).width;
-			// The share of the line's width that sits left of its x.
-			const lead = { left: 0, center: 0.5, right: 1 }[line.align];
 			const x = this.documentLayout && line.docX != null ? line.docX : line.x;
-			const baseline =
-				this.documentLayout && line.docY != null
-					? line.docY
-					: top + line.baseline;
-			this.context.fillText(line.text, x - lead * width, baseline);
+			let baseline: number;
+			if (usePageCoords && line.docY != null) {
+				baseline = pageOriginY + Math.max(line.size, line.docY);
+			} else if (usePageCoords && lastBottomByAlign.has(line.align)) {
+				baseline = (lastBottomByAlign.get(line.align) as number) + line.size;
+			} else {
+				baseline = top + line.baseline;
+			}
+			const bounds = this.drawHeaderLine(line, x, baseline);
+			lastBottomByAlign.set(
+				line.align,
+				Math.max(bounds.bottom, baseline + line.size * HEADER_LINE_DESCENT),
+			);
+			drawnTop = Math.min(drawnTop, bounds.top);
 		}
 		this.context.restore();
-		this.headerTop = top;
-		this.pageTop = Math.min(this.pageTop, top);
+		const headerTop = drawnTop === Infinity ? top : drawnTop;
+		this.headerTop = headerTop;
+		this.pageTop = Math.min(this.pageTop, headerTop);
+	}
+
+	private drawHeaderLine(
+		line: HeaderLine,
+		x: number,
+		baseline: number,
+	): { top: number; bottom: number } {
+		let face = this.labelFont;
+		if (line.glyph) {
+			face = this.notationFont;
+		} else if (this.documentFonts && line.family) {
+			face = FontFamilies.documentStack(line.family, this.labelFont);
+		}
+		const fontStyle = line.italic ? 'italic' : 'normal';
+		this.context.setFont(face, line.size, line.weight, fontStyle);
+		const color = line.color ?? this.textColor;
+		this.context.setFillStyle(color);
+		// The share of the line's width that sits left of its x.
+		const lead = { left: 0, center: 0.5, right: 1 }[line.align];
+		const enclosure = line.format?.enclosure;
+		if (enclosure && enclosure !== 'none') {
+			this.context.setStrokeStyle(color);
+			const formatted = new FormattedText(this.context, line.text, {
+				font: {
+					family: face,
+					size: line.size,
+					weight: line.weight,
+					fontStyle,
+				},
+				textHeight: line.size,
+				enclosure,
+				padding: headerEnclosurePadding(line.size),
+				enclosureWidth: this.enclosureWidth,
+			});
+			const box = new Rect(
+				x - lead * formatted.w,
+				formatted.topAt(baseline, 'baseline'),
+				formatted.w,
+				formatted.h,
+			);
+			formatted.draw(box);
+			return { top: box.y, bottom: box.bottom };
+		}
+		const width = this.context.measureText(line.text).width;
+		this.context.fillText(line.text, x - lead * width, baseline);
+		return { top: baseline - line.size, bottom: baseline };
 	}
 
 	/* Draw an explicit `<print page-number="...">` label at the page's top outer corner. */
@@ -2830,24 +2919,14 @@ export class DrawPass {
 			return;
 		}
 		const top = this.pageBottom + FOOTER_GAP;
+		let maxBottom = top + footer.height;
 		this.context.save();
 		for (const line of footer.lines) {
-			const face =
-				this.documentFonts && line.family
-					? FontFamilies.documentStack(line.family, this.labelFont)
-					: this.labelFont;
-			this.context.setFont(
-				face,
-				line.size,
-				line.weight,
-				line.italic ? 'italic' : 'normal',
-			);
-			this.context.setFillStyle(line.color ?? this.textColor);
-			const width = this.context.measureText(line.text).width;
-			this.context.fillText(line.text, line.x - width / 2, top + line.baseline);
+			const bounds = this.drawHeaderLine(line, line.x, top + line.baseline);
+			maxBottom = Math.max(maxBottom, bounds.bottom);
 		}
 		this.context.restore();
-		this.pageBottom = top + footer.height;
+		this.pageBottom = maxBottom;
 		this.systemBottoms.set(this.currentSystem, this.pageBottom);
 	}
 
@@ -2913,6 +2992,8 @@ export interface DrawPassOptions {
 	hairpinBands?: Map<number, HairpinBand[]>;
 	/* Per system, the above-stave ottava brackets its annotations have to lift above. */
 	ottavaBands?: Map<number, HairpinBand[]>;
+	/* Per system, the lift in px each trill sign needs so its wavy line clears spanned grace notes. */
+	trillLifts?: Map<number, Map<Note, number>>;
 }
 
 /* How far a system's ink reaches up and down, in the pass's scratch space. */
@@ -2939,6 +3020,9 @@ export interface SystemObservation {
 	/* The above-stave ottava brackets its annotations ran into, undefined when none. */
 	ottavaBands: HairpinBand[] | undefined;
 	ottavasStacked: boolean;
+	/* Per lead note, how far each trill sign had to lift to clear spanned grace notes. */
+	trillLifts: Map<Note, number> | undefined;
+	trillsLifted: boolean;
 }
 
 /* The page extents and hit-index geometry a pass collected, in its scratch space. */

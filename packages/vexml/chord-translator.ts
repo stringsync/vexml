@@ -14,6 +14,7 @@ import {
 import { AlteredUnisonNote } from './altered-unison-note';
 import { Appearance } from './appearance';
 import { ChordDot } from './chord-dot';
+import { ChordParenthesis } from './chord-parenthesis';
 import { STAVE_LINE_DISTANCE } from './constants';
 import {
 	CUE_HEAD_SCALE,
@@ -32,6 +33,7 @@ import { staffMiddleLine, stemFromKeyLines } from './middle-line-stem';
 import type { NotationTranslator } from './notation-translator';
 import { resolveCustomNoteheadGlyph } from './notehead-glyphs';
 import { NoteheadText, type NoteheadTextRun } from './notehead-text';
+import { RestParenthesis } from './rest-parenthesis';
 import type { NoteStyle, ScoreReader } from './score-reader';
 import { UnisonAccidental } from './unison-accidental';
 import { VexmlGraceNote } from './vexml-grace-note';
@@ -106,8 +108,9 @@ export class ChordTranslator {
 			}
 			this.hideSpacing(rest, lead);
 			this.attachSign(rest, opts);
+			this.addParentheses(rest, chord);
 			if (!lead.isMeasureRest) {
-				this.addDots(rest, lead);
+				this.addDots(rest, chord);
 			}
 			this.notations.attachRest(rest, chord);
 			return rest;
@@ -201,7 +204,7 @@ export class ChordTranslator {
 		}
 		this.addDots(
 			staveNote,
-			lead,
+			chord,
 			!opts.multipleVoices,
 			!!opts.multipleVoices && staveNote.getStemDirection() === Stem.DOWN,
 		);
@@ -556,8 +559,8 @@ export class ChordTranslator {
 	 * an explicit <accidental> if present, otherwise print a plain sign whenever the note's
 	 * alteration differs from the new system's key signature.
 	 *
-	 * A cautionary (reminder) accidental is wrapped in round parentheses and an editorial one in
-	 * square brackets: the two conventional "this is not from the composer" marks. Both flags
+	 * A cautionary (reminder) accidental is wrapped in round parentheses (unless it says
+	 * parentheses="no") and an editorial one in square brackets: the two conventional "this is not from the composer" marks. Both flags
 	 * on one accidental take the brackets only, rather than nesting one wrapper inside the other.
 	 */
 	private addAccidentals(
@@ -596,11 +599,18 @@ export class ChordTranslator {
 				pitch.alter !== (opts.keyAlters?.get(pitch.step) ?? 0)
 			) {
 				code = UNISON_ACCIDENTALS[pitch.alter];
-			} else if (!held && pitch && !Number.isInteger(pitch.alter)) {
-				// A quarter-tone alter prints its sign even when <accidental> is omitted, as
-				// MuseScore does: vexml never infers the plain signs, but a microtone would
-				// otherwise read as its natural.
-				code ??= UNISON_ACCIDENTALS[pitch.alter];
+			} else if (!held && pitch) {
+				if (this.reader.infersAccidentals(note.measure.part.score)) {
+					const inferred = this.reader.inferredAccidentalOf(note);
+					if (inferred !== undefined) {
+						code ??= UNISON_ACCIDENTALS[inferred];
+					}
+				} else if (!Number.isInteger(pitch.alter)) {
+					// A quarter-tone alter prints its sign even when <accidental> is omitted, as
+					// MuseScore does: vexml never infers the plain signs, but a microtone would
+					// otherwise read as its natural.
+					code ??= UNISON_ACCIDENTALS[pitch.alter];
+				}
 			}
 			if (!code) {
 				return;
@@ -619,7 +629,7 @@ export class ChordTranslator {
 			const accidental = group
 				? new UnisonAccidental(glyph)
 				: new Accidental(glyph);
-			if (!bracket && (printed?.cautionary || printed?.parentheses)) {
+			if (!bracket && printed && this.parenthesized(printed)) {
 				accidental.setAsCautionary();
 			}
 			const fullAccidentalPt = accidental.fontSizeInPoints;
@@ -641,6 +651,15 @@ export class ChordTranslator {
 				accidental.setFontSize(fullAccidentalPt * staveNote.customScale);
 			}
 		});
+	}
+
+	/**
+	 * An explicit parentheses="yes|no" decides; without it, a cautionary accidental takes
+	 * parentheses (MusicXML 4.0: parentheses="no" prints a cautionary sign bare).
+	 */
+	private parenthesized(printed: NonNullable<Note['accidental']>): boolean {
+		const parentheses = printed.getAttribute('parentheses');
+		return parentheses === null ? printed.cautionary : parentheses === 'yes';
 	}
 
 	private accidentalSizeScale(
@@ -703,25 +722,76 @@ export class ChordTranslator {
 	}
 
 	/*
-	 * Wrap each parenthesized chord member's notehead in round brackets. Per-member (like
-	 * accidentals) rather than Parenthesis.buildAndAttach, which brackets every notehead.
+	 * Wrap parenthesized noteheads and rests in round brackets. Stacked contiguous
+	 * parenthesized noteheads in a chord share one tall pair of ChordParenthesis
+	 * brackets (Behind Bars p. 469), while single notes, rests, and lone parenthesized
+	 * members of a partially parenthesized chord keep a per-notehead Parenthesis.
 	 */
 	private addParentheses(staveNote: StaveNote, chord: Chord): void {
 		const scales =
 			staveNote instanceof VexmlStaveNote ? staveNote.noteHeadScales : null;
-		chord.notes.forEach((note, i) => {
-			if (note.notehead?.parentheses) {
-				const left = new Parenthesis(Modifier.Position.LEFT);
-				const right = new Parenthesis(Modifier.Position.RIGHT);
-				staveNote.addModifier(left, i);
-				staveNote.addModifier(right, i);
-				const headScale = scales?.get(i);
-				if (headScale !== undefined) {
-					left.setFontSize(left.fontSizeInPoints * headScale);
-					right.setFontSize(right.fontSizeInPoints * headScale);
+		if (chord.lead.isRest) {
+			chord.notes.forEach((note, i) => {
+				if (note.notehead?.parentheses) {
+					const left = new RestParenthesis(Modifier.Position.LEFT);
+					const right = new RestParenthesis(Modifier.Position.RIGHT);
+					staveNote.addModifier(left, i);
+					staveNote.addModifier(right, i);
+					const headScale = scales?.get(i);
+					if (headScale !== undefined) {
+						left.setFontSize(left.fontSizeInPoints * headScale);
+						right.setFontSize(right.fontSizeInPoints * headScale);
+					}
+				}
+			});
+			return;
+		}
+		// Group contiguous runs of parenthesized members in vertical staff-line order so a
+		// chord with an unparenthesized middle note does not visually enclose that middle note.
+		const ordered = chord.notes
+			.map((note, i) => ({
+				i,
+				line: staveNote.keyProps[i]?.line ?? i,
+				parenthesized: Boolean(note.notehead?.parentheses),
+			}))
+			.sort((a, b) => a.line - b.line);
+		const runs: number[][] = [];
+		let current: number[] = [];
+		for (const entry of ordered) {
+			if (entry.parenthesized) {
+				current.push(entry.i);
+			} else if (current.length > 0) {
+				runs.push(current);
+				current = [];
+			}
+		}
+		if (current.length > 0) {
+			runs.push(current);
+		}
+		for (const run of runs) {
+			const anchor = run[0];
+			if (anchor === undefined) {
+				continue;
+			}
+			const left =
+				run.length >= 2
+					? new ChordParenthesis(Modifier.Position.LEFT, run)
+					: new Parenthesis(Modifier.Position.LEFT);
+			const right =
+				run.length >= 2
+					? new ChordParenthesis(Modifier.Position.RIGHT, run)
+					: new Parenthesis(Modifier.Position.RIGHT);
+			staveNote.addModifier(left, anchor);
+			staveNote.addModifier(right, anchor);
+			if (scales) {
+				const runScales = run.map((i) => scales.get(i));
+				if (runScales.every((s) => s !== undefined)) {
+					const scale = Math.max(...runScales);
+					left.setFontSize(left.fontSizeInPoints * scale);
+					right.setFontSize(right.fontSizeInPoints * scale);
 				}
 			}
-		});
+		}
 	}
 
 	/*
@@ -809,28 +879,39 @@ export class ChordTranslator {
 
 	private addDots(
 		staveNote: StaveNote,
-		note: Note,
+		chord: Chord,
 		placeAdjacentRows = false,
 		lowerVoice = false,
 	): void {
-		// print-dot="no" keeps the duration but draws no augmentation dot.
-		if (note.getAttribute('print-dot') === 'no') {
+		const count = this.reader.dotsOf(chord.lead);
+		if (count === 0) {
 			return;
 		}
-		const count = this.reader.dotsOf(note);
+		// print-dot="no" keeps the duration but omits the augmentation dot on that notehead.
+		const dottedIndices: number[] = [];
+		for (let i = 0; i < staveNote.keys.length; i++) {
+			const member = chord.notes[i] ?? chord.lead;
+			if (member.getAttribute('print-dot') !== 'no') {
+				dottedIndices.push(i);
+			}
+		}
+		if (dottedIndices.length === 0) {
+			return;
+		}
 		if (
-			count > 0 &&
-			staveNote.keys.length > 1 &&
-			ChordDot.attach(staveNote, count, placeAdjacentRows)
+			dottedIndices.length > 1 &&
+			ChordDot.attach(staveNote, count, placeAdjacentRows, dottedIndices)
 		) {
 			return;
 		}
-		if (count > 0 && lowerVoice) {
-			LowerVoiceDot.attach(staveNote, count);
+		if (lowerVoice) {
+			LowerVoiceDot.attach(staveNote, count, dottedIndices);
 			return;
 		}
 		for (let i = 0; i < count; i++) {
-			Dot.buildAndAttach([staveNote], { all: true });
+			for (const index of dottedIndices) {
+				staveNote.addModifier(new Dot(), index);
+			}
 		}
 	}
 

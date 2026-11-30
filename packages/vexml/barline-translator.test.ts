@@ -126,6 +126,34 @@ describe('BarlineTranslator', () => {
 		).toBe('1. 2.');
 	});
 
+	it('omits the dot label when the ending number is empty', () => {
+		expect(
+			decorations([
+				{
+					ending: {
+						number: '',
+						first: true,
+						last: true,
+						open: false,
+						hidden: false,
+					},
+				},
+				{
+					ending: {
+						number: '  ',
+						first: true,
+						last: true,
+						open: true,
+						hidden: false,
+					},
+				},
+			]).map((d) => [d.volta?.type, d.volta?.label]),
+		).toEqual([
+			[Volta.type.BEGIN_END, ''],
+			[Volta.type.BEGIN, ''],
+		]);
+	});
+
 	it('prints custom ending text verbatim and carries ending system scope', () => {
 		const [decoration] = decorations([
 			{

@@ -7,6 +7,7 @@ import {
 	isLyricMark,
 	type LyricExtendMark,
 	type LyricMark,
+	type LyricPlacement,
 } from './lyric-mark';
 import type { PinnedSyllable } from './lyric-placer';
 import type { PaintVoice } from './paint-op';
@@ -17,6 +18,7 @@ export interface PinnedMeasure {
 	readonly stave: Stave;
 	readonly notes: readonly StaveNote[];
 	readonly baseline: number;
+	readonly aboveBaseline?: number;
 }
 
 export interface SystemMelismaInput {
@@ -24,7 +26,7 @@ export interface SystemMelismaInput {
 	readonly measuresByRow:
 		| ReadonlyMap<number, readonly PinnedMeasure[]>
 		| undefined;
-	readonly incomingOpen: ReadonlySet<string> | undefined;
+	readonly incomingOpen: ReadonlyMap<string, string | null> | undefined;
 	readonly pinned: readonly PinnedSyllable[];
 	readonly extendWidth: number;
 	readonly notationColor: string;
@@ -37,12 +39,15 @@ export interface SystemMelismaInput {
 		stave: Stave,
 		row: number,
 		baseline: number,
+		aboveBaseline?: number,
 	) => number;
 	readonly verseBaselineOf: (
 		verseIndex: number,
 		stave: Stave,
 		row: number,
 		baseline: number,
+		placement?: LyricPlacement,
+		aboveBaseline?: number,
 	) => number;
 }
 
@@ -51,6 +56,7 @@ interface ActiveExtender {
 	readonly y: number;
 	readonly startNote: StaveNote | null;
 	readonly startLyric: LyricMark | null;
+	readonly color: string | null;
 }
 
 /*
@@ -60,14 +66,17 @@ interface ActiveExtender {
  * - Explicit `<extend type="start"/>` ... `<extend type="stop"/>` spans cross barlines to
  *   the final written notehead, stop at system-end barlines before cautionary signatures,
  *   and resume before the first note of the new system.
- * - Bare `<extend/>` (no `type`) keeps its within-measure span up to the note before the
- *   next syllable in the same verse, or the measure's last note.
+ * - Bare `<extend/>` (no `type`) spans across barlines within the system up to the last
+ *   pitched note before the next syllable in the same verse or a rest.
  *
- * Returns the set of `<row>:<verseIndex>` keys whose explicit extenders remain open at
- * the end of this system so the following system resumes them.
+ * Returns a map of `<row>:<verseIndex>` keys to their resolved extend color (or null for
+ * default ink) for explicit extenders remaining open at the end of this system so the
+ * following system resumes them in the same ink.
  */
-export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
-	const outgoingOpen = new Set<string>();
+export function drawSystemMelismas(
+	input: SystemMelismaInput,
+): Map<string, string | null> {
+	const outgoingOpen = new Map<string, string | null>();
 	const { measuresByRow } = input;
 	if (!measuresByRow || measuresByRow.size === 0) {
 		return outgoingOpen;
@@ -80,13 +89,14 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 		row: number,
 		startLyric: LyricMark | null,
 		voice: PaintVoice | null,
+		color: string | null,
 	): void => {
 		if (x2 <= x1) {
 			return;
 		}
 		RecordingCanvasContext.withVoice(input.context, voice, () => {
 			input.context.save();
-			input.context.setStrokeStyle(input.notationColor);
+			input.context.setStrokeStyle(color ?? input.notationColor);
 			input.context.setLineWidth(input.extendWidth);
 			// Half-pixel offset so a 1px line lands on one device row instead of straddling
 			// two and coming out gray next to the black staff lines.
@@ -120,66 +130,98 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 			continue;
 		}
 
-		// 1. Bare `<extend/>` (no `type`): within-measure span to the note before the next
-		// syllable in the same verse, or the measure's last note.
-		for (const { notes, baseline } of measures) {
-			for (const [i, note] of notes.entries()) {
-				for (const lyric of lyricsOf(note)) {
-					if (!lyric.extend || lyric.extendType) {
-						continue;
-					}
-					const next = notes.findIndex(
-						(n, j) =>
-							j > i &&
-							lyricsOf(n).some((l) => l.verseIndex === lyric.verseIndex),
-					);
-					const last = notes[(next === -1 ? notes.length : next) - 1];
-					if (!last || last === note) {
-						continue;
-					}
-					const y = input.baselineOf(lyric, note.checkStave(), row, baseline);
-					const x1 = syllableRightX(note, lyric);
-					const x2 = last.getAbsoluteX() + input.noteheadHalfWidth;
-					strokeLine(
-						x1,
-						x2,
-						y,
-						row,
-						lyric,
-						input.noteVoices?.get(note) ?? null,
-					);
-				}
-			}
-		}
-
-		// 2. Explicit `<extend type="start|continue|stop"/>`: cross-barline & cross-system.
 		const flatNotes: Array<{
 			note: StaveNote;
 			stave: Stave;
 			baseline: number;
+			aboveBaseline: number | undefined;
 		}> = [];
-		const explicitVerses = new Set<number>();
+		const explicitTracks = new Map<
+			string,
+			{ placement: LyricPlacement; verseIndex: number }
+		>();
+		const addTrack = (placement: LyricPlacement, verseIndex: number): void => {
+			const id = `${placement}:${verseIndex}`;
+			if (!explicitTracks.has(id)) {
+				explicitTracks.set(id, { placement, verseIndex });
+			}
+		};
 		if (input.incomingOpen) {
 			const prefix = `${row}:`;
-			for (const key of input.incomingOpen) {
+			for (const key of input.incomingOpen.keys()) {
 				if (key.startsWith(prefix)) {
-					explicitVerses.add(Number(key.slice(prefix.length)));
+					const rest = key.slice(prefix.length);
+					const sep = rest.indexOf(':');
+					const placement: LyricPlacement =
+						sep !== -1 && rest.slice(0, sep) === 'above' ? 'above' : 'below';
+					const verseIndex = Number(sep !== -1 ? rest.slice(sep + 1) : rest);
+					addTrack(placement, verseIndex);
 				}
 			}
 		}
 		for (const m of measures) {
 			for (const note of m.notes) {
-				flatNotes.push({ note, stave: m.stave, baseline: m.baseline });
+				flatNotes.push({
+					note,
+					stave: m.stave,
+					baseline: m.baseline,
+					aboveBaseline: m.aboveBaseline,
+				});
 				for (const lyric of lyricsOf(note)) {
 					if (lyric.extend && lyric.extendType) {
-						explicitVerses.add(lyric.verseIndex);
+						addTrack(lyric.placement, lyric.verseIndex);
 					}
 				}
 				for (const mark of extendMarksOf(note)) {
-					explicitVerses.add(mark.verseIndex);
+					addTrack(mark.placement, mark.verseIndex);
 				}
 			}
 		}
+
+		// 1. Bare `<extend/>` (no `type`): span across barlines within the system to the
+		// last pitched note before the next syllable in the same verse or a rest.
+		for (const [i, { note, baseline, aboveBaseline }] of flatNotes.entries()) {
+			for (const lyric of lyricsOf(note)) {
+				if (!lyric.extend || lyric.extendType) {
+					continue;
+				}
+				const stop = flatNotes.findIndex(
+					(entry, j) =>
+						j > i &&
+						(isRest(entry.note) ||
+							lyricsOf(entry.note).some(
+								(l) =>
+									l.verseIndex === lyric.verseIndex &&
+									l.placement === lyric.placement,
+							)),
+				);
+				const last =
+					flatNotes[(stop === -1 ? flatNotes.length : stop) - 1]?.note;
+				if (!last || last === note) {
+					continue;
+				}
+				const y = input.baselineOf(
+					lyric,
+					note.checkStave(),
+					row,
+					baseline,
+					aboveBaseline,
+				);
+				const x1 = syllableRightX(note, lyric);
+				const x2 = last.getAbsoluteX() + input.noteheadHalfWidth;
+				strokeLine(
+					x1,
+					x2,
+					y,
+					row,
+					lyric,
+					input.noteVoices?.get(note) ?? null,
+					lyric.extendColor ?? null,
+				);
+			}
+		}
+
+		// 2. Explicit `<extend type="start|continue|stop"/>`: cross-barline & cross-system.
 
 		const firstMeasure = measures[0];
 		const lastMeasure = measures.at(-1);
@@ -187,8 +229,8 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 			continue;
 		}
 
-		for (const verseIndex of explicitVerses) {
-			const openKey = `${row}:${verseIndex}`;
+		for (const { placement, verseIndex } of explicitTracks.values()) {
+			const openKey = `${row}:${placement}:${verseIndex}`;
 			let active: ActiveExtender | null = null;
 			if (input.incomingOpen?.has(openKey)) {
 				const x1 = systemStartX(firstMeasure.stave, flatNotes[0]?.note);
@@ -197,8 +239,16 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 					firstMeasure.stave,
 					row,
 					firstMeasure.baseline,
+					placement,
+					firstMeasure.aboveBaseline,
 				);
-				active = { x1, y, startNote: null, startLyric: null };
+				active = {
+					x1,
+					y,
+					startNote: null,
+					startLyric: null,
+					color: input.incomingOpen.get(openKey) ?? null,
+				};
 			}
 
 			const voiceFor = (
@@ -218,18 +268,22 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 					}
 				}
 				const prior = input.pinned.findLast(
-					(p) => p.row === row && p.verseIndex === verseIndex && p.voice,
+					(p) =>
+						p.row === row &&
+						p.verseIndex === verseIndex &&
+						p.lyric.placement === placement &&
+						p.voice,
 				);
 				return prior?.voice ?? null;
 			};
 
 			let prevNote: StaveNote | null = null;
-			for (const { note, baseline } of flatNotes) {
+			for (const { note, baseline, aboveBaseline } of flatNotes) {
 				const lyrics = lyricsOf(note).filter(
-					(l) => l.verseIndex === verseIndex,
+					(l) => l.verseIndex === verseIndex && l.placement === placement,
 				);
 				const marks = extendMarksOf(note).filter(
-					(m) => m.verseIndex === verseIndex,
+					(m) => m.verseIndex === verseIndex && m.placement === placement,
 				);
 				const hasStop =
 					marks.some((m) => m.extendType === 'stop') ||
@@ -246,6 +300,7 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 								row,
 								active.startLyric,
 								voiceFor(active.startNote, note),
+								active.color,
 							);
 						}
 						active = null;
@@ -261,6 +316,7 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 							row,
 							active.startLyric,
 							voiceFor(active.startNote, prevNote),
+							active.color,
 						);
 					}
 					active = null;
@@ -272,9 +328,16 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 				if (starter) {
 					active = {
 						x1: syllableRightX(note, starter),
-						y: input.baselineOf(starter, note.checkStave(), row, baseline),
+						y: input.baselineOf(
+							starter,
+							note.checkStave(),
+							row,
+							baseline,
+							aboveBaseline,
+						),
 						startNote: note,
 						startLyric: starter,
+						color: starter.extendColor ?? null,
 					};
 				}
 
@@ -293,6 +356,7 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 							row,
 							active.startLyric,
 							voiceFor(active.startNote, lastNote),
+							active.color,
 						);
 					}
 				} else {
@@ -304,8 +368,9 @@ export function drawSystemMelismas(input: SystemMelismaInput): Set<string> {
 						row,
 						active.startLyric,
 						voiceFor(active.startNote, prevNote),
+						active.color,
 					);
-					outgoingOpen.add(openKey);
+					outgoingOpen.set(openKey, active.color);
 				}
 			}
 		}
@@ -338,12 +403,16 @@ function systemEndX(stave: Stave): number {
 	return stave.getX() + stave.getWidth();
 }
 
+function isRest(note: StaveNote): boolean {
+	return typeof note.isRest === 'function' && note.isRest();
+}
+
 function findLastNonRest(
 	notes: readonly { note: StaveNote }[],
 ): StaveNote | undefined {
 	for (let i = notes.length - 1; i >= 0; i--) {
 		const note = notes[i]?.note;
-		if (note && !(typeof note.isRest === 'function' && note.isRest())) {
+		if (note && !isRest(note)) {
 			return note;
 		}
 	}

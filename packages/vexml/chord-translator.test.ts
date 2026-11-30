@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { MDOMParser, type Measure, type Note } from '@stringsync/mdom';
 import {
 	Accidental,
+	Dot,
 	type Element,
 	Metrics,
 	Modifier,
@@ -16,6 +17,7 @@ import {
 } from 'vexflow/core';
 import { Appearance } from './appearance';
 import { BarlineTranslator } from './barline-translator';
+import { ChordParenthesis } from './chord-parenthesis';
 import { ChordTranslator } from './chord-translator';
 import {
 	CUE_HEAD_SCALE,
@@ -1002,6 +1004,191 @@ describe('ChordTranslator', () => {
 		expect(
 			customLargeAcc.getModifiersByType('Accidental')[0]?.fontSizeInPoints,
 		).toBeCloseTo(basePt * 1.35, 3);
+	});
+
+	it('attaches parentheses to normal and pitched rests carrying notehead parentheses="yes"', () => {
+		const xml = `<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>3</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note>
+        <rest/>
+        <duration>1</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <notehead parentheses="yes">normal</notehead>
+      </note>
+      <note>
+        <rest>
+          <display-step>E</display-step>
+          <display-octave>4</display-octave>
+        </rest>
+        <duration>1</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <notehead parentheses="yes">normal</notehead>
+      </note>
+      <note>
+        <rest/>
+        <duration>1</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`;
+		const measure = parse(xml);
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const notes = measure.chords.map((chord) =>
+			chords.staveNote(chord, 'treble', {}),
+		);
+		const [normalRest, pitchedRest, plainRest] = notes;
+		if (!normalRest || !pitchedRest || !plainRest) {
+			throw new Error('expected three rests');
+		}
+		const parensOf = (note: StaveNote) =>
+			note
+				.getModifiers()
+				.filter((m): m is Parenthesis => m instanceof Parenthesis)
+				.map((m) => m.getPosition());
+		expect(parensOf(normalRest)).toEqual([
+			Modifier.Position.LEFT,
+			Modifier.Position.RIGHT,
+		]);
+		expect(parensOf(pitchedRest)).toEqual([
+			Modifier.Position.LEFT,
+			Modifier.Position.RIGHT,
+		]);
+		expect(parensOf(plainRest)).toEqual([]);
+	});
+
+	it('encloses stacked parenthesized chord noteheads in one tall ChordParenthesis pair while keeping lone members per-notehead', () => {
+		const xml = `<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notehead parentheses="yes">normal</notehead></note>
+      <note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notehead parentheses="yes">normal</notehead></note>
+      <note><chord/><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notehead parentheses="yes">normal</notehead></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+      <note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notehead parentheses="yes">normal</notehead></note>
+      <note><chord/><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notehead parentheses="yes">normal</notehead></note>
+      <note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+      <note><chord/><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><notehead parentheses="yes">normal</notehead></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>up</stem><notehead parentheses="yes">normal</notehead></note>
+      <note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><stem>up</stem><notehead parentheses="yes">normal</notehead></note>
+    </measure>
+  </part>
+</score-partwise>`;
+		const measure = parse(xml);
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const [fullChord, loneMember, splitMembers, displacedSecond] =
+			measure.chords.map((chord) => chords.staveNote(chord, 'treble', {}));
+		if (!fullChord || !loneMember || !splitMembers || !displacedSecond) {
+			throw new Error('expected four chords');
+		}
+		const parensOf = (note: StaveNote) =>
+			note
+				.getModifiers()
+				.filter((m): m is Parenthesis => m instanceof Parenthesis);
+
+		// Full stacked triad: one tall ChordParenthesis pair spanning [0, 1, 2].
+		const fullParens = parensOf(fullChord);
+		expect(fullParens.map((p) => p instanceof ChordParenthesis)).toEqual([
+			true,
+			true,
+		]);
+		expect(
+			fullParens.map((p) => (p instanceof ChordParenthesis ? p.indices : [])),
+		).toEqual([
+			[0, 1, 2],
+			[0, 1, 2],
+		]);
+
+		// Lone parenthesized member in a chord: standard single-notehead Parenthesis at index 1.
+		const loneParens = parensOf(loneMember);
+		expect(loneParens.map((p) => p instanceof ChordParenthesis)).toEqual([
+			false,
+			false,
+		]);
+		expect(loneParens.map((p) => p.getIndex())).toEqual([1, 1]);
+
+		// Non-contiguous parenthesized members (G4 and D5, plain B4 in between): two single pairs.
+		const splitParens = parensOf(splitMembers);
+		expect(splitParens).toHaveLength(4);
+		expect(splitParens.every((p) => !(p instanceof ChordParenthesis))).toBe(
+			true,
+		);
+		expect(splitParens.map((p) => p.getIndex())).toEqual([0, 0, 2, 2]);
+
+		// Displaced second (stem up): right parenthesis clearance on anchor index 0 includes displaced index 1.
+		displacedSecond.setStave(new Stave(0, 0, 200));
+		displacedSecond.setRightDisplacedHeadPx(11);
+		const displacedKey = displacedSecond.getKeyProps()[1];
+		if (!displacedKey) {
+			throw new Error('expected second key prop');
+		}
+		displacedKey.displaced = true;
+		expect(displacedSecond.getRightParenthesisPx(0)).toBe(11);
+	});
+
+	it('omits individual dots for chord members with print-dot="no"', () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const measure = parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>8</divisions><time><beats>9</beats><beat-type>8</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <!-- Middle chord member omits its dot -->
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type><dot/></note>
+      <note print-dot="no"><chord/><pitch><step>F</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type><dot/></note>
+      <note><chord/><pitch><step>A</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type><dot/></note>
+      <!-- Lead chord member omits its dot; upper member keeps its dot -->
+      <note print-dot="no"><pitch><step>C</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type><dot/></note>
+      <note><chord/><pitch><step>E</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type><dot/></note>
+      <!-- Adjacent second where one member omits its dot -->
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type><dot/></note>
+      <note print-dot="no"><chord/><pitch><step>F</step><octave>5</octave></pitch><duration>12</duration><voice>1</voice><type>quarter</type><dot/></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const dotIndices = (chord: (typeof measure.chords)[number]) =>
+			Dot.getDots(chords.staveNote(chord, 'treble', {})).map((dot) =>
+				dot.getIndex(),
+			);
+		expect(measure.chords.map(dotIndices)).toEqual([[0, 2], [1], [0]]);
 	});
 });
 

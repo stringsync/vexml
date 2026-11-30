@@ -76,6 +76,12 @@ export declare class DirectionPlacer {
     private drawBarlineFermata;
     private drawBarlineWavyLine;
     private drawRehearsal;
+    /**
+     * Draw a compound rehearsal mark (multiple `<rehearsal>` elements in one `<direction>`,
+     * e.g. `12` upright + `bis` italic) inline left-to-right on one baseline inside a single
+     * shared enclosure box.
+     */
+    private drawCompoundRehearsal;
     private measureTempo;
     private drawTempo;
     private harmonyRun;
@@ -93,6 +99,12 @@ export declare class DirectionPlacer {
     private placeFiguredBasses;
     private resolveFiguredBassExtendEndX;
     private drawFiguredBassExtendLine;
+    private placeCompoundDynamic;
+    private placeCompoundWords;
+    private dynamicToRun;
+    private wordToRun;
+    private compoundRunGap;
+    private drawCompoundRuns;
     private placeWord;
     private drawWords;
     private recordMarking;
@@ -104,7 +116,7 @@ export declare class DirectionPlacer {
     private drawGlyphsBetween;
     private drawPictogram;
     private placeBeside;
-    drawDirectionLines(lines: readonly DirectionLineTask[]): void;
+    drawDirectionLines(lines: readonly DirectionLineTask[], lyricObstacles?: (stave: Stave) => readonly Rect[]): void;
 }
 /** Resolved sub-beat interpolation target for an offset landing between notes. */
 export type SubBeatTarget = {
@@ -151,11 +163,15 @@ export type HarmonyTask = {
     color?: string | null;
     format?: TextFormat;
 };
-/** A queued words direction, drawn on its stave's `placement` side at the laid-out x of
- * the note it applies to. */
 export type WordsTask = {
     source?: MElement;
+    /** The `<direction>` holding this `<words>` element, for grouping compound runs. */
+    direction?: Direction;
+    /** Document-order index within its `<direction>` across `<words>` and `<dynamics>`. */
+    directionOrder?: number;
     dynamicDirection?: Direction;
+    /** Bare `sub.`/`subito` written before a dynamic, kept to its right per Behind Bars p. 107. */
+    subitoAfterDynamic?: boolean;
     /** The `<direction>` holding this word when a `<metronome>` follows it inline. */
     tempoDirection?: Direction;
     stave: Stave;
@@ -205,6 +221,8 @@ export type BarlineWavyLineTask = {
 export type DynamicsTask = {
     source?: MElement;
     direction?: Direction;
+    /** Document-order index within its `<direction>` across `<words>` and `<dynamics>`. */
+    directionOrder?: number;
     stave: Stave;
     text: string;
     glyph: boolean;

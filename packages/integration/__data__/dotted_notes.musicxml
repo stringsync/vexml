@@ -129,5 +129,36 @@
         <beam number="2">backward hook</beam>
       </note>
     </measure>
+    <!-- M4: a dotted long (C5) in 24/2 (03a-Rhythm-Durations.musicxml). -->
+    <measure number="4">
+      <attributes>
+        <time>
+          <beats>24</beats>
+          <beat-type>2</beat-type>
+        </time>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>192</duration>
+        <type>long</type>
+        <dot />
+      </note>
+    </measure>
+    <!-- M5: a double-dotted long (A4, stem up) in 28/2 (03a-Rhythm-Durations.musicxml). -->
+    <measure number="5">
+      <attributes>
+        <time>
+          <beats>28</beats>
+          <beat-type>2</beat-type>
+        </time>
+      </attributes>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>224</duration>
+        <type>long</type>
+        <dot />
+        <dot />
+      </note>
+    </measure>
   </part>
 </score-partwise>

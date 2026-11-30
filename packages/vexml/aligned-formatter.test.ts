@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import { BarNote, StaveNote, Voice } from 'vexflow/core';
+import { BarNote, ClefNote, GhostNote, StaveNote, Voice } from 'vexflow/core';
 import { AlignedFormatter } from './aligned-formatter';
 
 describe('AlignedFormatter', () => {
 	const eighth = (key: string) => new StaveNote({ keys: [key], duration: '8' });
 	const half = (key: string) => new StaveNote({ keys: [key], duration: 'h' });
-	const voice = (tickables: Array<StaveNote | BarNote>) =>
-		new Voice().setMode(Voice.Mode.SOFT).addTickables(tickables);
+	const voice = (
+		tickables: Array<StaveNote | GhostNote | BarNote | ClefNote>,
+	) => new Voice().setMode(Voice.Mode.SOFT).addTickables(tickables);
 
 	it('aligns simultaneous notes across parts with staggered mid-measure barlines', () => {
 		const p1Notes = Array.from({ length: 6 }, () => eighth('g/4'));
@@ -61,5 +62,41 @@ describe('AlignedFormatter', () => {
 		expect(p1Notes[0]?.getTickContext()).toBe(p2First.getTickContext());
 		expect(p1Bar.getX()).toBeGreaterThan(p1Notes[1]?.getX() ?? 0);
 		expect(p1Bar.getX()).toBeLessThan(p1Notes[2]?.getX() ?? 0);
+	});
+
+	it('places a mid-measure clef left of a simultaneous rest in another voice', () => {
+		const v1First = new StaveNote({ keys: ['f/4'], duration: 'qd' });
+		const midClef = new ClefNote('bass', 'small');
+		const v1Eighth = new StaveNote({
+			keys: ['g/3'],
+			duration: '8',
+			clef: 'bass',
+		});
+		const v1Quarter = new StaveNote({
+			keys: ['f/3'],
+			duration: 'q',
+			clef: 'bass',
+		});
+		const v2Ghost = new GhostNote({ duration: 'qd' });
+		const v2Rest = new StaveNote({ keys: ['b/4'], duration: 'qr' });
+		const v2Eighth = new StaveNote({
+			keys: ['c/4'],
+			duration: '8',
+			clef: 'bass',
+		});
+
+		const v1 = voice([v1First, midClef, v1Eighth, v1Quarter]);
+		const v2 = voice([v2Ghost, v2Rest, v2Eighth]);
+
+		const formatter = new AlignedFormatter();
+		formatter.joinVoices([v1, v2]);
+		formatter.format([v1, v2], 300);
+
+		expect(v1Eighth.getTickContext()).toBe(v2Rest.getTickContext());
+		expect(v1Eighth.getX()).toBe(v2Rest.getX());
+		expect(midClef.getX()).toBeGreaterThan(v1First.getX());
+		expect(midClef.getX() + midClef.getWidth()).toBeLessThanOrEqual(
+			v2Rest.getX(),
+		);
 	});
 });

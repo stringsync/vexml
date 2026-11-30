@@ -155,6 +155,20 @@ export class TieBuilder {
 		for (const chord of chords) {
 			const heads = chord.notes.length;
 			const voice = `${chord.lead.staff}/${chord.lead.voice}`;
+			const props = byLead.get(chord.lead)?.getKeyProps();
+			const pitchRank =
+				heads > 1 && props
+					? (() => {
+							const order = Array.from({ length: heads }, (_, i) => i).sort(
+								(a, b) => (props[a]?.line ?? a) - (props[b]?.line ?? b),
+							);
+							const ranks = new Array<number>(heads);
+							order.forEach((index, rank) => {
+								ranks[index] = rank;
+							});
+							return ranks;
+						})()
+					: null;
 			const pending: PendingTie[] = [];
 			for (const note of chord.notes) {
 				const from = placement.get(note);
@@ -200,12 +214,13 @@ export class TieBuilder {
 					if (doubleStemmed) {
 						direction = from.staveNote.getStemDirection() === 1 ? -1 : 1;
 					} else if (heads > 1) {
+						const rank = pitchRank?.[from.index] ?? from.index;
 						const middle = (heads - 1) / 2;
-						if (from.index === middle) {
+						if (rank === middle) {
 							// The middle member of an odd chord bows away from the stem.
 							direction = from.staveNote.getStemDirection() === 1 ? 1 : -1;
 						} else {
-							direction = from.index > middle ? -1 : 1;
+							direction = rank > middle ? -1 : 1;
 						}
 					} else if (
 						to &&

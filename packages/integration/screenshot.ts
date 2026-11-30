@@ -116,7 +116,12 @@ expect.extend({
 			return { pass: true, message: () => `wrote baseline ${filename}` };
 		}
 
-		const baselinePng = PNG.sync.read(readFileSync(baseline));
+		const baselineBytes = readFileSync(baseline);
+		if (buf.equals(baselineBytes)) {
+			return { pass: true, message: () => `${filename} matches baseline` };
+		}
+
+		const baselinePng = PNG.sync.read(baselineBytes);
 		const gotPng = PNG.sync.read(buf);
 
 		// A size mismatch is diffed on both images padded (transparent) to the larger size, so

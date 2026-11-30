@@ -96,11 +96,13 @@ export class BarlineTranslator {
 		return hooked ? Volta.type.END : Volta.type.MID;
 	}
 
-	/* "1" -> "1.", "1,2" -> "1., 2.": the printed form of an `<ending>`'s number list. */
+	/* "1" -> "1.", "1,2" -> "1. 2.", "" -> "": the printed form of an `<ending>`'s number list. */
 	private voltaLabel(number: string): string {
 		return number
 			.split(',')
-			.map((part) => `${part.trim()}.`)
+			.map((part) => part.trim())
+			.filter((part) => part.length > 0)
+			.map((part) => `${part}.`)
 			.join(' ');
 	}
 }

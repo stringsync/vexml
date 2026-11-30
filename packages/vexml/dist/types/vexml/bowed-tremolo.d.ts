@@ -8,7 +8,7 @@ export interface BowedTremoloOptions {
 export declare class BowedTremolo extends Element {
     readonly from: StaveNote;
     readonly to: StaveNote;
-    private readonly marks;
+    readonly marks: number;
     private readonly beamWidth;
     private readonly levelDistance;
     constructor(from: StaveNote, to: StaveNote, marks: number, opts?: BowedTremoloOptions);

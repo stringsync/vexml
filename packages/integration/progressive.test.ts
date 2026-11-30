@@ -37,18 +37,13 @@ describe('progressive', () => {
 	// browser, a build) stretches a 400 ms window far more than it does the 2 s whole render
 	// that averages over it, and a burst only adds, so the quickest run is the code's cost.
 	it('resolves with the first screen before a whole render would', async () => {
-		const { result } = await testing.eval(
-			'score_schubert_gute_nacht.musicxml',
-			{},
-			timeRenders,
-			{
-				arg: {
-					musicXML: await testing.fixture('score_schubert_gute_nacht.musicxml'),
-					runs: FIRST_SCREEN_RUNS,
-				},
-				cpuThrottle: 4,
+		const result = await testing.inspect('note.musicxml', {}, timeRenders, {
+			arg: {
+				musicXML: await testing.fixture('score_schubert_gute_nacht.musicxml'),
+				runs: FIRST_SCREEN_RUNS,
 			},
-		);
+			cpuThrottle: 4,
+		});
 		console.log(
 			`progressive at 4x CPU, after parse: whole render ${result.wholeMs} ms, first screen ${result.firstScreenMs} ms, best of ${result.firstScreenRuns.join('/')} (${result.systemsAtResolve} of ${result.systems} systems), longest later task ${result.longestLaterTaskMs} ms`,
 		);

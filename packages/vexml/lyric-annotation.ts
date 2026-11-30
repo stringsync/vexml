@@ -1,9 +1,34 @@
-import { Annotation, type RenderContext, type StaveNote } from 'vexflow/core';
+import {
+	Annotation,
+	Element,
+	Font,
+	type FontInfo,
+	type RenderContext,
+	type StaveNote,
+} from 'vexflow/core';
 import { LYRIC_FONT_SIZE, LYRIC_PADDING } from './constants';
-import type { LyricExtendType, LyricJustify, LyricMark } from './lyric-mark';
+import type {
+	LyricExtendType,
+	LyricJustify,
+	LyricMark,
+	LyricPlacement,
+} from './lyric-mark';
 import type { DocumentPosition } from './score-reader';
 
+export type LyricSpan = {
+	readonly text: string;
+	/** A CSS font-family list to type this span in. Absent means the lyric's base face. */
+	readonly family?: string;
+	readonly italic?: boolean;
+	readonly bold?: boolean;
+	/** Ratio of this span's font-size to the score's lyric-font. */
+	readonly scale?: number;
+	readonly color?: string | null;
+};
+
 export type LyricAnnotationOptions = {
+	/** Which side of the stave this syllable sits on (`<lyric placement>`). Default 'below'. */
+	placement?: LyricPlacement;
 	/** A CSS font-family list to type the syllable in. Absent means vexflow's text face. */
 	family?: string;
 	italic?: boolean;
@@ -14,12 +39,16 @@ export type LyricAnnotationOptions = {
 	scale?: number;
 	/** Explicit `<extend type="...">` when present; null for bare `<extend/>`. */
 	extendType?: LyricExtendType | null;
+	/** Explicit color for the `<extend/>` line (from `<extend color>` or `<lyric color>`). */
+	extendColor?: string | null;
 	/** Whether a hyphen follows this syllable ('begin'/'middle'). */
 	hyphenated?: boolean;
 	/** Whether this syllable continues a divided word ('middle'/'end'). */
 	continues?: boolean;
 	documentPosition?: DocumentPosition | null;
 	color?: string | null;
+	/** Per-run `<text>` / `<elision>` spans when children override color or font styling. */
+	spans?: readonly LyricSpan[];
 };
 
 /*
@@ -37,13 +66,16 @@ export type LyricAnnotationOptions = {
 export class LyricAnnotation extends Annotation implements LyricMark {
 	readonly kind = 'lyric' as const;
 
+	readonly placement: LyricPlacement;
 	readonly textSize: number;
 	readonly justify: LyricJustify;
 	readonly extendType: LyricExtendType | null;
+	readonly extendColor: string | null;
 	readonly hyphenated: boolean;
 	readonly continues: boolean;
 	readonly documentPosition: DocumentPosition | null;
 	readonly color: string | null;
+	readonly spans: readonly LyricSpan[];
 
 	private baselineY = 0;
 	private positionX = 0;
@@ -60,25 +92,37 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 	) {
 		super(text);
 		const { family, scale = 1, italic = false, bold = false } = opts;
+		this.placement = opts.placement ?? 'below';
 		this.justify = opts.justify ?? 'center';
 		this.extendType = opts.extendType ?? null;
+		this.extendColor = opts.extendColor ?? null;
 		this.hyphenated = opts.hyphenated ?? false;
 		this.continues = opts.continues ?? false;
 		this.documentPosition = opts.documentPosition ?? null;
 		this.color = opts.color ?? null;
-		this.setVerticalJustification(Annotation.VerticalJustify.BOTTOM);
+		this.spans = opts.spans ?? [];
+		this.setVerticalJustification(
+			this.placement === 'above'
+				? Annotation.VerticalJustify.TOP
+				: Annotation.VerticalJustify.BOTTOM,
+		);
 		// Lyrics are positioned on a shared row baseline by LyricPlacer rather than
 		// stacked off each note, so VexFlow tuplets should not push past them.
 		this.phraseManaged = true;
-		this.textSize = LYRIC_FONT_SIZE * scale;
+		const maxScale =
+			this.spans.length > 0
+				? Math.max(scale, ...this.spans.map((span) => span.scale ?? scale))
+				: scale;
+		this.textSize = LYRIC_FONT_SIZE * maxScale;
 		const weight = bold ? 'bold' : 'normal';
 		const fontStyle = italic ? 'italic' : 'normal';
+		const baseSize = LYRIC_FONT_SIZE * scale;
 		if (family) {
-			this.setFont(family, this.textSize, weight, fontStyle);
+			this.setFont(family, baseSize, weight, fontStyle);
 		} else if (italic || bold) {
-			this.setFont(this.fontInfo.family, this.textSize, weight, fontStyle);
+			this.setFont(this.fontInfo.family, baseSize, weight, fontStyle);
 		} else {
-			this.setFontSize(this.textSize);
+			this.setFontSize(baseSize);
 		}
 	}
 
@@ -103,7 +147,28 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 	 * squeezed to its minimum. The padding is symmetric, so it costs the centering nothing.
 	 */
 	override getWidth(): number {
-		return super.getWidth() + 2 * LYRIC_PADDING;
+		if (this.spans.length === 0) {
+			return super.getWidth() + 2 * LYRIC_PADDING;
+		}
+		const ctx = Element.getTextMeasurementCanvas()?.getContext('2d');
+		if (!ctx) {
+			return super.getWidth() + 2 * LYRIC_PADDING;
+		}
+		let total = 0;
+		for (const span of this.spans) {
+			ctx.font = Font.toCSSString(this.spanFontInfo(span));
+			total += ctx.measureText(span.text).width;
+		}
+		return total + 2 * LYRIC_PADDING;
+	}
+
+	private spanFontInfo(span: LyricSpan): FontInfo {
+		return Font.validate(
+			span.family ?? this.fontInfo.family,
+			LYRIC_FONT_SIZE * (span.scale ?? 1),
+			span.bold ? 'bold' : 'normal',
+			span.italic ? 'italic' : 'normal',
+		);
 	}
 
 	/*
@@ -148,6 +213,14 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 		this.x = this.boxLeft(note.getNoteHeadBeginX(), note.getNoteHeadEndX());
 		this.y = this.baselineY;
 		ctx.openGroup('vexml-lyric');
+		if (this.spans.length > 0) {
+			try {
+				this.drawSpans(ctx);
+			} finally {
+				ctx.closeGroup();
+			}
+			return;
+		}
 		if (this.color) {
 			ctx.save();
 			ctx.setFillStyle(this.color);
@@ -159,6 +232,25 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 				ctx.restore();
 			}
 			ctx.closeGroup();
+		}
+	}
+
+	private drawSpans(ctx: RenderContext): void {
+		let cursorX = this.x + this.xShift;
+		const y = this.y + this.yShift;
+		for (const span of this.spans) {
+			ctx.save();
+			try {
+				ctx.setFont(this.spanFontInfo(span));
+				const color = span.color ?? this.color;
+				if (color) {
+					ctx.setFillStyle(color);
+				}
+				ctx.fillText(span.text, cursorX, y);
+				cursorX += ctx.measureText(span.text).width;
+			} finally {
+				ctx.restore();
+			}
 		}
 	}
 }

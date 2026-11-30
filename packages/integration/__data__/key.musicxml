@@ -150,5 +150,37 @@
         <type>whole</type>
       </note>
     </measure>
+    <!-- M12: to E flat major (3 flats), opening a system so M13's change falls mid-system. -->
+    <measure number="12">
+      <print new-system="yes"/>
+      <attributes>
+        <key>
+          <fifths>-3</fifths>
+          <mode>major</mode>
+        </key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
+    <!-- M13: to D major, cancel -3 location before-barline on a single staff, which draws its
+         own end barline: naturals at the end of M12, before its barline, and only the two
+         sharps here (13e-KeySignatures-Cancel.musicxml m. 4). -->
+    <measure number="13">
+      <attributes>
+        <key>
+          <cancel location="before-barline">-3</cancel>
+          <fifths>2</fifths>
+          <mode>major</mode>
+        </key>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
   </part>
 </score-partwise>

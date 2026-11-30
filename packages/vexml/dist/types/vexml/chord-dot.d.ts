@@ -8,7 +8,7 @@ export declare class ChordDot extends Dot {
     getInkBounds(): import("vexflow/core").BoundingBox;
     draw(): void;
     /** Place a unison pair or a run of adjacent notes, including across ledger lines. */
-    static attach(note: StaveNote, dotsPerRow: number, placeAdjacentRows: boolean): boolean;
+    static attach(note: StaveNote, dotsPerRow: number, placeAdjacentRows: boolean, includedIndices?: readonly number[]): boolean;
     /** Pack sorted head lines into distinct half-integer staff spaces. */
     static spaceRows(sortedLines: number[]): number[];
     private static packColumns;

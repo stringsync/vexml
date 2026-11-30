@@ -33,6 +33,8 @@ export interface PinnedSyllable {
 type PinOptions = {
     /** The system the row sits in; the first when absent. */
     system?: number;
+    /** Baseline y for `<lyric placement="above">` verses on this row. */
+    aboveBaseline?: number;
 };
 export interface DrawSystemMelismasOptions {
     /** Whether `system` is the final system of the score. */
@@ -50,6 +52,8 @@ export declare class LyricPlacer {
     private readonly noteVoices;
     private observedLyricDrops;
     private readonly steppedSystems;
+    private readonly steppedAboveSystems;
+    private readonly aboveSystems;
     private readonly pinned;
     private readonly rests;
     private readonly systemMeasures;
@@ -57,16 +61,23 @@ export declare class LyricPlacer {
     constructor(translator: VoiceTranslator, context: RenderContext, collisionResolver: CollisionResolver, opts: LyricPlacerOptions);
     /** Key for one stave row of one system, the scope a verse's baseline is shared over. */
     private rowKey;
+    private recordExtent;
+    private requestExtent;
     recordDrop(system: number, row: number, drop: number): void;
+    recordRise(system: number, row: number, rise: number): void;
     requestDrop(system: number, row: number, drop: number): void;
+    requestRise(system: number, row: number, rise: number): void;
     carriedDrop(system: number, row: number): number;
+    carriedRise(system: number, row: number): number;
     pin(notes: StaveNote[], row: number, baseline: number, opts?: PinOptions): void;
     private recordMeasure;
     private recordRests;
+    private resolveBaseline;
     /** Resolve a verse baseline, then apply only this syllable's relative-y. */
-    baselineOf(lyric: LyricMark, stave: Stave, row: number, system: number, baseline: number): number;
+    baselineOf(lyric: LyricMark, stave: Stave, row: number, system: number, baseline: number, aboveBaseline?: number): number;
     pinnedSyllables(): ReadonlyArray<PinnedSyllable>;
     rowDrop(system: number, row: number): number;
+    rowRise(system: number, row: number): number;
     drawSystemMelismas(system: number, opts?: DrawSystemMelismasOptions): void;
     private verseBaselineOf;
     drawSystemHyphens(system: number): void;

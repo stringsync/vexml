@@ -14,7 +14,12 @@ import {
 	type BarlineDecoration,
 	type VoltaDecoration,
 } from './barline-translator';
-import { repeatEndInset } from './barline-width';
+import {
+	drawsFinalBarline,
+	finalBarlineInset,
+	repeatEndInset,
+	thinDoubleInset,
+} from './barline-width';
 import type { CollisionResolver } from './collision-resolver';
 import type { Gap, MeasureNumbering } from './config';
 import {
@@ -175,10 +180,12 @@ export class StaveBuilder {
 			return null;
 		}
 		const curTime = this.reader.timeAtEndOf(measure, staffNumber);
-		const curSpec =
-			this.signatures.timeSignatureSpec(curTime) ??
+		const curKey =
+			this.signatures.timeSignatureKey(curTime) ??
 			(opensScore && !curTime ? '4/4' : null);
-		return nextSpec !== curSpec ? { time: nextTime, spec: nextSpec } : null;
+		return this.signatures.timeSignatureKey(nextTime) !== curKey
+			? { time: nextTime, spec: nextSpec }
+			: null;
 	}
 
 	/*
@@ -199,15 +206,12 @@ export class StaveBuilder {
 		if (!clef || clef.getAttribute('print-object') === 'no') {
 			return null;
 		}
-		if (
-			this.signatures.vexflowClefSpec(clef) ===
-			this.signatures.vexflowClefSpec(
-				this.reader.clefAtEndOf(prev, staffNumber),
-			)
-		) {
-			return null;
-		}
-		return clef;
+		return this.signatures.isClefChange(
+			clef,
+			this.reader.clefAtEndOf(prev, staffNumber),
+		)
+			? clef
+			: null;
 	}
 
 	/*
@@ -373,11 +377,27 @@ export class StaveBuilder {
 				? this.cautionaryKeyOf(nextMeasure, measure, staffNumber)
 				: null;
 		if (cautionary) {
+			const spacing = stave.getSpacingBetweenLines();
+			let endBarInset = 0;
+			if (column.repeatBoth || column.decoration.repeatEnd) {
+				endBarInset = repeatEndInset(spacing, this.appearance);
+			} else if (
+				drawsFinalBarline(
+					column.barStyle ?? null,
+					column.isLastMeasure,
+					column.decoration.repeatEnd,
+				)
+			) {
+				endBarInset = finalBarlineInset(spacing, this.appearance);
+			} else if (column.barStyle === 'light-light') {
+				endBarInset = thinDoubleInset(spacing, this.appearance);
+			}
 			this.factory.addEndKey(
 				stave,
 				cautionary.key,
 				cautionary.cancel,
 				this.reader.clefAtEndOf(measure, staffNumber),
+				endBarInset,
 			);
 		} else if (nextCancel) {
 			this.factory.addEndCancel(
@@ -498,14 +518,17 @@ export class StaveBuilder {
 		const timeSpec =
 			this.signatures.timeSignatureSpec(time) ??
 			(column.opensScore && !time ? '4/4' : null);
-		const prevTimeSpec = this.signatures.timeSignatureSpec(
+		const timeKey =
+			this.signatures.timeSignatureKey(time) ??
+			(column.opensScore && !time ? '4/4' : null);
+		const prevTimeKey = this.signatures.timeSignatureKey(
 			this.reader.timeAtEndOf(prevMeasure, staffNumber),
 		);
 		if (
 			timeSpec &&
 			!isTab &&
 			time?.getAttribute('print-object') !== 'no' &&
-			(column.opensScore || timeSpec !== prevTimeSpec)
+			(column.opensScore || timeKey !== prevTimeKey)
 		) {
 			const extended = this.signatures.extendedTimeSpec(time);
 			const make = () =>
@@ -563,14 +586,20 @@ export class StaveBuilder {
 		// high, so it keeps vexflow's placement. A curl only tops a part's first stave, and
 		// the system bracket only the top part's.
 		const partTop = this.staves.visibleNumbers(part)[0] === staffNumber;
+		const partSym = this.staves.partSymbolOf(part);
 		const numberOccluded =
 			column.isSystemStart &&
-			partTop &&
-			((visibleCount > 1 && this.staves.symbolOf(part) === 'bracket') ||
-				(partIndex === 0 && this.staves.partsPairTabWithNotation(this.parts)) ||
-				this.partGroups.some(
-					(group) => group.symbol === 'bracket' && group.fromPart === partIndex,
-				));
+			((visibleCount > 1 &&
+				partSym?.kind === 'bracket' &&
+				partSym.topStaff === staffNumber) ||
+				(partTop &&
+					partIndex === 0 &&
+					this.staves.partsPairTabWithNotation(this.parts)) ||
+				(partTop &&
+					this.partGroups.some(
+						(group) =>
+							group.symbol === 'bracket' && group.fromPart === partIndex,
+					)));
 		// Below the system's top stave, the system's connector and the part's barlines climb
 		// past the stave's top, through a number centered on its x, so there the number sits
 		// left-aligned just right of the line, at vexflow's height.

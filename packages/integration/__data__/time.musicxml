@@ -105,5 +105,35 @@
         <type>quarter</type>
       </note>
     </measure>
+    <!-- M5: common symbol on a 2/2 meter, as 11a-TimeSignatures.musicxml m. 1 writes it;
+         one C5 whole. -->
+    <measure number="5">
+      <attributes>
+        <time symbol="common">
+          <beats>2</beats>
+          <beat-type>2</beat-type>
+        </time>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
+    <!-- M6: common symbol again, now on 4/4 (11a-TimeSignatures.musicxml m. 2): the meter
+         changed, so the C is drawn again; one C5 whole. -->
+    <measure number="6">
+      <attributes>
+        <time symbol="common">
+          <beats>4</beats>
+          <beat-type>4</beat-type>
+        </time>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>4</duration>
+        <type>whole</type>
+      </note>
+    </measure>
   </part>
 </score-partwise>

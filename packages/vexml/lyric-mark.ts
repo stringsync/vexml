@@ -10,6 +10,9 @@ import type { DocumentPosition } from './score-reader';
  * is only the part the draw pass touches, so a test can place lyrics without vexflow's
  * text machinery.
  */
+/** Which side of its stave a lyric sits on: `<lyric placement>`. */
+export type LyricPlacement = 'above' | 'below';
+
 /** Which edge of its note a syllable lines up with: `<lyric justify>`. */
 export type LyricJustify = 'left' | 'center' | 'right';
 
@@ -19,6 +22,8 @@ export type LyricExtendType = 'start' | 'continue' | 'stop';
 export interface LyricMark {
 	/** Tells a lyric apart from the other modifiers a note carries. */
 	readonly kind: 'lyric';
+	/** Which side of the stave this syllable sits on. */
+	readonly placement: LyricPlacement;
 	readonly documentPosition?: DocumentPosition | null;
 	setPositionX(x: number): void;
 	/** 0-based verse index: which row under the stave this syllable sits on. */
@@ -31,6 +36,8 @@ export interface LyricMark {
 	readonly extend: boolean;
 	/** Explicit `<extend type="...">` when present; null/undefined for bare `<extend/>`. */
 	readonly extendType?: LyricExtendType | null;
+	/** Explicit color for the `<extend/>` line (from `<extend color>` or `<lyric color>`). */
+	readonly extendColor?: string | null;
 	/** Whether a hyphen follows this syllable ('begin'/'middle'). */
 	readonly hyphenated: boolean;
 	/** Whether this syllable continues a divided word ('middle'/'end'). */
@@ -54,6 +61,7 @@ export interface LyricMark {
 /** A textless `<lyric><extend type="continue|stop"/></lyric>` marker attached to a note. */
 export interface LyricExtendMark {
 	readonly kind: 'lyric-extend';
+	readonly placement: LyricPlacement;
 	readonly verseIndex: number;
 	readonly extendType: 'continue' | 'stop';
 	shiftVerses(rows: number): void;

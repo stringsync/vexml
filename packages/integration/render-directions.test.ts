@@ -22,7 +22,7 @@ describe('render directions', () => {
 	// Concurrent: each render borrows its own tab from the pool (see pool.ts), so
 	// bun runs up to POOL_SIZE of them in parallel across separate renderer processes.
 
-	// <metronome> marks, lifted clear of high notes and stacked above a chord symbol.
+	// <metronome> marks (including beat-unit long), lifted clear of high notes and stacked above a chord symbol.
 	it.concurrent('renders tempo.png', async () => {
 		expect(await testing.render('tempo.musicxml')).toMatchScreenshot(
 			'tempo.png',
@@ -44,8 +44,8 @@ describe('render directions', () => {
 		).toMatchScreenshot('tempo_metronome_extras.png');
 	});
 
-	// <words> directions: placement above/below, lifted clear of notes, slurs and tuplet numbers.
-	// Also end-of-bar and over-rest anchoring, and <other-direction> as SMuFL glyph or text.
+	// <words> directions: placement above/below, lifted clear of notes, slurs and tuplet numbers,
+	// end-of-bar/over-rest anchoring, <other-direction>, and inline compound words/dynamics directions.
 	it.concurrent('renders words.png', async () => {
 		expect(await testing.render('words.musicxml')).toMatchScreenshot(
 			'words.png',
@@ -99,7 +99,7 @@ describe('render directions', () => {
 		).toMatchScreenshot('direction_offsets.png');
 	});
 
-	// The full <dynamics> vocabulary as SMuFL glyphs, plus <other-dynamics> text fallback.
+	// The full <dynamics> vocabulary as SMuFL glyphs, plus <other-dynamics> and note-attached <notations><dynamics>.
 	// A repeated level prints once; accents like sfz always print.
 	it.concurrent('renders dynamics.png', async () => {
 		expect(await testing.render('dynamics.musicxml')).toMatchScreenshot(
@@ -107,7 +107,8 @@ describe('render directions', () => {
 		);
 	});
 
-	// <bracket> line-end/line-type variants and <dashes>, alone and trailing "cresc." (lilypond_33a-Spanners M10-15).
+	// <bracket> line-end/line-type variants and <dashes>, alone and trailing "cresc." (lilypond_33a-Spanners M10-15),
+	// plus below-staff dashes, bracket, octave-shift and pedal spanners clearing lyrics.
 	// TODO: line-end="arrow" draws as "down", wavy falls back to solid, wrapped spans are dropped.
 	it.concurrent('renders direction_lines.png', async () => {
 		expect(await testing.render('direction_lines.musicxml')).toMatchScreenshot(
@@ -138,7 +139,7 @@ describe('render directions', () => {
 		);
 	});
 
-	// <rehearsal> marks: boxed above the measure number, lifted over high notes, widened for long labels.
+	// <rehearsal> marks: boxed above the measure number, lifted over high notes, widened for long labels, and inline compound runs in one box.
 	it.concurrent('renders rehearsal.png', async () => {
 		expect(await testing.render('rehearsal.musicxml')).toMatchScreenshot(
 			'rehearsal.png',
@@ -153,8 +154,9 @@ describe('render directions', () => {
 	});
 
 	// <harmony> chord symbols: alters, slash bass, <degree>s, <inversion>, <bass-separator>, stack-degrees,
-	// use-symbols, and lifting clear of high notes, staccatos, ties and a tuplet (from
-	// LP-21-Jazz-I-G6-Day-1-04-Exercise-3 M3). ponytail: above-stave tuplet brackets aren't obstacles.
+	// use-symbols, consecutive offsetless changes spread horizontally across a note, and lifting clear of
+	// high notes, staccatos, ties and a tuplet (from LP-21-Jazz-I-G6-Day-1-04-Exercise-3 M3).
+	// ponytail: above-stave tuplet brackets aren't obstacles.
 	it.concurrent('renders harmony.png', async () => {
 		expect(await testing.render('harmony.musicxml')).toMatchScreenshot(
 			'harmony.png',
@@ -175,7 +177,7 @@ describe('render directions', () => {
 		);
 	});
 
-	// The <kind> vocabulary through the ninths, pinning HARMONY_KIND_SUFFIX (score-reader.ts) against typos.
+	// The <kind> vocabulary through the ninths plus kind="none" (N.C. and text override), pinning HARMONY_KIND_SUFFIX (score-reader.ts).
 	// ponytail: 11ths/13ths, sus/added and function kinds have no measure; lilypond_71f stops at ninths.
 	it.concurrent('renders harmony_kinds.png', async () => {
 		expect(await testing.render('harmony_kinds.musicxml')).toMatchScreenshot(
@@ -214,7 +216,7 @@ describe('render directions', () => {
 	});
 
 	// <harmony><frame> fret boxes: first-fret, barre, compact boxes without <first-fret> ('Bumpin' on Wes'),
-	// lifting clear of words and high notes, print-frame="no", unplayed="" and <frame-frets>.
+	// lifting clear of words and high notes, print-frame="no", unplayed="", <frame-frets>, and <frame-note><fingering>.
 	it.concurrent('renders chord_diagram.png', async () => {
 		expect(await testing.render('chord_diagram.musicxml')).toMatchScreenshot(
 			'chord_diagram.png',

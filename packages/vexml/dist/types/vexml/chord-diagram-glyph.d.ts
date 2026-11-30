@@ -1,6 +1,6 @@
 import type { RenderContext } from 'vexflow/core';
-/** A `[string, fret]` pair: fret `0` = open, `'x'` = muted, else a (relative) fret number. */
-export type ChordNote = [number, number | 'x'];
+/** A `[string, fret, fingering?]` tuple: fret `0` = open, `'x'` = muted, else a (relative) fret number. */
+export type ChordNote = [number, number | 'x', string?];
 /** A finger barring `fromString`..`toString` at `fret` (a single bar drawn across those strings). */
 export type Barre = {
     fromString: number;

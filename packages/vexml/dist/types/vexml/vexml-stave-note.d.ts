@@ -10,6 +10,10 @@ export declare class VexmlStaveNote extends StaveNote implements VexmlNoteOverri
     keyAlters: readonly (number | undefined)[];
     formatterRightShiftOverlap: number;
     doubleStem: boolean;
+    suppressStemAndFlag: boolean;
+    crossStaffStemBaseY: number | null;
+    constructor(...args: ConstructorParameters<typeof StaveNote>);
+    getStemX(): number;
     buildNoteHeads(): NoteHead[];
     buildFlag(): void;
     getGlyphWidth(): number;
@@ -19,8 +23,12 @@ export declare class VexmlStaveNote extends StaveNote implements VexmlNoteOverri
     private scaledHeadDelta;
     private scaledHeadShift;
     private positionScaledNoteHeads;
+    private singleLeftParenthesisPx;
+    private singleRightParenthesisPx;
     getLeftParenthesisPx(index: number): number;
     getRightParenthesisPx(index: number): number;
+    hasFlag(): boolean;
+    drawStem(stemOptions?: Parameters<StaveNote['drawStem']>[0]): void;
     draw(): void;
     private drawOppositeStem;
     getFirstDotPx(): number;

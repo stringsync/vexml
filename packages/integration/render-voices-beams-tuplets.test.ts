@@ -71,7 +71,7 @@ describe('render voices-beams-tuplets', () => {
 		);
 	});
 
-	// A grace on the bass stave leading a treble note of the same voice while the bass holds a measure rest.
+	// Cross-staff graces on the bass stave leading treble notes of the same voice on separate beats while the bass holds a measure rest.
 	it.concurrent('renders grace_cross_staff_rest.png', async () => {
 		expect(
 			await testing.render('grace_cross_staff_rest.musicxml'),
@@ -124,6 +124,13 @@ describe('render voices-beams-tuplets', () => {
 		expect(await testing.render('cross_stave.musicxml')).toMatchScreenshot(
 			'cross_stave.png',
 		);
+	});
+
+	// Cross-staff chords spanning two or three staves draw one continuous stem (unbeamed with one flag, and beamed), honoring explicit <stem> regardless of XML note order.
+	it.concurrent('renders cross_stave_chords.png', async () => {
+		expect(
+			await testing.render('cross_stave_chords.musicxml'),
+		).toMatchScreenshot('cross_stave_chords.png');
 	});
 
 	// A cross-staff tuplet voice (Schubert, Der Lindenbaum m. 51) spaced evenly, no wider than single-staff.

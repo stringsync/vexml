@@ -542,5 +542,72 @@
         <type>half</type>
       </note>
     </measure>
+    <!-- M12: per-level secondary breaks (W3C 03e-Rhythm-SecondaryBeamBreaks m. 1). Inside each
+         group of four 32nds only the third beam breaks; between the groups the second
+         breaks too, under one unbroken primary beam. -->
+    <measure number="12">
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>1</duration>
+        <type>32nd</type>
+        <stem>down</stem>
+        <beam number="1">begin</beam><beam number="2">begin</beam><beam number="3">begin</beam>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration>
+        <type>32nd</type>
+        <stem>down</stem>
+        <beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">end</beam>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>1</duration>
+        <type>32nd</type>
+        <stem>down</stem>
+        <beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">begin</beam>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>1</duration>
+        <type>32nd</type>
+        <stem>down</stem>
+        <beam number="1">continue</beam><beam number="2">end</beam><beam number="3">end</beam>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration>
+        <type>32nd</type>
+        <stem>down</stem>
+        <beam number="1">continue</beam><beam number="2">begin</beam><beam number="3">begin</beam>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>1</duration>
+        <type>32nd</type>
+        <stem>down</stem>
+        <beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">end</beam>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>1</duration>
+        <type>32nd</type>
+        <stem>down</stem>
+        <beam number="1">continue</beam><beam number="2">continue</beam><beam number="3">begin</beam>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>1</duration>
+        <type>32nd</type>
+        <stem>down</stem>
+        <beam number="1">end</beam><beam number="2">end</beam><beam number="3">end</beam>
+      </note>
+      <note>
+        <rest />
+        <duration>24</duration>
+        <type>half</type>
+        <dot />
+      </note>
+    </measure>
   </part>
 </score-partwise>

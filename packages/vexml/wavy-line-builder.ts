@@ -1,12 +1,22 @@
 import type { Chord, Note } from '@stringsync/mdom';
 import type { Stave, StaveNote, VibratoBracket } from 'vexflow/core';
+import { ACCIDENTAL_CODES } from './chord-translator';
 import type { CurveConnectors } from './curve-connectors';
+import { colorOf } from './score-reader';
+import { smuflGlyph } from './smufl';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
-import { TrillLine, type TrillLineEnd } from './trill-line';
+import {
+	TrillLine,
+	type TrillLineAccidental,
+	type TrillLineEnd,
+} from './trill-line';
 
 interface OpenWavyLine {
 	chordIndex: number;
+	lead: Note;
 	note: StaveNote;
+	suppressed: boolean;
+	placement: 'above' | 'below' | null;
 }
 
 /* Builds trill extension lines. */
@@ -41,8 +51,19 @@ export class WavyLineBuilder {
 				continue;
 			}
 			for (const wavy of chord.lead.wavyLines) {
+				const rawPlacement = wavy.getAttribute('placement');
+				const placement =
+					rawPlacement === 'above' || rawPlacement === 'below'
+						? rawPlacement
+						: null;
 				if (wavy.wavyLineType === 'start') {
-					open.set(wavy.number, { chordIndex: i, note: staveNote });
+					open.set(wavy.number, {
+						chordIndex: i,
+						lead: chord.lead,
+						note: staveNote,
+						suppressed: !chord.lead.printObject,
+						placement,
+					});
 					continue;
 				}
 				if (wavy.wavyLineType !== 'stop') {
@@ -50,9 +71,11 @@ export class WavyLineBuilder {
 				}
 				const from = open.get(wavy.number);
 				open.delete(wavy.number);
-				// No line to draw without an open start, and a zero-width span would be invisible.
+				// No line to draw without an open start (or when started on a hidden note),
+				// and a zero-width span would be invisible.
 				if (
 					from &&
+					!from.suppressed &&
 					from.note !== staveNote &&
 					scope.owns(from.note, staveNote)
 				) {
@@ -65,11 +88,91 @@ export class WavyLineBuilder {
 						from.note,
 						staveNote,
 					);
-					brackets.push(new TrillLine(from.note, staveNote, end));
+					const accidentals = this.collectAccidentals(
+						chords,
+						byLead,
+						from.chordIndex,
+						i,
+						from.note.checkStave(),
+						wavy.number,
+					);
+					const resolvedPlacement = from.placement ?? placement;
+					brackets.push(
+						new TrillLine(
+							from.note,
+							staveNote,
+							end,
+							from.lead,
+							accidentals,
+							resolvedPlacement === 'below',
+						),
+					);
 				}
 			}
 		}
 		return brackets;
+	}
+
+	/*
+	 * Mid-trill accidental-marks (<wavy-line type="start|continue"/> followed by
+	 * <accidental-mark> with no preceding ornament glyph on the same note, and not placed
+	 * below). Drawn by TrillLine directly above the wavy line so they never collide with it.
+	 */
+	private collectAccidentals(
+		chords: Chord[],
+		byLead: Map<Note, StaveNote>,
+		fromIndex: number,
+		stopIndex: number,
+		fromStave: Stave,
+		wavyNumber: string,
+	): TrillLineAccidental[] {
+		const rowY = fromStave.getY();
+		const accidentals: TrillLineAccidental[] = [];
+		for (let k = fromIndex; k < stopIndex; k++) {
+			const chord = chords[k];
+			if (!chord) {
+				continue;
+			}
+			const note = byLead.get(chord.lead);
+			const stave = note?.getStave();
+			if (!note || !stave || stave.getY() !== rowY) {
+				continue;
+			}
+			for (const member of chord.notes) {
+				const hasMatchingWavy = member.wavyLines.some(
+					(w) =>
+						w.number === wavyNumber &&
+						(w.wavyLineType === 'start' || w.wavyLineType === 'continue'),
+				);
+				if (!hasMatchingWavy) {
+					continue;
+				}
+				let hasPrecedingOrnament = false;
+				for (const ornament of member.ornaments) {
+					if (ornament.ornamentType === 'accidental-mark') {
+						if (!hasPrecedingOrnament && ornament.placement !== 'below') {
+							const value = ornament.accidentalMark ?? '';
+							const code =
+								value === 'other'
+									? smuflGlyph(ornament.getAttribute('smufl'))
+									: ACCIDENTAL_CODES[value];
+							if (code) {
+								accidentals.push({
+									note,
+									code,
+									color: colorOf(ornament) ?? undefined,
+								});
+							}
+						}
+						continue;
+					}
+					if (ornament.ornamentType !== 'tremolo') {
+						hasPrecedingOrnament = true;
+					}
+				}
+			}
+		}
+		return accidentals;
 	}
 
 	/*

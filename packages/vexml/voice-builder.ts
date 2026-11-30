@@ -20,6 +20,7 @@ import type { SpannerBuilder } from './spanner-builder';
 import type { PendingStave } from './system-formatter';
 import type { TabVoiceTranslator } from './tab-voice-translator';
 import { crossBarlineTupletLeads } from './tuplet-builder';
+import { VexmlStaveNote } from './vexml-stave-note';
 import { internPaintVoice, recordPaintVoice } from './voice-focus';
 import type { VoiceTranslator } from './voice-translator';
 
@@ -230,11 +231,12 @@ export class VoiceBuilder {
 		// first voice only: a second copy in each of the others would draw the same line
 		// again at the same x.
 		const midBars: PendingStave['midBars'] = [];
-		// How many lyric rows the voices before this one have used. Each voice numbers its own
-		// <lyric verse>s from 1, so two voices sharing a stave both claim row 0 and would print
-		// their words on top of each other; offsetting by the rows already taken stacks the
-		// lower voice's verses beneath the upper voice's instead (see LyricAnnotation).
-		let verseOffset = 0;
+		// How many lyric rows the voices before this one have used on each side of the stave.
+		// Each voice numbers its own <lyric verse>s from 1, so two voices sharing a side both
+		// claim row 0 and would print their words on top of each other; offsetting per side
+		// stacks them without pushing below-stave lyrics down for an above-stave voice.
+		let belowVerseOffset = 0;
+		let aboveVerseOffset = 0;
 		const voiceTags: Array<PaintVoice | null> = [];
 		const vexVoices = voices.map((voice, voiceIndex) => {
 			const chords = voice.chords;
@@ -297,17 +299,34 @@ export class VoiceBuilder {
 					}
 				});
 			}
-			if (verseOffset > 0 || voiceIndex < voices.length - 1) {
-				let rowsUsed = 0;
+			if (
+				belowVerseOffset > 0 ||
+				aboveVerseOffset > 0 ||
+				voiceIndex < voices.length - 1
+			) {
+				let belowRowsUsed = 0;
+				let aboveRowsUsed = 0;
 				for (const tickable of tickables) {
 					for (const modifier of tickable.getModifiers()) {
 						if (isLyricMark(modifier) || isLyricExtendMark(modifier)) {
-							rowsUsed = Math.max(rowsUsed, modifier.verseIndex + 1);
-							modifier.shiftVerses(verseOffset);
+							if (modifier.placement === 'above') {
+								aboveRowsUsed = Math.max(
+									aboveRowsUsed,
+									modifier.verseIndex + 1,
+								);
+								modifier.shiftVerses(aboveVerseOffset);
+							} else {
+								belowRowsUsed = Math.max(
+									belowRowsUsed,
+									modifier.verseIndex + 1,
+								);
+								modifier.shiftVerses(belowVerseOffset);
+							}
 						}
 					}
 				}
-				verseOffset += rowsUsed;
+				belowVerseOffset += belowRowsUsed;
+				aboveVerseOffset += aboveRowsUsed;
 			}
 			return this.translator.softVoice(tickables, this.softmaxFactor);
 		});
@@ -402,6 +421,7 @@ export class VoiceBuilder {
 				}
 			}
 		}
+		let rescaled = false;
 		for (const p of pending) {
 			const tupletLeads = aboveTupletLeads(p.tupletChords);
 			for (const { groups, defaultStem, staffLines } of p.beamPlans) {
@@ -539,6 +559,7 @@ export class VoiceBuilder {
 							staffLines,
 							preserveStems,
 							notesByLead,
+							rowOf,
 						}),
 					);
 				}
@@ -547,6 +568,9 @@ export class VoiceBuilder {
 			// After the beams, never before: vexflow's Tuplet omits its bracket when it finds
 			// its notes already beamed, and draws a redundant one over the beam otherwise.
 			for (const chords of p.tupletChords) {
+				if (chords.some((c) => c.lead.tuplets.length > 0)) {
+					rescaled = true;
+				}
 				p.tuplets.push(...this.spanners.buildTuplets(chords, this.byLead));
 				const tremolos = this.spanners.buildTremolos(chords, this.byLead);
 				for (const tremolo of tremolos) {
@@ -557,9 +581,71 @@ export class VoiceBuilder {
 				p.tremolos.push(...tremolos);
 			}
 		}
+		// Unbeamed cross-staff chords: one continuous stem (with one flag on the tip stave)
+		// across every stave the chord spans; non-tip halves suppress their own stem and flag.
+		if (splitHalves.size > 0) {
+			const ownerOf = new Map<StaveNote, PendingStave>();
+			for (const p of pending) {
+				for (const note of p.staveNotes) {
+					ownerOf.set(note, p);
+				}
+			}
+			for (const p of pending) {
+				for (const { note: main, chord } of p.noteChords) {
+					if (
+						this.reader.isChordMember(chord.lead) ||
+						main instanceof InvisibleStaveNote
+					) {
+						continue;
+					}
+					const extra = splitHalves.get(
+						splitKey(chord.lead.voice, this.reader.measureBeatOf(chord.lead)),
+					);
+					if (!extra || !main.hasStem?.() || main.getBeam?.()) {
+						continue;
+					}
+					const halves = [main, ...extra]
+						.filter(
+							(note) =>
+								!(note instanceof InvisibleStaveNote) &&
+								note.hasStem?.() &&
+								!note.getBeam?.(),
+						)
+						.sort((a, b) => (rowOf.get(a) ?? 0) - (rowOf.get(b) ?? 0));
+					if (halves.length < 2) {
+						continue;
+					}
+					const direction = main.getStemDirection();
+					for (const half of halves) {
+						if (half.getStemDirection() !== direction) {
+							half.setStemDirection(direction);
+						}
+					}
+					const tip =
+						direction === Stem.UP ? halves[0] : halves[halves.length - 1];
+					const base =
+						direction === Stem.UP ? halves[halves.length - 1] : halves[0];
+					if (!tip || !base || tip === base) {
+						continue;
+					}
+					for (const half of halves) {
+						if (half !== tip) {
+							if (half instanceof VexmlStaveNote) {
+								half.suppressStemAndFlag = true;
+							}
+							this.crossStave.add(half);
+						}
+					}
+					if (tip instanceof VexmlStaveNote) {
+						const owner = ownerOf.get(tip) ?? p;
+						owner.crossStaffChords ??= [];
+						owner.crossStaffChords.push({ tip, base });
+					}
+				}
+			}
+		}
 		// Cross-barline tuplets are drawn in SpannerResolver once both measures are placed,
 		// so rescale their notes' ticks here before per-measure formatting runs.
-		let rescaled = false;
 		const crossBarlineRescaled = new Set<StaveNote>();
 		for (const p of pending) {
 			for (const chords of p.tupletChords) {
@@ -778,6 +864,23 @@ function aboveTupletLeads(
 	return leads;
 }
 
+function explicitChordStem(
+	chord: Chord | undefined,
+): 'up' | 'down' | undefined {
+	if (!chord) {
+		return undefined;
+	}
+	if (chord.lead.stem === 'up' || chord.lead.stem === 'down') {
+		return chord.lead.stem;
+	}
+	for (const note of chord.notes) {
+		if (note.stem === 'up' || note.stem === 'down') {
+			return note.stem;
+		}
+	}
+	return undefined;
+}
+
 /*
  * Settle the stem direction of each beam group in this measure of a part that crosses its
  * staves, before any stave is built, so each note is built pointing the way the beam
@@ -803,9 +906,13 @@ export function crossStaffStems(
 			const defaultStem = voiceStem(voiceIndex, staffVoices.length);
 			const tupletLeads = aboveTupletLeads([voice.beamChords]);
 			const chordOf = new Map(voice.beamChords.map((c) => [c.lead, c]));
+			const beamedLeads = new Set<Note>();
 			for (const group of reader.beamRuns(
 				voice.beamChords.map((c) => c.lead),
 			)) {
+				for (const lead of group.notes) {
+					beamedLeads.add(lead);
+				}
 				// Each chord's noteheads per row: a chord split across staves draws a note on each.
 				const chords = group.notes.map((lead) => {
 					const heads = new Map<number, number>();
@@ -818,12 +925,30 @@ export function crossStaffStems(
 					return heads;
 				});
 				const rows = new Set(chords.flatMap((heads) => [...heads.keys()]));
-				// Written stems on every note stand: the beam follows them across the staves.
-				if (rows.size <= 1 || group.notes.every((lead) => lead.stem)) {
+				if (rows.size <= 1) {
+					continue;
+				}
+				// Written stems on every chord stand: propagate each chord's stem direction to all
+				// of its members across staves so split halves never stem in opposite directions.
+				if (
+					group.notes.every(
+						(lead) => explicitChordStem(chordOf.get(lead)) !== undefined,
+					)
+				) {
+					for (const lead of group.notes) {
+						const chord = chordOf.get(lead);
+						const dir = explicitChordStem(chord);
+						if (dir && chord) {
+							for (const note of chord.notes) {
+								stems.set(note, dir);
+							}
+						}
+					}
 					continue;
 				}
 				const top = Math.min(...rows);
 				const bottom = Math.max(...rows);
+				const mid = (top + bottom) / 2;
 				const hasSplitChord = chords.some((heads) => heads.size > 1);
 				const isAboveTuplet =
 					group.notes.length > 0 &&
@@ -833,7 +958,7 @@ export function crossStaffStems(
 					for (const heads of chords) {
 						let lean = 0;
 						for (const [row, count] of heads) {
-							lean += row === bottom ? count : -count;
+							lean += (row - mid) * count;
 						}
 						below += lean > 0 ? 1 : -1;
 					}
@@ -853,6 +978,46 @@ export function crossStaffStems(
 							}
 						}
 					}
+				}
+			}
+			// Unbeamed cross-staff chords share one stem direction across all staves they span,
+			// honoring explicit <stem> or choosing a consistent direction independent of XML order.
+			for (const chord of voice.beamChords) {
+				if (
+					beamedLeads.has(chord.lead) ||
+					chord.lead.isRest ||
+					chord.lead.isGrace ||
+					chord.lead.stem === 'none'
+				) {
+					continue;
+				}
+				const heads = new Map<number, number>();
+				for (const note of chord.notes) {
+					const row = rowOf.get(note.staff);
+					if (row !== undefined) {
+						heads.set(row, (heads.get(row) ?? 0) + 1);
+					}
+				}
+				if (heads.size <= 1) {
+					continue;
+				}
+				const explicit = explicitChordStem(chord);
+				let dir: 'up' | 'down';
+				if (explicit) {
+					dir = explicit;
+				} else if (defaultStem) {
+					dir = defaultStem;
+				} else {
+					const rows = [...heads.keys()];
+					const mid = (Math.min(...rows) + Math.max(...rows)) / 2;
+					let lean = 0;
+					for (const [row, count] of heads) {
+						lean += (row - mid) * count;
+					}
+					dir = lean > 0 ? 'up' : 'down';
+				}
+				for (const note of chord.notes) {
+					stems.set(note, dir);
 				}
 			}
 			// Cross-staff two-note tremolos stem into the inter-staff gap (upper staff down,

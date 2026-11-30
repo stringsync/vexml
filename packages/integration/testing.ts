@@ -63,6 +63,19 @@ export class Testing {
 		);
 	}
 
+	/** Like eval, but takes no screenshot, for checks that only read back a result. */
+	async inspect<T, A = undefined>(
+		file: string,
+		config: ConfigInput,
+		fn: (ctx: VexmlContext, arg: A) => T | Promise<T>,
+		opts: EvalOptions<A> = {},
+	): Promise<T> {
+		return (await this.vexml(file, config, opts.cpuThrottle)).inspect(
+			fn,
+			opts.arg,
+		);
+	}
+
 	/** A corpus fixture's text, for the rare eval fn that needs one as its arg. */
 	fixture(file: string): Promise<string> {
 		return Bun.file(path.join(DATA_DIR, file)).text();

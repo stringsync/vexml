@@ -4,7 +4,7 @@ import {
   Affine,
   SNAPSHOT_VERSION2,
   PaintReplayer
-} from "./index-7b954e05.js";
+} from "./index-dv24drjm.js";
 // ../core/disposable/disposables.ts
 class disposables {
   constructor() {}

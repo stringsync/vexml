@@ -53,15 +53,22 @@ export class GlissandoBuilder {
 						type: s.slideType,
 						partner: s.partner,
 						dash: lineDashOf(s),
+						lineType: s.lineType,
+						text: s.text,
 					})),
 					...note.glissandos.map((g) => ({
 						type: g.glissandoType,
 						partner: g.partner,
 						dash: lineDashOf(g),
+						lineType: g.lineType,
+						text: g.text,
 					})),
 				];
 				for (const marker of markers) {
 					if (marker.type === 'start') {
+						if (!note.printObject) {
+							continue;
+						}
 						if (!marker.partner) {
 							// A start left unclosed is a slide *out* of that note: a "/" tick right of the head.
 							if (scope.ownsOpen(note)) {
@@ -80,18 +87,23 @@ export class GlissandoBuilder {
 						if (!to || !scope.owns(at.staveNote, to.staveNote)) {
 							continue;
 						}
+						const lineType = marker.lineType ?? marker.partner.lineType;
+						const label =
+							marker.text?.trim() || marker.partner.text?.trim() || undefined;
 						lines.push(
 							new NotationSlide(at.staveNote, to.staveNote, {
 								fromIndex: at.index,
 								toIndex: to.index,
 								dash: marker.dash ?? lineDashOf(marker.partner),
+								wavy: lineType === 'wavy',
+								text: label,
 								direction: sameLetterDirection(note, marker.partner.note),
 							}),
 						);
 					} else if (marker.type === 'stop' && !marker.partner) {
 						// Stop with no start: a slide *into* this note (a "/" tick left of
 						// the head), the notation counterpart of the tab slide-in.
-						if (scope.owns(at.staveNote, at.staveNote)) {
+						if (note.printObject && scope.owns(at.staveNote, at.staveNote)) {
 							lines.push(new SingleSlide(at.staveNote, at.index, 'in', 0));
 						}
 					}

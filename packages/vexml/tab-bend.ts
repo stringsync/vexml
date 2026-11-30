@@ -10,15 +10,24 @@ import type { TabBendMark } from './score-reader';
 
 /*
  * <bend-alter> in semitones -> the label drawn above the bend arrow. Guitar bends
- * are notated in whole steps: 2 semitones = "1", 1 = "½", 3 = "1½", 4 = "2". A bend
- * down (a whammy-bar dip) keeps its sign: -1 = "-½".
+ * are notated in whole steps: 2 semitones = "1", 1 = "½", 0.5 = "¼", 1.5 = "¾",
+ * 3 = "1½", 3.5 = "1¾", 4 = "2". Non-quarter fractions fall back to a trimmed
+ * decimal in whole steps. A bend down (a whammy-bar dip) keeps its sign: -0.5 = "-¼".
  */
+const QUARTER_FRACTIONS = ['', '¼', '½', '¾'] as const;
+
 export function bendLabel(semitones: number): string {
-	const size = Math.abs(semitones);
-	const whole = Math.floor(size / 2);
-	const half = size % 2 === 1 ? '½' : '';
-	const amount = whole > 0 ? `${whole}${half}` : half || '0';
-	return semitones < 0 ? `-${amount}` : amount;
+	const steps = Math.abs(semitones) / 2;
+	const quarters = Math.round(steps * 4);
+	let amount: string;
+	if (Math.abs(steps * 4 - quarters) < 1e-6) {
+		const whole = Math.floor(quarters / 4);
+		const frac = QUARTER_FRACTIONS[quarters % 4] ?? '';
+		amount = whole > 0 ? `${whole}${frac}` : frac || '0';
+	} else {
+		amount = String(Number(steps.toFixed(3)));
+	}
+	return semitones < 0 && amount !== '0' ? `-${amount}` : amount;
 }
 
 /* The SMuFL vibrato-bar glyphs a <with-bar> names by its content. */

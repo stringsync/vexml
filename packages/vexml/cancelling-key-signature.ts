@@ -8,9 +8,15 @@ const STEPS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
  * vexml draws a key against is one of these; any other reads as treble, as vexflow does. */
 const TOP_LINE_STEPS: Record<string, number> = {
 	treble: 5 * 7 + 3,
-	bass: 3 * 7 + 5,
+	french: 5 * 7 + 5,
+	soprano: 5 * 7 + 1,
+	'mezzo-soprano': 4 * 7 + 6,
 	alto: 4 * 7 + 4,
 	tenor: 4 * 7 + 2,
+	'baritone-c': 4 * 7 + 0,
+	'baritone-f': 4 * 7 + 0,
+	bass: 3 * 7 + 5,
+	subbass: 3 * 7 + 3,
 };
 
 const ALTERS: Record<string, number> = { '#': 1, '##': 2, b: -1, bb: -2, n: 0 };

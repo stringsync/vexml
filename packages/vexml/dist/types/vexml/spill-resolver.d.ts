@@ -6,6 +6,7 @@ export interface SpillReport {
     voltasLifted: boolean;
     hairpinsStacked: boolean;
     ottavasStacked?: boolean;
+    trillsLifted?: boolean;
 }
 export interface PassRevision {
     systemStaveOffsets: Map<number, number[]>;

@@ -14,8 +14,10 @@ import {
 import { HAIRPIN_BREAK_OPEN_RATIO } from './constants';
 import { DefaultScoreParser } from './default-score-parser';
 import { DynamicGlyphs } from './dynamic-glyphs';
+import { FakePaintProbe } from './fake-paint-probe';
 import type { Hairpin } from './hairpin';
 import { NotationSlide } from './notation-slide';
+import { ProbeTextCanvas } from './probe-text-canvas';
 import { ScoreReader, type WedgeMark } from './score-reader';
 import { SpannerBuilder } from './spanner-builder';
 
@@ -62,6 +64,28 @@ describe('SpannerBuilder hairpin endpoints', () => {
 		expect(hairpin).toBeDefined();
 		expect(hairpin?.rect.right).toBe(first.checkStave().getNoteEndX() - 4);
 		// A single-note trailing diminuendo is not a system break, so its right end still closes to a point.
+		const path = recordPath(hairpin as Hairpin);
+		expect(path.moves).toHaveLength(1);
+		expect(path.lines).toHaveLength(2);
+	});
+
+	it('renders a positive-offset hairpin stopping after the final note of its measure', () => {
+		const lead = {} as Note;
+		const first = noteOn(0, 0);
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const start: WedgeMark = {
+			...marker(lead, 'start'),
+			subBeat: { nextLead: null, fraction: 0.25 },
+		};
+		const [hairpin] = builder.buildWedges(
+			[start, marker(lead, 'stop', true)],
+			new Map([[lead, first]]),
+		);
+		expect(hairpin).toBeDefined();
+		const noteX = first.getAbsoluteX();
+		const endX = first.checkStave().getNoteEndX();
+		expect(hairpin?.rect.left).toBeCloseTo(noteX + 0.25 * (endX - noteX), 5);
+		expect(hairpin?.rect.right).toBe(endX - 4);
 		const path = recordPath(hairpin as Hairpin);
 		expect(path.moves).toHaveLength(1);
 		expect(path.lines).toHaveLength(2);
@@ -740,5 +764,292 @@ describe('SpannerBuilder cross-staff glissandos', () => {
 		} as unknown as RenderContext;
 		slides[0]?.setContext(ctx).draw();
 		expect(dashes).toContainEqual([5, 5]);
+	});
+
+	it('draws wavy lines for line-type="wavy" and renders non-empty text labels on glissandos and slides', () => {
+		const doc =
+			new MDOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><glissando type="start" line-type="wavy" number="1"/></notations>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>5</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><glissando type="stop" line-type="wavy" number="1"/></notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><slide type="start" line-type="solid" number="1">text</slide></notations>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>5</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><slide type="stop" line-type="solid" number="1"/></notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const chords =
+			doc.score.getPart('P1')?.getMeasure('1')?.voices[0]?.chords ?? [];
+		expect(chords).toHaveLength(4);
+		const stave = new Stave(10, 40, 320);
+		const byLead = new Map<Note, StaveNote>();
+		chords.forEach((chord, idx) => {
+			const key = idx % 2 === 0 ? 'g/4' : 'f/5';
+			const note = new StaveNote({ keys: [key], duration: 'q' }).setStave(
+				stave,
+			);
+			new TickContext()
+				.addTickable(note)
+				.preFormat()
+				.setX(30 + idx * 70);
+			byLead.set(chord.lead, note);
+		});
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const lines = builder.buildGlissandos(chords, byLead);
+		expect(lines).toHaveLength(2);
+
+		const drawWith = (slide: NotationSlide) => {
+			let curves = 0;
+			let segments = 0;
+			const texts: string[] = [];
+			const ctx = {
+				save() {},
+				restore() {},
+				setLineWidth() {},
+				setLineDash() {},
+				setFont() {},
+				beginPath() {},
+				moveTo() {},
+				lineTo() {
+					segments += 1;
+				},
+				quadraticCurveTo() {
+					curves += 1;
+				},
+				fillText(text: string) {
+					texts.push(text);
+				},
+				stroke() {},
+			} as unknown as RenderContext;
+			slide.setContext(ctx).draw();
+			return { curves, segments, texts };
+		};
+
+		const wavy = drawWith(lines[0] as NotationSlide);
+		expect(wavy.curves).toBeGreaterThan(1);
+		expect(wavy.segments).toBe(0);
+		expect(wavy.texts).toEqual([]);
+
+		const labeled = drawWith(lines[1] as NotationSlide);
+		expect(labeled.curves).toBe(0);
+		expect(labeled.segments).toBe(1);
+		expect(labeled.texts).toEqual(['text']);
+	});
+
+	it('omits glissando text labels when the line is too short for the text to fit', async () => {
+		const { renderedScore } = await import('./render-harness');
+		const { stage: tight } = await renderedScore(
+			'engraving/guitar-techniques.musicxml',
+		);
+		const tightTexts = [...(tight.engravings.at(-1)?.ops ?? [])]
+			.filter(
+				(op) => op.element?.kind === 'glissando' && op.call.kind === 'fillText',
+			)
+			.map((op) => (op.call as { text: string }).text);
+		expect(tightTexts).toEqual([]);
+
+		const { stage: wide } = await renderedScore(
+			'engraving/keyboard-dynamics-glissando.musicxml',
+		);
+		const wideTexts = [...(wide.engravings.at(-1)?.ops ?? [])]
+			.filter(
+				(op) => op.element?.kind === 'glissando' && op.call.kind === 'fillText',
+			)
+			.map((op) => (op.call as { text: string }).text);
+		expect(wideTexts).toEqual(['gliss.', 'gliss.']);
+	});
+});
+
+describe('SpannerBuilder print-object="no" suppression', () => {
+	const parseChords = (body: string) => {
+		const doc =
+			new MDOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Part</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>6</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      ${body}
+    </measure>
+  </part>
+</score-partwise>`);
+		return doc.score.getPart('P1')?.getMeasure('1')?.voices[0]?.chords ?? [];
+	};
+
+	const mapStaveNotes = (chords: ReturnType<typeof parseChords>) => {
+		const stave = new Stave(10, 40, 360);
+		const byLead = new Map<Note, StaveNote>();
+		chords.forEach((chord, idx) => {
+			const note = new StaveNote({ keys: ['a/4'], duration: 'q' }).setStave(
+				stave,
+			);
+			new TickContext()
+				.addTickable(note)
+				.preFormat()
+				.setX(20 + idx * 70);
+			byLead.set(chord.lead, note);
+		});
+		return byLead;
+	};
+
+	it('suppresses slurs, ties, wavy-lines, glissandos, slides, tremolos, hammer-ons and pull-offs starting from print-object="no" while keeping those ending on one', () => {
+		new ProbeTextCanvas(new FakePaintProbe()).install();
+		const pairXml = (startMark: string, stopMark: string) => `
+      <note print-object="no">
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>6</duration><voice>1</voice><type>quarter</type>
+        <notations>${startMark}</notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>6</duration><voice>1</voice><type>quarter</type>
+        <notations>${stopMark}</notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>6</duration><voice>1</voice><type>quarter</type>
+        <notations>${startMark}</notations>
+      </note>
+      <note print-object="no">
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>6</duration><voice>1</voice><type>quarter</type>
+        <notations>${stopMark}</notations>
+      </note>`;
+
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+
+		// Slurs
+		const slurChords = parseChords(
+			pairXml(
+				'<slur number="1" type="start"/>',
+				'<slur number="1" type="stop"/>',
+			),
+		);
+		expect(
+			builder.buildSlurs(slurChords, mapStaveNotes(slurChords)),
+		).toHaveLength(1);
+
+		// Ties
+		const tieChords = parseChords(
+			pairXml('<tied type="start"/>', '<tied type="stop"/>'),
+		);
+		expect(builder.buildTies(tieChords, mapStaveNotes(tieChords))).toHaveLength(
+			1,
+		);
+
+		// Wavy-lines
+		const wavyChords = parseChords(
+			pairXml(
+				'<ornaments><trill-mark/><wavy-line number="1" type="start"/></ornaments>',
+				'<ornaments><wavy-line number="1" type="stop"/></ornaments>',
+			),
+		);
+		expect(
+			builder.buildWavyLines(wavyChords, mapStaveNotes(wavyChords)),
+		).toHaveLength(1);
+
+		// Glissandos
+		const glissChords = parseChords(
+			pairXml(
+				'<glissando number="1" type="start"/>',
+				'<glissando number="1" type="stop"/>',
+			),
+		);
+		expect(
+			builder.buildGlissandos(glissChords, mapStaveNotes(glissChords)),
+		).toHaveLength(1);
+
+		// Notation slides
+		const slideChords = parseChords(
+			pairXml(
+				'<slide number="1" type="start"/>',
+				'<slide number="1" type="stop"/>',
+			),
+		);
+		expect(
+			builder.buildGlissandos(slideChords, mapStaveNotes(slideChords)),
+		).toHaveLength(1);
+
+		// Two-note tremolos
+		const tremChords = parseChords(
+			pairXml(
+				'<ornaments><tremolo type="start">2</tremolo></ornaments>',
+				'<ornaments><tremolo type="stop">2</tremolo></ornaments>',
+			),
+		);
+		expect(
+			builder.buildTremolos(tremChords, mapStaveNotes(tremChords)),
+		).toHaveLength(1);
+
+		// Hammer-ons (notation)
+		const hammerChords = parseChords(
+			pairXml(
+				'<technical><hammer-on number="1" type="start">H</hammer-on></technical>',
+				'<technical><hammer-on number="1" type="stop"/></technical>',
+			),
+		);
+		expect(
+			builder.buildSlurs(hammerChords, mapStaveNotes(hammerChords)),
+		).toHaveLength(1);
+
+		// Pull-offs (notation)
+		const pullChords = parseChords(
+			pairXml(
+				'<technical><pull-off number="1" type="start">P</pull-off></technical>',
+				'<technical><pull-off number="1" type="stop"/></technical>',
+			),
+		);
+		expect(
+			builder.buildSlurs(pullChords, mapStaveNotes(pullChords)),
+		).toHaveLength(1);
+
+		// Tab slides and tab hammer-ons
+		const tabStave = new TabStave(10, 40, 360);
+		const mapTabNotes = (chords: ReturnType<typeof parseChords>) => {
+			const byTabLead = new Map<Note, TabNote>();
+			chords.forEach((chord, idx) => {
+				const tab = new TabNote({
+					positions: [{ str: 1, fret: 5 + idx }],
+					duration: 'q',
+				}).setStave(tabStave);
+				new TickContext()
+					.addTickable(tab)
+					.preFormat()
+					.setX(20 + idx * 70);
+				byTabLead.set(chord.lead, tab);
+			});
+			return byTabLead;
+		};
+		expect(
+			builder.buildSlides(slideChords, mapTabNotes(slideChords), {
+				showText: false,
+			}),
+		).toHaveLength(1);
+		expect(
+			builder.buildHammerPulls(hammerChords, mapTabNotes(hammerChords)),
+		).toHaveLength(1);
 	});
 });

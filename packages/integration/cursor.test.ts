@@ -399,13 +399,16 @@ describe('cursor', () => {
 						.map((n) => n.getPitch())
 						.sort();
 				const dur = score.getDurationMs();
-				cursor.seekMs(dur * 0.75); // within the 2nd chord's step
-				const sounding = pitches();
+				cursor.seekMs(dur * 0.375); // within M1's 2nd chord (ascending C5/E5)
+				const ascending = pitches();
+				cursor.seekMs(dur * 0.875); // within M2's 2nd chord (descending A4/F4)
+				const descending = pitches();
 				cursor.seekMs(dur); // done
-				return { sounding, whenDone: pitches().length };
+				return { ascending, descending, whenDone: pitches().length };
 			},
 		);
-		expect(result.sounding).toEqual(['C/5', 'C/5', 'E/5', 'E/5']);
+		expect(result.ascending).toEqual(['C/5', 'C/5', 'E/5', 'E/5']);
+		expect(result.descending).toEqual(['A/4', 'A/4', 'F/4', 'F/4']);
 		expect(result.whenDone).toBe(0);
 	});
 
@@ -437,15 +440,19 @@ describe('cursor', () => {
 		// endings: M13, then back to M12 and out through the two-measure 2nd ending (M14 M15).
 		// M16 opens a fifth block the same shape: M17, back to M16, out through M18.
 		// M19 opens a sixth: its one ending (M20, closed with discontinue) plays once, then M19
-		// again and out to M21, the ending skipped.
+		// again and out to M21, the ending skipped. M22 and M23 append a pair of unnumbered endings
+		// with no forward repeat of their own, so each falls back to the preceding repeat starts.
 		// M8, M13 and M15 are the measures holding two notes rather than a whole note, so each of
 		// their passes contributes two steps; M17 and M18 hold four quarters, so four each.
 		expect(result.order).toEqual([
 			0, 1, 0, 1, 2, 3, 4, 2, 5, 6, 7, 7, 8, 7, 7, 9, 7, 7, 10, 11, 12, 12, 11,
-			13, 14, 14, 15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20,
+			13, 14, 14, 15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20, 21,
+			15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20, 22, 11, 12, 12,
+			11, 13, 14, 14, 15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20,
+			21, 15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20,
 		]);
 		// Document order is unchanged: only playback expands.
-		expect(result.measureCount).toBe(21);
+		expect(result.measureCount).toBe(23);
 		expect(result.firstStepOfM2).toBe(1);
 	});
 

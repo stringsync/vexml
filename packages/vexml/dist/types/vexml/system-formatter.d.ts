@@ -9,50 +9,8 @@ import type { PaintVoice } from './paint-op.js';
 import type { ScoreReader } from './score-reader.js';
 import type { SpannerBuilder } from './spanner-builder.js';
 import type { SpillTracker } from './spill-tracker.js';
+import { VexmlStaveNote } from './vexml-stave-note.js';
 import type { VoiceTranslator } from './voice-translator.js';
-export type PendingStave = {
-    stave: Stave;
-    row: number;
-    isTab: boolean;
-    vexVoices: Voice[];
-    voiceTags?: readonly (PaintVoice | null)[];
-    beams: ReturnType<SpannerBuilder['buildBeams']>;
-    beamPlans: Array<{
-        groups: BeamRun[];
-        defaultStem?: 'up' | 'down';
-        staffLines?: number;
-    }>;
-    tuplets: ReturnType<SpannerBuilder['buildTuplets']>;
-    tremolos: ReturnType<SpannerBuilder['buildTremolos']>;
-    tupletChords: Chord[][];
-    polymetreRatio?: {
-        actual: number;
-        normal: number;
-    } | null;
-    staveNotes: StaveNote[];
-    tiedNotes: Set<StaveNote>;
-    noteChords: Array<{
-        note: StaveNote;
-        chord: Chord;
-    }>;
-    tabChords: Array<{
-        note: TabNote;
-        chord: Chord;
-    }>;
-    graceChords: Array<{
-        note: StaveNote;
-        chord: Chord;
-    }>;
-    graceTabChords: Array<{
-        note: TabNote;
-        chord: Chord;
-    }>;
-    midBars: Array<{
-        note: BarNote;
-        style: string;
-        source: MBarline;
-    }>;
-};
 export declare class SystemFormatter {
     private readonly opts;
     private readonly context;
@@ -89,13 +47,16 @@ export declare class SystemFormatter {
     private closeHiddenGaps;
     private pushAfterGraces;
     private placePauseMarks;
+    private applyTrillLifts;
     private orderFermatasOutsideOrnaments;
     private noteTop;
     private accidentalTop;
     private noteGlyphTop;
     private noteBottom;
     private belowMarksBottom;
+    private aboveMarksTop;
     private pinTechnicals;
+    private pinSimultaneousPitchedRests;
     private placeRests;
     private moveRestsOffBeams;
     private headRect;
@@ -123,7 +84,56 @@ export interface FormatColumn {
     /** The same at the RIGHT end, so a words directive on the last note has room to print
      * before the barline (see MeasureBox). */
     measureTrailingPad: number;
+    /** Per lead note, how far to lift its `tr` sign so its wavy line clears spanned grace notes. */
+    trillLifts?: ReadonlyMap<Note, number>;
 }
+export type PendingStave = {
+    stave: Stave;
+    row: number;
+    isTab: boolean;
+    vexVoices: Voice[];
+    voiceTags?: readonly (PaintVoice | null)[];
+    beams: ReturnType<SpannerBuilder['buildBeams']>;
+    beamPlans: Array<{
+        groups: BeamRun[];
+        defaultStem?: 'up' | 'down';
+        staffLines?: number;
+    }>;
+    tuplets: ReturnType<SpannerBuilder['buildTuplets']>;
+    tremolos: ReturnType<SpannerBuilder['buildTremolos']>;
+    crossStaffChords?: Array<{
+        tip: VexmlStaveNote;
+        base: StaveNote;
+    }>;
+    tupletChords: Chord[][];
+    polymetreRatio?: {
+        actual: number;
+        normal: number;
+    } | null;
+    staveNotes: StaveNote[];
+    tiedNotes: Set<StaveNote>;
+    noteChords: Array<{
+        note: StaveNote;
+        chord: Chord;
+    }>;
+    tabChords: Array<{
+        note: TabNote;
+        chord: Chord;
+    }>;
+    graceChords: Array<{
+        note: StaveNote;
+        chord: Chord;
+    }>;
+    graceTabChords: Array<{
+        note: TabNote;
+        chord: Chord;
+    }>;
+    midBars: Array<{
+        note: BarNote;
+        style: string;
+        source: MBarline;
+    }>;
+};
 export interface SystemReporter {
     /** Which system a stave belongs to (the column's own system while it's being built). */
     systemOf(stave: Stave): number;

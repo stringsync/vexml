@@ -246,6 +246,22 @@ describe('engraving marks', () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+
+	it('isolates marks per rule when sharing decoded geometry via withRule', () => {
+		const base = new Engraving(syntheticRaw({ shiftX: 15, shiftY: 10 }));
+		const first = base.withRule('rule-a');
+		const second = base.withRule('rule-b');
+
+		expect(first.inks).toBe(base.inks);
+		expect(second.inks).toBe(base.inks);
+		expect(first.rule).toBe('rule-a');
+		expect(second.rule).toBe('rule-b');
+
+		first.headsIn(0).map((note) => stemLength(note));
+		expect(first.exportMarks().length).toBeGreaterThan(0);
+		expect(second.exportMarks()).toEqual([]);
+		expect(base.exportMarks()).toEqual([]);
+	});
 });
 
 interface SyntheticRawOptions {

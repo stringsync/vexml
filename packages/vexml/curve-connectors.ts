@@ -37,6 +37,10 @@ export class CurveConnectors {
 	tiesOf(note: Note): TieEnd[] {
 		let ties = this.ties.get(note);
 		if (!ties) {
+			if (!note.printObject) {
+				this.ties.set(note, []);
+				return [];
+			}
 			ties = this.reader
 				.tiesOf(note)
 				.filter(
@@ -85,6 +89,11 @@ export class CurveConnectors {
 		const cached = this.connectors.get(note);
 		if (cached) {
 			return cached;
+		}
+		if (!note.printObject) {
+			const empty = { slurs: [], techniques: [] };
+			this.connectors.set(note, empty);
+			return empty;
 		}
 		const resolved = {
 			slurs: note.slurs
@@ -185,6 +194,11 @@ export class CurveConnectors {
 	reach(note: Note): number {
 		let reach = this.reaches.get(note);
 		if (reach === undefined) {
+			if (!note.printObject) {
+				reach = note.measure.index;
+				this.reaches.set(note, reach);
+				return reach;
+			}
 			const { slurs, techniques } = this.connectorsOf(note);
 			const partners = [
 				...this.tiesOf(note).map((tie) => tie.partner),

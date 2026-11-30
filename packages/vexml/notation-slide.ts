@@ -1,17 +1,17 @@
-import { Modifier, type RenderContext, type StaveNote } from 'vexflow/core';
+import {
+	Element,
+	Modifier,
+	type RenderContext,
+	type StaveNote,
+} from 'vexflow/core';
 import { SLIDE_MIN_SLANT, SLIDE_PADDING } from './constants';
-
-/** Stroke weight (px) of a notation glissando/slide line: slightly bolder than 1px staff lines. */
-const GLISS_LINE_WIDTH = 1.5;
-/** White space (px) kept between each end of the glissando line and its bounding notehead or accidental. */
-const GLISS_GAP = 4.5;
-/** Vertical half-axis (px) of a standard notehead ellipse, for radial endpoint trimming along the ray. */
-const NOTEHEAD_RY = 4.5;
 
 export type NotationSlideOptions = {
 	fromIndex: number;
 	toIndex: number;
 	dash?: number[] | null;
+	wavy?: boolean;
+	text?: string;
 	/** Pitch direction for same-staff-position slides (e.g. F4 to F#4 rises, B4 to Bb4 falls). */
 	direction?: 'up' | 'down';
 };
@@ -21,12 +21,16 @@ export type NotationSlideOptions = {
  * the two noteheads: trimmed radially outside each notehead ellipse (plus symmetric gap) and
  * clamped clear of any accidental on the target note, so the angle stays true to the pitch
  * interval even across wide gaps or accidentals. Stroked slightly bolder than staff lines with
- * rounded caps. Same-staff-position slides (e.g. F4 -> F#4) tilt symmetrically around their
- * shared Y in the direction of the alteration (Behind Bars p. 142).
+ * rounded caps, or drawn with SMuFL `wiggleGlissando` when `line-type="wavy"`. Optional text
+ * labels (`gliss.`, `text`, etc.) render rotated along the line above its midpoint.
+ * Same-staff-position slides (e.g. F4 -> F#4) tilt symmetrically around their shared Y in the
+ * direction of the alteration (Behind Bars p. 142).
  */
 export class NotationSlide {
 	private context?: RenderContext;
 	private readonly dash: number[] | null;
+	private readonly wavy: boolean;
+	private readonly text?: string;
 	private readonly direction?: 'up' | 'down';
 	private readonly fromIndex: number;
 	private readonly toIndex: number;
@@ -38,6 +42,8 @@ export class NotationSlide {
 		this.fromIndex = opts.fromIndex;
 		this.toIndex = opts.toIndex;
 		this.dash = opts.dash ?? null;
+		this.wavy = opts.wavy ?? false;
+		this.text = opts.text;
 		this.direction = opts.direction;
 	}
 	setContext(context: RenderContext): this {
@@ -133,19 +139,64 @@ export class NotationSlide {
 		}
 
 		ctx.save();
-		ctx.setLineWidth?.(GLISS_LINE_WIDTH);
-		const canvas = (ctx as { context2D?: CanvasRenderingContext2D }).context2D;
-		if (canvas) {
-			canvas.lineCap = 'round';
+		let lineHalfHeight = GLISS_LINE_WIDTH / 2;
+		if (this.wavy) {
+			lineHalfHeight = drawWavyLine(ctx, x1, y1, x2, y2);
+		} else {
+			ctx.setLineWidth?.(GLISS_LINE_WIDTH);
+			const canvas = (ctx as { context2D?: CanvasRenderingContext2D })
+				.context2D;
+			if (canvas) {
+				canvas.lineCap = 'round';
+			}
+			if (this.dash) {
+				ctx.setLineDash(this.dash);
+			}
+			ctx.beginPath();
+			ctx.moveTo(x1, y1);
+			ctx.lineTo(x2, y2);
+			ctx.stroke();
 		}
-		if (this.dash) {
-			ctx.setLineDash(this.dash);
+		if (this.text) {
+			this.drawLabel(ctx, x1, y1, x2, y2, lineHalfHeight);
 		}
-		ctx.beginPath();
-		ctx.moveTo(x1, y1);
-		ctx.lineTo(x2, y2);
-		ctx.stroke();
 		ctx.restore();
+	}
+
+	/** Draw an italic text label (`gliss.`, `text`, etc.) centered and rotated above the line,
+	 * omitting it when the line is too short for the label to fit without colliding with the heads. */
+	private drawLabel(
+		ctx: RenderContext,
+		x1: number,
+		y1: number,
+		x2: number,
+		y2: number,
+		lineHalfHeight: number,
+	): void {
+		const text = this.text;
+		if (!text) {
+			return;
+		}
+		const len = Math.hypot(x2 - x1, y2 - y1);
+		const label = new Element()
+			.setText(text)
+			.setFont(GLISS_TEXT_FONT, `${GLISS_TEXT_SIZE}px`, 'normal', 'italic');
+		const width = label.getWidth();
+		if (width > len) {
+			return;
+		}
+		const midX = (x1 + x2) / 2;
+		const midY = (y1 + y2) / 2;
+		const angleDeg = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+		const descent = label.getTextMetrics().actualBoundingBoxDescent || 0;
+		const baselineY = midY - lineHalfHeight - GLISS_TEXT_GAP - descent;
+		if (typeof ctx.openRotation === 'function') {
+			ctx.openRotation(angleDeg, midX, midY);
+			label.renderText(ctx, midX - width / 2, baselineY);
+			ctx.closeRotation();
+		} else {
+			label.renderText(ctx, midX - width / 2, baselineY);
+		}
 	}
 
 	/** Leftmost x of any accidental on `to` that stands on the target head or in the line's path. */
@@ -178,4 +229,80 @@ export class NotationSlide {
 		}
 		return left;
 	}
+}
+
+/** Stroke weight (px) of a notation glissando/slide line: slightly bolder than 1px staff lines. */
+const GLISS_LINE_WIDTH = 1.5;
+/** White space (px) kept between each end of the glissando line and its bounding notehead or accidental. */
+const GLISS_GAP = 4.5;
+/** Vertical half-axis (px) of a standard notehead ellipse, for radial endpoint trimming along the ray. */
+const NOTEHEAD_RY = 4.5;
+/** SMuFL `wiggleGlissando` glyph used for `line-type="wavy"` glissandos and slides. */
+const WIGGLE_GLISSANDO = '\uEAAF';
+/** Fallback vector wave period and amplitude (px) when font metrics or rotation are unavailable. */
+const WAVY_FALLBACK_PERIOD = 8;
+const WAVY_FALLBACK_AMPLITUDE = 2.5;
+/** Italic serif styling and clearance (px) for `<glissando>`/`<slide>` text labels. */
+const GLISS_TEXT_FONT = 'Times New Roman, serif';
+const GLISS_TEXT_SIZE = 11;
+const GLISS_TEXT_GAP = 2.5;
+
+/** Draw a wavy glissando/slide line between `(x1, y1)` and `(x2, y2)`, returning its visual half-height. */
+export function drawWavyLine(
+	ctx: RenderContext,
+	x1: number,
+	y1: number,
+	x2: number,
+	y2: number,
+): number {
+	const dx = x2 - x1;
+	const dy = y2 - y1;
+	const len = Math.hypot(dx, dy);
+	if (len <= 0) {
+		return 0;
+	}
+	const midX = (x1 + x2) / 2;
+	const midY = (y1 + y2) / 2;
+	const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+	const wiggle = new Element().setText(WIGGLE_GLISSANDO);
+	const unitWidth = wiggle.getWidth();
+	if (unitWidth > 0 && typeof ctx.openRotation === 'function') {
+		const count = Math.max(1, Math.floor(len / unitWidth));
+		wiggle.setText(WIGGLE_GLISSANDO.repeat(count));
+		const ink = wiggle.getTextInk(0, 0);
+		ctx.openRotation(angleDeg, midX, midY);
+		wiggle.renderText(
+			ctx,
+			midX - (ink.x + ink.w / 2),
+			midY - (ink.y + ink.h / 2),
+		);
+		ctx.closeRotation();
+		return ink.h / 2;
+	}
+	// Fallback vector wave when font metrics or rotation are unavailable (e.g. unit-test mocks).
+	const ux = dx / len;
+	const uy = dy / len;
+	const nx = -uy;
+	const ny = ux;
+	const halfWaves = Math.max(2, Math.round(len / (WAVY_FALLBACK_PERIOD / 2)));
+	const step = len / halfWaves;
+	ctx.beginPath();
+	ctx.moveTo(x1, y1);
+	for (let i = 0; i < halfWaves; i++) {
+		const side = i % 2 === 0 ? -1 : 1;
+		const cDist = (i + 0.5) * step;
+		const eDist = (i + 1) * step;
+		const cx = x1 + ux * cDist + nx * side * WAVY_FALLBACK_AMPLITUDE;
+		const cy = y1 + uy * cDist + ny * side * WAVY_FALLBACK_AMPLITUDE;
+		const ex = x1 + ux * eDist;
+		const ey = y1 + uy * eDist;
+		if (typeof ctx.quadraticCurveTo === 'function') {
+			ctx.quadraticCurveTo(cx, cy, ex, ey);
+		} else {
+			ctx.lineTo(cx, cy);
+			ctx.lineTo(ex, ey);
+		}
+	}
+	ctx.stroke();
+	return WAVY_FALLBACK_AMPLITUDE;
 }

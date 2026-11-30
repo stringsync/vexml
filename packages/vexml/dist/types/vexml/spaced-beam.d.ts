@@ -8,6 +8,8 @@ export declare class SpacedBeam extends Beam {
     setDistance(distance: number | null): this;
     setHooks(hooks: ReadonlyMap<string, BeamHookDirection>): this;
     breakSecondaryAt(indices: number[]): this;
+    breakSecondaryLevelsAt(levels: ReadonlyMap<number, number>): this;
+    private breaksAt;
     getBeamLines(duration: string): {
         start: number;
         end?: number;

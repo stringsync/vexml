@@ -39,6 +39,7 @@ import {
   FOOTER_GAP,
   HEADER_GAP,
   LABEL_FONT_SIZE,
+  LABEL_LINE_HEIGHT,
   GAP_LABEL_FONT_SIZE,
   TAB_MIN_NOTE_SPACING,
   TUPLET_MIN_GROUP_WIDTH,
@@ -97,7 +98,9 @@ import {
   LYRIC_FONT_SIZE,
   LYRIC_PADDING,
   LYRIC_Y_OFFSET,
+  LYRIC_ABOVE_Y_OFFSET,
   LYRIC_NOTE_CLEARANCE,
+  LYRIC_ABOVE_NOTE_CLEARANCE,
   LYRIC_LINE_HEIGHT,
   DEFAULT_HYPHEN_DISTANCE,
   FINGERING_FONT_SIZE,
@@ -134,6 +137,7 @@ import {
   SLUR_MARGIN,
   SLUR_ACCIDENTAL_GAP,
   SLUR_FERMATA_GAP,
+  SLUR_FLAG_GAP,
   SLUR_MARK_GAP,
   SLUR_BOW_MIN,
   SLUR_BOW_FLAT_WIDTH,
@@ -196,7 +200,7 @@ import {
   SNAPSHOT_VERSION2,
   SNAPSHOT_FORMAT,
   PaintReplayer
-} from "./index-7b954e05.js";
+} from "./index-dv24drjm.js";
 
 // element.ts
 function isHighlightable2(el) {
@@ -1025,7 +1029,9 @@ import {
   Clef,
   Dashes,
   Direction,
-  MElement,
+  Dynamics,
+  MElement as MElement2,
+  Note,
   Sound
 } from "@stringsync/mdom";
 
@@ -1197,6 +1203,2599 @@ function fontScaleOf(size, base) {
     return 1;
   }
   return Math.min(Math.max(points / basePoints, MIN_FONT_SCALE), MAX_FONT_SCALE);
+}
+
+// signature-translator.ts
+import {
+  StaveNote as StaveNote5,
+  VexFlow as VexFlow6,
+  Clef as VexflowClef
+} from "vexflow/core";
+
+// chord-translator.ts
+import { MElement } from "@stringsync/mdom";
+import {
+  Accidental as Accidental2,
+  Dot as Dot3,
+  GraceNote as GraceNote2,
+  Modifier as Modifier5,
+  Parenthesis as Parenthesis3,
+  StaveNote as StaveNote4,
+  Stem as Stem3,
+  VexFlow as VexFlow5
+} from "vexflow/core";
+
+// unison-head.ts
+import { NoteHead } from "vexflow/core";
+
+class UnisonHead extends NoteHead {
+  displacedFromColumn;
+  displacementX;
+  constructor(struct, displacedFromColumn, displacementX) {
+    super(struct);
+    this.displacedFromColumn = displacedFromColumn;
+    this.displacementX = displacementX;
+  }
+  isDisplaced() {
+    return this.displacedFromColumn;
+  }
+  getDisplacementX() {
+    return this.displacementX();
+  }
+}
+
+// vexml-stave-note.ts
+import {
+  Element,
+  Modifier as Modifier2,
+  StaveNote as StaveNote2,
+  Stem,
+  VexFlow as VexFlow2
+} from "vexflow/core";
+
+// chord-parenthesis.ts
+import {
+  Modifier,
+  Parenthesis,
+  StaveNote
+} from "vexflow/core";
+var END_REACH_SPACES = 0.85;
+var MIN_BOW_RATIO = 1.15;
+var MAX_BOW_RATIO = 1.38;
+var BOW_SPAN_GROWTH = 0.04;
+var BASE_BELLY_PX = 1.75;
+var MAX_BELLY_PX = 2.25;
+var BELLY_SPAN_GROWTH = 0.015;
+var MAX_BELLY_WIDTH_RATIO = 0.42;
+var OUTER_HANDLE = 0.16;
+var INNER_HANDLE = 0.22;
+var TIP_BEVEL_PX = 0.35;
+
+class ChordParenthesis extends Parenthesis {
+  indices;
+  constructor(position, indices) {
+    super(position);
+    this.indices = indices;
+  }
+  setNote(note) {
+    super.setNote(note);
+    this.updateBowWidth();
+    return this;
+  }
+  setFontSize(size) {
+    super.setFontSize(size);
+    this.updateBowWidth();
+    return this;
+  }
+  updateBowWidth() {
+    const baseWidth = Math.max(super.getWidth(), 1);
+    const spanSpaces = this.keyLineSpanSpaces();
+    const ratio = Math.min(MAX_BOW_RATIO, MIN_BOW_RATIO + BOW_SPAN_GROWTH * Math.max(0, spanSpaces - 1));
+    this.setWidth(baseWidth * ratio);
+  }
+  keyLineSpanSpaces() {
+    const note = this.note;
+    if (!(note instanceof StaveNote)) {
+      return 1;
+    }
+    const keyProps = note.getKeyProps();
+    let minLine = Number.POSITIVE_INFINITY;
+    let maxLine = Number.NEGATIVE_INFINITY;
+    for (const i of this.indices) {
+      const line = keyProps[i]?.line;
+      if (line !== undefined) {
+        if (line < minLine) {
+          minLine = line;
+        }
+        if (line > maxLine) {
+          maxLine = line;
+        }
+      }
+    }
+    if (!Number.isFinite(minLine) || !Number.isFinite(maxLine)) {
+      return 1;
+    }
+    return maxLine - minLine;
+  }
+  verticalBounds(note) {
+    const ys = note.getYs();
+    let minY = Number.POSITIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (const i of this.indices) {
+      const y = ys[i];
+      if (y !== undefined) {
+        if (y < minY) {
+          minY = y;
+        }
+        if (y > maxY) {
+          maxY = y;
+        }
+      }
+    }
+    if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
+      return null;
+    }
+    const space = note.getStave()?.getSpacingBetweenLines() ?? STAVE_LINE_DISTANCE;
+    const scale = note.getFontScale();
+    const reach = END_REACH_SPACES * space * scale;
+    return { top: minY - reach, bottom: maxY + reach };
+  }
+  draw() {
+    const ctx = this.checkContext();
+    const note = this.checkAttachedNote();
+    this.setRendered();
+    if (!(note instanceof StaveNote)) {
+      super.draw();
+      return;
+    }
+    const bounds = this.verticalBounds(note);
+    if (!bounds) {
+      super.draw();
+      return;
+    }
+    const index = this.checkIndex();
+    const start = note.getModifierStartXY(this.position, index, {
+      forceFlagRight: true
+    });
+    const x = start.x + this.xShift;
+    const w = this.getWidth();
+    const { top, bottom } = bounds;
+    const h = bottom - top;
+    if (w <= 0 || h <= 0) {
+      return;
+    }
+    const scale = note.getFontScale();
+    const belly = Math.min(w * MAX_BELLY_WIDTH_RATIO, Math.min(MAX_BELLY_PX, BASE_BELLY_PX + BELLY_SPAN_GROWTH * h) * scale);
+    const tipBevel = Math.min(TIP_BEVEL_PX * scale, h * 0.05);
+    const isLeft = this.position === Modifier.Position.LEFT;
+    const xTip = isLeft ? x + w : x;
+    const dir = isLeft ? -1 : 1;
+    const xOuterCtrl = xTip + dir * (4 / 3 * w);
+    const xInnerCtrl = xTip + dir * (4 / 3 * (w - belly));
+    ctx.beginPath();
+    ctx.moveTo(xTip, top);
+    ctx.bezierCurveTo(xOuterCtrl, top + h * OUTER_HANDLE, xOuterCtrl, bottom - h * OUTER_HANDLE, xTip, bottom);
+    ctx.lineTo(xTip, bottom - tipBevel);
+    ctx.bezierCurveTo(xInnerCtrl, bottom - h * INNER_HANDLE, xInnerCtrl, top + h * INNER_HANDLE, xTip, top + tipBevel);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+function chordParenthesisPx(note, index, position, singlePx) {
+  const paren = note.getModifiers().find((m) => m instanceof ChordParenthesis && m.getPosition() === position && m.getIndex() === index);
+  if (!paren) {
+    return singlePx(index);
+  }
+  let maxPx = singlePx(index);
+  for (const i of paren.indices) {
+    const px = singlePx(i);
+    if (px > maxPx) {
+      maxPx = px;
+    }
+  }
+  return maxPx;
+}
+
+// cue-note.ts
+var CUE_HEAD_SCALE = 2 / 3;
+var GRACE_CUE_HEAD_SCALE = 0.5;
+var LARGE_HEAD_SCALE = 1.2;
+function isCueNote(note) {
+  return note.child("cue") !== null;
+}
+function isGraceCueSized(note) {
+  return note.child("type")?.getAttribute("size") === "grace-cue";
+}
+function isCueSized(note) {
+  const size = note.child("type")?.getAttribute("size");
+  return isCueNote(note) || size === "cue" || size === "grace-cue";
+}
+function isLargeNote(note) {
+  return note.child("type")?.getAttribute("size") === "large";
+}
+
+// vexml-overrides.ts
+var NO_HIDDEN_NOTE_HEADS = new Set;
+function drawVisibleNoteHeads(note, hidden) {
+  const ctx = note.checkContext();
+  note.noteHeads.forEach((notehead, index) => {
+    if (hidden.has(index)) {
+      notehead.setX(notehead.getAbsoluteX());
+      note.drawModifiers(notehead);
+    } else {
+      notehead.setContext(ctx).drawWithStyle();
+    }
+  });
+}
+function trimFormatterRightShiftOverlap(metrics, overlap) {
+  if (overlap > 0) {
+    const trim = Math.min(metrics.modRightPx, overlap);
+    return { ...metrics, modRightPx: metrics.modRightPx - trim };
+  }
+  return metrics;
+}
+
+// vexml-stave-note.ts
+var NO_CUE_NOTE_HEADS = new Set;
+var NO_NOTE_HEAD_SCALES = new Map;
+var LONG_HEADS = {
+  "1/4": {
+    modern: VexFlow2.Glyphs.noteheadDoubleWhole,
+    mensural: VexFlow2.Glyphs.mensuralNoteheadLongaBlack
+  },
+  "1/8": {
+    modern: VexFlow2.Glyphs.mensuralNoteheadMaximaWhite,
+    mensural: VexFlow2.Glyphs.mensuralNoteheadMaximaBlack
+  }
+};
+
+class VexmlStaveNote extends StaveNote2 {
+  extraDotGap = 0;
+  ledgerLinesShown = true;
+  hiddenNoteHeads = NO_HIDDEN_NOTE_HEADS;
+  cueNoteHeads = NO_CUE_NOTE_HEADS;
+  noteHeadScales = NO_NOTE_HEAD_SCALES;
+  flagScale = 1;
+  keyAlters = [];
+  formatterRightShiftOverlap = 0;
+  doubleStem = false;
+  suppressStemAndFlag = false;
+  crossStaffStemBaseY = null;
+  constructor(...args) {
+    super(...args);
+    const head = this.noteType === "n" ? LONG_HEADS[this.duration] : undefined;
+    if (head) {
+      this.glyphProps = {
+        ...this.glyphProps,
+        codeHead: head.modern,
+        stem: true
+      };
+      for (const props of this.keyProps) {
+        if (props.code === head.mensural) {
+          props.code = head.modern;
+        }
+      }
+      this.reset();
+    }
+  }
+  getStemX() {
+    const head = this.noteType === "n" && LONG_HEADS[this.duration] ? this.noteHeads[0] : undefined;
+    if (!head) {
+      return super.getStemX();
+    }
+    return this.getNoteHeadBeginX() + head.getXShift() + head.getWidth() - Stem.WIDTH / 2;
+  }
+  buildNoteHeads() {
+    const heads = super.buildNoteHeads();
+    if (this.hasScaledHeads()) {
+      this.applyNoteHeadScales();
+    }
+    return heads;
+  }
+  buildFlag() {
+    super.buildFlag();
+    if (this.flagScale && this.flagScale !== 1 && this.hasFlag()) {
+      this.flag.setFontSize(this.fontSizeInPoints * this.flagScale);
+    }
+  }
+  getGlyphWidth() {
+    if (this.hasScaledHeads()) {
+      let widest = 0;
+      for (const head of this.noteHeads) {
+        widest = Math.max(widest, head.getWidth());
+      }
+      if (widest > 0) {
+        return widest;
+      }
+    }
+    return super.getGlyphWidth();
+  }
+  applyNoteHeadScales() {
+    if (!this.hasScaledHeads()) {
+      return;
+    }
+    if (this.noteHeadScales.size > 0) {
+      for (const [index, scale] of this.noteHeadScales) {
+        const head = this.noteHeads[index];
+        if (head) {
+          head.setFontSize(this.fontSizeInPoints * scale);
+        }
+      }
+    } else {
+      for (const index of this.cueNoteHeads) {
+        const head = this.noteHeads[index];
+        if (head) {
+          head.setFontSize(this.fontSizeInPoints * CUE_HEAD_SCALE);
+        }
+      }
+    }
+    this.positionScaledNoteHeads();
+  }
+  applyCueNoteHeads() {
+    this.applyNoteHeadScales();
+  }
+  hasScaledHeads() {
+    return this.noteHeadScales?.size > 0 || this.cueNoteHeads?.size > 0;
+  }
+  scaledHeadDelta(index) {
+    const head = this.noteHeads[index];
+    if (!head || !this.hasScaledHeads()) {
+      return 0;
+    }
+    return Math.max(0, this.getGlyphWidth() - head.getWidth());
+  }
+  scaledHeadShift(index) {
+    const delta = this.scaledHeadDelta(index);
+    if (delta === 0) {
+      return 0;
+    }
+    if (!this.hasStem()) {
+      return delta / 2;
+    }
+    return this.getStemDirection() === Stem.UP ? delta : 0;
+  }
+  positionScaledNoteHeads() {
+    if (!this.hasScaledHeads()) {
+      return;
+    }
+    for (let index = 0;index < this.noteHeads.length; index++) {
+      const head = this.noteHeads[index];
+      if (head) {
+        head.setXShift(this.scaledHeadShift(index));
+      }
+    }
+  }
+  singleLeftParenthesisPx(index) {
+    const base = super.getLeftParenthesisPx(index);
+    const head = this.noteHeads[index];
+    if (!head || head.isDisplaced() || !this.hasScaledHeads()) {
+      return base;
+    }
+    return base - this.scaledHeadShift(index);
+  }
+  singleRightParenthesisPx(index) {
+    const base = super.getRightParenthesisPx(index);
+    const head = this.noteHeads[index];
+    if (!head || head.isDisplaced() || !this.hasScaledHeads()) {
+      return base;
+    }
+    return base - (this.scaledHeadDelta(index) - this.scaledHeadShift(index));
+  }
+  getLeftParenthesisPx(index) {
+    return chordParenthesisPx(this, index, Modifier2.Position.LEFT, (i) => this.singleLeftParenthesisPx(i));
+  }
+  getRightParenthesisPx(index) {
+    return chordParenthesisPx(this, index, Modifier2.Position.RIGHT, (i) => this.singleRightParenthesisPx(i));
+  }
+  hasFlag() {
+    return !this.suppressStemAndFlag && super.hasFlag();
+  }
+  drawStem(stemOptions) {
+    if (this.suppressStemAndFlag) {
+      return;
+    }
+    if (this.crossStaffStemBaseY !== null && this.stem) {
+      const { yTop, yBottom } = this.getNoteHeadBounds();
+      const stem = this.stem;
+      this.stem.setOptions({
+        stemUpYOffset: stem.stemUpYOffset,
+        stemDownYOffset: stem.stemDownYOffset,
+        stemUpYBaseOffset: this.getStemDirection() === Stem.UP ? this.crossStaffStemBaseY - yBottom : stem.stemUpYBaseOffset,
+        stemDownYBaseOffset: this.getStemDirection() === Stem.DOWN ? this.crossStaffStemBaseY - yTop : stem.stemDownYBaseOffset
+      });
+    }
+    super.drawStem(stemOptions);
+  }
+  draw() {
+    if (this.hasScaledHeads()) {
+      this.positionScaledNoteHeads();
+    }
+    super.draw();
+    if (this.doubleStem && this.hasStem()) {
+      this.drawOppositeStem();
+    }
+  }
+  drawOppositeStem() {
+    const ctx = this.checkContext();
+    const ys = this.getYs();
+    if (ys.length === 0) {
+      return;
+    }
+    const opposite = this.getStemDirection() === Stem.UP ? Stem.DOWN : Stem.UP;
+    const x = opposite === Stem.UP ? this.getNoteHeadEndX() - Stem.WIDTH / 2 : this.getNoteHeadBeginX() + Stem.WIDTH / 2;
+    const second = new Stem({
+      xBegin: x,
+      xEnd: x,
+      yTop: Math.min(...ys),
+      yBottom: Math.max(...ys),
+      stemExtension: 0,
+      stemDirection: opposite
+    });
+    const primaryStyle = this.getStem()?.getStyle();
+    if (primaryStyle) {
+      second.setStyle(primaryStyle);
+    }
+    const drawFlag = this.shouldDrawFlag();
+    if (drawFlag) {
+      second.adjustHeightForFlag();
+    }
+    ctx.openGroup("stavenote");
+    second.setContext(ctx).drawWithStyle();
+    if (drawFlag) {
+      const upCode = this.glyphProps.codeFlagUp;
+      if (upCode) {
+        const code = opposite === Stem.UP ? upCode : String.fromCharCode(upCode.charCodeAt(0) + 1);
+        const flag = new Element("StaveNote.flag").setText(code);
+        const flagStyle = this.flag?.getStyle();
+        if (flagStyle) {
+          flag.setStyle(flagStyle);
+        }
+        const ext = second.getExtents();
+        ctx.openGroup("flag");
+        flag.renderText(ctx, x, ext.topY);
+        ctx.closeGroup();
+      }
+    }
+    ctx.closeGroup();
+  }
+  getFirstDotPx() {
+    return super.getFirstDotPx() + this.extraDotGap;
+  }
+  getMetrics() {
+    return trimFormatterRightShiftOverlap(super.getMetrics(), this.formatterRightShiftOverlap);
+  }
+  drawLedgerLines() {
+    if (this.ledgerLinesShown) {
+      super.drawLedgerLines();
+    }
+  }
+  drawNoteHeads() {
+    if (this.hiddenNoteHeads.size === 0) {
+      super.drawNoteHeads();
+      return;
+    }
+    drawVisibleNoteHeads(this, this.hiddenNoteHeads);
+  }
+}
+
+// altered-unison-note.ts
+var HEAD_GAP = 4;
+
+class AlteredUnisonNote extends VexmlStaveNote {
+  groups;
+  constructor(struct, groups) {
+    super(struct);
+    this.groups = groups;
+    this.reset();
+  }
+  buildNoteHeads() {
+    const heads = super.buildNoteHeads();
+    for (const group of this.groups ?? []) {
+      const nativeX = group.map((index) => heads[index]?.getDisplacementX() ?? 0).reduce((nearest, x) => Math.abs(x) < Math.abs(nearest) ? x : nearest);
+      for (const [rank, index] of group.entries()) {
+        const head = heads[index];
+        if (!head) {
+          continue;
+        }
+        const placed = new UnisonHead({
+          duration: this.duration,
+          noteType: this.getNoteType(),
+          stemDirection: this.getStemDirection(),
+          customGlyphCode: head.getText(),
+          line: head.getLine()
+        }, nativeX !== 0 || rank !== 0, () => nativeX + this.distance(group, rank));
+        placed.fontInfo = this.fontInfo;
+        this.children = this.children.filter((child) => child !== head);
+        this.addChild(placed);
+        heads[index] = placed;
+      }
+    }
+    return heads;
+  }
+  distance(group, to) {
+    const heads = this.noteHeads;
+    let width = 0;
+    for (let rank = 0;rank < to; rank++) {
+      width += heads[group[rank] ?? -1]?.getWidth() ?? 0;
+    }
+    return width;
+  }
+  calcNoteDisplacements() {
+    super.calcNoteDisplacements();
+    if (!this.groups?.length) {
+      return;
+    }
+    const heads = this.noteHeads;
+    const left = Math.min(0, ...heads.map((head) => head.getDisplacementX()));
+    const right = Math.max(0, ...heads.map((head) => head.getDisplacementX() + head.getWidth()));
+    this.setLeftDisplacedHeadPx(-left);
+    this.setRightDisplacedHeadPx(Math.max(0, right + HEAD_GAP - this.getGlyphWidth()));
+  }
+  preFormat() {
+    if (this.preFormatted) {
+      return;
+    }
+    this.calcNoteDisplacements();
+    super.preFormat();
+  }
+}
+
+// chord-dot.ts
+import { Dot } from "vexflow/core";
+
+class ChordDot extends Dot {
+  rowShift;
+  columnDot;
+  constructor(rowShift, columnDot) {
+    super();
+    this.rowShift = rowShift;
+    this.columnDot = columnDot;
+  }
+  setXShift(shift) {
+    return super.setXShift(this.columnDot?.getXShift() ?? shift);
+  }
+  getInkBounds() {
+    this.dotShiftY = this.rowShift;
+    return super.getInkBounds();
+  }
+  draw() {
+    this.dotShiftY = this.rowShift;
+    super.draw();
+  }
+  static attach(note, dotsPerRow, placeAdjacentRows, includedIndices) {
+    const included = includedIndices ? new Set(includedIndices) : null;
+    const heads = note.getKeyProps().map(({ line }, index) => ({ line, index })).filter(({ index }) => included === null || included.has(index)).sort((a, b) => a.line - b.line);
+    const unison = heads.length === 2 && heads[0]?.line === heads[1]?.line;
+    if (!unison && (!placeAdjacentRows || heads.some(({ line }, i) => line === heads[i - 1]?.line) || !heads.some(({ line }, i) => heads[i - 1]?.line === line - 0.5))) {
+      return false;
+    }
+    const columns = ChordDot.packColumns(heads.map(({ line }) => line), true);
+    for (const { firstHead, bottomRow, count } of columns) {
+      const anchors = heads.slice(firstHead, firstHead + count);
+      const firstRow = [];
+      for (const [offset, { line, index }] of anchors.entries()) {
+        for (let dot = 0;dot < dotsPerRow; dot++) {
+          const modifier = new ChordDot(line - (bottomRow + offset), unison ? firstRow[dot] : undefined);
+          note.addModifier(modifier, index);
+          if (unison && offset === 0) {
+            firstRow.push(modifier);
+          }
+        }
+      }
+    }
+    return true;
+  }
+  static spaceRows(sortedLines) {
+    const columns = ChordDot.packColumns(sortedLines, false);
+    const rows = [];
+    for (const { bottomRow, count } of columns) {
+      for (let offset = 0;offset < count; offset++) {
+        rows.push(bottomRow + offset);
+      }
+    }
+    return rows;
+  }
+  static packColumns(sortedLines, clampDense) {
+    const columns = [];
+    for (const [head, line] of sortedLines.entries()) {
+      let column = ChordDot.column(head, 1, line, line, clampDense);
+      let previous = columns.at(-1);
+      while (previous && (column.bottom - previous.top <= 0.5 || column.bottomRow < previous.bottomRow + previous.count)) {
+        columns.pop();
+        column = ChordDot.column(previous.firstHead, head - previous.firstHead + 1, previous.bottom, line, clampDense);
+        previous = columns.at(-1);
+      }
+      columns.push(column);
+    }
+    return columns;
+  }
+  static column(firstHead, count, bottom, top, clampDense) {
+    const idealBottom = (bottom + top - (count - 1)) / 2;
+    const bottomRow = Math.floor(idealBottom) + 0.5;
+    const topRow = bottomRow + count - 1;
+    if (clampDense && (bottom - bottomRow >= 2 || topRow - top >= 2)) {
+      const firstInside = Math.ceil(bottom - 0.5) + 0.5;
+      const lastInside = Math.floor(top - 0.5) + 0.5;
+      return {
+        firstHead,
+        bottom,
+        top,
+        bottomRow: firstInside,
+        count: lastInside - firstInside + 1
+      };
+    }
+    return { firstHead, bottom, top, bottomRow, count };
+  }
+}
+
+// flag-stem.ts
+var FLAG_STEP_PX = 7.5;
+function extraFlagStemPx(note) {
+  const tails = note.getGlyphProps().beamCount ?? 0;
+  return Math.max(0, tails - 2) * FLAG_STEP_PX;
+}
+
+// harmonic-kind.ts
+var HARMONIC_PITCH_TAGS = {
+  "base-pitch": "base",
+  "touching-pitch": "touching",
+  "sounding-pitch": "sounding"
+};
+function harmonicPitchOf(harmonic) {
+  for (const [tag, pitch] of Object.entries(HARMONIC_PITCH_TAGS)) {
+    if (harmonic.child(tag)) {
+      return pitch;
+    }
+  }
+  if (!harmonic.child("natural") && !harmonic.child("artificial")) {
+    return "sounding";
+  }
+  return "touching";
+}
+function harmonicPitch(note, reader) {
+  const harmonic = harmonicMark(note, reader);
+  if (!harmonic) {
+    return null;
+  }
+  return harmonicPitchOf(harmonic);
+}
+function isDiamondHarmonic(note, reader) {
+  return harmonicPitch(note, reader) === "touching";
+}
+function isTouchingPitchHarmonic(note, reader) {
+  return Boolean(harmonicMark(note, reader)?.child("touching-pitch"));
+}
+function harmonicMark(note, reader) {
+  return reader.technicalsOf(note).find((t) => t.technicalType === "harmonic") ?? null;
+}
+
+// invisible-stave-note.ts
+import { Annotation } from "vexflow/core";
+
+// measure-style-drawer.ts
+import { Element as Element3 } from "vexflow/core";
+class MeasureStyleDrawer {
+  context;
+  constructor(context) {
+    this.context = context;
+  }
+  draw(stave, mark) {
+    this.context.openGroup("vexml-measure-style");
+    try {
+      switch (mark.kind) {
+        case "measure-repeat":
+          this.drawMeasureRepeat(stave, mark);
+          return;
+        case "beat-repeat":
+          this.drawPerBeat(stave, mark, beatRepeatGlyph(mark), "center");
+          return;
+        case "beat-slash":
+          this.drawPerBeat(stave, mark, beatSlashGlyph(mark), "start");
+          return;
+      }
+    } finally {
+      this.context.closeGroup();
+    }
+  }
+  drawMeasureRepeat(stave, mark) {
+    const { count, bar } = mark;
+    const even = count % 2 === 0;
+    if (bar !== (even ? count / 2 - 1 : (count - 1) / 2)) {
+      return;
+    }
+    const x = even ? stave.getX() + stave.getWidth() : (stave.getNoteStartX() + stave.getNoteEndX()) / 2;
+    const slashes = mark.slashes > 1 ? mark.slashes : count;
+    let glyph = REPEAT_1_BAR;
+    if (slashes >= 4) {
+      glyph = REPEAT_4_BARS;
+    } else if (slashes >= 2) {
+      glyph = REPEAT_2_BARS;
+    }
+    this.drawCentered(glyph, x, middleLineY(stave));
+    if (count > 1) {
+      const number = new Element3("MultiMeasureRest");
+      number.setText(timeSigDigits(count));
+      number.renderText(this.context, x - number.getWidth() / 2, stave.getYForLine(NUMBER_LINE) - number.getHeight() / 2);
+    }
+  }
+  drawPerBeat(stave, mark, glyph, align) {
+    const left = stave.getNoteStartX() + BEAT_PADDING;
+    const area = stave.getNoteEndX() - BEAT_PADDING - left;
+    const y = middleLineY(stave);
+    mark.beats.forEach((beat, i) => {
+      const next = mark.beats[i + 1] ?? mark.length;
+      const at = align === "center" ? (beat + next) / 2 : beat;
+      const x = left + at / mark.length * area;
+      if (align === "center") {
+        this.drawCentered(glyph, x, y);
+        return;
+      }
+      if (mark.kind === "beat-slash") {
+        this.drawSlash(stave, mark, x, y);
+      }
+    });
+  }
+  drawSign(stave, sign, x) {
+    this.context.openGroup("vexml-measure-style");
+    try {
+      const y = middleLineY(stave);
+      if (sign.kind === "beat-repeat") {
+        new Element3().setText(beatRepeatGlyph(sign)).renderText(this.context, x, y);
+        return;
+      }
+      this.drawSlash(stave, sign, x, y);
+    } finally {
+      this.context.closeGroup();
+    }
+  }
+  drawSlash(stave, sign, x, y) {
+    const head = new Element3().setText(beatSlashGlyph(sign));
+    head.renderText(this.context, x, y);
+    if (dotted(sign)) {
+      new Element3().setText(AUGMENTATION_DOT).renderText(this.context, x + head.getWidth() + DOT_GAP, y - stave.getSpacingBetweenLines() / 2);
+    }
+  }
+  drawCentered(glyph, x, y) {
+    const element = new Element3().setText(glyph);
+    element.renderText(this.context, x - element.getWidth() / 2, y);
+  }
+}
+function middleLineY(stave) {
+  return stave.getYForLine((stave.getNumLines() - 1) / 2);
+}
+function beatRepeatGlyph(mark) {
+  const slashes = REPEAT_BAR_SLASH.repeat(mark.slashes);
+  return mark.dots ? `${REPEAT_BAR_UPPER_DOT}${slashes}${REPEAT_BAR_LOWER_DOT}` : slashes;
+}
+function dotted(mark) {
+  return mark.dots && !Number.isInteger(Math.log2(mark.unit));
+}
+function beatSlashGlyph(mark) {
+  const { unit } = mark;
+  let head = SLASH_GLYPH_FILLED;
+  if (unit >= 4) {
+    head = SLASH_GLYPHS.w ?? head;
+  } else if (unit >= 2) {
+    head = SLASH_GLYPHS.h ?? head;
+  }
+  return head;
+}
+function timeSigDigits(count) {
+  return [...String(count)].map((digit) => String.fromCodePoint(TIME_SIG_0 + Number(digit))).join("");
+}
+var REPEAT_1_BAR = "";
+var REPEAT_2_BARS = "";
+var REPEAT_4_BARS = "";
+var REPEAT_BAR_SLASH = "";
+var REPEAT_BAR_UPPER_DOT = "";
+var REPEAT_BAR_LOWER_DOT = "";
+var AUGMENTATION_DOT = "";
+var TIME_SIG_0 = 57472;
+var NUMBER_LINE = -0.5;
+var DOT_GAP = 3;
+var BEAT_PADDING = 8;
+
+// invisible-stave-note.ts
+class InvisibleStaveNote extends VexmlStaveNote {
+  spacingHidden = false;
+  sign = null;
+  constructor(...args) {
+    super(...args);
+    this.renderOptions.draw = false;
+  }
+  draw() {
+    this.setRendered();
+    const ctx = this.checkContext();
+    for (const modifier of this.getModifiers()) {
+      if (modifier instanceof Annotation) {
+        modifier.setContext(ctx).drawWithStyle();
+      }
+    }
+    if (this.sign) {
+      new MeasureStyleDrawer(ctx).drawSign(this.checkStave(), this.sign, this.getAbsoluteX());
+    }
+  }
+}
+
+// lower-voice-dot.ts
+import { Dot as Dot2 } from "vexflow/core";
+
+class LowerVoiceDot extends Dot2 {
+  below = true;
+  static attach(note, count, includedIndices) {
+    const included = includedIndices ? new Set(includedIndices) : null;
+    const entries = note.getKeyProps().map(({ line }, index) => ({ line, index })).filter(({ index }) => included === null || included.has(index));
+    const lines = entries.map(({ line }) => line).sort((a, b) => a - b);
+    const second = lines.some((line, i) => line - (lines[i - 1] ?? -99) <= 0.5);
+    for (let dot = 0;dot < count; dot++) {
+      for (const { index, line } of entries) {
+        const modifier = new LowerVoiceDot;
+        modifier.below = !second && Number.isInteger(line);
+        note.addModifier(modifier, index);
+      }
+    }
+  }
+  static release(note) {
+    for (const dot of Dot2.getDots(note)) {
+      if (dot instanceof LowerVoiceDot) {
+        dot.below = false;
+      }
+    }
+  }
+  getInkBounds() {
+    this.pin();
+    return super.getInkBounds();
+  }
+  draw() {
+    this.pin();
+    super.draw();
+  }
+  pin() {
+    if (this.below) {
+      this.dotShiftY = 0.5;
+    }
+  }
+}
+
+// middle-line-stem.ts
+var MIDDLE_LINE = 3;
+function staffMiddleLine(staffLines = 5) {
+  const lines = Math.min(5, Math.max(1, staffLines));
+  const hiddenAbove = Math.floor((5 - lines) / 2);
+  return 5 - hiddenAbove - (lines - 1) / 2;
+}
+function stemFromKeyLines(lines, middleLine = MIDDLE_LINE) {
+  const center = (Math.min(...lines) + Math.max(...lines)) / 2;
+  if (center !== middleLine) {
+    return center < middleLine ? "up" : "down";
+  }
+  const balance = lines.reduce((total, line) => total + Math.sign(line - middleLine), 0);
+  return balance < 0 ? "up" : "down";
+}
+function resolveMiddleLineStems(entries, meter) {
+  const stems = new Map;
+  if (!entries.some((entry) => entry.onMiddleLine)) {
+    return stems;
+  }
+  const halfBar = halfBarOf(meter);
+  for (let i = 0;i < entries.length; i++) {
+    const entry = entries[i];
+    if (!entry?.onMiddleLine) {
+      continue;
+    }
+    const left = nearestDirection(entries, i, -1);
+    const right = nearestDirection(entries, i, 1);
+    let chosen;
+    if (left && right) {
+      if (left === right) {
+        chosen = left;
+      } else {
+        chosen = groupDirection(entries, entry.onset, meter.beat) ?? (halfBar !== undefined ? groupDirection(entries, entry.onset, halfBar) : undefined);
+      }
+    } else {
+      chosen = left ?? right;
+    }
+    stems.set(entry.key, chosen ?? "down");
+  }
+  return stems;
+}
+function nearestDirection(entries, from, step) {
+  for (let i = from + step;i >= 0 && i < entries.length; i += step) {
+    const dir = entries[i]?.direction;
+    if (dir) {
+      return dir;
+    }
+  }
+  return;
+}
+function groupDirection(entries, onset, span) {
+  if (span <= 0) {
+    return;
+  }
+  const start = Math.floor((onset + EPSILON) / span) * span;
+  const end = start + span;
+  let shared;
+  for (const entry of entries) {
+    if (!entry.direction || entry.onset < start - EPSILON || entry.onset >= end - EPSILON) {
+      continue;
+    }
+    if (shared === undefined) {
+      shared = entry.direction;
+    } else if (shared !== entry.direction) {
+      return;
+    }
+  }
+  return shared;
+}
+function halfBarOf(meter) {
+  if (meter.bar <= 0 || meter.beat <= 0) {
+    return;
+  }
+  const beats = Math.round(meter.bar / meter.beat);
+  if (beats < 4 || beats % 2 !== 0 || Math.abs(beats * meter.beat - meter.bar) > EPSILON) {
+    return;
+  }
+  return meter.bar / 2;
+}
+
+// notehead-glyphs.ts
+import { VexFlow as VexFlow3 } from "vexflow/core";
+function resolveCustomNoteheadGlyph(value, durationCode, filled, smufl) {
+  if (smufl) {
+    const explicit = smuflGlyph(smufl);
+    if (explicit) {
+      return explicit;
+    }
+  }
+  if (value === "other" || value === "none") {
+    return;
+  }
+  if (value === "normal" && filled === null) {
+    return;
+  }
+  const family = CUSTOM_NOTEHEAD_GLYPHS[value];
+  if (!family) {
+    return;
+  }
+  if (filled === true) {
+    return family.filled;
+  }
+  if (filled === false) {
+    return family.open;
+  }
+  if (value === "circle dot") {
+    return family.open;
+  }
+  if (durationCode === "1/2") {
+    return family.doubleWhole ?? family.open;
+  }
+  if (durationCode === "w") {
+    return family.whole ?? family.open;
+  }
+  if (durationCode === "h") {
+    return family.open;
+  }
+  return family.filled;
+}
+var G = VexFlow3.Glyphs;
+var CUSTOM_NOTEHEAD_GLYPHS = {
+  "arrow down": {
+    doubleWhole: G.noteheadLargeArrowDownDoubleWhole,
+    whole: G.noteheadLargeArrowDownWhole,
+    open: G.noteheadLargeArrowDownHalf,
+    filled: G.noteheadLargeArrowDownBlack
+  },
+  "arrow up": {
+    doubleWhole: G.noteheadLargeArrowUpDoubleWhole,
+    whole: G.noteheadLargeArrowUpWhole,
+    open: G.noteheadLargeArrowUpHalf,
+    filled: G.noteheadLargeArrowUpBlack
+  },
+  "back slashed": {
+    doubleWhole: G.noteheadSlashedDoubleWhole2,
+    whole: G.noteheadSlashedWhole2,
+    open: G.noteheadSlashedHalf2,
+    filled: G.noteheadSlashedBlack2
+  },
+  "circle dot": {
+    open: G.noteheadRoundWhiteWithDot,
+    filled: G.noteheadRoundBlack
+  },
+  "circle-x": {
+    doubleWhole: G.noteheadCircleXDoubleWhole,
+    whole: G.noteheadCircleXWhole,
+    open: G.noteheadCircleXHalf,
+    filled: G.noteheadCircleX
+  },
+  circled: {
+    doubleWhole: G.noteheadCircledDoubleWhole,
+    whole: G.noteheadCircledWhole,
+    open: G.noteheadCircledHalf,
+    filled: G.noteheadCircledBlack
+  },
+  cluster: {
+    doubleWhole: G.noteheadClusterDoubleWhole3rd,
+    whole: G.noteheadClusterWhole3rd,
+    open: G.noteheadClusterHalf3rd,
+    filled: G.noteheadClusterQuarter3rd
+  },
+  cross: {
+    doubleWhole: G.noteheadPlusDoubleWhole,
+    whole: G.noteheadPlusWhole,
+    open: G.noteheadPlusHalf,
+    filled: G.noteheadPlusBlack
+  },
+  "inverted triangle": {
+    doubleWhole: G.noteheadTriangleDownDoubleWhole,
+    whole: G.noteheadTriangleDownWhole,
+    open: G.noteheadTriangleDownHalf,
+    filled: G.noteheadTriangleDownBlack
+  },
+  "left triangle": {
+    open: G.noteheadTriangleRightWhite,
+    filled: G.noteheadTriangleRightBlack
+  },
+  normal: {
+    doubleWhole: G.noteheadDoubleWhole,
+    whole: G.noteheadWhole,
+    open: G.noteheadHalf,
+    filled: G.noteheadBlack
+  },
+  rectangle: {
+    doubleWhole: G.noteShapeSquareDoubleWhole,
+    whole: G.noteShapeSquareWhite,
+    open: G.noteShapeSquareWhite,
+    filled: G.noteShapeSquareBlack
+  },
+  slash: {
+    doubleWhole: G.noteheadSlashWhiteDoubleWhole,
+    whole: G.noteheadSlashWhiteWhole,
+    open: G.noteheadSlashWhiteHalf,
+    filled: G.noteheadSlashVerticalEnds
+  },
+  slashed: {
+    doubleWhole: G.noteheadSlashedDoubleWhole1,
+    whole: G.noteheadSlashedWhole1,
+    open: G.noteheadSlashedHalf1,
+    filled: G.noteheadSlashedBlack1
+  },
+  do: {
+    open: G.noteheadTriangleUpWhite,
+    filled: G.noteheadTriangleUpBlack
+  },
+  re: {
+    open: G.noteheadMoonWhite,
+    filled: G.noteheadMoonBlack
+  },
+  mi: {
+    open: G.noteheadDiamondWhite,
+    filled: G.noteheadDiamondBlack
+  },
+  fa: {
+    open: G.noteheadTriangleLeftWhite,
+    filled: G.noteheadTriangleLeftBlack
+  },
+  "fa up": {
+    open: G.noteheadTriangleRightWhite,
+    filled: G.noteheadTriangleRightBlack
+  },
+  so: {
+    doubleWhole: G.noteheadDoubleWhole,
+    whole: G.noteheadWhole,
+    open: G.noteheadHalf,
+    filled: G.noteheadBlack
+  },
+  la: {
+    open: G.noteheadSquareWhite,
+    filled: G.noteheadSquareBlack
+  },
+  ti: {
+    open: G.noteheadTriangleRoundDownWhite,
+    filled: G.noteheadTriangleRoundDownBlack
+  }
+};
+
+// notehead-text.ts
+import { Modifier as Modifier3, VexFlow as VexFlow4 } from "vexflow/core";
+var FONT_FAMILY = "Arial, sans-serif";
+var FONT_SIZE = 9;
+var GLYPH_FONT_SIZE = 13;
+var HOLLOW_DURATIONS = new Set(["1/2", "w", "h"]);
+
+class NoteheadText extends Modifier3 {
+  filled;
+  static get CATEGORY() {
+    return "NoteheadText";
+  }
+  runs;
+  constructor(label, filled = null) {
+    super();
+    this.filled = filled;
+    this.runs = typeof label === "string" ? [{ kind: "text", text: label }] : label;
+    this.setPosition(Modifier3.Position.CENTER);
+    this.setWidth(0);
+  }
+  getCategory() {
+    return NoteheadText.CATEGORY;
+  }
+  draw() {
+    const ctx = this.checkContext();
+    const note = this.checkAttachedNote();
+    this.setRendered();
+    const left = note.getModifierStartXY(Modifier3.Position.LEFT, this.checkIndex());
+    const right = note.getModifierStartXY(Modifier3.Position.RIGHT, this.checkIndex());
+    const centerX = (left.x + right.x) / 2;
+    const musicFont = VexFlow4.getFonts()[0] || "Bravura";
+    ctx.save();
+    const isFilled = this.filled ?? !HOLLOW_DURATIONS.has(note.getDuration());
+    if (isFilled) {
+      ctx.setFillStyle("#fff");
+    }
+    const widths = this.runs.map((run) => {
+      if (run.kind === "glyph") {
+        ctx.setFont(musicFont, GLYPH_FONT_SIZE);
+      } else {
+        ctx.setFont(FONT_FAMILY, FONT_SIZE);
+      }
+      return ctx.measureText(run.text).width;
+    });
+    const totalWidth = widths.reduce((sum, w) => sum + w, 0);
+    let cursorX = centerX - totalWidth / 2;
+    this.runs.forEach((run, idx) => {
+      if (run.kind === "glyph") {
+        ctx.setFont(musicFont, GLYPH_FONT_SIZE);
+        ctx.fillText(run.text, cursorX, left.y);
+      } else {
+        ctx.setFont(FONT_FAMILY, FONT_SIZE);
+        ctx.fillText(run.text, cursorX, left.y + FONT_SIZE * 0.35);
+      }
+      cursorX += widths[idx] ?? 0;
+    });
+    ctx.restore();
+  }
+}
+
+// rest-parenthesis.ts
+import { Parenthesis as Parenthesis2, StaveNote as StaveNote3 } from "vexflow/core";
+
+class RestParenthesis extends Parenthesis2 {
+  draw() {
+    const ctx = this.checkContext();
+    const note = this.checkAttachedNote();
+    this.setRendered();
+    const index = this.checkIndex();
+    const start = note.getModifierStartXY(this.position, index, {
+      forceFlagRight: true
+    });
+    const head = note instanceof StaveNote3 ? note.noteHeads[index] : undefined;
+    const box = head?.getBoundingBox();
+    const y = box && box.getH() > 0 ? box.getY() + box.getH() / 2 : start.y;
+    this.renderText(ctx, start.x, y);
+  }
+}
+
+// unison-accidental.ts
+import { Accidental } from "vexflow/core";
+
+class UnisonAccidental extends Accidental {
+  draw() {
+    const ctx = this.checkContext();
+    ctx.openGroup("vexml-accidental");
+    super.draw();
+    ctx.closeGroup();
+  }
+}
+
+// vexml-grace-note.ts
+import {
+  GraceNote,
+  Modifier as Modifier4,
+  Stem as Stem2
+} from "vexflow/core";
+var LEDGER_SLASH_CLEARANCE_SPACES = 0.25;
+var MAX_BEAM_SLASH_STEM_RATIO = 0.72;
+
+class VexmlGraceNote extends GraceNote {
+  extraDotGap = 0;
+  ledgerLinesShown = true;
+  hiddenNoteHeads = NO_HIDDEN_NOTE_HEADS;
+  keyAlters = [];
+  formatterRightShiftOverlap = 0;
+  customScale = null;
+  constructor(noteStruct) {
+    super(noteStruct);
+    this.refreshStemExtension();
+  }
+  getFontScale() {
+    return this.customScale ?? super.getFontScale();
+  }
+  applyCustomScale(scale) {
+    const prevScale = this.customScale ?? CUE_HEAD_SCALE;
+    this.customScale = scale;
+    const ratio = scale / prevScale;
+    const nextPt = this.fontSizeInPoints * ratio;
+    this.setFontSize(nextPt);
+    for (const head of this.noteHeads) {
+      head.setFontSize(nextPt);
+    }
+    const flag = this.flag;
+    if (flag) {
+      flag.setFontSize(nextPt);
+    }
+    if (this.hasStem()) {
+      this.setStemLength(Stem2.HEIGHT * scale);
+      this.getStem()?.setExtension(this.getStemExtension());
+    }
+  }
+  getFirstDotPx() {
+    return super.getFirstDotPx() + this.extraDotGap;
+  }
+  getLeftParenthesisPx(index) {
+    return chordParenthesisPx(this, index, Modifier4.Position.LEFT, (i) => super.getLeftParenthesisPx(i));
+  }
+  getRightParenthesisPx(index) {
+    return chordParenthesisPx(this, index, Modifier4.Position.RIGHT, (i) => super.getRightParenthesisPx(i));
+  }
+  getMetrics() {
+    return trimFormatterRightShiftOverlap(super.getMetrics(), this.formatterRightShiftOverlap);
+  }
+  drawLedgerLines() {
+    if (this.ledgerLinesShown) {
+      super.drawLedgerLines();
+    }
+  }
+  drawNoteHeads() {
+    if (this.hiddenNoteHeads.size === 0) {
+      super.drawNoteHeads();
+      return;
+    }
+    drawVisibleNoteHeads(this, this.hiddenNoteHeads);
+  }
+  setStave(stave) {
+    super.setStave(stave);
+    this.refreshStemExtension();
+    return this;
+  }
+  getStemExtension() {
+    const base = super.getStemExtension();
+    if (!this.slash || this.beam || !this.hasStem()) {
+      return base;
+    }
+    const ledgerLine = this.stemSideLedgerBoundary();
+    if (ledgerLine === null) {
+      return base;
+    }
+    const spacing = this.getStave()?.getSpacingBetweenLines() ?? STAVE_LINE_DISTANCE;
+    const scale = this.getFontScale();
+    const defaultOffsetY = Stem2.HEIGHT * scale / 2;
+    const headWidth = this.noteHeads[0]?.getWidth() ?? 0;
+    const halfSlashY = headWidth > 0 ? headWidth : STAVE_LINE_DISTANCE * scale;
+    const margin = LEDGER_SLASH_CLEARANCE_SPACES * spacing;
+    const lines = this.getKeyProps().map((k) => k.line);
+    const stemOriginLine = this.getStemDirection() === Stem2.UP ? Math.max(...lines) : Math.min(...lines);
+    const distanceToLedger = Math.abs(ledgerLine - stemOriginLine) * spacing;
+    const neededLength = distanceToLedger + defaultOffsetY + halfSlashY + margin;
+    const currentLength = Stem2.HEIGHT + base;
+    return neededLength > currentLength ? neededLength - Stem2.HEIGHT : base;
+  }
+  getSlash() {
+    if (!this.slash || !this.stem) {
+      return;
+    }
+    const scale = this.getFontScale();
+    const beam = this.beam;
+    if (beam) {
+      if (!beam.postFormatted) {
+        beam.postFormat();
+      }
+      const beamWidth = beam.renderOptions.beamWidth || 3;
+      const beamCount = Math.max(1, beam.getBeamCount());
+      const beamStack = beamWidth * (1.5 * beamCount - 0.5);
+      let slashStemOffset = beamStack + 5 * scale;
+      const extents = this.getStemExtents();
+      const stemSpan = Math.abs(extents.baseY - extents.topY);
+      if (stemSpan > 0) {
+        slashStemOffset = Math.min(slashStemOffset, stemSpan * MAX_BEAM_SLASH_STEM_RATIO);
+      }
+      const slashBeamOffset = Math.max(12 * scale, beamStack + 5 * scale);
+      const slashBBox = this.calcBeamedNotesSlashBBox(slashStemOffset, slashBeamOffset, {
+        stem: 11 * scale,
+        beam: 9 * scale
+      });
+      return {
+        x1: slashBBox.x1 ?? 0,
+        y1: slashBBox.y1 ?? 0,
+        x2: slashBBox.x2 ?? 0,
+        y2: slashBBox.y2 ?? 0
+      };
+    }
+    if (this.stemSideLedgerBoundary() === null) {
+      return super.getSlash();
+    }
+    const stemDirection = this.getStemDirection();
+    const noteHeadWidth = this.noteHeads[0]?.getWidth() ?? 0;
+    const x = stemDirection === Stem2.DOWN ? this.getAbsoluteX() : this.getAbsoluteX() + noteHeadWidth;
+    const defaultOffsetY = Stem2.HEIGHT * scale / 2;
+    const tipY = this.getStemExtents().topY;
+    const y = stemDirection === Stem2.DOWN ? tipY - defaultOffsetY : tipY + defaultOffsetY;
+    if (stemDirection === Stem2.DOWN) {
+      return {
+        x1: x - noteHeadWidth,
+        y1: y - noteHeadWidth,
+        x2: x + noteHeadWidth,
+        y2: y + noteHeadWidth
+      };
+    }
+    return {
+      x1: x - noteHeadWidth,
+      y1: y + noteHeadWidth,
+      x2: x + noteHeadWidth,
+      y2: y - noteHeadWidth
+    };
+  }
+  refreshStemExtension() {
+    if (this.slash && !this.beam && this.stem) {
+      this.stem.setExtension(this.getStemExtension());
+    }
+  }
+  stemSideLedgerBoundary() {
+    const lines = this.getKeyProps().map((k) => k.line);
+    if (lines.length === 0) {
+      return null;
+    }
+    if (this.getStemDirection() === Stem2.UP) {
+      return Math.min(...lines) <= 0 ? 0 : null;
+    }
+    return Math.max(...lines) >= 6 ? 6 : null;
+  }
+}
+
+// chord-translator.ts
+class ChordTranslator {
+  durations;
+  notations;
+  reader;
+  keys = new Map;
+  middleKeys = new Map;
+  appearance = Appearance.NONE;
+  constructor(durations, notations, reader) {
+    this.durations = durations;
+    this.notations = notations;
+    this.reader = reader;
+  }
+  useAppearance(appearance) {
+    this.appearance = appearance;
+  }
+  isHeld(note) {
+    return this.reader.tiesOf(note).some((tie) => tie.tieType === "stop");
+  }
+  staveNote(chord, clef, opts) {
+    const { octaveShift = 0 } = opts;
+    const lead = chord.lead;
+    const visible = lead.printObject && !opts.styled?.hidden;
+    const NoteClass = visible ? VexmlStaveNote : InvisibleStaveNote;
+    if (lead.isRest) {
+      const cue = visible && isCueSized(lead);
+      const struct = this.struct(chord, clef, opts);
+      const rest = cue ? new VexmlGraceNote(struct) : new NoteClass(struct);
+      this.dressRest(rest);
+      if (rest instanceof VexmlGraceNote) {
+        const customScale = this.appearance.noteSize(isGraceCueSized(lead) ? "grace-cue" : "cue");
+        if (customScale !== null) {
+          rest.applyCustomScale(customScale);
+        }
+      } else if (visible && isLargeNote(lead)) {
+        const largeScale = this.appearance.noteSize("large") ?? LARGE_HEAD_SCALE;
+        for (const head of rest.noteHeads) {
+          head.setFontSize(rest.fontSizeInPoints * largeScale);
+        }
+      }
+      this.hideSpacing(rest, lead);
+      this.attachSign(rest, opts);
+      this.addParentheses(rest, chord);
+      if (!lead.isMeasureRest) {
+        this.addDots(rest, chord);
+      }
+      this.notations.attachRest(rest, chord);
+      return rest;
+    }
+    if (lead.isGrace) {
+      const direction = this.stemOf(lead, opts.defaultStem);
+      const grace = new VexmlGraceNote({
+        keys: chord.notes.map((note) => this.vexflowKey(note, opts.staffLines)),
+        duration: this.durations.code(lead),
+        clef,
+        octaveShift,
+        slash: lead.graceSlash,
+        stemDirection: direction ? STEM[direction] : Stem3.UP
+      });
+      this.hideNoneNoteheads(grace, chord);
+      this.applyCustomNoteheads(grace, chord);
+      const graceScale = this.appearance.noteSize(isGraceCueSized(lead) ? "grace-cue" : "grace");
+      if (graceScale !== null) {
+        grace.applyCustomScale(graceScale);
+      }
+      this.addAccidentals(grace, chord);
+      this.notations.attachGrace(grace, chord);
+      return grace;
+    }
+    const struct = this.struct(chord, clef, opts);
+    const cue = visible && chord.notes.every(isCueSized);
+    const stemless = lead.stem === "none" || !StaveNote4.getGlyphProps(struct.duration).stem;
+    const groups = visible && !opts.slashed && !cue ? alteredUnisons(chord) : [];
+    let staveNote;
+    if (cue) {
+      staveNote = new VexmlGraceNote(struct);
+    } else if (stemless && groups.length > 0) {
+      staveNote = new AlteredUnisonNote(struct, groups);
+    } else {
+      staveNote = new NoteClass(struct);
+    }
+    if (lead.stem === "double" && !stemless && staveNote instanceof VexmlStaveNote) {
+      staveNote.doubleStem = true;
+    }
+    this.hideSpacing(staveNote, lead);
+    this.attachSign(staveNote, opts);
+    if (opts.slashed) {
+      const slash = this.slashGlyph(chord);
+      if (staveNote.keyProps[0]) {
+        staveNote.keyProps[0].code = slash;
+      }
+      staveNote.noteHeads[0]?.setText(slash);
+    } else {
+      staveNote.keyAlters = chord.notes.map((note) => note.pitch?.alter);
+      this.applyCustomNoteheads(staveNote, chord);
+      if (cue && staveNote instanceof VexmlGraceNote) {
+        const cueScale = this.appearance.noteSize(isGraceCueSized(lead) ? "grace-cue" : "cue");
+        if (cueScale !== null) {
+          staveNote.applyCustomScale(cueScale);
+        }
+      } else if (!cue) {
+        this.applyNoteHeadScales(staveNote, chord);
+      }
+      this.addAccidentals(staveNote, chord, groups, opts);
+      if (staveNote instanceof AlteredUnisonNote) {
+        staveNote.calcNoteDisplacements();
+      }
+      this.addParentheses(staveNote, chord);
+      this.addLevel(staveNote, chord);
+      this.addNoteheadText(staveNote, chord);
+    }
+    this.addDots(staveNote, chord, !opts.multipleVoices, !!opts.multipleVoices && staveNote.getStemDirection() === Stem3.DOWN);
+    if (visible && !cue && !opts.multipleVoices && chord.notes.length === 1 && StaveNote4.getGlyphProps(struct.duration).codeFlagUp === undefined && Dot3.getDots(staveNote).length > 0) {
+      staveNote.extraDotGap = Math.max(0, (opts.staffSpace ?? STAVE_LINE_DISTANCE) / 2 - 2);
+    }
+    this.hideLedgerLines(staveNote, lead);
+    this.applyStemNone(staveNote, lead);
+    this.shortenOutwardStem(staveNote, lead);
+    this.extendFlaggedStem(staveNote, lead);
+    this.extendTiedFlaggedStem(staveNote, chord);
+    if (!opts.slashed) {
+      this.hideNoneNoteheads(staveNote, chord);
+    }
+    this.notations.attach(staveNote, chord);
+    return staveNote;
+  }
+  attachSign(staveNote, opts) {
+    if (staveNote instanceof InvisibleStaveNote && opts.styled?.sign) {
+      staveNote.sign = opts.styled.sign;
+    }
+  }
+  dressRest(rest) {
+    const glyph = this.appearance.glyph("quarter-rest");
+    const key = rest.keyProps[0];
+    if (glyph !== null && key && rest.glyphProps.codeHead === VexFlow5.Glyphs.restQuarter) {
+      key.code = glyph;
+      rest.reset();
+    }
+  }
+  hideSpacing(staveNote, note) {
+    if (staveNote instanceof InvisibleStaveNote && note.getAttribute("print-spacing") === "no") {
+      staveNote.spacingHidden = true;
+    }
+  }
+  keyLines(chord, clef, opts) {
+    if (chord.lead.isGrace) {
+      return [];
+    }
+    const {
+      keys,
+      clef: keyClef,
+      octaveShift = 0
+    } = this.struct(chord, clef, opts);
+    return keyLines(keys, keyClef, octaveShift);
+  }
+  struct(chord, clef, opts) {
+    const {
+      alignCenter = false,
+      octaveShift = 0,
+      defaultStem,
+      stem,
+      staffLines = 5
+    } = opts;
+    const lead = chord.lead;
+    const duration = this.durations.code(lead);
+    if (lead.isRest) {
+      const restKey = this.pitchedRestKey(lead);
+      return {
+        keys: [
+          restKey ?? (defaultStem ? VOICE_REST_KEY[defaultStem] : undefined) ?? (duration === "w" && staffLines !== 3 ? "d/5" : "b/4")
+        ],
+        duration: `${duration}r`,
+        dots: lead.isMeasureRest ? 0 : this.reader.dotsOf(lead),
+        clef: restKey ? clef : undefined,
+        alignCenter,
+        stemDirection: (() => {
+          const explicit = lead.stem === "up" || lead.stem === "down" ? lead.stem : undefined;
+          const direction = stem ?? explicit;
+          return direction ? STEM[direction] : undefined;
+        })()
+      };
+    }
+    const keys = opts.slashed ? [this.middleKey(clef)] : chord.notes.map((note) => this.vexflowKey(note, staffLines));
+    let direction = opts.slashed ? this.stemOf(lead, defaultStem) ?? "up" : stem ?? this.stemOf(lead, defaultStem);
+    if (!direction && !lead.stem) {
+      if (staffLines === 1) {
+        direction = "up";
+      } else if (staffLines < 5 || keys.length >= 3) {
+        direction = stemFromKeyLines(keyLines(keys, clef, octaveShift), staffMiddleLine(staffLines));
+      }
+    }
+    return {
+      keys,
+      duration,
+      dots: this.reader.dotsOf(lead),
+      clef,
+      octaveShift,
+      stemDirection: direction ? STEM[direction] : undefined,
+      autoStem: !direction && !lead.stem
+    };
+  }
+  stemOf(note, defaultStem) {
+    if (note.stem === "up" || note.stem === "down") {
+      return note.stem;
+    }
+    return note.stem ? undefined : defaultStem;
+  }
+  applyNoteColors(staveNote, chord) {
+    const lead = chord.lead;
+    const noteColor = lead.color;
+    if (noteColor) {
+      staveNote.setStyle({ fillStyle: noteColor, strokeStyle: noteColor });
+      staveNote.setLedgerLineStyle({ strokeStyle: noteColor });
+    }
+    chord.notes.forEach((note, index) => {
+      const color = note.notehead?.color ?? note.color;
+      if (color) {
+        staveNote.noteHeads[index]?.setStyle({
+          fillStyle: color,
+          strokeStyle: color
+        });
+      }
+    });
+    const stemColor = lead.stemColor ?? noteColor;
+    if (stemColor) {
+      staveNote.getStem()?.setStyle({ strokeStyle: stemColor });
+    }
+  }
+  vexflowKey(note, staffLines = 5) {
+    if (staffLines === 1 && !note.pitch) {
+      return this.spellKey(note, staffLines);
+    }
+    let key = this.keys.get(note);
+    if (key === undefined) {
+      key = this.spellKey(note, staffLines);
+      this.keys.set(note, key);
+    }
+    return key;
+  }
+  spellKey(note, staffLines = 5) {
+    const pitch = note.pitch;
+    const key = pitch ? `${pitch.step.toLowerCase()}/${pitch.octave}` : this.unpitchedDisplayKey(note.unpitched, staffLines);
+    if (!key) {
+      return "b/4";
+    }
+    if (isDiamondHarmonic(note, this.reader)) {
+      if (isTouchingPitchHarmonic(note, this.reader)) {
+        const code = this.durations.code(note);
+        return code === "w" || code === "1/2" ? `${key}/H` : `${key}/D1`;
+      }
+      return `${key}/H`;
+    }
+    const notehead = note.notehead;
+    if (!notehead) {
+      return key;
+    }
+    const filled = notehead.filled;
+    const fill = filled === null ? null : NOTEHEAD_FILL_SUFFIX[notehead.value];
+    const suffix = (fill && (filled ? fill.filled : fill.open)) ?? this.noteheadSuffix(note, notehead.value);
+    return suffix ? `${key}/${suffix}` : key;
+  }
+  noteheadSuffix(note, value) {
+    if (value === "x") {
+      const code = this.durations.code(note);
+      if (code === "h" || code === "w") {
+        return "X3";
+      }
+    }
+    return NOTEHEAD_SUFFIX[value];
+  }
+  unpitchedDisplayKey(at, staffLines) {
+    if (!at) {
+      return null;
+    }
+    const lower = at.step.toLowerCase();
+    if (staffLines === 1) {
+      const idx = DIATONIC_STEPS.indexOf(lower);
+      if (idx >= 0) {
+        const diatonic = at.octave * 7 + idx;
+        if (diatonic <= SINGLE_LINE_BOTTOM_MAX_DIATONIC) {
+          const shifted = diatonic + SINGLE_LINE_SHIFT_STEPS;
+          const step = DIATONIC_STEPS[shifted % 7];
+          const octave = Math.floor(shifted / 7);
+          return `${step}/${octave}`;
+        }
+      }
+    }
+    return `${lower}/${at.octave}`;
+  }
+  displayKey(at) {
+    return at ? `${at.step.toLowerCase()}/${at.octave}` : null;
+  }
+  pitchedRestKey(note) {
+    return this.displayKey(note.restPosition);
+  }
+  addAccidentals(staveNote, chord, groups = [], opts = {}) {
+    const entries = chord.notes.map((note, index) => ({ note, index }));
+    if (staveNote instanceof AlteredUnisonNote) {
+      entries.sort((a, b) => compactAccidentalRank(b.note) - compactAccidentalRank(a.note));
+    }
+    entries.forEach(({ note, index: i }) => {
+      const held = this.isHeld(note);
+      if (note.notehead?.value === "x" || held && !opts.opensSystem) {
+        return;
+      }
+      const printed = this.reader.accidentalOf(note);
+      const group = groups.find((members) => members.includes(i));
+      const pitch = note.pitch;
+      let code = group && pitch ? UNISON_ACCIDENTALS[pitch.alter] : undefined;
+      if (printed) {
+        code = printed.value === "other" ? smuflGlyph2(printed.getAttribute("smufl")) : ACCIDENTAL_CODES[printed.value];
+      } else if (held && pitch && pitch.alter !== (opts.keyAlters?.get(pitch.step) ?? 0)) {
+        code = UNISON_ACCIDENTALS[pitch.alter];
+      } else if (!held && pitch) {
+        if (this.reader.infersAccidentals(note.measure.part.score)) {
+          const inferred = this.reader.inferredAccidentalOf(note);
+          if (inferred !== undefined) {
+            code ??= UNISON_ACCIDENTALS[inferred];
+          }
+        } else if (!Number.isInteger(pitch.alter)) {
+          code ??= UNISON_ACCIDENTALS[pitch.alter];
+        }
+      }
+      if (!code) {
+        return;
+      }
+      const bracket = printed?.bracket || printed?.editorial;
+      const glyph = bracket ? ACCIDENTAL_BRACKET_LEFT + new Accidental2(code).getText() + ACCIDENTAL_BRACKET_RIGHT : code;
+      const accidental = group ? new UnisonAccidental(glyph) : new Accidental2(glyph);
+      if (!bracket && printed && this.parenthesized(printed)) {
+        accidental.setAsCautionary();
+      }
+      const fullAccidentalPt = accidental.fontSizeInPoints;
+      staveNote.addModifier(accidental, i);
+      const explicitScale = this.accidentalSizeScale(printed?.size ?? null);
+      if (explicitScale !== null) {
+        accidental.setFontSize(fullAccidentalPt * explicitScale);
+      } else if (staveNote instanceof VexmlStaveNote && staveNote.noteHeadScales.has(i)) {
+        accidental.setFontSize(fullAccidentalPt * (staveNote.noteHeadScales.get(i) ?? 1));
+      } else if (staveNote instanceof VexmlGraceNote && staveNote.customScale !== null) {
+        accidental.setFontSize(fullAccidentalPt * staveNote.customScale);
+      }
+    });
+  }
+  parenthesized(printed) {
+    const parentheses = printed.getAttribute("parentheses");
+    return parentheses === null ? printed.cautionary : parentheses === "yes";
+  }
+  accidentalSizeScale(size) {
+    switch (size) {
+      case "full":
+        return 1;
+      case "cue":
+        return this.appearance.noteSize("cue") ?? CUE_HEAD_SCALE;
+      case "grace-cue":
+        return this.appearance.noteSize("grace-cue") ?? GRACE_CUE_HEAD_SCALE;
+      case "large":
+        return this.appearance.noteSize("large") ?? LARGE_HEAD_SCALE;
+      default:
+        return null;
+    }
+  }
+  applyNoteHeadScales(staveNote, chord) {
+    if (!(staveNote instanceof VexmlStaveNote)) {
+      return;
+    }
+    const cueHeads = new Set;
+    const scales = new Map;
+    chord.notes.forEach((note, i) => {
+      if (isCueSized(note)) {
+        cueHeads.add(i);
+        const scale = this.appearance.noteSize(isGraceCueSized(note) ? "grace-cue" : "cue") ?? CUE_HEAD_SCALE;
+        scales.set(i, scale);
+      } else if (isLargeNote(note)) {
+        const scale = this.appearance.noteSize("large") ?? LARGE_HEAD_SCALE;
+        scales.set(i, scale);
+      }
+    });
+    if (scales.size > 0) {
+      staveNote.cueNoteHeads = cueHeads;
+      staveNote.noteHeadScales = scales;
+      staveNote.applyNoteHeadScales();
+    }
+    if (chord.notes.length > 0 && chord.notes.every(isLargeNote)) {
+      const largeScale = this.appearance.noteSize("large") ?? LARGE_HEAD_SCALE;
+      staveNote.flagScale = largeScale;
+      const flag = staveNote.flag;
+      if (flag) {
+        flag.setFontSize(flag.fontSizeInPoints * largeScale);
+      }
+      if (staveNote.hasStem()) {
+        staveNote.setStemLength(Stem3.HEIGHT * largeScale);
+        staveNote.getStem()?.setExtension(staveNote.getStemExtension());
+      }
+    }
+  }
+  addParentheses(staveNote, chord) {
+    const scales = staveNote instanceof VexmlStaveNote ? staveNote.noteHeadScales : null;
+    if (chord.lead.isRest) {
+      chord.notes.forEach((note, i) => {
+        if (note.notehead?.parentheses) {
+          const left = new RestParenthesis(Modifier5.Position.LEFT);
+          const right = new RestParenthesis(Modifier5.Position.RIGHT);
+          staveNote.addModifier(left, i);
+          staveNote.addModifier(right, i);
+          const headScale = scales?.get(i);
+          if (headScale !== undefined) {
+            left.setFontSize(left.fontSizeInPoints * headScale);
+            right.setFontSize(right.fontSizeInPoints * headScale);
+          }
+        }
+      });
+      return;
+    }
+    const ordered = chord.notes.map((note, i) => ({
+      i,
+      line: staveNote.keyProps[i]?.line ?? i,
+      parenthesized: Boolean(note.notehead?.parentheses)
+    })).sort((a, b) => a.line - b.line);
+    const runs = [];
+    let current = [];
+    for (const entry of ordered) {
+      if (entry.parenthesized) {
+        current.push(entry.i);
+      } else if (current.length > 0) {
+        runs.push(current);
+        current = [];
+      }
+    }
+    if (current.length > 0) {
+      runs.push(current);
+    }
+    for (const run of runs) {
+      const anchor = run[0];
+      if (anchor === undefined) {
+        continue;
+      }
+      const left = run.length >= 2 ? new ChordParenthesis(Modifier5.Position.LEFT, run) : new Parenthesis3(Modifier5.Position.LEFT);
+      const right = run.length >= 2 ? new ChordParenthesis(Modifier5.Position.RIGHT, run) : new Parenthesis3(Modifier5.Position.RIGHT);
+      staveNote.addModifier(left, anchor);
+      staveNote.addModifier(right, anchor);
+      if (scales) {
+        const runScales = run.map((i) => scales.get(i));
+        if (runScales.every((s) => s !== undefined)) {
+          const scale = Math.max(...runScales);
+          left.setFontSize(left.fontSizeInPoints * scale);
+          right.setFontSize(right.fontSizeInPoints * scale);
+        }
+      }
+    }
+  }
+  addLevel(staveNote, chord) {
+    const level = chord.lead.child("level");
+    const bracket = level?.getAttribute("bracket") === "yes";
+    if (!level || !bracket && level.getAttribute("parentheses") !== "yes") {
+      return;
+    }
+    chord.notes.forEach((note, i) => {
+      if (!bracket && note.notehead?.parentheses) {
+        return;
+      }
+      for (const position of [
+        Modifier5.Position.LEFT,
+        Modifier5.Position.RIGHT
+      ]) {
+        const mark = new Parenthesis3(position);
+        if (bracket) {
+          mark.setText(position === Modifier5.Position.LEFT ? NOTEHEAD_BRACKET_LEFT : NOTEHEAD_BRACKET_RIGHT);
+        }
+        staveNote.addModifier(mark, i);
+      }
+    });
+  }
+  hideLedgerLines(staveNote, note) {
+    if (note.getAttribute("print-leger") === "no") {
+      staveNote.ledgerLinesShown = false;
+    }
+  }
+  addNoteheadText(staveNote, chord) {
+    chord.notes.forEach((note, i) => {
+      const elements = note.child("notehead-text")?.children ?? [];
+      const runs = elements.filter((run) => run instanceof MElement).map((run) => this.noteheadRun(run)).filter((run) => run.text.length > 0);
+      if (runs.length > 0) {
+        staveNote.addModifier(new NoteheadText(runs, note.notehead?.filled ?? null), i);
+      }
+    });
+  }
+  noteheadRun(run) {
+    const text = run.text ?? "";
+    if (run.tag !== "accidental-text") {
+      return { kind: "text", text };
+    }
+    const plain = ACCIDENTAL_SIGNS[text];
+    if (plain) {
+      return { kind: "text", text: plain };
+    }
+    const code = text === "other" ? smuflGlyph2(run.getAttribute("smufl")) : ACCIDENTAL_CODES[text];
+    if (code) {
+      return { kind: "glyph", text: new Accidental2(code).getText() };
+    }
+    return { kind: "text", text };
+  }
+  addDots(staveNote, chord, placeAdjacentRows = false, lowerVoice = false) {
+    const count = this.reader.dotsOf(chord.lead);
+    if (count === 0) {
+      return;
+    }
+    const dottedIndices = [];
+    for (let i = 0;i < staveNote.keys.length; i++) {
+      const member = chord.notes[i] ?? chord.lead;
+      if (member.getAttribute("print-dot") !== "no") {
+        dottedIndices.push(i);
+      }
+    }
+    if (dottedIndices.length === 0) {
+      return;
+    }
+    if (dottedIndices.length > 1 && ChordDot.attach(staveNote, count, placeAdjacentRows, dottedIndices)) {
+      return;
+    }
+    if (lowerVoice) {
+      LowerVoiceDot.attach(staveNote, count, dottedIndices);
+      return;
+    }
+    for (let i = 0;i < count; i++) {
+      for (const index of dottedIndices) {
+        staveNote.addModifier(new Dot3, index);
+      }
+    }
+  }
+  applyStemNone(staveNote, note) {
+    if (note.stem === "none") {
+      staveNote.glyphProps = {
+        ...staveNote.glyphProps,
+        stem: false,
+        codeFlagUp: undefined
+      };
+    }
+  }
+  shortenOutwardStem(staveNote, note) {
+    if (staveNote instanceof GraceNote2 || !staveNote.hasStem() || note.beams.length > 0 || (staveNote.getBeamCount() ?? 0) > 1) {
+      return;
+    }
+    const lines = staveNote.getKeyProps().map((k) => k.line);
+    if (lines.length === 0) {
+      return;
+    }
+    const direction = staveNote.getStemDirection();
+    const outside = direction === Stem3.UP ? Math.max(...lines) - TOP_LINE : BOTTOM_LINE - Math.min(...lines);
+    if (outside <= 0) {
+      return;
+    }
+    const minSpaces = staveNote.hasFlag() ? MIN_FLAGGED_OUTWARD_STEM_SPACES : MIN_OUTWARD_STEM_SPACES;
+    const spaces = Math.max(minSpaces, STANDARD_STEM_SPACES - 0.5 * outside);
+    staveNote.setStemLength(spaces * (Stem3.HEIGHT / STANDARD_STEM_SPACES));
+    staveNote.getStem()?.setExtension(staveNote.getStemExtension());
+  }
+  extendFlaggedStem(staveNote, note) {
+    if (staveNote instanceof GraceNote2 || !staveNote.hasStem() || !staveNote.hasFlag() || note.beams.length > 0) {
+      return;
+    }
+    const extraFlagPx = extraFlagStemPx(staveNote);
+    if (extraFlagPx <= 0) {
+      return;
+    }
+    staveNote.setStemLength(Stem3.HEIGHT + extraFlagPx);
+    staveNote.getStem()?.setExtension(staveNote.getStemExtension());
+  }
+  extendTiedFlaggedStem(staveNote, chord) {
+    if (staveNote instanceof GraceNote2 || !staveNote.hasStem() || !staveNote.hasFlag() || chord.lead.beams.length > 0 || !this.hasStemSideTieStart(chord, staveNote.getStemDirection())) {
+      return;
+    }
+    const lines = staveNote.getKeyProps().map((k) => k.line);
+    if (lines.length === 0) {
+      return;
+    }
+    const outerLine = staveNote.getStemDirection() === Stem3.UP ? Math.max(...lines) : Math.min(...lines);
+    const tieClearSpaces = Number.isInteger(outerLine) ? TIED_FLAG_LINE_EXTENSION_SPACES : TIED_FLAG_SPACE_EXTENSION_SPACES;
+    const extraFlagPx = extraFlagStemPx(staveNote);
+    const targetLength = Stem3.HEIGHT + extraFlagPx + tieClearSpaces * (Stem3.HEIGHT / STANDARD_STEM_SPACES);
+    const currentLength = staveNote.getStemLength();
+    if (currentLength >= targetLength) {
+      return;
+    }
+    const reach = Math.max(0, currentLength - (Stem3.HEIGHT + extraFlagPx));
+    staveNote.setStemLength(targetLength - reach);
+    staveNote.getStem()?.setExtension(staveNote.getStemExtension());
+  }
+  hasStemSideTieStart(chord, stemDirection) {
+    const heads = chord.notes.length;
+    const middle = (heads - 1) / 2;
+    const stemSide = stemDirection === Stem3.UP ? -1 : 1;
+    return chord.notes.some((note, index) => this.reader.tiesOf(note).some((tie) => {
+      if (tie.tieType !== "start") {
+        return false;
+      }
+      const orientation = tie.getAttribute("orientation");
+      let direction;
+      if (orientation === "over") {
+        direction = -1;
+      } else if (orientation === "under") {
+        direction = 1;
+      } else if (heads > 1 && index !== middle) {
+        direction = index > middle ? -1 : 1;
+      } else {
+        direction = -stemSide;
+      }
+      return direction === stemSide;
+    }));
+  }
+  slashGlyph(chord) {
+    return SLASH_GLYPHS[this.durations.code(chord.lead)] ?? SLASH_GLYPH_FILLED;
+  }
+  middleKey(clef) {
+    let key = this.middleKeys.get(clef);
+    if (key === undefined) {
+      key = MIDDLE_KEY_CANDIDATES.find((candidate) => VexFlow5.keyProperties(candidate, clef).line === MIDDLE_LINE2) ?? "b/4";
+      this.middleKeys.set(clef, key);
+    }
+    return key;
+  }
+  hideNoneNoteheads(staveNote, chord) {
+    const hidden = new Set;
+    chord.notes.forEach((note, i) => {
+      if (note.notehead?.value === "none") {
+        hidden.add(i);
+      }
+    });
+    if (hidden.size > 0) {
+      staveNote.hiddenNoteHeads = hidden;
+    }
+  }
+  applyCustomNoteheads(staveNote, chord) {
+    const durationCode = this.durations.code(chord.lead);
+    const noteHeads = staveNote.noteHeads;
+    chord.notes.forEach((note, i) => {
+      const notehead = note.notehead;
+      if (!notehead || isDiamondHarmonic(note, this.reader)) {
+        return;
+      }
+      const smufl = note.child("notehead")?.getAttribute("smufl") ?? null;
+      const glyph = resolveCustomNoteheadGlyph(notehead.value, durationCode, notehead.filled, smufl);
+      if (!glyph) {
+        return;
+      }
+      if (staveNote.keyProps[i]) {
+        staveNote.keyProps[i].code = glyph;
+      }
+      noteHeads[i]?.setText(glyph);
+    });
+  }
+}
+function alteredUnisons(chord) {
+  const pitches = new Map;
+  chord.notes.forEach((note, index) => {
+    const pitch = note.pitch;
+    if (pitch) {
+      const key = `${pitch.step}/${pitch.octave}`;
+      const members = pitches.get(key) ?? [];
+      members.push({ index, alter: pitch.alter });
+      pitches.set(key, members);
+    }
+  });
+  return [...pitches.values()].filter((members) => members.some(({ alter }) => alter !== members[0]?.alter)).map((members) => members.sort((a, b) => a.alter - b.alter).map(({ index }) => index));
+}
+function compactAccidentalRank(note) {
+  const alter = note.pitch?.alter ?? 0;
+  return alter === 0 ? -2 : Math.sign(alter);
+}
+var UNISON_ACCIDENTALS = {
+  [-3]: "",
+  [-2]: "bb",
+  [-1.5]: "db",
+  [-1]: "b",
+  [-0.5]: "d",
+  0: "n",
+  0.5: "+",
+  1: "#",
+  1.5: "++",
+  2: "##",
+  3: ""
+};
+var ACCIDENTAL_SIGNS = {
+  sharp: "♯",
+  flat: "♭",
+  natural: "♮"
+};
+var ACCIDENTAL_CODES = {
+  sharp: "#",
+  flat: "b",
+  natural: "n",
+  "double-sharp": "##",
+  "sharp-sharp": "##",
+  "flat-flat": "bb",
+  "natural-sharp": "",
+  "natural-flat": "",
+  "quarter-sharp": "+",
+  "quarter-flat": "d",
+  "three-quarters-sharp": "++",
+  "three-quarters-flat": "db",
+  "sharp-down": "",
+  "sharp-up": "",
+  "natural-down": "",
+  "natural-up": "",
+  "flat-down": "",
+  "flat-up": "",
+  "double-sharp-down": "",
+  "double-sharp-up": "",
+  "flat-flat-down": "",
+  "flat-flat-up": "",
+  "arrow-down": "",
+  "arrow-up": "",
+  "triple-sharp": "",
+  "triple-flat": "",
+  "slash-quarter-sharp": "+-",
+  "slash-sharp": "++-",
+  "slash-flat": "bs",
+  "double-slash-flat": "bss",
+  "sharp-1": "",
+  "sharp-2": "",
+  "sharp-3": "",
+  "sharp-5": "",
+  "flat-1": "",
+  "flat-2": "",
+  "flat-3": "",
+  "flat-4": "",
+  sori: "o",
+  koron: "k"
+};
+function smuflGlyph2(name) {
+  const glyphs = VexFlow5.Glyphs;
+  return name ? glyphs[name] : undefined;
+}
+var STEM = { up: Stem3.UP, down: Stem3.DOWN };
+var DIATONIC_STEPS = ["c", "d", "e", "f", "g", "a", "b"];
+var SINGLE_LINE_BOTTOM_MAX_DIATONIC = 4 * 7 + 3;
+var SINGLE_LINE_SHIFT_STEPS = 4;
+function keyLines(keys, clef, octaveShift) {
+  return keys.map((key) => VexFlow5.keyProperties(key, clef).line - 3.5 * octaveShift);
+}
+var BOTTOM_LINE = 1;
+var MIDDLE_LINE2 = 3;
+var TOP_LINE = 5;
+var STANDARD_STEM_SPACES = 3.5;
+var MIN_OUTWARD_STEM_SPACES = 2.5;
+var MIN_FLAGGED_OUTWARD_STEM_SPACES = 3;
+var TIED_FLAG_LINE_EXTENSION_SPACES = 1;
+var TIED_FLAG_SPACE_EXTENSION_SPACES = 1.5;
+var MIDDLE_KEY_CANDIDATES = [2, 3, 4, 5].flatMap((octave) => ["c", "d", "e", "f", "g", "a", "b"].map((step) => `${step}/${octave}`));
+var NOTEHEAD_BRACKET_LEFT = "";
+var NOTEHEAD_BRACKET_RIGHT = "";
+var ACCIDENTAL_BRACKET_LEFT = "";
+var ACCIDENTAL_BRACKET_RIGHT = "";
+var SLASH_GLYPHS = {
+  "1/2": "",
+  w: "",
+  h: ""
+};
+var SLASH_GLYPH_FILLED = "";
+var NOTEHEAD_SUFFIX = {
+  x: "X2",
+  diamond: "DI",
+  triangle: "TU",
+  square: "SQ"
+};
+var NOTEHEAD_FILL_SUFFIX = {
+  x: { open: "X1", filled: "X2" },
+  diamond: { open: "D1", filled: "D2" },
+  triangle: { open: "T1", filled: "T2" },
+  square: { open: "S1", filled: "S2" }
+};
+var VOICE_REST_KEY = { up: "d/5", down: "g/4" };
+
+// theoretical-key.ts
+var MAX_FIFTHS = 14;
+function theoreticalKeySpec(fifths) {
+  if (fifths === null || !Number.isInteger(fifths)) {
+    return null;
+  }
+  const count = Math.abs(fifths);
+  if (count <= 7 || count > MAX_FIFTHS) {
+    return null;
+  }
+  return `${fifths < 0 ? "flats" : "sharps"}_${count}`;
+}
+function theoreticalKey(spec) {
+  const match = /^(flats|sharps)_(\d+)$/.exec(spec);
+  const count = Number(match?.[2]);
+  if (!match || count <= 7) {
+    return { base: spec, doubles: [] };
+  }
+  const flats = match[1] === "flats";
+  return {
+    base: flats ? "Cb" : "C#",
+    doubles: Array(Math.min(count, MAX_FIFTHS) - 7).fill(flats ? "bb" : "##")
+  };
+}
+function doubleFlatCount(fifths) {
+  return theoreticalKeySpec(fifths) && fifths !== null && fifths < 0 ? theoreticalKey(`flats_${-fifths}`).doubles.length : 0;
+}
+
+// signature-translator.ts
+class SignatureTranslator {
+  appearance = Appearance.NONE;
+  useAppearance(appearance) {
+    this.appearance = appearance;
+  }
+  vexflowKeySpec(key) {
+    if (key?.rootNote) {
+      return key.mode === "minor" ? `${key.rootNote}m` : key.rootNote;
+    }
+    return theoreticalKeySpec(key?.fifths ?? null);
+  }
+  timeSignatureSpec(time) {
+    if (time?.symbol === "common") {
+      return "C";
+    }
+    if (time?.symbol === "cut") {
+      return "C|";
+    }
+    if (time?.symbol === "single-number" && time.beats) {
+      return time.beats;
+    }
+    const extended = this.extendedTimeSpec(time);
+    if (extended) {
+      return JSON.stringify(extended);
+    }
+    if (time?.beats && time?.beatType) {
+      return `${time.beats}/${time.beatType}`;
+    }
+    return null;
+  }
+  timeSignatureKey(time) {
+    const spec = this.timeSignatureSpec(time);
+    if (spec === null || !time?.symbol) {
+      return spec;
+    }
+    return `${spec}@${time.beats ?? ""}/${time.beatType ?? ""}`;
+  }
+  extendedTimeSpec(time) {
+    if (!time?.beats || !time.beatType) {
+      return null;
+    }
+    const symbol = time.symbol;
+    const noted = symbol === "note" || symbol === "dotted-note";
+    const interchangeable = time.interchangeable;
+    const others = (interchangeable?.components ?? []).map((pair) => ({
+      beats: pair.beats.trim(),
+      beatType: pair.beatType.trim()
+    })).filter((pair) => pair.beats && pair.beatType);
+    const hasOther = others.length > 0;
+    const pairs = time.components?.length ? time.components : [{ beats: time.beats, beatType: time.beatType }];
+    const separator = this.timeSeparator(time);
+    if (!noted && !hasOther && pairs.length < 2 && !separator) {
+      return null;
+    }
+    return {
+      separator,
+      faces: pairs.map((pair) => this.timeFace(pair.beats, pair.beatType, noted ? symbol : null)),
+      interchange: hasOther ? {
+        relation: interchangeable?.relation?.trim() ?? null,
+        faces: others.map((pair) => this.timeFace(pair.beats, pair.beatType, interchangeable?.symbol === "note" || interchangeable?.symbol === "dotted-note" ? interchangeable.symbol : null))
+      } : null
+    };
+  }
+  timeSeparator(time) {
+    const separator = time.getAttribute("separator");
+    return separator && SEPARATORS.has(separator) ? separator : null;
+  }
+  keyCancel(key, prevKey, cautionary = false) {
+    const cancel = key?.child("cancel");
+    const cancelled = Number(cancel?.text?.trim());
+    const spec = FIFTHS_KEYS[cancelled + 7] ?? theoreticalKeySpec(cancelled);
+    if (cancel && spec) {
+      const location = cancel.getAttribute("location");
+      return {
+        spec,
+        location: location === "right" || location === "before-barline" ? location : "left"
+      };
+    }
+    const prevSpec = this.vexflowKeySpec(prevKey);
+    if (!prevSpec) {
+      return null;
+    }
+    if (!cautionary && (key?.fifths ?? 0) !== 0) {
+      return null;
+    }
+    return { spec: prevSpec, location: "left" };
+  }
+  timeFace(beats, beatType, note) {
+    if (note !== "dotted-note") {
+      return {
+        beats,
+        beatType,
+        note: note === "note" ? "note" : null
+      };
+    }
+    const count = Number(beats);
+    const unit = Number(beatType) / 2;
+    if (Number.isInteger(count) && count % 3 === 0 && unit >= 1) {
+      return {
+        beats: String(count / 3),
+        beatType: String(unit),
+        note: "dotted-note"
+      };
+    }
+    return { beats, beatType, note: "note" };
+  }
+  customKeyAccidentals(key, clef) {
+    const out = [];
+    for (const alteration of key.alterations) {
+      const named = alteration.accidental;
+      const type = (named ? ACCIDENTAL_CODES[named] : undefined) ?? KEY_ALTER_CODES[String(alteration.alter)];
+      if (!type) {
+        continue;
+      }
+      out.push({
+        type,
+        line: this.keySignatureLine(alteration.step, alteration.octave, clef),
+        step: alteration.step,
+        alter: alteration.alter
+      });
+    }
+    return out;
+  }
+  keyAlters(key) {
+    return keyAltersOf(key);
+  }
+  vexflowClef(sign, line) {
+    switch (sign) {
+      case "F":
+        return line === null ? "bass" : F_CLEFS[line] ?? "bass";
+      case "C":
+        return line === null ? "alto" : C_CLEFS[line] ?? "alto";
+      case "G":
+        return line === 1 ? "french" : "treble";
+      case "percussion":
+        return "percussion";
+      default:
+        return "treble";
+    }
+  }
+  clefName(clef) {
+    return this.vexflowClef(clef.sign, clef.getAttribute("additional") === "yes" ? null : clef.line);
+  }
+  drawnClefName(clef) {
+    return clef.sign === "TAB" ? "tab" : this.clefName(clef);
+  }
+  clefSize(clef, change) {
+    switch (clef?.getAttribute("size")) {
+      case "cue":
+      case "grace-cue":
+        return { size: "small", scale: 1 };
+      case "full":
+        return { size: "default", scale: 1 };
+      case "large":
+        return { size: "default", scale: 1.2 };
+      default:
+        return { size: change ? "small" : "default", scale: 1 };
+    }
+  }
+  vexflowClefSpec(clef) {
+    return clef ? `${this.drawnClefName(clef)}|${this.vexflowClefAnnotation(clef.octaveChange) ?? ""}` : null;
+  }
+  isClefChange(clef, prev) {
+    if (clef.sign === "none") {
+      return false;
+    }
+    return prev?.sign === "none" || this.vexflowClefSpec(clef) !== this.vexflowClefSpec(prev);
+  }
+  midClefSpecs(changes) {
+    return changes.map(({ beat, clef }) => {
+      const sizeAttr = clef.getAttribute("size");
+      return {
+        beat,
+        clef: this.clefName(clef),
+        drawn: this.drawnClefName(clef),
+        annotation: this.vexflowClefAnnotation(clef.octaveChange),
+        size: this.clefSize(clef, true),
+        glyph: this.clefGlyph(this.drawnClefName(clef), this.vexflowClefAnnotation(clef.octaveChange)),
+        cue: clef.getAttribute("additional") === "yes" || sizeAttr === "cue" || sizeAttr === "grace-cue",
+        source: clef
+      };
+    });
+  }
+  midKeySpecs(changes, opts) {
+    const specs = [];
+    let prevKey = opts.initialKey;
+    let activeClef = opts.initialClef;
+    let clefIndex = 0;
+    for (const { beat, key } of changes) {
+      while (clefIndex < opts.midClefs.length && (opts.midClefs[clefIndex]?.beat ?? Infinity) <= beat + 0.000001) {
+        activeClef = opts.midClefs[clefIndex]?.clef ?? activeClef;
+        clefIndex++;
+      }
+      const custom = this.customKeyAccidentals(key, activeClef);
+      const sameFifths = custom.length === 0 && (prevKey?.alterations.length ?? 0) === 0 && key.fifths !== null && key.fifths === prevKey?.fifths && !key.child("cancel");
+      const changed = !sameFifths && opts.keyIdentity(key) !== opts.keyIdentity(prevKey);
+      const cancel = custom.length === 0 && !sameFifths ? this.keyCancel(key, prevKey) : null;
+      if (!changed && !cancel) {
+        prevKey = key;
+        continue;
+      }
+      const keySpec = this.vexflowKeySpec(key);
+      if (custom.length > 0 || keySpec) {
+        specs.push({
+          beat,
+          keySpec: keySpec ?? "C",
+          cancelSpec: cancel?.spec,
+          naturalsAfter: cancel?.location === "right",
+          clef: activeClef,
+          custom,
+          source: key
+        });
+      }
+      prevKey = key;
+    }
+    return specs;
+  }
+  midTimeSpecs(changes) {
+    const specs = [];
+    for (const { beat, time } of changes) {
+      const spec = this.timeSignatureSpec(time);
+      if (!spec) {
+        continue;
+      }
+      specs.push({
+        beat,
+        spec,
+        extended: this.extendedTimeSpec(time),
+        source: time
+      });
+    }
+    return specs;
+  }
+  clefGlyph(name, annotation) {
+    const code = VexflowClef.types[name]?.code;
+    const { Glyphs } = VexFlow6;
+    let type = null;
+    if (code === Glyphs.cClef) {
+      type = "c-clef";
+    } else if (code === Glyphs.fClef && !annotation) {
+      type = "f-clef";
+    } else if (code === Glyphs.gClef && annotation === "8vb") {
+      type = "g-clef-ottava-bassa";
+    } else if (code === Glyphs.unpitchedPercussionClef1) {
+      type = "percussion-clef";
+    }
+    return type ? this.appearance.glyph(type) : null;
+  }
+  vexflowClefAnnotation(octaveChange) {
+    if (octaveChange === 1) {
+      return "8va";
+    }
+    if (octaveChange === -1) {
+      return "8vb";
+    }
+    if (octaveChange === 2) {
+      return "15ma";
+    }
+    if (octaveChange === -2) {
+      return "15mb";
+    }
+    return;
+  }
+  keySignatureLine(step, octave, clef) {
+    const lineOf = (o) => 5 - (new StaveNote5({
+      keys: [`${step.toLowerCase()}/${o}`],
+      duration: "w",
+      clef
+    }).getKeyProps()[0]?.line ?? 2);
+    if (octave !== null) {
+      return lineOf(octave);
+    }
+    const onStave = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(lineOf).filter((line) => line >= 0 && line <= 4);
+    return onStave.length > 0 ? Math.min(...onStave) : 2;
+  }
+}
+var KEY_ALTER_CODES = {
+  "-2": "bb",
+  "-1.5": "db",
+  "-1": "b",
+  "-0.5": "d",
+  "0": "n",
+  "0.5": "+",
+  "1": "#",
+  "1.5": "++",
+  "2": "##"
+};
+var FIFTHS_KEYS = [
+  "Cb",
+  "Gb",
+  "Db",
+  "Ab",
+  "Eb",
+  "Bb",
+  "F",
+  "C",
+  "G",
+  "D",
+  "A",
+  "E",
+  "B",
+  "F#",
+  "C#"
+];
+var SHARP_STEPS = ["F", "C", "G", "D", "A", "E", "B"];
+var FLAT_STEPS = ["B", "E", "A", "D", "G", "C", "F"];
+var SEPARATORS = new Set([
+  "horizontal",
+  "diagonal",
+  "vertical",
+  "adjacent"
+]);
+function setClefGlyph(clef, glyph) {
+  if (glyph !== null) {
+    clef.code = glyph;
+    clef.setText(glyph);
+  }
+}
+function scaleClefGlyph(glyph, scale) {
+  if (scale !== 1) {
+    glyph.setFontSize(Number.parseFloat(String(glyph.fontInfo.size)) * scale);
+  }
+}
+function keyAltersOf(key) {
+  const alters = new Map;
+  if (!key) {
+    return alters;
+  }
+  if (key.alterations.length > 0) {
+    for (const alteration of key.alterations) {
+      alters.set(alteration.step, alteration.alter);
+    }
+    return alters;
+  }
+  const fifths = Math.max(-14, Math.min(14, key.fifths ?? 0));
+  const steps = fifths > 0 ? SHARP_STEPS : FLAT_STEPS;
+  const sign = Math.sign(fifths);
+  const count = Math.abs(fifths);
+  for (const [i, step] of steps.entries()) {
+    if (i < count) {
+      alters.set(step, sign * (i + 7 < count ? 2 : 1));
+    }
+  }
+  return alters;
+}
+var F_CLEFS = {
+  3: "baritone-f",
+  4: "bass",
+  5: "subbass"
+};
+var C_CLEFS = {
+  1: "soprano",
+  2: "mezzo-soprano",
+  3: "alto",
+  4: "tenor",
+  5: "baritone-c"
+};
+
+// inferred-accidentals.ts
+var NON_RESETTING_BARLINES = new Set([
+  "none",
+  "dashed",
+  "dotted",
+  "tick",
+  "short"
+]);
+function scoreInfersAccidentals(score) {
+  return score.encoding?.supports.some((support) => support.element === "accidental" && support.type === "no" && support.attribute === null && support.value === null) ?? false;
+}
+function inferMeasureAccidentals(measure, staffNumber, reader) {
+  const inferred = new Map;
+  const voices = reader.staffVoices(measure, staffNumber);
+  if (voices.length === 0) {
+    return inferred;
+  }
+  const entries = [];
+  for (let voiceIndex = 0;voiceIndex < voices.length; voiceIndex++) {
+    const chords = voices[voiceIndex]?.chords ?? [];
+    let lastEndBeat = 0;
+    for (let chordIndex = 0;chordIndex < chords.length; chordIndex++) {
+      const chord = chords[chordIndex];
+      if (!chord) {
+        continue;
+      }
+      const isGrace = chord.lead.isGrace;
+      let beat;
+      if (!isGrace) {
+        beat = reader.measureBeatOf(chord.lead) ?? lastEndBeat;
+        lastEndBeat = beat + (reader.beatsOf(chord.lead) ?? 0);
+      } else {
+        const host = chords.slice(chordIndex + 1).find((c) => !c.lead.isGrace);
+        beat = host ? reader.measureBeatOf(host.lead) ?? lastEndBeat : lastEndBeat;
+      }
+      entries.push({ chord, beat, isGrace, voiceIndex, chordIndex });
+    }
+  }
+  entries.sort((a, b) => {
+    if (Math.abs(a.beat - b.beat) > EPSILON) {
+      return a.beat - b.beat;
+    }
+    if (a.isGrace !== b.isGrace) {
+      return a.isGrace ? -1 : 1;
+    }
+    if (a.voiceIndex !== b.voiceIndex) {
+      return a.voiceIndex - b.voiceIndex;
+    }
+    return a.chordIndex - b.chordIndex;
+  });
+  let activeKey = keyAltersOf(measure.getKey(staffNumber));
+  const localAlters = new Map;
+  const midKeys = reader.midKeysOf(measure, staffNumber);
+  const midBarlines = reader.midBarlinesOf(measure).filter((bar) => !NON_RESETTING_BARLINES.has(bar.style));
+  let nextKey = 0;
+  let nextBar = 0;
+  for (const { chord, beat } of entries) {
+    for (let bar = midBarlines[nextBar];bar && bar.beat <= beat + EPSILON; bar = midBarlines[++nextBar]) {
+      localAlters.clear();
+    }
+    for (let change = midKeys[nextKey];change && change.beat <= beat + EPSILON; change = midKeys[++nextKey]) {
+      activeKey = keyAltersOf(change.key);
+      localAlters.clear();
+    }
+    for (const note of chord.notes) {
+      const pitch = note.pitch;
+      if (note.isRest || !pitch || note.notehead?.value === "x") {
+        continue;
+      }
+      const held = reader.tiesOf(note).some((tie) => tie.tieType === "stop");
+      if (held) {
+        continue;
+      }
+      const pitchKey = `${pitch.step}/${pitch.octave}`;
+      const active = localAlters.get(pitchKey) ?? activeKey.get(pitch.step) ?? 0;
+      if (reader.accidentalOf(note)) {
+        localAlters.set(pitchKey, pitch.alter);
+        continue;
+      }
+      if (pitch.alter !== active) {
+        inferred.set(note, pitch.alter);
+        localAlters.set(pitchKey, pitch.alter);
+      }
+    }
+  }
+  return inferred;
 }
 
 // percussion-glyphs.ts
@@ -1549,34 +4148,6 @@ class TextEnclosure {
   }
 }
 
-// theoretical-key.ts
-var MAX_FIFTHS = 14;
-function theoreticalKeySpec(fifths) {
-  if (fifths === null || !Number.isInteger(fifths)) {
-    return null;
-  }
-  const count = Math.abs(fifths);
-  if (count <= 7 || count > MAX_FIFTHS) {
-    return null;
-  }
-  return `${fifths < 0 ? "flats" : "sharps"}_${count}`;
-}
-function theoreticalKey(spec) {
-  const match = /^(flats|sharps)_(\d+)$/.exec(spec);
-  const count = Number(match?.[2]);
-  if (!match || count <= 7) {
-    return { base: spec, doubles: [] };
-  }
-  const flats = match[1] === "flats";
-  return {
-    base: flats ? "Cb" : "C#",
-    doubles: Array(Math.min(count, MAX_FIFTHS) - 7).fill(flats ? "bb" : "##")
-  };
-}
-function doubleFlatCount(fifths) {
-  return theoreticalKeySpec(fifths) && fifths !== null && fifths < 0 ? theoreticalKey(`flats_${-fifths}`).doubles.length : 0;
-}
-
 // score-reader.ts
 class ScoreReader {
   dynamics;
@@ -1593,6 +4164,8 @@ class ScoreReader {
   staffStyleCache = new WeakMap;
   wordFonts = new WeakMap;
   lyricStavesByPart = new WeakMap;
+  inferredAccidentalScores = new WeakMap;
+  inferredAccidentalCache = new WeakMap;
   constructor(dynamics) {
     this.dynamics = dynamics;
   }
@@ -1692,7 +4265,14 @@ class ScoreReader {
     return first?.getClef("1")?.sign !== "TAB" && first?.getClef("2")?.sign !== "TAB";
   }
   lyricsOf(note) {
-    return this.readNote(note, "lyrics", () => note.lyrics.filter((lyric) => isPrinted(lyric)));
+    return this.readNote(note, "lyrics", () => {
+      const notePrintLyric = note.getAttribute("print-lyric");
+      const defaultVisible = notePrintLyric !== null ? notePrintLyric !== "no" : note.printObject;
+      return note.lyrics.filter((lyric) => {
+        const lyricPrint = lyric.getAttribute("print-object");
+        return lyricPrint !== null ? lyricPrint !== "no" : defaultVisible;
+      });
+    });
   }
   ornamentsOf(note) {
     return this.readNote(note, "ornaments", () => note.ornaments);
@@ -1705,6 +4285,32 @@ class ScoreReader {
   }
   accidentalOf(note) {
     return this.readNote(note, "accidental", () => note.accidental);
+  }
+  infersAccidentals(score) {
+    let infers = this.inferredAccidentalScores.get(score);
+    if (infers === undefined) {
+      infers = scoreInfersAccidentals(score);
+      this.inferredAccidentalScores.set(score, infers);
+    }
+    return infers;
+  }
+  inferredAccidentalOf(note) {
+    const measure = note.measure;
+    if (!this.infersAccidentals(measure.part.score)) {
+      return;
+    }
+    const staffNumber = note.staff;
+    let byStaff = this.inferredAccidentalCache.get(measure);
+    if (!byStaff) {
+      byStaff = new Map;
+      this.inferredAccidentalCache.set(measure, byStaff);
+    }
+    let byNote = byStaff.get(staffNumber);
+    if (!byNote) {
+      byNote = inferMeasureAccidentals(measure, staffNumber, this);
+      byStaff.set(staffNumber, byNote);
+    }
+    return byNote.get(note);
   }
   tiesOf(note) {
     return this.readNote(note, "ties", () => note.ties);
@@ -2022,7 +4628,7 @@ class ScoreReader {
   }
   multiRestUsesSymbols(measure) {
     for (const node of measure?.children ?? []) {
-      if (!(node instanceof MElement) || node.tag !== "attributes") {
+      if (!(node instanceof MElement2) || node.tag !== "attributes") {
         continue;
       }
       for (const style of node.childrenNamed("measure-style")) {
@@ -2045,6 +4651,10 @@ class ScoreReader {
     }
     if (style.repeat) {
       return { kind: "measure-repeat", ...style.repeat };
+    }
+    const hasLyrics = this.notesOf(measure).some((note) => note.staff === staffNumber && this.lyricsOf(note).length > 0);
+    if (hasLyrics) {
+      return null;
     }
     const covers = (span) => span.from <= EPSILON && span.to >= style.length - EPSILON && span.except.length === 0;
     const beatRepeat = style.beatRepeats.find(covers);
@@ -2227,7 +4837,7 @@ class ScoreReader {
       const limit = firstNote ? children.indexOf(firstNote) : children.length;
       for (let i = limit - 1;i >= 0; i--) {
         const node = children[i];
-        if (!(node instanceof MElement) || node.tag !== "attributes") {
+        if (!(node instanceof MElement2) || node.tag !== "attributes") {
           continue;
         }
         const clefs = node.childrenOfType(Clef);
@@ -2341,8 +4951,9 @@ class ScoreReader {
         const [firstUnit, secondUnit] = units;
         if (firstUnit) {
           const hasTied = units.some((u) => u.length > 1);
+          const hasLong = units.some((u) => u.some((b) => b.type === "long"));
           const bpm = Number(metronome.perMinute ?? direction.soundTempo) || DEFAULT_TEMPO_BPM;
-          if (hasTied || hasArrows) {
+          if (hasTied || hasArrows || hasLong) {
             modulations.push({
               left: this.unitNotesOf(firstUnit),
               right: secondUnit ? this.unitNotesOf(secondUnit) : [],
@@ -2471,7 +5082,8 @@ class ScoreReader {
         const units = this.tiedUnitsOf(metronome);
         const [first, second] = units;
         const hasArrows = metronome.child("metronome-arrows") !== null;
-        if (!first || !units.some((unit) => unit.length > 1) && !hasArrows) {
+        const hasLong = units.some((unit) => unit.some((item) => item.type === "long"));
+        if (!first || !units.some((unit) => unit.length > 1) && !hasArrows && !hasLong) {
           continue;
         }
         const bpm = Number(metronome.perMinute ?? direction.soundTempo) || DEFAULT_TEMPO_BPM;
@@ -2495,7 +5107,7 @@ class ScoreReader {
   tiedUnitsOf(metronome) {
     const units = [];
     for (const node of metronome.children) {
-      if (!(node instanceof MElement)) {
+      if (!(node instanceof MElement2)) {
         continue;
       }
       if (node.tag === "beat-unit") {
@@ -2645,17 +5257,27 @@ class ScoreReader {
           levelWrap = ["[", "]"];
         }
       }
-      const words = d.wordsElements.filter((words) => isPrinted(words) && words.text).map((words) => ({
-        ...at,
-        text: levelWrap ? `${levelWrap[0]}${words.text}${levelWrap[1]}` : words.text,
-        glyph: false,
-        tempo,
-        explicitSize: words.getAttribute("font-size") !== null,
-        dynamicDirection: /^(sub\.|subito)$/i.test(words.text.trim()) ? d : undefined,
-        tempoDirection: beforeMetronome?.has(words) ? d : undefined,
-        format: this.formatOf(words, tempo ? null : wordFont, wordFont, d),
-        position: this.positionOf(words, d)
-      }));
+      const inlineOrder = this.inlineOrderOf(d);
+      const printedDynamics = d.dynamics.filter((dyn) => isPrinted(dyn) && dyn.marks.some(Boolean));
+      const firstDynamicOrder = printedDynamics.length > 0 ? Math.min(...printedDynamics.map((dyn) => inlineOrder.get(dyn) ?? Number.POSITIVE_INFINITY)) : null;
+      const words = d.wordsElements.filter((words) => isPrinted(words) && words.text).map((words) => {
+        const order = inlineOrder.get(words);
+        const subitoAfterDynamic = firstDynamicOrder !== null && order !== undefined && order < firstDynamicOrder && /^(sub\.|subito)$/i.test(words.text.trim());
+        return {
+          ...at,
+          direction: d,
+          ...order !== undefined ? { directionOrder: order } : {},
+          text: levelWrap ? `${levelWrap[0]}${words.text}${levelWrap[1]}` : words.text,
+          glyph: false,
+          tempo,
+          explicitSize: words.getAttribute("font-size") !== null,
+          dynamicDirection: printedDynamics.length > 0 ? d : undefined,
+          ...subitoAfterDynamic ? { subitoAfterDynamic: true } : {},
+          tempoDirection: beforeMetronome?.has(words) ? d : undefined,
+          format: this.formatOf(words, tempo ? null : wordFont, wordFont, d),
+          position: this.positionOf(words, d)
+        };
+      });
       const others = d.childrenNamed("direction-type").flatMap((type) => type.childrenNamed("other-direction")).filter((other) => isPrinted(other)).flatMap((other) => {
         const glyph = smuflGlyph(other.getAttribute("smufl"));
         const text = glyph ?? other.text?.trim();
@@ -2797,34 +5419,105 @@ class ScoreReader {
   dynamicsOf(measure) {
     const wordFont = this.wordFontOf(measure);
     const musicFont = measure.part.score.child("defaults")?.child("music-font") ?? null;
-    return measure.directions.flatMap((d) => {
-      if (!isPrinted(d)) {
-        return [];
+    const base = (glyph) => glyph ? musicFont : wordFont;
+    const entries = [];
+    let lastLead = null;
+    for (const child of measure.children) {
+      if (child instanceof Direction) {
+        if (!isPrinted(child)) {
+          continue;
+        }
+        const staffNumber = child.staff;
+        const voice = this.directionVoiceOf(child, measure.part);
+        const shifted = this.offsetAnchorOf(child, measure);
+        const lead = shifted.offset !== 0 && shifted.beat !== null ? shifted.lead ?? child.nextNote : child.nextNote;
+        const subBeat = shifted.offset !== 0 && shifted.beat !== null ? shifted.subBeat : undefined;
+        const hasLyrics = this.staffHasLyrics(measure.part, staffNumber);
+        const inlineOrder = this.inlineOrderOf(child);
+        for (const dynamics of child.dynamics) {
+          if (!isPrinted(dynamics)) {
+            continue;
+          }
+          const position = this.positionOf(dynamics, child);
+          const placement = this.placementOf(child, hasLyrics ? position?.side ?? "above" : "below");
+          const order = inlineOrder.get(dynamics);
+          for (const text of dynamics.marks) {
+            if (!text) {
+              continue;
+            }
+            const glyph = this.dynamics.canSpell(text);
+            entries.push({
+              text,
+              source: child,
+              direction: child,
+              ...order !== undefined ? { directionOrder: order } : {},
+              glyph,
+              format: this.formatOf(dynamics, null, base(glyph), child),
+              staffNumber,
+              lead,
+              ...subBeat ? { subBeat } : {},
+              placement,
+              position,
+              ...voice ? { voice } : {}
+            });
+          }
+        }
+      } else if (child instanceof Note) {
+        if (!child.isChordMember) {
+          lastLead = child;
+        }
+        const lead = child.isChordMember ? lastLead ?? child : child;
+        const staffNumber = child.staff;
+        const voice = {
+          partId: measure.part.id,
+          staff: Number(staffNumber) || 1,
+          voiceId: child.voice
+        };
+        const hasLyrics = this.staffHasLyrics(measure.part, staffNumber);
+        for (const notations of child.childrenNamed("notations")) {
+          if (!isPrinted(notations)) {
+            continue;
+          }
+          for (const dynamics of notations.childrenOfType(Dynamics)) {
+            if (!isPrinted(dynamics)) {
+              continue;
+            }
+            const position = this.positionOf(dynamics);
+            const placement = dynamics.placement ?? (hasLyrics ? position?.side ?? "above" : "below");
+            for (const text of dynamics.marks) {
+              if (!text) {
+                continue;
+              }
+              const glyph = this.dynamics.canSpell(text);
+              entries.push({
+                text,
+                source: dynamics,
+                glyph,
+                format: this.formatOf(dynamics, null, base(glyph), child),
+                staffNumber,
+                lead,
+                placement,
+                position,
+                voice
+              });
+            }
+          }
+        }
       }
-      const staffNumber = d.staff;
-      const voice = this.directionVoiceOf(d, measure.part);
-      const shifted = this.offsetAnchorOf(d, measure);
-      const lead = shifted.offset !== 0 && shifted.beat !== null ? shifted.lead ?? d.nextNote : d.nextNote;
-      const subBeat = shifted.offset !== 0 && shifted.beat !== null ? shifted.subBeat : undefined;
-      const hasLyrics = this.staffHasLyrics(measure.part, staffNumber);
-      return d.dynamics.filter((dynamics) => isPrinted(dynamics)).flatMap((dynamics) => {
-        const base = (text) => this.dynamics.canSpell(text) ? musicFont : wordFont;
-        const position = this.positionOf(dynamics, d);
-        const placement = this.placementOf(d, hasLyrics ? position?.side ?? "above" : "below");
-        return dynamics.marks.filter(Boolean).map((text) => ({
-          text,
-          direction: d,
-          glyph: this.dynamics.canSpell(text),
-          format: this.formatOf(dynamics, null, base(text), d),
-          staffNumber,
-          lead,
-          ...subBeat ? { subBeat } : {},
-          placement,
-          position,
-          ...voice ? { voice } : {}
-        }));
-      });
-    });
+    }
+    return entries;
+  }
+  inlineOrderOf(d) {
+    const order = new Map;
+    let index = 0;
+    for (const type of d.childrenNamed("direction-type")) {
+      for (const child of type.children) {
+        if (child instanceof MElement2 && (child.tag === "words" || child.tag === "dynamics") && isPrinted(child)) {
+          order.set(child, index++);
+        }
+      }
+    }
+    return order;
   }
   symbolsOf(measure) {
     return measure.directions.flatMap((d) => {
@@ -2836,7 +5529,7 @@ class ScoreReader {
       const beat = shifted.beat;
       const opensBar = beat !== null && Math.abs(beat) < EPSILON;
       const hasOffset = shifted.offset !== 0 && beat !== null;
-      return d.childrenNamed("direction-type").flatMap((type) => type.children.filter((child) => child instanceof MElement && isPrinted(child)).flatMap((child) => {
+      return d.childrenNamed("direction-type").flatMap((type) => type.children.filter((child) => child instanceof MElement2 && isPrinted(child)).flatMap((child) => {
         const glyph = this.directionSymbolOf(child);
         if (!glyph) {
           return [];
@@ -2846,8 +5539,8 @@ class ScoreReader {
         const pvType = isPrincipalVoice ? child.getAttribute("type") ?? "" : "";
         const pvSymbol = isPrincipalVoice ? child.getAttribute("symbol") ?? "" : "";
         const isStop = pvType === "stop";
-        const stopLead = isStop ? d.previousNote : null;
-        const nativeLead = isStop ? stopLead ?? d.nextNote : d.nextNote;
+        const trailsNote = isStop && d.nextNote === null && d.previousNote !== null;
+        const nativeLead = trailsNote ? d.previousNote : d.nextNote;
         const lead = hasOffset ? shifted.lead ?? nativeLead : nativeLead;
         const subBeat = hasOffset ? shifted.subBeat : undefined;
         return [
@@ -2859,7 +5552,7 @@ class ScoreReader {
             ...subBeat ? { subBeat } : {},
             placement: d.placement ?? null,
             opensBar,
-            anchorEnd: !hasOffset && stopLead !== null,
+            anchorEnd: !hasOffset && trailsNote,
             flipBelow: isPrincipalVoice && (isStop || pvType === "start" && pvSymbol !== "Nebenstimme"),
             ...voice ? { voice } : {},
             color: colorOf(child) ?? colorOf(d)
@@ -2920,7 +5613,7 @@ class ScoreReader {
       const shifted = this.offsetAnchorOf(d, measure);
       const lead = shifted.offset !== 0 && shifted.beat !== null ? shifted.lead ?? d.nextNote : d.nextNote;
       const subBeat = shifted.offset !== 0 && shifted.beat !== null ? shifted.subBeat : undefined;
-      return d.children.filter((node) => node instanceof MElement).filter((node) => node.tag === "direction-type").flatMap((type) => type.childrenNamed("harp-pedals")).filter((pedals) => isPrinted(pedals)).map((pedals) => {
+      return d.children.filter((node) => node instanceof MElement2).filter((node) => node.tag === "direction-type").flatMap((type) => type.childrenNamed("harp-pedals")).filter((pedals) => isPrinted(pedals)).map((pedals) => {
         const settings = new Map;
         for (const tuning of pedals.childrenNamed("pedal-tuning")) {
           const step = tuning.child("pedal-step")?.text?.trim();
@@ -2952,6 +5645,7 @@ class ScoreReader {
       const shifted = this.offsetAnchorOf(d, measure);
       return d.rehearsals.filter((rehearsal) => isPrinted(rehearsal) && rehearsal.text).map((rehearsal) => ({
         text: rehearsal.text,
+        direction: d,
         format: this.formatOf(rehearsal, null, wordFont, d),
         position: this.positionOf(rehearsal),
         ...shifted.lead ? { lead: shifted.lead } : {},
@@ -3152,7 +5846,7 @@ class ScoreReader {
       const shifted = this.offsetAnchorOf(d, measure);
       const lead = shifted.offset !== 0 && shifted.beat !== null ? shifted.lead ?? d.nextNote : d.nextNote;
       const subBeat = shifted.offset !== 0 && shifted.beat !== null ? shifted.subBeat : undefined;
-      return d.childrenNamed("direction-type").flatMap((type) => type.children).filter((child) => child instanceof MElement && isPrinted(child)).flatMap((child) => {
+      return d.childrenNamed("direction-type").flatMap((type) => type.children).filter((child) => child instanceof MElement2 && isPrinted(child)).flatMap((child) => {
         const symbol = this.pictogramElementOf(child);
         return symbol ? [
           {
@@ -3260,10 +5954,10 @@ class ScoreReader {
           downbeat = type === "stop" && !trailing && Math.abs(shifted.beat) < EPSILON;
         } else {
           const next = this.onStaffOf(measure, direction.staff, direction.nextNote ?? (type === "stop" ? direction.previousNote : null));
-          const last = type === "stop" && next && next.staff !== direction.staff ? this.lastOnStaff(measure, direction.staff, direction.previousNote) : null;
+          const last = type === "stop" && (!direction.nextNote || next !== null && next.staff !== direction.staff) ? this.lastOnStaff(measure, direction.staff, direction.previousNote) : null;
           lead = last ?? next;
           trailing = last !== null;
-          downbeat = type === "stop" && last === null && lead !== null && this.measureBeatOf(lead) === 0;
+          downbeat = type === "stop" && !trailing && lead !== null && this.measureBeatOf(lead) === 0;
         }
         if (!lead) {
           continue;
@@ -3294,6 +5988,7 @@ class ScoreReader {
   octaveShiftsOf(part) {
     const notes = part.measures.flatMap((measure) => this.notesOf(measure));
     const indexOf = new Map(notes.map((note, index) => [note, index]));
+    const finaleStopBefore = this.isFinaleSoftware(part.score);
     const spans = [];
     const open = new Map;
     for (const measure of part.measures) {
@@ -3328,7 +6023,7 @@ class ScoreReader {
           }
           const opened = open.get(marker.number);
           open.delete(marker.number);
-          const to = hasOffset ? shifted.lead ?? direction.previousNote : direction.previousNote;
+          const to = hasOffset && (direction.offset?.sound || finaleStopBefore && shifted.offset > 0) ? shifted.lead ?? direction.previousNote : direction.previousNote;
           if (!opened || !to) {
             continue;
           }
@@ -3357,6 +6052,9 @@ class ScoreReader {
       }
     }
     return spans;
+  }
+  isFinaleSoftware(score) {
+    return score.childrenNamed("identification").flatMap((id) => id.childrenNamed("encoding")).flatMap((enc) => enc.childrenNamed("software")).some((sw) => /\bfinale\b/i.test(sw.text ?? ""));
   }
   directionLinesOf(part) {
     const spans = [];
@@ -3438,6 +6136,7 @@ class ScoreReader {
   harmoniesOf(measure) {
     const wordFont = this.wordFontOf(measure);
     const harmonies = [];
+    const offsetlessGroups = new Map;
     const seen = new Set;
     for (const harmony of measure.harmonies) {
       if (!isPrinted(harmony)) {
@@ -3477,9 +6176,10 @@ class ScoreReader {
       }
       seen.add(key);
       const placement = harmony.placement ?? (analysis ? "below" : "above");
-      harmonies.push({
+      const entry = {
         lead,
         ...subBeat ? { subBeat } : {},
+        beat: targetBeat ?? this.measureBeatOf(lead),
         staff,
         text,
         symbol,
@@ -3490,7 +6190,57 @@ class ScoreReader {
         position: this.positionOf(harmony, harmony),
         color: colorOf(harmony),
         format: this.formatOf(harmony, null, wordFont)
-      });
+      };
+      harmonies.push(entry);
+      if (offset === 0) {
+        let bySlot = offsetlessGroups.get(lead);
+        if (!bySlot) {
+          bySlot = new Map;
+          offsetlessGroups.set(lead, bySlot);
+        }
+        const slotKey = `${staff}|${placement}`;
+        const group = bySlot.get(slotKey);
+        if (group) {
+          group.push(entry);
+        } else {
+          bySlot.set(slotKey, [entry]);
+        }
+      }
+    }
+    for (const bySlot of offsetlessGroups.values()) {
+      for (const group of bySlot.values()) {
+        if (group.length < 2) {
+          continue;
+        }
+        const first = group[0];
+        if (!first) {
+          continue;
+        }
+        const leadBeat = this.measureBeatOf(first.lead);
+        const noteBeats = this.beatsOf(first.lead);
+        if (leadBeat === null || noteBeats === null || noteBeats <= EPSILON) {
+          continue;
+        }
+        first.spread = true;
+        for (let i = 1;i < group.length; i++) {
+          const entry = group[i];
+          if (!entry) {
+            continue;
+          }
+          const spreadBeat = leadBeat + i / group.length * noteBeats;
+          const anchored = this.anchorAtBeat(measure, spreadBeat, entry.staff);
+          entry.spread = true;
+          entry.beat = spreadBeat;
+          if (anchored.lead) {
+            entry.lead = anchored.lead;
+            if (anchored.subBeat) {
+              entry.subBeat = anchored.subBeat;
+            } else {
+              delete entry.subBeat;
+            }
+          }
+        }
+      }
     }
     return harmonies;
   }
@@ -3530,7 +6280,7 @@ class ScoreReader {
     const starts = new Map;
     let partCount = 0;
     for (const node of score.child("part-list")?.children ?? []) {
-      if (!(node instanceof MElement)) {
+      if (!(node instanceof MElement2)) {
         continue;
       }
       if (node.tag === "score-part") {
@@ -3554,28 +6304,44 @@ class ScoreReader {
   partGroups(score) {
     const starts = this.groupStarts(score);
     const taken = new Map;
+    const wordFont = score.child("defaults")?.child("word-font") ?? null;
     return score.partGroups.flatMap((group) => {
       const k = taken.get(group.fromPartIndex) ?? 0;
       taken.set(group.fromPartIndex, k + 1);
       const marker = starts.get(group.fromPartIndex)?.[k] ?? null;
-      const symbol = this.groupSymbol(group.symbol);
-      return symbol && (group.toPartIndex > group.fromPartIndex || symbol !== "line") ? [
+      const rawSymbol = this.groupSymbol(group.symbol);
+      const symbol = rawSymbol && (group.toPartIndex > group.fromPartIndex || rawSymbol !== "line") ? rawSymbol : null;
+      const nameSpans = this.labelSpansOf(marker?.child("group-name") ?? null, marker?.child("group-name-display") ?? null, group.name, wordFont);
+      const abbreviationSpans = this.labelSpansOf(marker?.child("group-abbreviation") ?? null, marker?.child("group-abbreviation-display") ?? null, group.abbreviation, wordFont);
+      const name = nameSpans ? nameSpans.map((s) => s.text).join("") : null;
+      const abbreviation = abbreviationSpans ? abbreviationSpans.map((s) => s.text).join("") : null;
+      return symbol || name || abbreviation ? [
         {
           fromPart: group.fromPartIndex,
           toPart: group.toPartIndex,
           symbol,
           depth: group.depth,
-          name: this.labelOf(marker?.child("group-name") ?? null, marker?.child("group-name-display") ?? null, group.name),
-          abbreviation: this.labelOf(marker?.child("group-abbreviation") ?? null, marker?.child("group-abbreviation-display") ?? null, group.abbreviation)
+          name,
+          abbreviation,
+          nameSpans,
+          abbreviationSpans
         }
       ] : [];
     }).sort((a, b) => a.depth - b.depth);
   }
-  partLabels(part) {
+  partLabelSpans(part) {
     const entry = part.score.child("part-list")?.childrenNamed("score-part").find((scorePart) => scorePart.getAttribute("id") === part.id);
+    const wordFont = part.score.child("defaults")?.child("word-font") ?? null;
     return {
-      name: this.labelOf(entry?.child("part-name") ?? null, entry?.child("part-name-display") ?? null, null),
-      abbreviation: this.labelOf(entry?.child("part-abbreviation") ?? null, entry?.child("part-abbreviation-display") ?? null, null)
+      name: this.labelSpansOf(entry?.child("part-name") ?? null, entry?.child("part-name-display") ?? null, null, wordFont),
+      abbreviation: this.labelSpansOf(entry?.child("part-abbreviation") ?? null, entry?.child("part-abbreviation-display") ?? null, null, wordFont)
+    };
+  }
+  partLabels(part) {
+    const spans = this.partLabelSpans(part);
+    return {
+      name: spans.name ? spans.name.map((s) => s.text).join("") : null,
+      abbreviation: spans.abbreviation ? spans.abbreviation.map((s) => s.text).join("") : null
     };
   }
   partLabelFormat(part, kind) {
@@ -3590,8 +6356,9 @@ class ScoreReader {
     const wordFont = part.score.child("defaults")?.child("word-font") ?? null;
     return this.optionalFormatOf(el, wordFont);
   }
-  partLabelsAt(part, measureIndex) {
-    const base = this.partLabels(part);
+  partLabelSpansAt(part, measureIndex) {
+    const base = this.partLabelSpans(part);
+    const wordFont = part.score.child("defaults")?.child("word-font") ?? null;
     let name = base.name;
     let abbreviation = base.abbreviation;
     let nameHere = false;
@@ -3603,17 +6370,25 @@ class ScoreReader {
       }
       const nameDisplay = print.child("part-name-display");
       if (nameDisplay) {
-        name = this.labelOf(null, nameDisplay, null);
+        name = this.labelSpansOf(null, nameDisplay, null, wordFont);
         if (m === measureIndex) {
           nameHere = true;
         }
       }
       const abbrevDisplay = print.child("part-abbreviation-display");
       if (abbrevDisplay) {
-        abbreviation = this.labelOf(null, abbrevDisplay, null);
+        abbreviation = this.labelSpansOf(null, abbrevDisplay, null, wordFont);
       }
     }
     return { name, abbreviation, nameHere };
+  }
+  partLabelsAt(part, measureIndex) {
+    const spans = this.partLabelSpansAt(part, measureIndex);
+    return {
+      name: spans.name ? spans.name.map((s) => s.text).join("") : null,
+      abbreviation: spans.abbreviation ? spans.abbreviation.map((s) => s.text).join("") : null,
+      nameHere: spans.nameHere
+    };
   }
   measureDistanceOf(score, measureIndex) {
     for (const part of score.parts) {
@@ -3773,8 +6548,10 @@ class ScoreReader {
     const pageWidth = Number(layout?.childrenNamed("page-width")[0]?.text);
     const pageHeight = Number(layout?.childrenNamed("page-height")[0]?.text);
     const styleOfWord = (el) => {
-      const x = Number(el.getAttribute("default-x"));
-      const y = Number(el.getAttribute("default-y"));
+      const rawX = el.getAttribute("default-x");
+      const rawY = el.getAttribute("default-y");
+      const x = rawX !== null ? Number(rawX) : Number.NaN;
+      const y = rawY !== null ? Number(rawY) : Number.NaN;
       const rawSize = Number(el.getAttribute("font-size"));
       const fontSize = Number.isFinite(rawSize) && rawSize > 0 ? rawSize : undefined;
       const rawWeight = el.getAttribute("font-weight");
@@ -3799,7 +6576,8 @@ class ScoreReader {
       const words = credit.childrenNamed("credit-words").filter((el) => isPrinted(el));
       const first = words[0];
       const symbols = credit.childrenNamed("credit-symbol").filter((el) => isPrinted(el)).map((symbol) => smuflGlyph(symbol.text?.trim() ?? "") || undefined).filter((glyph) => glyph !== undefined);
-      const y = Number(first?.getAttribute("default-y"));
+      const rawFirstY = first?.getAttribute("default-y") ?? null;
+      const y = rawFirstY !== null ? Number(rawFirstY) : Number.NaN;
       const docY = Number.isFinite(y) ? y : null;
       const styledLines = [];
       let currentText = "";
@@ -3823,7 +6601,12 @@ class ScoreReader {
             flushLine();
           }
           if (currentText.trim() === "" && part.trim() !== "") {
-            currentStyle = runStyle;
+            if (idx > 0 && runStyle?.defaultY !== undefined) {
+              const { defaultY: _, ...rest } = runStyle;
+              currentStyle = Object.keys(rest).length > 0 ? rest : null;
+            } else {
+              currentStyle = runStyle;
+            }
           }
           currentText += part;
         });
@@ -3841,7 +6624,7 @@ class ScoreReader {
     const footerCredits = credits.filter((credit) => credit.type === "rights");
     const footer = footerCredits.flatMap((credit) => credit.lines);
     const footerStyles = footerCredits.flatMap((credit) => credit.lineStyles);
-    const placed = credits.filter((credit) => credit.type !== "rights" && (credit.lines.length > 0 || credit.symbols.length > 0)).filter((credit) => (credit.lines.length > 0 || credit.symbols.length > 0) && !(credit.y !== null && Number.isFinite(pageHeight) && credit.y < pageHeight / 2));
+    const placed = credits.filter((credit) => credit.type !== "rights" && (credit.lines.length > 0 || credit.symbols.length > 0) && (CREDIT_ROLES.has(credit.type ?? "") || !(credit.y !== null && Number.isFinite(pageHeight) && credit.y < pageHeight / 2)));
     if (placed.every((credit) => credit.y !== null)) {
       placed.sort((a, b) => (b.y ?? 0) - (a.y ?? 0));
     }
@@ -3971,26 +6754,59 @@ class ScoreReader {
     return score.childrenNamed("identification").flatMap((identification) => identification.childrenNamed("rights")).flatMap((rights) => (rights.text ?? "").split(`
 `)).map((line) => line.trim()).filter(Boolean);
   }
-  labelOf(plain, display, fallback) {
+  labelSpansOf(plain, display, fallback, wordFont) {
     const source = display ?? plain;
     if (source?.getAttribute("print-object") === "no") {
       return null;
     }
     if (display) {
-      const text = display.children.map((run) => {
-        if (!(run instanceof MElement)) {
-          return "";
+      const spans = [];
+      for (const run of display.children) {
+        if (!(run instanceof MElement2)) {
+          continue;
         }
+        let text = "";
         if (run.tag === "accidental-text") {
-          return ACCIDENTAL_TEXT[run.text?.trim() ?? ""] ?? "";
+          text = ACCIDENTAL_TEXT[run.text?.trim() ?? ""] ?? "";
+        } else if (run.tag === "display-text") {
+          text = (run.text ?? "").replace(/\r\n?/g, `
+`);
         }
-        return run.tag === "display-text" ? run.text ?? "" : "";
-      }).join("");
-      if (text.trim()) {
-        return text;
+        if (text.length > 0) {
+          spans.push({
+            text,
+            format: this.optionalFormatOf(run, wordFont)
+          });
+        }
+      }
+      if (spans.map((s) => s.text).join("").trim().length > 0) {
+        return spans;
       }
     }
-    return plain?.text?.trim() || fallback;
+    if (plain?.getAttribute("xml:space") === "preserve") {
+      const preserved = (plain.text ?? "").replace(/\r\n?/g, `
+`);
+      if (preserved.trim()) {
+        return [
+          {
+            text: preserved,
+            format: this.optionalFormatOf(plain, wordFont)
+          }
+        ];
+      }
+    }
+    const plainText = plain?.text?.replace(/\r\n?/g, `
+`).trim() || fallback?.replace(/\r\n?/g, `
+`) || null;
+    if (!plainText) {
+      return null;
+    }
+    return [
+      {
+        text: plainText,
+        format: plain ? this.optionalFormatOf(plain, wordFont) : null
+      }
+    ];
   }
   measureRepeats(measures) {
     const read = measures.map((measure) => this.readBarlines(measure));
@@ -4007,7 +6823,7 @@ class ScoreReader {
       }
       const number = r.started ?? open;
       const first = number !== null && open === null;
-      const restated = r.closed !== null && read[i + 1]?.started === number;
+      const restated = r.closed === "stop" && !r.repeatEnd && number !== null && number.trim() !== "" && read[i + 1]?.started === number;
       const last = r.closed !== null && !restated;
       open = number === null || last ? null : number;
       out.push({
@@ -4135,7 +6951,7 @@ class ScoreReader {
   }
   pictogramElementOf(element) {
     if (element.tag === "percussion") {
-      const pictogram = element.children.find((c) => c instanceof MElement);
+      const pictogram = element.children.find((c) => c instanceof MElement2);
       return pictogram ? this.pictogramOf(pictogram) : null;
     }
     if (element.tag === "accordion-registration") {
@@ -4243,7 +7059,7 @@ class ScoreReader {
   }
   optionalFormatOf(element, sizeBase, colorFallback = null) {
     const format = this.formatOf(element, null, sizeBase, colorFallback);
-    if (format.family !== null || format.italic !== null || format.bold !== null || format.scale !== 1 || format.underline > 0 || (format.overline ?? 0) > 0 || (format.lineThrough ?? 0) > 0 || format.letterSpacing !== undefined || format.lineHeight !== undefined || format.dir !== undefined || format.color !== undefined) {
+    if (format.family !== null || format.italic !== null || format.bold !== null || format.scale !== 1 || format.enclosure !== null || format.underline > 0 || (format.overline ?? 0) > 0 || (format.lineThrough ?? 0) > 0 || format.letterSpacing !== undefined || format.lineHeight !== undefined || format.dir !== undefined || format.color !== undefined) {
       return format;
     }
     return null;
@@ -4302,12 +7118,22 @@ class ScoreReader {
     return this.harmonyChordSymbol(harmony, chords[0] ?? null, 0);
   }
   harmonyChordSymbol(harmony, chord, chordIndex) {
+    const kindEl = harmony.childrenNamed("kind")[chordIndex] ?? null;
+    const kindValue = chord?.kind?.value ?? harmony.kind?.value ?? kindEl?.text?.trim() ?? "";
+    if (kindValue === "none") {
+      const text = chord?.kind?.text ?? kindEl?.getAttribute("text") ?? "N.C.";
+      return {
+        text,
+        head: text,
+        stack: [],
+        tail: "",
+        hang: false
+      };
+    }
     const root = chord?.root ?? harmony.root;
     const step = root?.text ?? root?.step ?? "";
     const rootEl = harmony.childrenNamed("root")[chordIndex];
     const alter = this.harmonyAlter(rootEl?.child("root-alter"));
-    const kindEl = harmony.childrenNamed("kind")[chordIndex] ?? null;
-    const kindValue = chord?.kind?.value ?? harmony.kind?.value ?? "";
     const symbols = kindEl?.getAttribute("use-symbols") === "yes";
     const kind = this.harmonyExtensionSigns((symbols ? HARMONY_KIND_SYMBOLS[kindValue] : undefined) ?? chord?.kind?.text ?? (kindEl ? HARMONY_KIND_SUFFIX[kindValue] ?? "" : ""));
     const degrees = chordIndex === 0 ? this.degreeTexts(harmony) : (chord?.degrees ?? []).filter((d) => d.printObject !== false).map((d) => {
@@ -4441,11 +7267,11 @@ class ScoreReader {
   }
   harmonyAlter(element) {
     const print = element?.getAttribute("print-object");
-    const alter = element?.text ?? "";
-    if (print === "no" || Number(alter) === 0 && print !== "yes") {
+    const alter = element?.text?.trim() ?? "";
+    if (print === "no" || !alter || Number(alter) === 0 && print !== "yes") {
       return "";
     }
-    return HARMONY_ALTER[alter] ?? "";
+    return HARMONY_ALTER[String(Number(alter))] ?? "";
   }
   bassText(harmony) {
     const bass = harmony.bass;
@@ -4492,11 +7318,16 @@ class ScoreReader {
     const firstFret = frame.firstFret ?? (fretted.length > 0 && !hasOpen ? Math.min(...fretted) : 1);
     const toRelative = (abs) => abs === 0 ? 0 : abs - firstFret + 1;
     const played = new Map;
+    const fingerings = new Map;
     const barreStart = new Map;
     const barres = [];
     for (const fn of frameNotes) {
       const relFret = toRelative(fn.fret);
       played.set(fn.string, relFret);
+      const fingering = fn.fingering?.trim();
+      if (fingering) {
+        fingerings.set(fn.string, fingering);
+      }
       if (fn.barre === "start") {
         barreStart.set(relFret, fn.string);
       } else if (fn.barre === "stop") {
@@ -4520,7 +7351,9 @@ class ScoreReader {
     }
     const chord = [];
     for (let s = 1;s <= numStrings; s += 1) {
-      chord.push([s, played.has(s) ? played.get(s) : "x"]);
+      const fret = played.has(s) ? played.get(s) : "x";
+      const fingering = fingerings.get(s);
+      chord.push(fingering ? [s, fret, fingering] : [s, fret]);
     }
     const unplayed = frame.getAttribute("unplayed");
     return {
@@ -4653,7 +7486,13 @@ function lineDashOf(element, defaultLineType = "solid") {
   const space = length("space-length");
   return [dash ?? base[0] ?? 5, space ?? base[1] ?? 5];
 }
-var HARMONY_ALTER = { "1": "♯", "-1": "♭", "0": "♮" };
+var HARMONY_ALTER = {
+  "2": "\uD834\uDD2A",
+  "1": "♯",
+  "0": "♮",
+  "-1": "♭",
+  "-2": "\uD834\uDD2B"
+};
 var DEGREE_TYPE_TEXT = {
   add: "add",
   alter: ""
@@ -4821,14 +7660,28 @@ var ACCIDENTAL_TEXT = {
   "double-sharp": "\uD834\uDD2A",
   "flat-flat": "\uD834\uDD2B"
 };
-function partGroupInnerDepth(group, groups) {
-  let maxInner = 0;
-  for (const other of groups) {
-    if (other.depth > group.depth && other.fromPart <= group.toPart && other.toPart >= group.fromPart) {
-      maxInner = Math.max(maxInner, other.depth - group.depth);
+var PART_SYMBOL_KINDS = new Set([
+  "none",
+  "line",
+  "bracket",
+  "brace",
+  "square"
+]);
+function partSymbolOf(part) {
+  for (const measure of part.measures) {
+    for (const attrs of measure.childrenNamed("attributes")) {
+      const node = attrs.child("part-symbol");
+      if (!node) {
+        continue;
+      }
+      const raw = node.text?.trim() ?? "";
+      const kind = PART_SYMBOL_KINDS.has(raw) ? raw : "brace";
+      const topStaff = node.getAttribute("top-staff")?.trim() || null;
+      const bottomStaff = node.getAttribute("bottom-staff")?.trim() || null;
+      return { kind, topStaff, bottomStaff };
     }
   }
-  return maxInner;
+  return null;
 }
 var CREDIT_ROLES = new Map([
   ["title", "title"],
@@ -4872,7 +7725,7 @@ function measureStyleEvents(measure, staffNumber) {
   const events = [];
   const children = measure.children;
   children.forEach((node, index) => {
-    if (!(node instanceof MElement) || node.tag !== "attributes") {
+    if (!(node instanceof MElement2) || node.tag !== "attributes") {
       return;
     }
     const styles = node.childrenNamed("measure-style").filter((style) => {
@@ -4882,11 +7735,11 @@ function measureStyleEvents(measure, staffNumber) {
     if (styles.length === 0) {
       return;
     }
-    const next = children.slice(index + 1).find((child) => child instanceof MElement && child.tag === "note");
+    const next = children.slice(index + 1).find((child) => child instanceof MElement2 && child.tag === "note");
     const beat = next?.measureBeat ?? measure.endBeat;
     for (const style of styles) {
       for (const element of style.children) {
-        if (element instanceof MElement && STYLE_TAGS.has(element.tag)) {
+        if (element instanceof MElement2 && STYLE_TAGS.has(element.tag)) {
           events.push({ beat, element });
         }
       }
@@ -5174,7 +8027,7 @@ function isDefaultExpression(expression) {
 import {
   MDOMParser,
   MDocument,
-  MElement as MElement2,
+  MElement as MElement3,
   MText,
   MusicXMLSerializer
 } from "@stringsync/mdom";
@@ -5202,13 +8055,13 @@ class DefaultScoreParser {
 }
 var toPartwise = (document) => {
   const timewise = document.root;
-  const root = new MElement2("score-partwise");
+  const root = new MElement3("score-partwise");
   for (const [name, value] of Object.entries(timewise.attributes)) {
     root.setAttribute(name, value);
   }
   const parts = new Map;
   for (const child of timewise.children) {
-    if (!(child instanceof MElement2) || child.tag !== "measure") {
+    if (!(child instanceof MElement3) || child.tag !== "measure") {
       root.append(clone(child));
     }
   }
@@ -5217,12 +8070,12 @@ var toPartwise = (document) => {
       const id = part.getAttribute("id") ?? "";
       let target = parts.get(id);
       if (!target) {
-        target = new MElement2("part");
+        target = new MElement3("part");
         target.setAttribute("id", id);
         parts.set(id, target);
         root.append(target);
       }
-      const copy = new MElement2("measure");
+      const copy = new MElement3("measure");
       for (const [name, value] of Object.entries(measure.attributes)) {
         copy.setAttribute(name, value);
       }
@@ -5235,10 +8088,10 @@ var toPartwise = (document) => {
   return new MDocument(root, document.declaration, null);
 };
 var clone = (node) => {
-  if (!(node instanceof MElement2)) {
+  if (!(node instanceof MElement3)) {
     return new MText(node.value);
   }
-  const copy = new MElement2(node.tag);
+  const copy = new MElement3(node.tag);
   for (const [name, value] of Object.entries(node.attributes)) {
     copy.setAttribute(name, value);
   }
@@ -5307,24 +8160,6 @@ class Gaps {
       gap
     ]));
   }
-}
-
-// cue-note.ts
-var CUE_HEAD_SCALE = 2 / 3;
-var GRACE_CUE_HEAD_SCALE = 0.5;
-var LARGE_HEAD_SCALE = 1.2;
-function isCueNote(note) {
-  return note.child("cue") !== null;
-}
-function isGraceCueSized(note) {
-  return note.child("type")?.getAttribute("size") === "grace-cue";
-}
-function isCueSized(note) {
-  const size = note.child("type")?.getAttribute("size");
-  return isCueNote(note) || size === "cue" || size === "grace-cue";
-}
-function isLargeNote(note) {
-  return note.child("type")?.getAttribute("size") === "large";
 }
 
 // measure-scan.ts
@@ -7070,62 +9905,96 @@ class StavePlan {
     }
     return kinds.includes(true) && kinds.includes(false);
   }
-  symbolOf(part) {
+  partSymbolOf(part) {
     if (!this.symbols.has(part)) {
-      this.symbols.set(part, this.readSymbol(part));
+      this.symbols.set(part, this.readPartSymbol(part));
     }
     return this.symbols.get(part) ?? null;
+  }
+  symbolOf(part) {
+    return this.partSymbolOf(part)?.kind ?? null;
   }
   systemSymbol(parts, partGroups = []) {
     let bracket = this.partsPairTabWithNotation(parts);
     let brace = false;
+    let square = false;
+    let line = false;
     for (const part of parts) {
-      const count = this.visibleNumbers(part).length;
-      if (count <= 1) {
-        continue;
-      }
       const symbol = this.symbolOf(part);
       bracket ||= symbol === "bracket";
       brace ||= symbol === "brace";
+      square ||= symbol === "square";
+      line ||= symbol === "line";
     }
     for (const group of partGroups) {
-      bracket ||= group.symbol === "bracket" || group.symbol === "square";
+      bracket ||= group.symbol === "bracket";
+      square ||= group.symbol === "square";
       brace ||= group.symbol === "brace";
+      line ||= group.symbol === "line";
     }
     if (bracket) {
       return "bracket";
     }
-    return brace ? "brace" : null;
+    if (brace) {
+      return "brace";
+    }
+    if (square) {
+      return "square";
+    }
+    return line ? "line" : null;
   }
   partGroupOffset(group, parts, partGroups) {
-    let innerSymbol = 0;
+    let offset = 0;
     for (let i = group.fromPart;i <= group.toPart; i++) {
       const part = parts[i];
-      if (!part || this.visibleNumbers(part).length <= 1) {
+      if (!part) {
         continue;
       }
       const symbol = this.symbolOf(part);
       if (symbol === "brace") {
-        innerSymbol = Math.max(innerSymbol, BRACE_LEFT_OVERHANG);
-      } else if (symbol === "bracket") {
-        innerSymbol = Math.max(innerSymbol, PART_GROUP_STEP);
+        offset = Math.max(offset, BRACE_LEFT_OVERHANG);
+      } else if (symbol === "bracket" || symbol === "square" || symbol === "line") {
+        offset = Math.max(offset, PART_GROUP_STEP);
       }
     }
-    return PART_GROUP_STEP * partGroupInnerDepth(group, partGroups) + innerSymbol;
+    for (const other of partGroups) {
+      if (other.symbol === null || other.depth <= group.depth || other.fromPart > group.toPart || other.toPart < group.fromPart || this.isDuplicatePartBrace(other, parts)) {
+        continue;
+      }
+      offset = Math.max(offset, this.partGroupOffset(other, parts, partGroups) + this.partGroupStep(other, parts));
+    }
+    return offset;
+  }
+  partGroupStep(group, parts) {
+    if (group.symbol === "brace") {
+      return (this.groupStaveCount(parts, group) <= 1 ? 0 : BRACKET_X_SHIFT) + BRACE_LEFT_OVERHANG;
+    }
+    return PART_GROUP_STEP;
+  }
+  isDuplicatePartBrace(group, parts) {
+    const singlePart = group.fromPart === group.toPart ? parts[group.fromPart] : undefined;
+    return !!singlePart && group.symbol === "brace" && this.visibleNumbers(singlePart).length > 1;
   }
   systemOverhang(parts, partGroups = []) {
-    let overhang = 0;
-    switch (this.systemSymbol(parts, [])) {
-      case "bracket":
-        overhang = BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG;
-        break;
-      case "brace":
-        overhang = BRACE_LEFT_OVERHANG;
-        break;
+    let overhang = this.partsPairTabWithNotation(parts) ? BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG : 0;
+    for (const part of parts) {
+      switch (this.symbolOf(part)) {
+        case "bracket":
+          overhang = Math.max(overhang, BRACKET_X_SHIFT + BRACKET_GLYPH_OVERHANG);
+          break;
+        case "square":
+          overhang = Math.max(overhang, BRACKET_X_SHIFT + SQUARE_BRACKET_ARM);
+          break;
+        case "brace":
+          overhang = Math.max(overhang, BRACE_LEFT_OVERHANG);
+          break;
+        case "line":
+          overhang = Math.max(overhang, BRACKET_X_SHIFT + 1);
+          break;
+      }
     }
     for (const group of partGroups) {
-      const singlePart = group.fromPart === group.toPart ? parts[group.fromPart] : undefined;
-      if (singlePart && group.symbol === "brace" && this.visibleNumbers(singlePart).length > 1) {
+      if (group.symbol === null || this.isDuplicatePartBrace(group, parts)) {
         continue;
       }
       const step = this.partGroupOffset(group, parts, partGroups);
@@ -7138,7 +10007,7 @@ class StavePlan {
           reach = BRACKET_X_SHIFT + SQUARE_BRACKET_ARM + step;
           break;
         case "brace":
-          reach = BRACE_LEFT_OVERHANG + step;
+          reach = (this.groupStaveCount(parts, group) <= 1 ? 0 : BRACKET_X_SHIFT) + BRACE_LEFT_OVERHANG + step;
           break;
         case "line":
           reach = BRACKET_X_SHIFT + 1 + step;
@@ -7148,18 +10017,57 @@ class StavePlan {
     }
     return overhang;
   }
-  readSymbol(part) {
-    const symbol = part.partSymbol;
-    if (symbol === null) {
-      if (this.pairsTabWithNotation(part)) {
-        return "bracket";
-      }
-      return this.isAllTab(part) ? null : "brace";
-    }
-    if (symbol === "none") {
+  readPartSymbol(part) {
+    const visible = this.visibleNumbers(part);
+    if (visible.length <= 1) {
       return null;
     }
-    return symbol === "bracket" ? "bracket" : "brace";
+    const raw = partSymbolOf(part);
+    if (raw === null) {
+      if (this.pairsTabWithNotation(part)) {
+        return {
+          kind: "bracket",
+          topStaff: visible[0],
+          bottomStaff: visible[visible.length - 1],
+          partial: false
+        };
+      }
+      if (this.isAllTab(part)) {
+        return null;
+      }
+      return {
+        kind: "brace",
+        topStaff: visible[0],
+        bottomStaff: visible[visible.length - 1],
+        partial: false
+      };
+    }
+    if (raw.kind === "none") {
+      return null;
+    }
+    const topNum = raw.topStaff ? Number.parseInt(raw.topStaff, 10) : Number.NaN;
+    const botNum = raw.bottomStaff ? Number.parseInt(raw.bottomStaff, 10) : Number.NaN;
+    const inRange = visible.filter((n) => {
+      const num = Number.parseInt(n, 10);
+      if (Number.isFinite(topNum) && num < topNum) {
+        return false;
+      }
+      if (Number.isFinite(botNum) && num > botNum) {
+        return false;
+      }
+      return true;
+    });
+    if (inRange.length <= 1) {
+      return null;
+    }
+    const topStaff = inRange[0];
+    const bottomStaff = inRange[inRange.length - 1];
+    return {
+      kind: raw.kind,
+      topStaff,
+      bottomStaff,
+      partial: topStaff !== visible[0] || bottomStaff !== visible[visible.length - 1]
+    };
   }
   hasStaffTuning(measure, staffNumber) {
     const details = measure.getStaffDetails(staffNumber);
@@ -9109,6 +12017,11 @@ function openingRepeatRects(spacing) {
 function thinDoubleGap(staveSpace) {
   return Math.max(1, staveSpace * THIN_DOUBLE_SPACING - BarlineWidths.current().ordinary);
 }
+function thinDoubleInset(spacing, appearance) {
+  const thin = appearance.lineWidth("light barline") ?? ORDINARY;
+  const gap = Math.max(1, spacing * THIN_DOUBLE_SPACING - thin);
+  return 2 * thin + gap - LIGHT;
+}
 function drawsFinalBarline(style, last, repeatEnd) {
   return !repeatEnd && (style === "light-heavy" || last && !style);
 }
@@ -9326,7 +12239,7 @@ class BarlineTranslator {
     return hooked ? Volta.type.END : Volta.type.MID;
   }
   voltaLabel(number) {
-    return number.split(",").map((part) => `${part.trim()}.`).join(" ");
+    return number.split(",").map((part) => part.trim()).filter((part) => part.length > 0).map((part) => `${part}.`).join(" ");
   }
 }
 var BAR_STYLE_TYPES = {
@@ -9345,1841 +12258,8 @@ var NO_DECORATION = {
   volta: null
 };
 
-// chord-translator.ts
-import { MElement as MElement3 } from "@stringsync/mdom";
-import {
-  Accidental as Accidental2,
-  Dot as Dot3,
-  GraceNote as GraceNote2,
-  Modifier as Modifier2,
-  Parenthesis,
-  StaveNote as StaveNote2,
-  Stem as Stem3,
-  VexFlow as VexFlow4
-} from "vexflow/core";
-
-// unison-head.ts
-import { NoteHead } from "vexflow/core";
-
-class UnisonHead extends NoteHead {
-  displacedFromColumn;
-  displacementX;
-  constructor(struct, displacedFromColumn, displacementX) {
-    super(struct);
-    this.displacedFromColumn = displacedFromColumn;
-    this.displacementX = displacementX;
-  }
-  isDisplaced() {
-    return this.displacedFromColumn;
-  }
-  getDisplacementX() {
-    return this.displacementX();
-  }
-}
-
-// vexml-stave-note.ts
-import { Element, StaveNote, Stem } from "vexflow/core";
-
-// vexml-overrides.ts
-var NO_HIDDEN_NOTE_HEADS = new Set;
-function drawVisibleNoteHeads(note, hidden) {
-  const ctx = note.checkContext();
-  note.noteHeads.forEach((notehead, index) => {
-    if (hidden.has(index)) {
-      notehead.setX(notehead.getAbsoluteX());
-      note.drawModifiers(notehead);
-    } else {
-      notehead.setContext(ctx).drawWithStyle();
-    }
-  });
-}
-function trimFormatterRightShiftOverlap(metrics, overlap) {
-  if (overlap > 0) {
-    const trim = Math.min(metrics.modRightPx, overlap);
-    return { ...metrics, modRightPx: metrics.modRightPx - trim };
-  }
-  return metrics;
-}
-
-// vexml-stave-note.ts
-var NO_CUE_NOTE_HEADS = new Set;
-var NO_NOTE_HEAD_SCALES = new Map;
-
-class VexmlStaveNote extends StaveNote {
-  extraDotGap = 0;
-  ledgerLinesShown = true;
-  hiddenNoteHeads = NO_HIDDEN_NOTE_HEADS;
-  cueNoteHeads = NO_CUE_NOTE_HEADS;
-  noteHeadScales = NO_NOTE_HEAD_SCALES;
-  flagScale = 1;
-  keyAlters = [];
-  formatterRightShiftOverlap = 0;
-  doubleStem = false;
-  buildNoteHeads() {
-    const heads = super.buildNoteHeads();
-    if (this.hasScaledHeads()) {
-      this.applyNoteHeadScales();
-    }
-    return heads;
-  }
-  buildFlag() {
-    super.buildFlag();
-    if (this.flagScale && this.flagScale !== 1 && this.hasFlag()) {
-      this.flag.setFontSize(this.fontSizeInPoints * this.flagScale);
-    }
-  }
-  getGlyphWidth() {
-    if (this.hasScaledHeads()) {
-      let widest = 0;
-      for (const head of this.noteHeads) {
-        widest = Math.max(widest, head.getWidth());
-      }
-      if (widest > 0) {
-        return widest;
-      }
-    }
-    return super.getGlyphWidth();
-  }
-  applyNoteHeadScales() {
-    if (!this.hasScaledHeads()) {
-      return;
-    }
-    if (this.noteHeadScales.size > 0) {
-      for (const [index, scale] of this.noteHeadScales) {
-        const head = this.noteHeads[index];
-        if (head) {
-          head.setFontSize(this.fontSizeInPoints * scale);
-        }
-      }
-    } else {
-      for (const index of this.cueNoteHeads) {
-        const head = this.noteHeads[index];
-        if (head) {
-          head.setFontSize(this.fontSizeInPoints * CUE_HEAD_SCALE);
-        }
-      }
-    }
-    this.positionScaledNoteHeads();
-  }
-  applyCueNoteHeads() {
-    this.applyNoteHeadScales();
-  }
-  hasScaledHeads() {
-    return this.noteHeadScales?.size > 0 || this.cueNoteHeads?.size > 0;
-  }
-  scaledHeadDelta(index) {
-    const head = this.noteHeads[index];
-    if (!head || !this.hasScaledHeads()) {
-      return 0;
-    }
-    return Math.max(0, this.getGlyphWidth() - head.getWidth());
-  }
-  scaledHeadShift(index) {
-    const delta = this.scaledHeadDelta(index);
-    if (delta === 0) {
-      return 0;
-    }
-    if (!this.hasStem()) {
-      return delta / 2;
-    }
-    return this.getStemDirection() === Stem.UP ? delta : 0;
-  }
-  positionScaledNoteHeads() {
-    if (!this.hasScaledHeads()) {
-      return;
-    }
-    for (let index = 0;index < this.noteHeads.length; index++) {
-      const head = this.noteHeads[index];
-      if (head) {
-        head.setXShift(this.scaledHeadShift(index));
-      }
-    }
-  }
-  getLeftParenthesisPx(index) {
-    const base = super.getLeftParenthesisPx(index);
-    const head = this.noteHeads[index];
-    if (!head || head.isDisplaced() || !this.hasScaledHeads()) {
-      return base;
-    }
-    return base - this.scaledHeadShift(index);
-  }
-  getRightParenthesisPx(index) {
-    const base = super.getRightParenthesisPx(index);
-    const head = this.noteHeads[index];
-    if (!head || head.isDisplaced() || !this.hasScaledHeads()) {
-      return base;
-    }
-    return base - (this.scaledHeadDelta(index) - this.scaledHeadShift(index));
-  }
-  draw() {
-    if (this.hasScaledHeads()) {
-      this.positionScaledNoteHeads();
-    }
-    super.draw();
-    if (this.doubleStem && this.hasStem()) {
-      this.drawOppositeStem();
-    }
-  }
-  drawOppositeStem() {
-    const ctx = this.checkContext();
-    const ys = this.getYs();
-    if (ys.length === 0) {
-      return;
-    }
-    const opposite = this.getStemDirection() === Stem.UP ? Stem.DOWN : Stem.UP;
-    const x = opposite === Stem.UP ? this.getNoteHeadEndX() - Stem.WIDTH / 2 : this.getNoteHeadBeginX() + Stem.WIDTH / 2;
-    const second = new Stem({
-      xBegin: x,
-      xEnd: x,
-      yTop: Math.min(...ys),
-      yBottom: Math.max(...ys),
-      stemExtension: 0,
-      stemDirection: opposite
-    });
-    const primaryStyle = this.getStem()?.getStyle();
-    if (primaryStyle) {
-      second.setStyle(primaryStyle);
-    }
-    const drawFlag = this.shouldDrawFlag();
-    if (drawFlag) {
-      second.adjustHeightForFlag();
-    }
-    ctx.openGroup("stavenote");
-    second.setContext(ctx).drawWithStyle();
-    if (drawFlag) {
-      const upCode = this.glyphProps.codeFlagUp;
-      if (upCode) {
-        const code = opposite === Stem.UP ? upCode : String.fromCharCode(upCode.charCodeAt(0) + 1);
-        const flag = new Element("StaveNote.flag").setText(code);
-        const flagStyle = this.flag?.getStyle();
-        if (flagStyle) {
-          flag.setStyle(flagStyle);
-        }
-        const ext = second.getExtents();
-        ctx.openGroup("flag");
-        flag.renderText(ctx, x, ext.topY);
-        ctx.closeGroup();
-      }
-    }
-    ctx.closeGroup();
-  }
-  getFirstDotPx() {
-    return super.getFirstDotPx() + this.extraDotGap;
-  }
-  getMetrics() {
-    return trimFormatterRightShiftOverlap(super.getMetrics(), this.formatterRightShiftOverlap);
-  }
-  drawLedgerLines() {
-    if (this.ledgerLinesShown) {
-      super.drawLedgerLines();
-    }
-  }
-  drawNoteHeads() {
-    if (this.hiddenNoteHeads.size === 0) {
-      super.drawNoteHeads();
-      return;
-    }
-    drawVisibleNoteHeads(this, this.hiddenNoteHeads);
-  }
-}
-
-// altered-unison-note.ts
-var HEAD_GAP = 4;
-
-class AlteredUnisonNote extends VexmlStaveNote {
-  groups;
-  constructor(struct, groups) {
-    super(struct);
-    this.groups = groups;
-    this.reset();
-  }
-  buildNoteHeads() {
-    const heads = super.buildNoteHeads();
-    for (const group of this.groups ?? []) {
-      const nativeX = group.map((index) => heads[index]?.getDisplacementX() ?? 0).reduce((nearest, x) => Math.abs(x) < Math.abs(nearest) ? x : nearest);
-      for (const [rank, index] of group.entries()) {
-        const head = heads[index];
-        if (!head) {
-          continue;
-        }
-        const placed = new UnisonHead({
-          duration: this.duration,
-          noteType: this.getNoteType(),
-          stemDirection: this.getStemDirection(),
-          customGlyphCode: head.getText(),
-          line: head.getLine()
-        }, nativeX !== 0 || rank !== 0, () => nativeX + this.distance(group, rank));
-        placed.fontInfo = this.fontInfo;
-        this.children = this.children.filter((child) => child !== head);
-        this.addChild(placed);
-        heads[index] = placed;
-      }
-    }
-    return heads;
-  }
-  distance(group, to) {
-    const heads = this.noteHeads;
-    let width = 0;
-    for (let rank = 0;rank < to; rank++) {
-      width += heads[group[rank] ?? -1]?.getWidth() ?? 0;
-    }
-    return width;
-  }
-  calcNoteDisplacements() {
-    super.calcNoteDisplacements();
-    if (!this.groups?.length) {
-      return;
-    }
-    const heads = this.noteHeads;
-    const left = Math.min(0, ...heads.map((head) => head.getDisplacementX()));
-    const right = Math.max(0, ...heads.map((head) => head.getDisplacementX() + head.getWidth()));
-    this.setLeftDisplacedHeadPx(-left);
-    this.setRightDisplacedHeadPx(Math.max(0, right + HEAD_GAP - this.getGlyphWidth()));
-  }
-  preFormat() {
-    if (this.preFormatted) {
-      return;
-    }
-    this.calcNoteDisplacements();
-    super.preFormat();
-  }
-}
-
-// chord-dot.ts
-import { Dot } from "vexflow/core";
-
-class ChordDot extends Dot {
-  rowShift;
-  columnDot;
-  constructor(rowShift, columnDot) {
-    super();
-    this.rowShift = rowShift;
-    this.columnDot = columnDot;
-  }
-  setXShift(shift) {
-    return super.setXShift(this.columnDot?.getXShift() ?? shift);
-  }
-  getInkBounds() {
-    this.dotShiftY = this.rowShift;
-    return super.getInkBounds();
-  }
-  draw() {
-    this.dotShiftY = this.rowShift;
-    super.draw();
-  }
-  static attach(note, dotsPerRow, placeAdjacentRows) {
-    const heads = note.getKeyProps().map(({ line }, index) => ({ line, index })).sort((a, b) => a.line - b.line);
-    const unison = heads.length === 2 && heads[0]?.line === heads[1]?.line;
-    if (!unison && (!placeAdjacentRows || heads.some(({ line }, i) => line === heads[i - 1]?.line) || !heads.some(({ line }, i) => heads[i - 1]?.line === line - 0.5))) {
-      return false;
-    }
-    const columns = ChordDot.packColumns(heads.map(({ line }) => line), true);
-    for (const { firstHead, bottomRow, count } of columns) {
-      const anchors = heads.slice(firstHead, firstHead + count);
-      const firstRow = [];
-      for (const [offset, { line, index }] of anchors.entries()) {
-        for (let dot = 0;dot < dotsPerRow; dot++) {
-          const modifier = new ChordDot(line - (bottomRow + offset), unison ? firstRow[dot] : undefined);
-          note.addModifier(modifier, index);
-          if (unison && offset === 0) {
-            firstRow.push(modifier);
-          }
-        }
-      }
-    }
-    return true;
-  }
-  static spaceRows(sortedLines) {
-    const columns = ChordDot.packColumns(sortedLines, false);
-    const rows = [];
-    for (const { bottomRow, count } of columns) {
-      for (let offset = 0;offset < count; offset++) {
-        rows.push(bottomRow + offset);
-      }
-    }
-    return rows;
-  }
-  static packColumns(sortedLines, clampDense) {
-    const columns = [];
-    for (const [head, line] of sortedLines.entries()) {
-      let column = ChordDot.column(head, 1, line, line, clampDense);
-      let previous = columns.at(-1);
-      while (previous && (column.bottom - previous.top <= 0.5 || column.bottomRow < previous.bottomRow + previous.count)) {
-        columns.pop();
-        column = ChordDot.column(previous.firstHead, head - previous.firstHead + 1, previous.bottom, line, clampDense);
-        previous = columns.at(-1);
-      }
-      columns.push(column);
-    }
-    return columns;
-  }
-  static column(firstHead, count, bottom, top, clampDense) {
-    const idealBottom = (bottom + top - (count - 1)) / 2;
-    const bottomRow = Math.floor(idealBottom) + 0.5;
-    const topRow = bottomRow + count - 1;
-    if (clampDense && (bottom - bottomRow >= 2 || topRow - top >= 2)) {
-      const firstInside = Math.ceil(bottom - 0.5) + 0.5;
-      const lastInside = Math.floor(top - 0.5) + 0.5;
-      return {
-        firstHead,
-        bottom,
-        top,
-        bottomRow: firstInside,
-        count: lastInside - firstInside + 1
-      };
-    }
-    return { firstHead, bottom, top, bottomRow, count };
-  }
-}
-
-// flag-stem.ts
-var FLAG_STEP_PX = 7.5;
-function extraFlagStemPx(note) {
-  const tails = note.getGlyphProps().beamCount ?? 0;
-  return Math.max(0, tails - 2) * FLAG_STEP_PX;
-}
-
-// harmonic-kind.ts
-var HARMONIC_PITCH_TAGS = {
-  "base-pitch": "base",
-  "touching-pitch": "touching",
-  "sounding-pitch": "sounding"
-};
-function harmonicPitchOf(harmonic) {
-  for (const [tag, pitch] of Object.entries(HARMONIC_PITCH_TAGS)) {
-    if (harmonic.child(tag)) {
-      return pitch;
-    }
-  }
-  if (!harmonic.child("natural") && !harmonic.child("artificial")) {
-    return "sounding";
-  }
-  return "touching";
-}
-function harmonicPitch(note, reader) {
-  const harmonic = harmonicMark(note, reader);
-  if (!harmonic) {
-    return null;
-  }
-  return harmonicPitchOf(harmonic);
-}
-function isDiamondHarmonic(note, reader) {
-  return harmonicPitch(note, reader) === "touching";
-}
-function isTouchingPitchHarmonic(note, reader) {
-  return Boolean(harmonicMark(note, reader)?.child("touching-pitch"));
-}
-function harmonicMark(note, reader) {
-  return reader.technicalsOf(note).find((t) => t.technicalType === "harmonic") ?? null;
-}
-
-// invisible-stave-note.ts
-import { Annotation } from "vexflow/core";
-
-// measure-style-drawer.ts
-import { Element as Element3 } from "vexflow/core";
-class MeasureStyleDrawer {
-  context;
-  constructor(context) {
-    this.context = context;
-  }
-  draw(stave, mark) {
-    this.context.openGroup("vexml-measure-style");
-    try {
-      switch (mark.kind) {
-        case "measure-repeat":
-          this.drawMeasureRepeat(stave, mark);
-          return;
-        case "beat-repeat":
-          this.drawPerBeat(stave, mark, beatRepeatGlyph(mark), "center");
-          return;
-        case "beat-slash":
-          this.drawPerBeat(stave, mark, beatSlashGlyph(mark), "start");
-          return;
-      }
-    } finally {
-      this.context.closeGroup();
-    }
-  }
-  drawMeasureRepeat(stave, mark) {
-    const { count, bar } = mark;
-    const even = count % 2 === 0;
-    if (bar !== (even ? count / 2 - 1 : (count - 1) / 2)) {
-      return;
-    }
-    const x = even ? stave.getX() + stave.getWidth() : (stave.getNoteStartX() + stave.getNoteEndX()) / 2;
-    const slashes = mark.slashes > 1 ? mark.slashes : count;
-    let glyph = REPEAT_1_BAR;
-    if (slashes >= 4) {
-      glyph = REPEAT_4_BARS;
-    } else if (slashes >= 2) {
-      glyph = REPEAT_2_BARS;
-    }
-    this.drawCentered(glyph, x, middleLineY(stave));
-    if (count > 1) {
-      const number = new Element3("MultiMeasureRest");
-      number.setText(timeSigDigits(count));
-      number.renderText(this.context, x - number.getWidth() / 2, stave.getYForLine(NUMBER_LINE) - number.getHeight() / 2);
-    }
-  }
-  drawPerBeat(stave, mark, glyph, align) {
-    const left = stave.getNoteStartX() + BEAT_PADDING;
-    const area = stave.getNoteEndX() - BEAT_PADDING - left;
-    const y = middleLineY(stave);
-    mark.beats.forEach((beat, i) => {
-      const next = mark.beats[i + 1] ?? mark.length;
-      const at = align === "center" ? (beat + next) / 2 : beat;
-      const x = left + at / mark.length * area;
-      if (align === "center") {
-        this.drawCentered(glyph, x, y);
-        return;
-      }
-      if (mark.kind === "beat-slash") {
-        this.drawSlash(stave, mark, x, y);
-      }
-    });
-  }
-  drawSign(stave, sign, x) {
-    this.context.openGroup("vexml-measure-style");
-    try {
-      const y = middleLineY(stave);
-      if (sign.kind === "beat-repeat") {
-        new Element3().setText(beatRepeatGlyph(sign)).renderText(this.context, x, y);
-        return;
-      }
-      this.drawSlash(stave, sign, x, y);
-    } finally {
-      this.context.closeGroup();
-    }
-  }
-  drawSlash(stave, sign, x, y) {
-    const head = new Element3().setText(beatSlashGlyph(sign));
-    head.renderText(this.context, x, y);
-    if (dotted(sign)) {
-      new Element3().setText(AUGMENTATION_DOT).renderText(this.context, x + head.getWidth() + DOT_GAP, y - stave.getSpacingBetweenLines() / 2);
-    }
-  }
-  drawCentered(glyph, x, y) {
-    const element = new Element3().setText(glyph);
-    element.renderText(this.context, x - element.getWidth() / 2, y);
-  }
-}
-function middleLineY(stave) {
-  return stave.getYForLine((stave.getNumLines() - 1) / 2);
-}
-function beatRepeatGlyph(mark) {
-  const slashes = REPEAT_BAR_SLASH.repeat(mark.slashes);
-  return mark.dots ? `${REPEAT_BAR_UPPER_DOT}${slashes}${REPEAT_BAR_LOWER_DOT}` : slashes;
-}
-function dotted(mark) {
-  return mark.dots && !Number.isInteger(Math.log2(mark.unit));
-}
-function beatSlashGlyph(mark) {
-  const { unit } = mark;
-  let head = SLASH_GLYPH_FILLED;
-  if (unit >= 4) {
-    head = SLASH_GLYPHS.w ?? head;
-  } else if (unit >= 2) {
-    head = SLASH_GLYPHS.h ?? head;
-  }
-  return head;
-}
-function timeSigDigits(count) {
-  return [...String(count)].map((digit) => String.fromCodePoint(TIME_SIG_0 + Number(digit))).join("");
-}
-var REPEAT_1_BAR = "";
-var REPEAT_2_BARS = "";
-var REPEAT_4_BARS = "";
-var REPEAT_BAR_SLASH = "";
-var REPEAT_BAR_UPPER_DOT = "";
-var REPEAT_BAR_LOWER_DOT = "";
-var AUGMENTATION_DOT = "";
-var TIME_SIG_0 = 57472;
-var NUMBER_LINE = -0.5;
-var DOT_GAP = 3;
-var BEAT_PADDING = 8;
-
-// invisible-stave-note.ts
-class InvisibleStaveNote extends VexmlStaveNote {
-  spacingHidden = false;
-  sign = null;
-  constructor(...args) {
-    super(...args);
-    this.renderOptions.draw = false;
-  }
-  draw() {
-    this.setRendered();
-    const ctx = this.checkContext();
-    for (const modifier of this.getModifiers()) {
-      if (modifier instanceof Annotation) {
-        modifier.setContext(ctx).drawWithStyle();
-      }
-    }
-    if (this.sign) {
-      new MeasureStyleDrawer(ctx).drawSign(this.checkStave(), this.sign, this.getAbsoluteX());
-    }
-  }
-}
-
-// lower-voice-dot.ts
-import { Dot as Dot2 } from "vexflow/core";
-
-class LowerVoiceDot extends Dot2 {
-  below = true;
-  static attach(note, count) {
-    const lines = note.getKeyProps().map(({ line }) => line).sort((a, b) => a - b);
-    const second = lines.some((line, i) => line - (lines[i - 1] ?? -99) <= 0.5);
-    for (let dot = 0;dot < count; dot++) {
-      for (const [index, { line }] of note.getKeyProps().entries()) {
-        const modifier = new LowerVoiceDot;
-        modifier.below = !second && Number.isInteger(line);
-        note.addModifier(modifier, index);
-      }
-    }
-  }
-  static release(note) {
-    for (const dot of Dot2.getDots(note)) {
-      if (dot instanceof LowerVoiceDot) {
-        dot.below = false;
-      }
-    }
-  }
-  getInkBounds() {
-    this.pin();
-    return super.getInkBounds();
-  }
-  draw() {
-    this.pin();
-    super.draw();
-  }
-  pin() {
-    if (this.below) {
-      this.dotShiftY = 0.5;
-    }
-  }
-}
-
-// middle-line-stem.ts
-var MIDDLE_LINE = 3;
-function staffMiddleLine(staffLines = 5) {
-  const lines = Math.min(5, Math.max(1, staffLines));
-  const hiddenAbove = Math.floor((5 - lines) / 2);
-  return 5 - hiddenAbove - (lines - 1) / 2;
-}
-function stemFromKeyLines(lines, middleLine = MIDDLE_LINE) {
-  const center = (Math.min(...lines) + Math.max(...lines)) / 2;
-  if (center !== middleLine) {
-    return center < middleLine ? "up" : "down";
-  }
-  const balance = lines.reduce((total, line) => total + Math.sign(line - middleLine), 0);
-  return balance < 0 ? "up" : "down";
-}
-function resolveMiddleLineStems(entries, meter) {
-  const stems = new Map;
-  if (!entries.some((entry) => entry.onMiddleLine)) {
-    return stems;
-  }
-  const halfBar = halfBarOf(meter);
-  for (let i = 0;i < entries.length; i++) {
-    const entry = entries[i];
-    if (!entry?.onMiddleLine) {
-      continue;
-    }
-    const left = nearestDirection(entries, i, -1);
-    const right = nearestDirection(entries, i, 1);
-    let chosen;
-    if (left && right) {
-      if (left === right) {
-        chosen = left;
-      } else {
-        chosen = groupDirection(entries, entry.onset, meter.beat) ?? (halfBar !== undefined ? groupDirection(entries, entry.onset, halfBar) : undefined);
-      }
-    } else {
-      chosen = left ?? right;
-    }
-    stems.set(entry.key, chosen ?? "down");
-  }
-  return stems;
-}
-function nearestDirection(entries, from, step) {
-  for (let i = from + step;i >= 0 && i < entries.length; i += step) {
-    const dir = entries[i]?.direction;
-    if (dir) {
-      return dir;
-    }
-  }
-  return;
-}
-function groupDirection(entries, onset, span) {
-  if (span <= 0) {
-    return;
-  }
-  const start = Math.floor((onset + EPSILON) / span) * span;
-  const end = start + span;
-  let shared;
-  for (const entry of entries) {
-    if (!entry.direction || entry.onset < start - EPSILON || entry.onset >= end - EPSILON) {
-      continue;
-    }
-    if (shared === undefined) {
-      shared = entry.direction;
-    } else if (shared !== entry.direction) {
-      return;
-    }
-  }
-  return shared;
-}
-function halfBarOf(meter) {
-  if (meter.bar <= 0 || meter.beat <= 0) {
-    return;
-  }
-  const beats = Math.round(meter.bar / meter.beat);
-  if (beats < 4 || beats % 2 !== 0 || Math.abs(beats * meter.beat - meter.bar) > EPSILON) {
-    return;
-  }
-  return meter.bar / 2;
-}
-
-// notehead-glyphs.ts
-import { VexFlow as VexFlow2 } from "vexflow/core";
-function resolveCustomNoteheadGlyph(value, durationCode, filled, smufl) {
-  if (smufl) {
-    const explicit = smuflGlyph(smufl);
-    if (explicit) {
-      return explicit;
-    }
-  }
-  if (value === "other" || value === "none") {
-    return;
-  }
-  if (value === "normal" && filled === null) {
-    return;
-  }
-  const family = CUSTOM_NOTEHEAD_GLYPHS[value];
-  if (!family) {
-    return;
-  }
-  if (filled === true) {
-    return family.filled;
-  }
-  if (filled === false) {
-    return family.open;
-  }
-  if (value === "circle dot") {
-    return family.open;
-  }
-  if (durationCode === "1/2") {
-    return family.doubleWhole ?? family.open;
-  }
-  if (durationCode === "w") {
-    return family.whole ?? family.open;
-  }
-  if (durationCode === "h") {
-    return family.open;
-  }
-  return family.filled;
-}
-var G = VexFlow2.Glyphs;
-var CUSTOM_NOTEHEAD_GLYPHS = {
-  "arrow down": {
-    doubleWhole: G.noteheadLargeArrowDownDoubleWhole,
-    whole: G.noteheadLargeArrowDownWhole,
-    open: G.noteheadLargeArrowDownHalf,
-    filled: G.noteheadLargeArrowDownBlack
-  },
-  "arrow up": {
-    doubleWhole: G.noteheadLargeArrowUpDoubleWhole,
-    whole: G.noteheadLargeArrowUpWhole,
-    open: G.noteheadLargeArrowUpHalf,
-    filled: G.noteheadLargeArrowUpBlack
-  },
-  "back slashed": {
-    doubleWhole: G.noteheadSlashedDoubleWhole2,
-    whole: G.noteheadSlashedWhole2,
-    open: G.noteheadSlashedHalf2,
-    filled: G.noteheadSlashedBlack2
-  },
-  "circle dot": {
-    open: G.noteheadRoundWhiteWithDot,
-    filled: G.noteheadRoundBlack
-  },
-  "circle-x": {
-    doubleWhole: G.noteheadCircleXDoubleWhole,
-    whole: G.noteheadCircleXWhole,
-    open: G.noteheadCircleXHalf,
-    filled: G.noteheadCircleX
-  },
-  circled: {
-    doubleWhole: G.noteheadCircledDoubleWhole,
-    whole: G.noteheadCircledWhole,
-    open: G.noteheadCircledHalf,
-    filled: G.noteheadCircledBlack
-  },
-  cluster: {
-    doubleWhole: G.noteheadClusterDoubleWhole3rd,
-    whole: G.noteheadClusterWhole3rd,
-    open: G.noteheadClusterHalf3rd,
-    filled: G.noteheadClusterQuarter3rd
-  },
-  cross: {
-    doubleWhole: G.noteheadPlusDoubleWhole,
-    whole: G.noteheadPlusWhole,
-    open: G.noteheadPlusHalf,
-    filled: G.noteheadPlusBlack
-  },
-  "inverted triangle": {
-    doubleWhole: G.noteheadTriangleDownDoubleWhole,
-    whole: G.noteheadTriangleDownWhole,
-    open: G.noteheadTriangleDownHalf,
-    filled: G.noteheadTriangleDownBlack
-  },
-  "left triangle": {
-    open: G.noteheadTriangleRightWhite,
-    filled: G.noteheadTriangleRightBlack
-  },
-  normal: {
-    doubleWhole: G.noteheadDoubleWhole,
-    whole: G.noteheadWhole,
-    open: G.noteheadHalf,
-    filled: G.noteheadBlack
-  },
-  rectangle: {
-    doubleWhole: G.noteShapeSquareDoubleWhole,
-    whole: G.noteShapeSquareWhite,
-    open: G.noteShapeSquareWhite,
-    filled: G.noteShapeSquareBlack
-  },
-  slash: {
-    doubleWhole: G.noteheadSlashWhiteDoubleWhole,
-    whole: G.noteheadSlashWhiteWhole,
-    open: G.noteheadSlashWhiteHalf,
-    filled: G.noteheadSlashVerticalEnds
-  },
-  slashed: {
-    doubleWhole: G.noteheadSlashedDoubleWhole1,
-    whole: G.noteheadSlashedWhole1,
-    open: G.noteheadSlashedHalf1,
-    filled: G.noteheadSlashedBlack1
-  },
-  do: {
-    open: G.noteheadTriangleUpWhite,
-    filled: G.noteheadTriangleUpBlack
-  },
-  re: {
-    open: G.noteheadMoonWhite,
-    filled: G.noteheadMoonBlack
-  },
-  mi: {
-    open: G.noteheadDiamondWhite,
-    filled: G.noteheadDiamondBlack
-  },
-  fa: {
-    open: G.noteheadTriangleLeftWhite,
-    filled: G.noteheadTriangleLeftBlack
-  },
-  "fa up": {
-    open: G.noteheadTriangleRightWhite,
-    filled: G.noteheadTriangleRightBlack
-  },
-  so: {
-    doubleWhole: G.noteheadDoubleWhole,
-    whole: G.noteheadWhole,
-    open: G.noteheadHalf,
-    filled: G.noteheadBlack
-  },
-  la: {
-    open: G.noteheadSquareWhite,
-    filled: G.noteheadSquareBlack
-  },
-  ti: {
-    open: G.noteheadTriangleRoundDownWhite,
-    filled: G.noteheadTriangleRoundDownBlack
-  }
-};
-
-// notehead-text.ts
-import { Modifier, VexFlow as VexFlow3 } from "vexflow/core";
-var FONT_FAMILY = "Arial, sans-serif";
-var FONT_SIZE = 9;
-var GLYPH_FONT_SIZE = 13;
-var HOLLOW_DURATIONS = new Set(["1/2", "w", "h"]);
-
-class NoteheadText extends Modifier {
-  filled;
-  static get CATEGORY() {
-    return "NoteheadText";
-  }
-  runs;
-  constructor(label, filled = null) {
-    super();
-    this.filled = filled;
-    this.runs = typeof label === "string" ? [{ kind: "text", text: label }] : label;
-    this.setPosition(Modifier.Position.CENTER);
-    this.setWidth(0);
-  }
-  getCategory() {
-    return NoteheadText.CATEGORY;
-  }
-  draw() {
-    const ctx = this.checkContext();
-    const note = this.checkAttachedNote();
-    this.setRendered();
-    const left = note.getModifierStartXY(Modifier.Position.LEFT, this.checkIndex());
-    const right = note.getModifierStartXY(Modifier.Position.RIGHT, this.checkIndex());
-    const centerX = (left.x + right.x) / 2;
-    const musicFont = VexFlow3.getFonts()[0] || "Bravura";
-    ctx.save();
-    const isFilled = this.filled ?? !HOLLOW_DURATIONS.has(note.getDuration());
-    if (isFilled) {
-      ctx.setFillStyle("#fff");
-    }
-    const widths = this.runs.map((run) => {
-      if (run.kind === "glyph") {
-        ctx.setFont(musicFont, GLYPH_FONT_SIZE);
-      } else {
-        ctx.setFont(FONT_FAMILY, FONT_SIZE);
-      }
-      return ctx.measureText(run.text).width;
-    });
-    const totalWidth = widths.reduce((sum, w) => sum + w, 0);
-    let cursorX = centerX - totalWidth / 2;
-    this.runs.forEach((run, idx) => {
-      if (run.kind === "glyph") {
-        ctx.setFont(musicFont, GLYPH_FONT_SIZE);
-        ctx.fillText(run.text, cursorX, left.y);
-      } else {
-        ctx.setFont(FONT_FAMILY, FONT_SIZE);
-        ctx.fillText(run.text, cursorX, left.y + FONT_SIZE * 0.35);
-      }
-      cursorX += widths[idx] ?? 0;
-    });
-    ctx.restore();
-  }
-}
-
-// unison-accidental.ts
-import { Accidental } from "vexflow/core";
-
-class UnisonAccidental extends Accidental {
-  draw() {
-    const ctx = this.checkContext();
-    ctx.openGroup("vexml-accidental");
-    super.draw();
-    ctx.closeGroup();
-  }
-}
-
-// vexml-grace-note.ts
-import {
-  GraceNote,
-  Stem as Stem2
-} from "vexflow/core";
-var LEDGER_SLASH_CLEARANCE_SPACES = 0.25;
-var MAX_BEAM_SLASH_STEM_RATIO = 0.72;
-
-class VexmlGraceNote extends GraceNote {
-  extraDotGap = 0;
-  ledgerLinesShown = true;
-  hiddenNoteHeads = NO_HIDDEN_NOTE_HEADS;
-  keyAlters = [];
-  formatterRightShiftOverlap = 0;
-  customScale = null;
-  constructor(noteStruct) {
-    super(noteStruct);
-    this.refreshStemExtension();
-  }
-  getFontScale() {
-    return this.customScale ?? super.getFontScale();
-  }
-  applyCustomScale(scale) {
-    const prevScale = this.customScale ?? CUE_HEAD_SCALE;
-    this.customScale = scale;
-    const ratio = scale / prevScale;
-    const nextPt = this.fontSizeInPoints * ratio;
-    this.setFontSize(nextPt);
-    for (const head of this.noteHeads) {
-      head.setFontSize(nextPt);
-    }
-    const flag = this.flag;
-    if (flag) {
-      flag.setFontSize(nextPt);
-    }
-    if (this.hasStem()) {
-      this.setStemLength(Stem2.HEIGHT * scale);
-      this.getStem()?.setExtension(this.getStemExtension());
-    }
-  }
-  getFirstDotPx() {
-    return super.getFirstDotPx() + this.extraDotGap;
-  }
-  getMetrics() {
-    return trimFormatterRightShiftOverlap(super.getMetrics(), this.formatterRightShiftOverlap);
-  }
-  drawLedgerLines() {
-    if (this.ledgerLinesShown) {
-      super.drawLedgerLines();
-    }
-  }
-  drawNoteHeads() {
-    if (this.hiddenNoteHeads.size === 0) {
-      super.drawNoteHeads();
-      return;
-    }
-    drawVisibleNoteHeads(this, this.hiddenNoteHeads);
-  }
-  setStave(stave) {
-    super.setStave(stave);
-    this.refreshStemExtension();
-    return this;
-  }
-  getStemExtension() {
-    const base = super.getStemExtension();
-    if (!this.slash || this.beam || !this.hasStem()) {
-      return base;
-    }
-    const ledgerLine = this.stemSideLedgerBoundary();
-    if (ledgerLine === null) {
-      return base;
-    }
-    const spacing = this.getStave()?.getSpacingBetweenLines() ?? STAVE_LINE_DISTANCE;
-    const scale = this.getFontScale();
-    const defaultOffsetY = Stem2.HEIGHT * scale / 2;
-    const headWidth = this.noteHeads[0]?.getWidth() ?? 0;
-    const halfSlashY = headWidth > 0 ? headWidth : STAVE_LINE_DISTANCE * scale;
-    const margin = LEDGER_SLASH_CLEARANCE_SPACES * spacing;
-    const lines = this.getKeyProps().map((k) => k.line);
-    const stemOriginLine = this.getStemDirection() === Stem2.UP ? Math.max(...lines) : Math.min(...lines);
-    const distanceToLedger = Math.abs(ledgerLine - stemOriginLine) * spacing;
-    const neededLength = distanceToLedger + defaultOffsetY + halfSlashY + margin;
-    const currentLength = Stem2.HEIGHT + base;
-    return neededLength > currentLength ? neededLength - Stem2.HEIGHT : base;
-  }
-  getSlash() {
-    if (!this.slash || !this.stem) {
-      return;
-    }
-    const scale = this.getFontScale();
-    const beam = this.beam;
-    if (beam) {
-      if (!beam.postFormatted) {
-        beam.postFormat();
-      }
-      const beamWidth = beam.renderOptions.beamWidth || 3;
-      const beamCount = Math.max(1, beam.getBeamCount());
-      const beamStack = beamWidth * (1.5 * beamCount - 0.5);
-      let slashStemOffset = beamStack + 5 * scale;
-      const extents = this.getStemExtents();
-      const stemSpan = Math.abs(extents.baseY - extents.topY);
-      if (stemSpan > 0) {
-        slashStemOffset = Math.min(slashStemOffset, stemSpan * MAX_BEAM_SLASH_STEM_RATIO);
-      }
-      const slashBeamOffset = Math.max(12 * scale, beamStack + 5 * scale);
-      const slashBBox = this.calcBeamedNotesSlashBBox(slashStemOffset, slashBeamOffset, {
-        stem: 11 * scale,
-        beam: 9 * scale
-      });
-      return {
-        x1: slashBBox.x1 ?? 0,
-        y1: slashBBox.y1 ?? 0,
-        x2: slashBBox.x2 ?? 0,
-        y2: slashBBox.y2 ?? 0
-      };
-    }
-    if (this.stemSideLedgerBoundary() === null) {
-      return super.getSlash();
-    }
-    const stemDirection = this.getStemDirection();
-    const noteHeadWidth = this.noteHeads[0]?.getWidth() ?? 0;
-    const x = stemDirection === Stem2.DOWN ? this.getAbsoluteX() : this.getAbsoluteX() + noteHeadWidth;
-    const defaultOffsetY = Stem2.HEIGHT * scale / 2;
-    const tipY = this.getStemExtents().topY;
-    const y = stemDirection === Stem2.DOWN ? tipY - defaultOffsetY : tipY + defaultOffsetY;
-    if (stemDirection === Stem2.DOWN) {
-      return {
-        x1: x - noteHeadWidth,
-        y1: y - noteHeadWidth,
-        x2: x + noteHeadWidth,
-        y2: y + noteHeadWidth
-      };
-    }
-    return {
-      x1: x - noteHeadWidth,
-      y1: y + noteHeadWidth,
-      x2: x + noteHeadWidth,
-      y2: y - noteHeadWidth
-    };
-  }
-  refreshStemExtension() {
-    if (this.slash && !this.beam && this.stem) {
-      this.stem.setExtension(this.getStemExtension());
-    }
-  }
-  stemSideLedgerBoundary() {
-    const lines = this.getKeyProps().map((k) => k.line);
-    if (lines.length === 0) {
-      return null;
-    }
-    if (this.getStemDirection() === Stem2.UP) {
-      return Math.min(...lines) <= 0 ? 0 : null;
-    }
-    return Math.max(...lines) >= 6 ? 6 : null;
-  }
-}
-
-// chord-translator.ts
-class ChordTranslator {
-  durations;
-  notations;
-  reader;
-  keys = new Map;
-  middleKeys = new Map;
-  appearance = Appearance.NONE;
-  constructor(durations, notations, reader) {
-    this.durations = durations;
-    this.notations = notations;
-    this.reader = reader;
-  }
-  useAppearance(appearance) {
-    this.appearance = appearance;
-  }
-  isHeld(note) {
-    return this.reader.tiesOf(note).some((tie) => tie.tieType === "stop");
-  }
-  staveNote(chord, clef, opts) {
-    const { octaveShift = 0 } = opts;
-    const lead = chord.lead;
-    const visible = lead.printObject && !opts.styled?.hidden;
-    const NoteClass = visible ? VexmlStaveNote : InvisibleStaveNote;
-    if (lead.isRest) {
-      const cue = visible && isCueSized(lead);
-      const struct = this.struct(chord, clef, opts);
-      const rest = cue ? new VexmlGraceNote(struct) : new NoteClass(struct);
-      this.dressRest(rest);
-      if (rest instanceof VexmlGraceNote) {
-        const customScale = this.appearance.noteSize(isGraceCueSized(lead) ? "grace-cue" : "cue");
-        if (customScale !== null) {
-          rest.applyCustomScale(customScale);
-        }
-      } else if (visible && isLargeNote(lead)) {
-        const largeScale = this.appearance.noteSize("large") ?? LARGE_HEAD_SCALE;
-        for (const head of rest.noteHeads) {
-          head.setFontSize(rest.fontSizeInPoints * largeScale);
-        }
-      }
-      this.hideSpacing(rest, lead);
-      this.attachSign(rest, opts);
-      if (!lead.isMeasureRest) {
-        this.addDots(rest, lead);
-      }
-      this.notations.attachRest(rest, chord);
-      return rest;
-    }
-    if (lead.isGrace) {
-      const direction = this.stemOf(lead, opts.defaultStem);
-      const grace = new VexmlGraceNote({
-        keys: chord.notes.map((note) => this.vexflowKey(note, opts.staffLines)),
-        duration: this.durations.code(lead),
-        clef,
-        octaveShift,
-        slash: lead.graceSlash,
-        stemDirection: direction ? STEM[direction] : Stem3.UP
-      });
-      this.hideNoneNoteheads(grace, chord);
-      this.applyCustomNoteheads(grace, chord);
-      const graceScale = this.appearance.noteSize(isGraceCueSized(lead) ? "grace-cue" : "grace");
-      if (graceScale !== null) {
-        grace.applyCustomScale(graceScale);
-      }
-      this.addAccidentals(grace, chord);
-      this.notations.attachGrace(grace, chord);
-      return grace;
-    }
-    const struct = this.struct(chord, clef, opts);
-    const cue = visible && chord.notes.every(isCueSized);
-    const stemless = lead.stem === "none" || !StaveNote2.getGlyphProps(struct.duration).stem;
-    const groups = visible && !opts.slashed && !cue ? alteredUnisons(chord) : [];
-    let staveNote;
-    if (cue) {
-      staveNote = new VexmlGraceNote(struct);
-    } else if (stemless && groups.length > 0) {
-      staveNote = new AlteredUnisonNote(struct, groups);
-    } else {
-      staveNote = new NoteClass(struct);
-    }
-    if (lead.stem === "double" && !stemless && staveNote instanceof VexmlStaveNote) {
-      staveNote.doubleStem = true;
-    }
-    this.hideSpacing(staveNote, lead);
-    this.attachSign(staveNote, opts);
-    if (opts.slashed) {
-      const slash = this.slashGlyph(chord);
-      if (staveNote.keyProps[0]) {
-        staveNote.keyProps[0].code = slash;
-      }
-      staveNote.noteHeads[0]?.setText(slash);
-    } else {
-      staveNote.keyAlters = chord.notes.map((note) => note.pitch?.alter);
-      this.applyCustomNoteheads(staveNote, chord);
-      if (cue && staveNote instanceof VexmlGraceNote) {
-        const cueScale = this.appearance.noteSize(isGraceCueSized(lead) ? "grace-cue" : "cue");
-        if (cueScale !== null) {
-          staveNote.applyCustomScale(cueScale);
-        }
-      } else if (!cue) {
-        this.applyNoteHeadScales(staveNote, chord);
-      }
-      this.addAccidentals(staveNote, chord, groups, opts);
-      if (staveNote instanceof AlteredUnisonNote) {
-        staveNote.calcNoteDisplacements();
-      }
-      this.addParentheses(staveNote, chord);
-      this.addLevel(staveNote, chord);
-      this.addNoteheadText(staveNote, chord);
-    }
-    this.addDots(staveNote, lead, !opts.multipleVoices, !!opts.multipleVoices && staveNote.getStemDirection() === Stem3.DOWN);
-    if (visible && !cue && !opts.multipleVoices && chord.notes.length === 1 && StaveNote2.getGlyphProps(struct.duration).codeFlagUp === undefined && Dot3.getDots(staveNote).length > 0) {
-      staveNote.extraDotGap = Math.max(0, (opts.staffSpace ?? STAVE_LINE_DISTANCE) / 2 - 2);
-    }
-    this.hideLedgerLines(staveNote, lead);
-    this.applyStemNone(staveNote, lead);
-    this.shortenOutwardStem(staveNote, lead);
-    this.extendFlaggedStem(staveNote, lead);
-    this.extendTiedFlaggedStem(staveNote, chord);
-    if (!opts.slashed) {
-      this.hideNoneNoteheads(staveNote, chord);
-    }
-    this.notations.attach(staveNote, chord);
-    return staveNote;
-  }
-  attachSign(staveNote, opts) {
-    if (staveNote instanceof InvisibleStaveNote && opts.styled?.sign) {
-      staveNote.sign = opts.styled.sign;
-    }
-  }
-  dressRest(rest) {
-    const glyph = this.appearance.glyph("quarter-rest");
-    const key = rest.keyProps[0];
-    if (glyph !== null && key && rest.glyphProps.codeHead === VexFlow4.Glyphs.restQuarter) {
-      key.code = glyph;
-      rest.reset();
-    }
-  }
-  hideSpacing(staveNote, note) {
-    if (staveNote instanceof InvisibleStaveNote && note.getAttribute("print-spacing") === "no") {
-      staveNote.spacingHidden = true;
-    }
-  }
-  keyLines(chord, clef, opts) {
-    if (chord.lead.isGrace) {
-      return [];
-    }
-    const {
-      keys,
-      clef: keyClef,
-      octaveShift = 0
-    } = this.struct(chord, clef, opts);
-    return keyLines(keys, keyClef, octaveShift);
-  }
-  struct(chord, clef, opts) {
-    const {
-      alignCenter = false,
-      octaveShift = 0,
-      defaultStem,
-      stem,
-      staffLines = 5
-    } = opts;
-    const lead = chord.lead;
-    const duration = this.durations.code(lead);
-    if (lead.isRest) {
-      const restKey = this.pitchedRestKey(lead);
-      return {
-        keys: [
-          restKey ?? (defaultStem ? VOICE_REST_KEY[defaultStem] : undefined) ?? (duration === "w" && staffLines !== 3 ? "d/5" : "b/4")
-        ],
-        duration: `${duration}r`,
-        dots: lead.isMeasureRest ? 0 : this.reader.dotsOf(lead),
-        clef: restKey ? clef : undefined,
-        alignCenter,
-        stemDirection: (() => {
-          const explicit = lead.stem === "up" || lead.stem === "down" ? lead.stem : undefined;
-          const direction = stem ?? explicit;
-          return direction ? STEM[direction] : undefined;
-        })()
-      };
-    }
-    const keys = opts.slashed ? [this.middleKey(clef)] : chord.notes.map((note) => this.vexflowKey(note, staffLines));
-    let direction = opts.slashed ? this.stemOf(lead, defaultStem) ?? "up" : stem ?? this.stemOf(lead, defaultStem);
-    if (!direction && !lead.stem) {
-      if (staffLines === 1) {
-        direction = "up";
-      } else if (staffLines < 5 || keys.length >= 3) {
-        direction = stemFromKeyLines(keyLines(keys, clef, octaveShift), staffMiddleLine(staffLines));
-      }
-    }
-    return {
-      keys,
-      duration,
-      dots: this.reader.dotsOf(lead),
-      clef,
-      octaveShift,
-      stemDirection: direction ? STEM[direction] : undefined,
-      autoStem: !direction && !lead.stem
-    };
-  }
-  stemOf(note, defaultStem) {
-    if (note.stem === "up" || note.stem === "down") {
-      return note.stem;
-    }
-    return note.stem ? undefined : defaultStem;
-  }
-  applyNoteColors(staveNote, chord) {
-    const lead = chord.lead;
-    const noteColor = lead.color;
-    if (noteColor) {
-      staveNote.setStyle({ fillStyle: noteColor, strokeStyle: noteColor });
-      staveNote.setLedgerLineStyle({ strokeStyle: noteColor });
-    }
-    chord.notes.forEach((note, index) => {
-      const color = note.notehead?.color ?? note.color;
-      if (color) {
-        staveNote.noteHeads[index]?.setStyle({
-          fillStyle: color,
-          strokeStyle: color
-        });
-      }
-    });
-    const stemColor = lead.stemColor ?? noteColor;
-    if (stemColor) {
-      staveNote.getStem()?.setStyle({ strokeStyle: stemColor });
-    }
-  }
-  vexflowKey(note, staffLines = 5) {
-    if (staffLines === 1 && !note.pitch) {
-      return this.spellKey(note, staffLines);
-    }
-    let key = this.keys.get(note);
-    if (key === undefined) {
-      key = this.spellKey(note, staffLines);
-      this.keys.set(note, key);
-    }
-    return key;
-  }
-  spellKey(note, staffLines = 5) {
-    const pitch = note.pitch;
-    const key = pitch ? `${pitch.step.toLowerCase()}/${pitch.octave}` : this.unpitchedDisplayKey(note.unpitched, staffLines);
-    if (!key) {
-      return "b/4";
-    }
-    if (isDiamondHarmonic(note, this.reader)) {
-      if (isTouchingPitchHarmonic(note, this.reader)) {
-        const code = this.durations.code(note);
-        return code === "w" || code === "1/2" ? `${key}/H` : `${key}/D1`;
-      }
-      return `${key}/H`;
-    }
-    const notehead = note.notehead;
-    if (!notehead) {
-      return key;
-    }
-    const filled = notehead.filled;
-    const fill = filled === null ? null : NOTEHEAD_FILL_SUFFIX[notehead.value];
-    const suffix = (fill && (filled ? fill.filled : fill.open)) ?? this.noteheadSuffix(note, notehead.value);
-    return suffix ? `${key}/${suffix}` : key;
-  }
-  noteheadSuffix(note, value) {
-    if (value === "x") {
-      const code = this.durations.code(note);
-      if (code === "h" || code === "w") {
-        return "X3";
-      }
-    }
-    return NOTEHEAD_SUFFIX[value];
-  }
-  unpitchedDisplayKey(at, staffLines) {
-    if (!at) {
-      return null;
-    }
-    const lower = at.step.toLowerCase();
-    if (staffLines === 1) {
-      const idx = DIATONIC_STEPS.indexOf(lower);
-      if (idx >= 0) {
-        const diatonic = at.octave * 7 + idx;
-        if (diatonic <= SINGLE_LINE_BOTTOM_MAX_DIATONIC) {
-          const shifted = diatonic + SINGLE_LINE_SHIFT_STEPS;
-          const step = DIATONIC_STEPS[shifted % 7];
-          const octave = Math.floor(shifted / 7);
-          return `${step}/${octave}`;
-        }
-      }
-    }
-    return `${lower}/${at.octave}`;
-  }
-  displayKey(at) {
-    return at ? `${at.step.toLowerCase()}/${at.octave}` : null;
-  }
-  pitchedRestKey(note) {
-    return this.displayKey(note.restPosition);
-  }
-  addAccidentals(staveNote, chord, groups = [], opts = {}) {
-    const entries = chord.notes.map((note, index) => ({ note, index }));
-    if (staveNote instanceof AlteredUnisonNote) {
-      entries.sort((a, b) => compactAccidentalRank(b.note) - compactAccidentalRank(a.note));
-    }
-    entries.forEach(({ note, index: i }) => {
-      const held = this.isHeld(note);
-      if (note.notehead?.value === "x" || held && !opts.opensSystem) {
-        return;
-      }
-      const printed = this.reader.accidentalOf(note);
-      const group = groups.find((members) => members.includes(i));
-      const pitch = note.pitch;
-      let code = group && pitch ? UNISON_ACCIDENTALS[pitch.alter] : undefined;
-      if (printed) {
-        code = printed.value === "other" ? smuflGlyph2(printed.getAttribute("smufl")) : ACCIDENTAL_CODES[printed.value];
-      } else if (held && pitch && pitch.alter !== (opts.keyAlters?.get(pitch.step) ?? 0)) {
-        code = UNISON_ACCIDENTALS[pitch.alter];
-      } else if (!held && pitch && !Number.isInteger(pitch.alter)) {
-        code ??= UNISON_ACCIDENTALS[pitch.alter];
-      }
-      if (!code) {
-        return;
-      }
-      const bracket = printed?.bracket || printed?.editorial;
-      const glyph = bracket ? ACCIDENTAL_BRACKET_LEFT + new Accidental2(code).getText() + ACCIDENTAL_BRACKET_RIGHT : code;
-      const accidental = group ? new UnisonAccidental(glyph) : new Accidental2(glyph);
-      if (!bracket && (printed?.cautionary || printed?.parentheses)) {
-        accidental.setAsCautionary();
-      }
-      const fullAccidentalPt = accidental.fontSizeInPoints;
-      staveNote.addModifier(accidental, i);
-      const explicitScale = this.accidentalSizeScale(printed?.size ?? null);
-      if (explicitScale !== null) {
-        accidental.setFontSize(fullAccidentalPt * explicitScale);
-      } else if (staveNote instanceof VexmlStaveNote && staveNote.noteHeadScales.has(i)) {
-        accidental.setFontSize(fullAccidentalPt * (staveNote.noteHeadScales.get(i) ?? 1));
-      } else if (staveNote instanceof VexmlGraceNote && staveNote.customScale !== null) {
-        accidental.setFontSize(fullAccidentalPt * staveNote.customScale);
-      }
-    });
-  }
-  accidentalSizeScale(size) {
-    switch (size) {
-      case "full":
-        return 1;
-      case "cue":
-        return this.appearance.noteSize("cue") ?? CUE_HEAD_SCALE;
-      case "grace-cue":
-        return this.appearance.noteSize("grace-cue") ?? GRACE_CUE_HEAD_SCALE;
-      case "large":
-        return this.appearance.noteSize("large") ?? LARGE_HEAD_SCALE;
-      default:
-        return null;
-    }
-  }
-  applyNoteHeadScales(staveNote, chord) {
-    if (!(staveNote instanceof VexmlStaveNote)) {
-      return;
-    }
-    const cueHeads = new Set;
-    const scales = new Map;
-    chord.notes.forEach((note, i) => {
-      if (isCueSized(note)) {
-        cueHeads.add(i);
-        const scale = this.appearance.noteSize(isGraceCueSized(note) ? "grace-cue" : "cue") ?? CUE_HEAD_SCALE;
-        scales.set(i, scale);
-      } else if (isLargeNote(note)) {
-        const scale = this.appearance.noteSize("large") ?? LARGE_HEAD_SCALE;
-        scales.set(i, scale);
-      }
-    });
-    if (scales.size > 0) {
-      staveNote.cueNoteHeads = cueHeads;
-      staveNote.noteHeadScales = scales;
-      staveNote.applyNoteHeadScales();
-    }
-    if (chord.notes.length > 0 && chord.notes.every(isLargeNote)) {
-      const largeScale = this.appearance.noteSize("large") ?? LARGE_HEAD_SCALE;
-      staveNote.flagScale = largeScale;
-      const flag = staveNote.flag;
-      if (flag) {
-        flag.setFontSize(flag.fontSizeInPoints * largeScale);
-      }
-      if (staveNote.hasStem()) {
-        staveNote.setStemLength(Stem3.HEIGHT * largeScale);
-        staveNote.getStem()?.setExtension(staveNote.getStemExtension());
-      }
-    }
-  }
-  addParentheses(staveNote, chord) {
-    const scales = staveNote instanceof VexmlStaveNote ? staveNote.noteHeadScales : null;
-    chord.notes.forEach((note, i) => {
-      if (note.notehead?.parentheses) {
-        const left = new Parenthesis(Modifier2.Position.LEFT);
-        const right = new Parenthesis(Modifier2.Position.RIGHT);
-        staveNote.addModifier(left, i);
-        staveNote.addModifier(right, i);
-        const headScale = scales?.get(i);
-        if (headScale !== undefined) {
-          left.setFontSize(left.fontSizeInPoints * headScale);
-          right.setFontSize(right.fontSizeInPoints * headScale);
-        }
-      }
-    });
-  }
-  addLevel(staveNote, chord) {
-    const level = chord.lead.child("level");
-    const bracket = level?.getAttribute("bracket") === "yes";
-    if (!level || !bracket && level.getAttribute("parentheses") !== "yes") {
-      return;
-    }
-    chord.notes.forEach((note, i) => {
-      if (!bracket && note.notehead?.parentheses) {
-        return;
-      }
-      for (const position of [
-        Modifier2.Position.LEFT,
-        Modifier2.Position.RIGHT
-      ]) {
-        const mark = new Parenthesis(position);
-        if (bracket) {
-          mark.setText(position === Modifier2.Position.LEFT ? NOTEHEAD_BRACKET_LEFT : NOTEHEAD_BRACKET_RIGHT);
-        }
-        staveNote.addModifier(mark, i);
-      }
-    });
-  }
-  hideLedgerLines(staveNote, note) {
-    if (note.getAttribute("print-leger") === "no") {
-      staveNote.ledgerLinesShown = false;
-    }
-  }
-  addNoteheadText(staveNote, chord) {
-    chord.notes.forEach((note, i) => {
-      const elements = note.child("notehead-text")?.children ?? [];
-      const runs = elements.filter((run) => run instanceof MElement3).map((run) => this.noteheadRun(run)).filter((run) => run.text.length > 0);
-      if (runs.length > 0) {
-        staveNote.addModifier(new NoteheadText(runs, note.notehead?.filled ?? null), i);
-      }
-    });
-  }
-  noteheadRun(run) {
-    const text = run.text ?? "";
-    if (run.tag !== "accidental-text") {
-      return { kind: "text", text };
-    }
-    const plain = ACCIDENTAL_SIGNS[text];
-    if (plain) {
-      return { kind: "text", text: plain };
-    }
-    const code = text === "other" ? smuflGlyph2(run.getAttribute("smufl")) : ACCIDENTAL_CODES[text];
-    if (code) {
-      return { kind: "glyph", text: new Accidental2(code).getText() };
-    }
-    return { kind: "text", text };
-  }
-  addDots(staveNote, note, placeAdjacentRows = false, lowerVoice = false) {
-    if (note.getAttribute("print-dot") === "no") {
-      return;
-    }
-    const count = this.reader.dotsOf(note);
-    if (count > 0 && staveNote.keys.length > 1 && ChordDot.attach(staveNote, count, placeAdjacentRows)) {
-      return;
-    }
-    if (count > 0 && lowerVoice) {
-      LowerVoiceDot.attach(staveNote, count);
-      return;
-    }
-    for (let i = 0;i < count; i++) {
-      Dot3.buildAndAttach([staveNote], { all: true });
-    }
-  }
-  applyStemNone(staveNote, note) {
-    if (note.stem === "none") {
-      staveNote.glyphProps = {
-        ...staveNote.glyphProps,
-        stem: false,
-        codeFlagUp: undefined
-      };
-    }
-  }
-  shortenOutwardStem(staveNote, note) {
-    if (staveNote instanceof GraceNote2 || !staveNote.hasStem() || note.beams.length > 0 || (staveNote.getBeamCount() ?? 0) > 1) {
-      return;
-    }
-    const lines = staveNote.getKeyProps().map((k) => k.line);
-    if (lines.length === 0) {
-      return;
-    }
-    const direction = staveNote.getStemDirection();
-    const outside = direction === Stem3.UP ? Math.max(...lines) - TOP_LINE : BOTTOM_LINE - Math.min(...lines);
-    if (outside <= 0) {
-      return;
-    }
-    const minSpaces = staveNote.hasFlag() ? MIN_FLAGGED_OUTWARD_STEM_SPACES : MIN_OUTWARD_STEM_SPACES;
-    const spaces = Math.max(minSpaces, STANDARD_STEM_SPACES - 0.5 * outside);
-    staveNote.setStemLength(spaces * (Stem3.HEIGHT / STANDARD_STEM_SPACES));
-    staveNote.getStem()?.setExtension(staveNote.getStemExtension());
-  }
-  extendFlaggedStem(staveNote, note) {
-    if (staveNote instanceof GraceNote2 || !staveNote.hasStem() || !staveNote.hasFlag() || note.beams.length > 0) {
-      return;
-    }
-    const extraFlagPx = extraFlagStemPx(staveNote);
-    if (extraFlagPx <= 0) {
-      return;
-    }
-    staveNote.setStemLength(Stem3.HEIGHT + extraFlagPx);
-    staveNote.getStem()?.setExtension(staveNote.getStemExtension());
-  }
-  extendTiedFlaggedStem(staveNote, chord) {
-    if (staveNote instanceof GraceNote2 || !staveNote.hasStem() || !staveNote.hasFlag() || chord.lead.beams.length > 0 || !this.hasStemSideTieStart(chord, staveNote.getStemDirection())) {
-      return;
-    }
-    const lines = staveNote.getKeyProps().map((k) => k.line);
-    if (lines.length === 0) {
-      return;
-    }
-    const outerLine = staveNote.getStemDirection() === Stem3.UP ? Math.max(...lines) : Math.min(...lines);
-    const tieClearSpaces = Number.isInteger(outerLine) ? TIED_FLAG_LINE_EXTENSION_SPACES : TIED_FLAG_SPACE_EXTENSION_SPACES;
-    const extraFlagPx = extraFlagStemPx(staveNote);
-    const targetLength = Stem3.HEIGHT + extraFlagPx + tieClearSpaces * (Stem3.HEIGHT / STANDARD_STEM_SPACES);
-    const currentLength = staveNote.getStemLength();
-    if (currentLength >= targetLength) {
-      return;
-    }
-    const reach = Math.max(0, currentLength - (Stem3.HEIGHT + extraFlagPx));
-    staveNote.setStemLength(targetLength - reach);
-    staveNote.getStem()?.setExtension(staveNote.getStemExtension());
-  }
-  hasStemSideTieStart(chord, stemDirection) {
-    const heads = chord.notes.length;
-    const middle = (heads - 1) / 2;
-    const stemSide = stemDirection === Stem3.UP ? -1 : 1;
-    return chord.notes.some((note, index) => this.reader.tiesOf(note).some((tie) => {
-      if (tie.tieType !== "start") {
-        return false;
-      }
-      const orientation = tie.getAttribute("orientation");
-      let direction;
-      if (orientation === "over") {
-        direction = -1;
-      } else if (orientation === "under") {
-        direction = 1;
-      } else if (heads > 1 && index !== middle) {
-        direction = index > middle ? -1 : 1;
-      } else {
-        direction = -stemSide;
-      }
-      return direction === stemSide;
-    }));
-  }
-  slashGlyph(chord) {
-    return SLASH_GLYPHS[this.durations.code(chord.lead)] ?? SLASH_GLYPH_FILLED;
-  }
-  middleKey(clef) {
-    let key = this.middleKeys.get(clef);
-    if (key === undefined) {
-      key = MIDDLE_KEY_CANDIDATES.find((candidate) => VexFlow4.keyProperties(candidate, clef).line === MIDDLE_LINE2) ?? "b/4";
-      this.middleKeys.set(clef, key);
-    }
-    return key;
-  }
-  hideNoneNoteheads(staveNote, chord) {
-    const hidden = new Set;
-    chord.notes.forEach((note, i) => {
-      if (note.notehead?.value === "none") {
-        hidden.add(i);
-      }
-    });
-    if (hidden.size > 0) {
-      staveNote.hiddenNoteHeads = hidden;
-    }
-  }
-  applyCustomNoteheads(staveNote, chord) {
-    const durationCode = this.durations.code(chord.lead);
-    const noteHeads = staveNote.noteHeads;
-    chord.notes.forEach((note, i) => {
-      const notehead = note.notehead;
-      if (!notehead || isDiamondHarmonic(note, this.reader)) {
-        return;
-      }
-      const smufl = note.child("notehead")?.getAttribute("smufl") ?? null;
-      const glyph = resolveCustomNoteheadGlyph(notehead.value, durationCode, notehead.filled, smufl);
-      if (!glyph) {
-        return;
-      }
-      if (staveNote.keyProps[i]) {
-        staveNote.keyProps[i].code = glyph;
-      }
-      noteHeads[i]?.setText(glyph);
-    });
-  }
-}
-function alteredUnisons(chord) {
-  const pitches = new Map;
-  chord.notes.forEach((note, index) => {
-    const pitch = note.pitch;
-    if (pitch) {
-      const key = `${pitch.step}/${pitch.octave}`;
-      const members = pitches.get(key) ?? [];
-      members.push({ index, alter: pitch.alter });
-      pitches.set(key, members);
-    }
-  });
-  return [...pitches.values()].filter((members) => members.some(({ alter }) => alter !== members[0]?.alter)).map((members) => members.sort((a, b) => a.alter - b.alter).map(({ index }) => index));
-}
-function compactAccidentalRank(note) {
-  const alter = note.pitch?.alter ?? 0;
-  return alter === 0 ? -2 : Math.sign(alter);
-}
-var UNISON_ACCIDENTALS = {
-  [-3]: "",
-  [-2]: "bb",
-  [-1.5]: "db",
-  [-1]: "b",
-  [-0.5]: "d",
-  0: "n",
-  0.5: "+",
-  1: "#",
-  1.5: "++",
-  2: "##",
-  3: ""
-};
-var ACCIDENTAL_SIGNS = {
-  sharp: "♯",
-  flat: "♭",
-  natural: "♮"
-};
-var ACCIDENTAL_CODES = {
-  sharp: "#",
-  flat: "b",
-  natural: "n",
-  "double-sharp": "##",
-  "sharp-sharp": "##",
-  "flat-flat": "bb",
-  "natural-sharp": "",
-  "natural-flat": "",
-  "quarter-sharp": "+",
-  "quarter-flat": "d",
-  "three-quarters-sharp": "++",
-  "three-quarters-flat": "db",
-  "sharp-down": "",
-  "sharp-up": "",
-  "natural-down": "",
-  "natural-up": "",
-  "flat-down": "",
-  "flat-up": "",
-  "double-sharp-down": "",
-  "double-sharp-up": "",
-  "flat-flat-down": "",
-  "flat-flat-up": "",
-  "arrow-down": "",
-  "arrow-up": "",
-  "triple-sharp": "",
-  "triple-flat": "",
-  "slash-quarter-sharp": "+-",
-  "slash-sharp": "++-",
-  "slash-flat": "bs",
-  "double-slash-flat": "bss",
-  "sharp-1": "",
-  "sharp-2": "",
-  "sharp-3": "",
-  "sharp-5": "",
-  "flat-1": "",
-  "flat-2": "",
-  "flat-3": "",
-  "flat-4": "",
-  sori: "o",
-  koron: "k"
-};
-function smuflGlyph2(name) {
-  const glyphs = VexFlow4.Glyphs;
-  return name ? glyphs[name] : undefined;
-}
-var STEM = { up: Stem3.UP, down: Stem3.DOWN };
-var DIATONIC_STEPS = ["c", "d", "e", "f", "g", "a", "b"];
-var SINGLE_LINE_BOTTOM_MAX_DIATONIC = 4 * 7 + 3;
-var SINGLE_LINE_SHIFT_STEPS = 4;
-function keyLines(keys, clef, octaveShift) {
-  return keys.map((key) => VexFlow4.keyProperties(key, clef).line - 3.5 * octaveShift);
-}
-var BOTTOM_LINE = 1;
-var MIDDLE_LINE2 = 3;
-var TOP_LINE = 5;
-var STANDARD_STEM_SPACES = 3.5;
-var MIN_OUTWARD_STEM_SPACES = 2.5;
-var MIN_FLAGGED_OUTWARD_STEM_SPACES = 3;
-var TIED_FLAG_LINE_EXTENSION_SPACES = 1;
-var TIED_FLAG_SPACE_EXTENSION_SPACES = 1.5;
-var MIDDLE_KEY_CANDIDATES = [2, 3, 4, 5].flatMap((octave) => ["c", "d", "e", "f", "g", "a", "b"].map((step) => `${step}/${octave}`));
-var NOTEHEAD_BRACKET_LEFT = "";
-var NOTEHEAD_BRACKET_RIGHT = "";
-var ACCIDENTAL_BRACKET_LEFT = "";
-var ACCIDENTAL_BRACKET_RIGHT = "";
-var SLASH_GLYPHS = {
-  "1/2": "",
-  w: "",
-  h: ""
-};
-var SLASH_GLYPH_FILLED = "";
-var NOTEHEAD_SUFFIX = {
-  x: "X2",
-  diamond: "DI",
-  triangle: "TU",
-  square: "SQ"
-};
-var NOTEHEAD_FILL_SUFFIX = {
-  x: { open: "X1", filled: "X2" },
-  diamond: { open: "D1", filled: "D2" },
-  triangle: { open: "T1", filled: "T2" },
-  square: { open: "S1", filled: "S2" }
-};
-var VOICE_REST_KEY = { up: "d/5", down: "g/4" };
-
 // duration-translator.ts
 import { GhostNote } from "vexflow/core";
-var DURATION_CODES = {
-  breve: "1/2",
-  whole: "w",
-  half: "h",
-  quarter: "q",
-  eighth: "8",
-  "16th": "16",
-  "32nd": "32",
-  "64th": "64",
-  "128th": "128",
-  "256th": "256",
-  "512th": "512",
-  "1024th": "1024"
-};
-var BEAT_CODES = [
-  [8, "1/2"],
-  [4, "w"],
-  [2, "h"],
-  [1, "q"],
-  [0.5, "8"],
-  [0.25, "16"],
-  [0.125, "32"],
-  [0.0625, "64"],
-  [0.03125, "128"],
-  [0.015625, "256"],
-  [0.0078125, "512"],
-  [0.00390625, "1024"]
-];
-var GHOST_DURATIONS = [
-  ["w", 4],
-  ["h", 2],
-  ["q", 1],
-  ["8", 0.5],
-  ["16", 0.25],
-  ["32", 0.125],
-  ["64", 0.0625],
-  ["128", 0.03125],
-  ["256", 0.015625],
-  ["512", 0.0078125],
-  ["1024", 0.00390625]
-];
-
 class DurationTranslator {
   reader;
   constructor(reader) {
@@ -11219,6 +12299,51 @@ class DurationTranslator {
     return ghosts;
   }
 }
+var DURATION_CODES = {
+  maxima: "1/8",
+  long: "1/4",
+  breve: "1/2",
+  whole: "w",
+  half: "h",
+  quarter: "q",
+  eighth: "8",
+  "16th": "16",
+  "32nd": "32",
+  "64th": "64",
+  "128th": "128",
+  "256th": "256",
+  "512th": "512",
+  "1024th": "1024"
+};
+var BEAT_CODES = [
+  [32, "1/8"],
+  [16, "1/4"],
+  [8, "1/2"],
+  [4, "w"],
+  [2, "h"],
+  [1, "q"],
+  [0.5, "8"],
+  [0.25, "16"],
+  [0.125, "32"],
+  [0.0625, "64"],
+  [0.03125, "128"],
+  [0.015625, "256"],
+  [0.0078125, "512"],
+  [0.00390625, "1024"]
+];
+var GHOST_DURATIONS = [
+  ["w", 4],
+  ["h", 2],
+  ["q", 1],
+  ["8", 0.5],
+  ["16", 0.25],
+  ["32", 0.125],
+  ["64", 0.0625],
+  ["128", 0.03125],
+  ["256", 0.015625],
+  ["512", 0.0078125],
+  ["1024", 0.00390625]
+];
 
 // layout-planner.ts
 import {
@@ -11230,6 +12355,7 @@ import {
 // aligned-formatter.ts
 import {
   BarNote as BarNote2,
+  ClefNote,
   Formatter,
   Fraction,
   ModifierContext,
@@ -11237,7 +12363,7 @@ import {
 } from "vexflow/core";
 
 // mid-key-note.ts
-import { Note } from "vexflow/core";
+import { Note as Note3 } from "vexflow/core";
 
 // staff-scaled-signatures.ts
 import {
@@ -11373,13 +12499,18 @@ class ExtendedTimeSignature extends TimeSignature {
       place(face);
     });
     if (this.spec.interchange) {
-      const { relation, face } = this.spec.interchange;
+      const { relation, faces } = this.spec.interchange;
       const [open, close] = this.joiner(relation);
       x += gap;
       if (open) {
         x += this.add(open, x, "middle", ratio);
       }
-      place(face);
+      faces.forEach((face, index) => {
+        if (index > 0) {
+          x += this.add(GLYPH.timeSigPlus, x, "middle", ratio);
+        }
+        place(face);
+      });
       if (close) {
         x += gap;
         x += this.add(close, x, "middle", ratio);
@@ -11713,9 +12844,15 @@ function scaleTimeSignature(sig, stave) {
 var STEPS2 = ["C", "D", "E", "F", "G", "A", "B"];
 var TOP_LINE_STEPS = {
   treble: 5 * 7 + 3,
-  bass: 3 * 7 + 5,
+  french: 5 * 7 + 5,
+  soprano: 5 * 7 + 1,
+  "mezzo-soprano": 4 * 7 + 6,
   alto: 4 * 7 + 4,
-  tenor: 4 * 7 + 2
+  tenor: 4 * 7 + 2,
+  "baritone-c": 4 * 7 + 0,
+  "baritone-f": 4 * 7 + 0,
+  bass: 3 * 7 + 5,
+  subbass: 3 * 7 + 3
 };
 var ALTERS = { "#": 1, "##": 2, b: -1, bb: -2, n: 0 };
 
@@ -11791,7 +12928,7 @@ class CustomKeySignature extends StaffKeySignature {
 // mid-key-note.ts
 var INLINE_KEY_CLEARANCE = 6;
 
-class MidKeyNote extends Note {
+class MidKeyNote extends Note3 {
   static get CATEGORY() {
     return "MidKeyNote";
   }
@@ -11859,10 +12996,10 @@ class MidKeyNote extends Note {
 }
 
 // mid-time-note.ts
-import { Note as Note3, TimeSignature as TimeSignature2 } from "vexflow/core";
+import { Note as Note4, TimeSignature as TimeSignature2 } from "vexflow/core";
 var INLINE_TIME_CLEARANCE = 6;
 
-class MidTimeNote extends Note3 {
+class MidTimeNote extends Note4 {
   static get CATEGORY() {
     return "MidTimeNote";
   }
@@ -12008,7 +13145,7 @@ class AlignedFormatter extends Formatter {
   }
 }
 function isInlineTickable(tickable) {
-  return tickable instanceof BarNote2 || tickable instanceof MidKeyNote || tickable instanceof MidTimeNote;
+  return tickable instanceof BarNote2 || tickable instanceof ClefNote || tickable instanceof MidKeyNote || tickable instanceof MidTimeNote;
 }
 function hasInlineTickable(voices) {
   return voices.some((voice) => voice.getTickables().some((tickable) => isInlineTickable(tickable)));
@@ -12018,7 +13155,7 @@ function hasInlineTickable(voices) {
 import {
   Accidental as Accidental3,
   Metrics,
-  StaveNote as StaveNote3,
+  StaveNote as StaveNote6,
   Stroke
 } from "vexflow/core";
 var TUCKED_FLAT_STEP_SPACES = 0.56;
@@ -12047,7 +13184,7 @@ function tuckClearAccidentals(context) {
   const seenNotes = new Set;
   for (const accidental of accidentals) {
     const note = accidental.getNote();
-    if (!(note instanceof StaveNote3) || seenNotes.has(note)) {
+    if (!(note instanceof StaveNote6) || seenNotes.has(note)) {
       continue;
     }
     seenNotes.add(note);
@@ -12067,7 +13204,7 @@ function tuckClearAccidentals(context) {
       continue;
     }
     const note = accidental.getNote();
-    if (!(note instanceof StaveNote3) || note.getKeyProps()[accidental.checkIndex()]?.displaced) {
+    if (!(note instanceof StaveNote6) || note.getKeyProps()[accidental.checkIndex()]?.displaced) {
       continue;
     }
     const dist = -accidental.getXShift();
@@ -12143,7 +13280,7 @@ function isTuckableFlat(accidental) {
 }
 function lineOf(accidental) {
   const note = accidental.getNote();
-  if (!(note instanceof StaveNote3)) {
+  if (!(note instanceof StaveNote6)) {
     return null;
   }
   return note.getKeyProps()[accidental.checkIndex()]?.line ?? null;
@@ -12153,12 +13290,14 @@ function lineOf(accidental) {
 class HeaderPlan {
   header;
   styles;
-  constructor(header, styles = null) {
+  documentLayout;
+  constructor(header, styles = null, documentLayout = false) {
     this.header = header;
     this.styles = styles;
+    this.documentLayout = documentLayout;
   }
   static of(config, header, styles = null) {
-    return config.showHeader && config.layout.type !== "panoramic" && header ? new HeaderPlan(header, styles) : null;
+    return config.showHeader && config.layout.type !== "panoramic" && header ? new HeaderPlan(header, styles, config.layout.documentLayout !== "ignore") : null;
   }
   height(width) {
     return this.stack(width).height;
@@ -12170,7 +13309,8 @@ class HeaderPlan {
     this.header.footer.forEach((text, i) => {
       const style = styles?.[i] ?? null;
       const size = style?.fontSize ?? HEADER_FOOTER_SIZE;
-      y += size;
+      const pad = this.enclosurePad(style, size);
+      y += pad + size;
       lines.push(this.decorate({
         text,
         size,
@@ -12179,7 +13319,7 @@ class HeaderPlan {
         x: width / 2,
         baseline: y
       }, style));
-      y += size * DESCENT;
+      y += size * DESCENT + pad;
     });
     return { lines, height: y };
   }
@@ -12228,7 +13368,8 @@ class HeaderPlan {
     for (const { text, size: baseSize, style, defaultBold } of centered) {
       const size = style?.fontSize ?? baseSize;
       const bold = style?.explicitBold ?? defaultBold;
-      y += size;
+      const pad = this.enclosurePad(style, size);
+      y += pad + size;
       lines.push(this.decorate({
         text,
         size,
@@ -12237,7 +13378,7 @@ class HeaderPlan {
         x: width / 2,
         baseline: y
       }, style));
-      y += size * DESCENT;
+      y += size * DESCENT + pad;
     }
     if (this.header.symbols.length > 0) {
       y += HEADER_SYMBOL_SIZE;
@@ -12264,8 +13405,11 @@ class HeaderPlan {
       const leftSize = leftStyle?.fontSize ?? HEADER_CREDIT_SIZE;
       const rightSize = rightStyle?.fontSize ?? HEADER_CREDIT_SIZE;
       const stacked = !!left && !!right && this.creditWidth(left) + this.creditWidth(right) + SIDE_GAP > width - 2 * PAGE_MARGIN_X;
+      const leftPad = this.enclosurePad(leftStyle, leftSize);
+      const rightPad = this.enclosurePad(rightStyle, rightSize);
       const rowSize = stacked ? leftSize : Math.max(leftSize, rightSize);
-      y += rowSize;
+      const rowPad = stacked ? leftPad : Math.max(leftPad, rightPad);
+      y += rowPad + rowSize;
       const sides = [
         {
           text: left,
@@ -12287,7 +13431,7 @@ class HeaderPlan {
           continue;
         }
         if (stacked && align === "right") {
-          y += size;
+          y += rightPad + size;
         }
         lines.push(this.decorate({
           text,
@@ -12298,16 +13442,135 @@ class HeaderPlan {
           baseline: y
         }, style));
         if (stacked && align === "left") {
-          y += size * DESCENT;
+          y += size * DESCENT + leftPad;
         }
       }
-      y += (stacked ? rightSize : rowSize) * DESCENT;
+      y += (stacked ? rightSize : rowSize) * DESCENT + (stacked ? rightPad : rowPad);
+    }
+    if (this.documentLayout) {
+      const docLines = lines.filter((line) => line.docY != null);
+      if (docLines.length > 0) {
+        const docTop = Math.min(...docLines.map((l) => l.docY - l.size));
+        const lastBottomByAlign = new Map;
+        let height = 0;
+        for (const line of lines) {
+          if (line.docY != null) {
+            line.baseline = line.docY - docTop;
+          } else {
+            const prevBottom = lastBottomByAlign.get(line.align);
+            if (prevBottom !== undefined) {
+              line.baseline = Math.max(line.baseline, prevBottom + line.size);
+            }
+          }
+          const bottom = line.baseline + line.size * DESCENT;
+          lastBottomByAlign.set(line.align, bottom);
+          height = Math.max(height, bottom);
+        }
+        return { lines, height };
+      }
     }
     return { lines, height: y };
   }
+  enclosurePad(style, size) {
+    const enclosure = style?.format?.enclosure;
+    return enclosure && enclosure !== "none" ? headerEnclosurePadding(size) : 0;
+  }
 }
-var DESCENT = 0.35;
+function headerEnclosurePadding(size) {
+  return Math.max(ENCLOSURE_PADDING, Math.round(size * 0.2));
+}
+var HEADER_LINE_DESCENT = 0.35;
+var DESCENT = HEADER_LINE_DESCENT;
 var SIDE_GAP = 6;
+
+// label-spans.ts
+import { Element as Element5 } from "vexflow/core";
+var BOLD_WIDTH_FACTOR = 1.08;
+function measureLabelSpansWidth(spans, opts) {
+  if (!spans || spans.length === 0) {
+    return 0;
+  }
+  let max = 0;
+  for (const line of splitLabelSpanLines(spans)) {
+    let total = 0;
+    for (const span of line) {
+      const fmt = span.format;
+      const face = opts.documentFonts && fmt?.family ? FontFamilies.documentStack(fmt.family, opts.labelFont) : opts.labelFont;
+      const scale = fmt?.scale ?? 1;
+      const size = LABEL_FONT_SIZE * scale;
+      const weight = fmt?.bold ? "bold" : "normal";
+      const style = fmt?.italic ? "italic" : "normal";
+      const measured = new Element5().setFont(face, size, weight, style).setText(span.text).getTextMetrics().width;
+      const boldFactor = fmt?.bold ? BOLD_WIDTH_FACTOR : 1;
+      const letterExtra = fmt?.letterSpacing !== undefined ? span.text.length * fmt.letterSpacing * size : 0;
+      total += measured > 0 ? measured + letterExtra : span.text.length * LABEL_CHAR_WIDTH * scale * boldFactor + letterExtra;
+    }
+    if (total > max) {
+      max = total;
+    }
+  }
+  return max;
+}
+function drawLabelSpans(context, spans, opts) {
+  if (spans.length === 0) {
+    return;
+  }
+  context.save();
+  try {
+    const lines = splitLabelSpanLines(spans).map((lineSpans) => {
+      const resolved = lineSpans.map((span) => {
+        const fmt = span.format;
+        const face = opts.documentFonts && fmt?.family ? FontFamilies.documentStack(fmt.family, opts.labelFont) : opts.labelFont;
+        const size = LABEL_FONT_SIZE * (fmt?.scale ?? 1);
+        const weight = fmt?.bold ? "bold" : "normal";
+        const style = fmt?.italic ? "italic" : "normal";
+        const color = fmt?.color ?? opts.textColor;
+        context.setFont(face, size, weight, style);
+        const width = context.measureText(span.text).width;
+        return { text: span.text, face, size, weight, style, color, width };
+      });
+      const totalWidth = resolved.reduce((sum, run) => sum + run.width, 0);
+      return { runs: resolved, totalWidth };
+    });
+    const sizes = lines.flatMap((line) => line.runs.map((run) => run.size));
+    const maxSize = sizes.length > 0 ? Math.max(...sizes) : LABEL_FONT_SIZE;
+    const lineStep = maxSize * LABEL_LINE_HEIGHT;
+    const firstY = opts.cy + 1.5 * (maxSize / LABEL_FONT_SIZE) - (lines.length - 1) * lineStep / 2;
+    for (let i = 0;i < lines.length; i++) {
+      const line = lines[i];
+      if (!line || line.runs.length === 0) {
+        continue;
+      }
+      let cursorX = opts.rightX - line.totalWidth;
+      const y = firstY + i * lineStep;
+      for (const run of line.runs) {
+        context.setFont(run.face, run.size, run.weight, run.style);
+        context.setFillStyle(run.color);
+        context.fillText(run.text, cursorX, y);
+        cursorX += run.width;
+      }
+    }
+  } finally {
+    context.restore();
+  }
+}
+function splitLabelSpanLines(spans) {
+  const lines = [[]];
+  for (const span of spans) {
+    const parts = span.text.split(`
+`);
+    for (let i = 0;i < parts.length; i++) {
+      if (i > 0) {
+        lines.push([]);
+      }
+      const part = parts[i];
+      if (part) {
+        lines[lines.length - 1]?.push({ text: part, format: span.format });
+      }
+    }
+  }
+  return lines;
+}
 
 // lazy-layout-plan.ts
 class LazyLayoutPlan {
@@ -12625,6 +13888,16 @@ import {
   TimeSignature as TimeSignature3
 } from "vexflow/core";
 
+// before-barline-cancel.ts
+class BeforeBarlineCancel extends CancellingKeySignature {
+  static get CATEGORY() {
+    return "BeforeBarlineCancel";
+  }
+  constructor(cancelKeySpec, keyClef) {
+    super("C", cancelKeySpec, keyClef, false);
+  }
+}
+
 // cue-clef.ts
 import { Clef as ClefGlyph } from "vexflow/core";
 
@@ -12656,334 +13929,6 @@ class DocumentTabStave extends TabStave {
       }
     }
     super.draw();
-  }
-}
-
-// signature-translator.ts
-import {
-  StaveNote as StaveNote4,
-  VexFlow as VexFlow5,
-  Clef as VexflowClef
-} from "vexflow/core";
-class SignatureTranslator {
-  appearance = Appearance.NONE;
-  useAppearance(appearance) {
-    this.appearance = appearance;
-  }
-  vexflowKeySpec(key) {
-    if (key?.rootNote) {
-      return key.mode === "minor" ? `${key.rootNote}m` : key.rootNote;
-    }
-    return theoreticalKeySpec(key?.fifths ?? null);
-  }
-  timeSignatureSpec(time) {
-    if (time?.symbol === "common") {
-      return "C";
-    }
-    if (time?.symbol === "cut") {
-      return "C|";
-    }
-    if (time?.symbol === "single-number" && time.beats) {
-      return time.beats;
-    }
-    const extended = this.extendedTimeSpec(time);
-    if (extended) {
-      return JSON.stringify(extended);
-    }
-    if (time?.beats && time?.beatType) {
-      return `${time.beats}/${time.beatType}`;
-    }
-    return null;
-  }
-  extendedTimeSpec(time) {
-    if (!time?.beats || !time.beatType) {
-      return null;
-    }
-    const symbol = time.symbol;
-    const noted = symbol === "note" || symbol === "dotted-note";
-    const interchangeable = time.child("interchangeable");
-    const other = interchangeable?.child("beats")?.text?.trim();
-    const otherType = interchangeable?.child("beat-type")?.text?.trim();
-    const hasOther = Boolean(other && otherType);
-    const pairs = time.components?.length ? time.components : [{ beats: time.beats, beatType: time.beatType }];
-    const separator = this.timeSeparator(time);
-    if (!noted && !hasOther && pairs.length < 2 && !separator) {
-      return null;
-    }
-    return {
-      separator,
-      faces: pairs.map((pair) => this.timeFace(pair.beats, pair.beatType, noted ? symbol : null)),
-      interchange: hasOther && other && otherType ? {
-        relation: interchangeable?.child("time-relation")?.text?.trim() ?? null,
-        face: this.timeFace(other, otherType, interchangeable?.getAttribute("symbol") === "note" || interchangeable?.getAttribute("symbol") === "dotted-note" ? interchangeable.getAttribute("symbol") : null)
-      } : null
-    };
-  }
-  timeSeparator(time) {
-    const separator = time.getAttribute("separator");
-    return separator && SEPARATORS.has(separator) ? separator : null;
-  }
-  keyCancel(key, prevKey, cautionary = false) {
-    const cancel = key?.child("cancel");
-    const cancelled = Number(cancel?.text?.trim());
-    const spec = FIFTHS_KEYS[cancelled + 7] ?? theoreticalKeySpec(cancelled);
-    if (cancel && spec) {
-      const location = cancel.getAttribute("location");
-      return {
-        spec,
-        location: location === "right" || location === "before-barline" ? location : "left"
-      };
-    }
-    const prevSpec = this.vexflowKeySpec(prevKey);
-    if (!prevSpec) {
-      return null;
-    }
-    if (!cautionary && (key?.fifths ?? 0) !== 0) {
-      return null;
-    }
-    return { spec: prevSpec, location: "left" };
-  }
-  timeFace(beats, beatType, note) {
-    if (note !== "dotted-note") {
-      return {
-        beats,
-        beatType,
-        note: note === "note" ? "note" : null
-      };
-    }
-    const count = Number(beats);
-    const unit = Number(beatType) / 2;
-    if (Number.isInteger(count) && count % 3 === 0 && unit >= 1) {
-      return {
-        beats: String(count / 3),
-        beatType: String(unit),
-        note: "dotted-note"
-      };
-    }
-    return { beats, beatType, note: "note" };
-  }
-  customKeyAccidentals(key, clef) {
-    const out = [];
-    for (const alteration of key.alterations) {
-      const named = alteration.accidental;
-      const type = (named ? ACCIDENTAL_CODES[named] : undefined) ?? KEY_ALTER_CODES[String(alteration.alter)];
-      if (!type) {
-        continue;
-      }
-      out.push({
-        type,
-        line: this.keySignatureLine(alteration.step, alteration.octave, clef),
-        step: alteration.step,
-        alter: alteration.alter
-      });
-    }
-    return out;
-  }
-  keyAlters(key) {
-    const alters = new Map;
-    if (!key) {
-      return alters;
-    }
-    if (key.alterations.length > 0) {
-      for (const alteration of key.alterations) {
-        alters.set(alteration.step, alteration.alter);
-      }
-      return alters;
-    }
-    const fifths = Math.max(-14, Math.min(14, key.fifths ?? 0));
-    const steps = fifths > 0 ? SHARP_STEPS : FLAT_STEPS;
-    const sign = Math.sign(fifths);
-    const count = Math.abs(fifths);
-    for (const [i, step] of steps.entries()) {
-      if (i < count) {
-        alters.set(step, sign * (i + 7 < count ? 2 : 1));
-      }
-    }
-    return alters;
-  }
-  vexflowClef(sign, line) {
-    switch (sign) {
-      case "F":
-        return "bass";
-      case "C":
-        return line === 4 ? "tenor" : "alto";
-      case "percussion":
-        return "percussion";
-      default:
-        return "treble";
-    }
-  }
-  clefName(clef) {
-    return this.vexflowClef(clef.sign, clef.getAttribute("additional") === "yes" ? null : clef.line);
-  }
-  clefSize(clef, change) {
-    switch (clef?.getAttribute("size")) {
-      case "cue":
-      case "grace-cue":
-        return { size: "small", scale: 1 };
-      case "full":
-        return { size: "default", scale: 1 };
-      case "large":
-        return { size: "default", scale: 1.2 };
-      default:
-        return { size: change ? "small" : "default", scale: 1 };
-    }
-  }
-  vexflowClefSpec(clef) {
-    return clef ? `${this.clefName(clef)}|${this.vexflowClefAnnotation(clef.octaveChange) ?? ""}` : null;
-  }
-  midClefSpecs(changes) {
-    return changes.map(({ beat, clef }) => {
-      const sizeAttr = clef.getAttribute("size");
-      return {
-        beat,
-        clef: this.clefName(clef),
-        annotation: this.vexflowClefAnnotation(clef.octaveChange),
-        size: this.clefSize(clef, true),
-        glyph: this.clefGlyph(this.clefName(clef), this.vexflowClefAnnotation(clef.octaveChange)),
-        cue: clef.getAttribute("additional") === "yes" || sizeAttr === "cue" || sizeAttr === "grace-cue",
-        source: clef
-      };
-    });
-  }
-  midKeySpecs(changes, opts) {
-    const specs = [];
-    let prevKey = opts.initialKey;
-    let activeClef = opts.initialClef;
-    let clefIndex = 0;
-    for (const { beat, key } of changes) {
-      while (clefIndex < opts.midClefs.length && (opts.midClefs[clefIndex]?.beat ?? Infinity) <= beat + 0.000001) {
-        activeClef = opts.midClefs[clefIndex]?.clef ?? activeClef;
-        clefIndex++;
-      }
-      const custom = this.customKeyAccidentals(key, activeClef);
-      const sameFifths = custom.length === 0 && (prevKey?.alterations.length ?? 0) === 0 && key.fifths !== null && key.fifths === prevKey?.fifths && !key.child("cancel");
-      const changed = !sameFifths && opts.keyIdentity(key) !== opts.keyIdentity(prevKey);
-      const cancel = custom.length === 0 && !sameFifths ? this.keyCancel(key, prevKey) : null;
-      if (!changed && !cancel) {
-        prevKey = key;
-        continue;
-      }
-      const keySpec = this.vexflowKeySpec(key);
-      if (custom.length > 0 || keySpec) {
-        specs.push({
-          beat,
-          keySpec: keySpec ?? "C",
-          cancelSpec: cancel?.spec,
-          naturalsAfter: cancel?.location === "right",
-          clef: activeClef,
-          custom,
-          source: key
-        });
-      }
-      prevKey = key;
-    }
-    return specs;
-  }
-  midTimeSpecs(changes) {
-    const specs = [];
-    for (const { beat, time } of changes) {
-      const spec = this.timeSignatureSpec(time);
-      if (!spec) {
-        continue;
-      }
-      specs.push({
-        beat,
-        spec,
-        extended: this.extendedTimeSpec(time),
-        source: time
-      });
-    }
-    return specs;
-  }
-  clefGlyph(name, annotation) {
-    const code = VexflowClef.types[name]?.code;
-    const { Glyphs } = VexFlow5;
-    let type = null;
-    if (code === Glyphs.cClef) {
-      type = "c-clef";
-    } else if (code === Glyphs.fClef && !annotation) {
-      type = "f-clef";
-    } else if (code === Glyphs.gClef && annotation === "8vb") {
-      type = "g-clef-ottava-bassa";
-    } else if (code === Glyphs.unpitchedPercussionClef1) {
-      type = "percussion-clef";
-    }
-    return type ? this.appearance.glyph(type) : null;
-  }
-  vexflowClefAnnotation(octaveChange) {
-    if (octaveChange === 1) {
-      return "8va";
-    }
-    if (octaveChange === -1) {
-      return "8vb";
-    }
-    if (octaveChange === 2) {
-      return "15ma";
-    }
-    if (octaveChange === -2) {
-      return "15mb";
-    }
-    return;
-  }
-  keySignatureLine(step, octave, clef) {
-    const lineOf = (o) => 5 - (new StaveNote4({
-      keys: [`${step.toLowerCase()}/${o}`],
-      duration: "w",
-      clef
-    }).getKeyProps()[0]?.line ?? 2);
-    if (octave !== null) {
-      return lineOf(octave);
-    }
-    const onStave = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(lineOf).filter((line) => line >= 0 && line <= 4);
-    return onStave.length > 0 ? Math.min(...onStave) : 2;
-  }
-}
-var KEY_ALTER_CODES = {
-  "-2": "bb",
-  "-1.5": "db",
-  "-1": "b",
-  "-0.5": "d",
-  "0": "n",
-  "0.5": "+",
-  "1": "#",
-  "1.5": "++",
-  "2": "##"
-};
-var FIFTHS_KEYS = [
-  "Cb",
-  "Gb",
-  "Db",
-  "Ab",
-  "Eb",
-  "Bb",
-  "F",
-  "C",
-  "G",
-  "D",
-  "A",
-  "E",
-  "B",
-  "F#",
-  "C#"
-];
-var SHARP_STEPS = ["F", "C", "G", "D", "A", "E", "B"];
-var FLAT_STEPS = ["B", "E", "A", "D", "G", "C", "F"];
-var SEPARATORS = new Set([
-  "horizontal",
-  "diagonal",
-  "vertical",
-  "adjacent"
-]);
-function setClefGlyph(clef, glyph) {
-  if (glyph !== null) {
-    clef.code = glyph;
-    clef.setText(glyph);
-  }
-}
-function scaleClefGlyph(glyph, scale) {
-  if (scale !== 1) {
-    glyph.setFontSize(Number.parseFloat(String(glyph.fontInfo.size)) * scale);
   }
 }
 
@@ -13151,7 +14096,7 @@ class StaveFactory {
     const clef = openingClef !== undefined ? openingClef : measure.getClef(staffNumber);
     if (clef?.getAttribute("print-object") !== "no") {
       const { size, scale } = this.signatures.clefSize(clef, false);
-      const name = clef ? this.signatures.clefName(clef) : "treble";
+      const name = clef ? this.signatures.drawnClefName(clef) : "treble";
       const annotation = this.signatures.vexflowClefAnnotation(clef?.octaveChange ?? null);
       stave.addClef(name, size, annotation);
       this.dressClef(stave, scale, this.signatures.clefGlyph(name, annotation));
@@ -13160,7 +14105,7 @@ class StaveFactory {
   }
   addCueClef(stave, clef) {
     const { size, scale } = this.signatures.clefSize(clef, true);
-    const name = this.signatures.clefName(clef);
+    const name = this.signatures.drawnClefName(clef);
     const annotation = this.signatures.vexflowClefAnnotation(clef.octaveChange);
     const cueClef = new CueClef(name, size, annotation);
     stave.addModifier(cueClef, StaveModifierPosition3.BEGIN);
@@ -13172,7 +14117,7 @@ class StaveFactory {
       return;
     }
     const { size, scale } = this.signatures.clefSize(clef, true);
-    const name = this.signatures.clefName(clef);
+    const name = this.signatures.drawnClefName(clef);
     const annotation = this.signatures.vexflowClefAnnotation(clef.octaveChange);
     stave.addClef(name, size, annotation);
     this.dressClef(stave, scale, this.signatures.clefGlyph(name, annotation));
@@ -13183,7 +14128,7 @@ class StaveFactory {
       return;
     }
     const { size, scale } = this.signatures.clefSize(clef, true);
-    const name = this.signatures.clefName(clef);
+    const name = this.signatures.drawnClefName(clef);
     const annotation = this.signatures.vexflowClefAnnotation(clef.octaveChange);
     const clefGlyph = new ClefGlyph2(name, size, annotation);
     stave.addModifier(clefGlyph, StaveModifierPosition3.END);
@@ -13198,14 +14143,30 @@ class StaveFactory {
     });
   }
   addEndCancel(stave, cancel, clef) {
-    stave.addModifier(new CancellingKeySignature("C", cancel.spec, clef ? this.signatures.clefName(clef) : "treble", false).setPosition(StaveModifierPosition3.END), StaveModifierPosition3.END);
+    stave.addModifier(new BeforeBarlineCancel(cancel.spec, clef ? this.signatures.clefName(clef) : "treble").setPosition(StaveModifierPosition3.END), StaveModifierPosition3.END);
   }
-  addEndKey(stave, key, cancel, clef) {
+  addEndKey(stave, key, cancel, clef, endBarInset = 0) {
     const spec = this.signatures.vexflowKeySpec(key);
     if (!spec) {
       return;
     }
-    stave.addModifier(new CancellingKeySignature(spec, cancel?.spec, clef ? this.signatures.clefName(clef) : "treble", cancel?.location === "right").setPosition(StaveModifierPosition3.END), StaveModifierPosition3.END);
+    const sig = new CancellingKeySignature(spec, cancel?.spec, clef ? this.signatures.clefName(clef) : "treble", cancel?.location === "right").setPosition(StaveModifierPosition3.END);
+    stave.addModifier(sig, StaveModifierPosition3.END);
+    if (endBarInset > 0) {
+      sig.format();
+      const [barline] = stave.getModifiers(StaveModifierPosition3.END, Barline4.CATEGORY);
+      const barPadding = barline?.getLayoutMetrics()?.paddingLeft ?? 0;
+      const clearance = endBarInset + stave.getSpacingBetweenLines() * 0.6;
+      const paddingRight = Math.max(0, clearance - barPadding);
+      if (paddingRight > 0) {
+        sig.setLayoutMetrics({
+          xMin: 0,
+          xMax: sig.getWidth(),
+          paddingLeft: 5,
+          paddingRight
+        });
+      }
+    }
   }
   addEndTimeSignature(stave, time, timeSpec) {
     const extended = this.signatures.extendedTimeSpec(time);
@@ -13266,7 +14227,7 @@ class StaveFactory {
 import {
   BarNote as BarNote3,
   GhostNote as GhostNote2,
-  StaveNote as StaveNote5,
+  StaveNote as StaveNote7,
   Stem as Stem6
 } from "vexflow/core";
 
@@ -13285,9 +14246,9 @@ import { Stem as Stem5, Tuplet as Tuplet2 } from "vexflow/core";
 import {
   Annotation as Annotation2,
   Articulation,
-  Element as Element6,
+  Element as Element7,
   Metrics as Metrics2,
-  Modifier as Modifier3,
+  Modifier as Modifier6,
   Ornament,
   Stem as Stem4,
   StemmableNote,
@@ -13295,7 +14256,7 @@ import {
 } from "vexflow/core";
 
 // metronome-glyph.ts
-import { Element as Element5 } from "vexflow/core";
+import { Element as Element6 } from "vexflow/core";
 
 class MetronomeGlyph {
   width;
@@ -13311,8 +14272,8 @@ class MetronomeGlyph {
   noteAscent;
   beamThickness;
   stemWidth;
-  glyph = new Element5("StaveTempo.glyph");
-  text = new Element5("StaveTempo");
+  glyph = new Element6("StaveTempo.glyph");
+  text = new Element6("StaveTempo");
   constructor(modulation, textFont) {
     if (textFont || modulation.format?.bold != null || modulation.format?.italic != null) {
       const info = this.text.fontInfo;
@@ -13384,7 +14345,17 @@ class MetronomeGlyph {
         this.x += notes[i - 1]?.tiesToNext ? TIE_GAP : GAP3;
       }
       const left = this.x;
+      const isLong = !note.beamed && (note.type === "long" || note.type === "1/4");
       this.putGlyph(note.beamed ? BEAMED_GLYPH : NOTE_GLYPHS[note.type] ?? BEAMED_GLYPH, 0);
+      if (isLong) {
+        const stemWidth = this.noteAscent * LONGA_STEM_WIDTH;
+        this.bars.push({
+          x: this.x - stemWidth,
+          y: -this.noteAscent,
+          width: stemWidth,
+          height: this.noteAscent
+        });
+      }
       for (let dot = 0;dot < note.dots; dot++) {
         this.x += GAP3;
         this.putGlyph(DOT_GLYPH, 2);
@@ -13448,7 +14419,7 @@ class MetronomeGlyph {
       }
       const label = String(note.tuplet.actual);
       const size = this.noteAscent * BRACKET_NUMBER_SIZE;
-      const sized = new Element5("StaveTempo");
+      const sized = new Element6("StaveTempo");
       sized.setFontSize(size);
       sized.setText(label);
       const labelWidth = sized.getWidth();
@@ -13485,7 +14456,7 @@ class MetronomeGlyph {
   }
   draw(context, x, baseline) {
     for (const item of this.placed) {
-      const el = new Element5(item.kind === "glyph" ? "StaveTempo.glyph" : "StaveTempo");
+      const el = new Element6(item.kind === "glyph" ? "StaveTempo.glyph" : "StaveTempo");
       if (item.size !== null) {
         el.setFontSize(item.size);
       }
@@ -13524,8 +14495,8 @@ class MetronomeGlyph {
   }
 }
 var NOTE_GLYPHS = {
-  long: "",
-  "1/4": "",
+  long: "",
+  "1/4": "",
   breve: "",
   "1/2": "",
   whole: "",
@@ -13565,6 +14536,7 @@ var DOT_GLYPH = "";
 var GAP3 = 3;
 var BEAM_THICKNESS = 0.09;
 var STEM_WIDTH = 0.03;
+var LONGA_STEM_WIDTH = 0.052;
 var BEAM_SPACING = 0.75;
 var BRACKET_GAP = 0.16;
 var BRACKET_LEG = 0.14;
@@ -13753,7 +14725,7 @@ class DisplayTuplet extends Tuplet {
     if (numeral) {
       return numeral.element.getHeight();
     }
-    const ref = new Element6("Tuplet");
+    const ref = new Element7("Tuplet");
     ref.setText(REFERENCE_DIGIT);
     return ref.getHeight();
   }
@@ -13799,7 +14771,7 @@ class DisplayTuplet extends Tuplet {
           }
         }
       }
-      const modPos = above ? Modifier3.Position.ABOVE : Modifier3.Position.BELOW;
+      const modPos = above ? Modifier6.Position.ABOVE : Modifier6.Position.BELOW;
       for (const mark of note.getModifiers()) {
         if (mark.getPosition() !== modPos) {
           continue;
@@ -13900,7 +14872,7 @@ class DisplayTuplet extends Tuplet {
   }
 }
 function makeRun(kind, text) {
-  const element = new Element6(kind === "note" ? "Tuplet.suffix" : "Tuplet");
+  const element = new Element7(kind === "note" ? "Tuplet.suffix" : "Tuplet");
   element.setText(text);
   return { kind, element };
 }
@@ -13966,11 +14938,14 @@ class TupletBuilder {
       for (const tuplet of chord.lead.tuplets) {
         const number = tuplet.number;
         if (tuplet.tupletType === "start") {
-          const depth = open.size;
+          const visibleOpen = [...open.values()].filter((enclosing) => enclosing.lead.printObject);
+          const depth = visibleOpen.length;
           let parent = null;
-          for (const enclosing of open.values()) {
-            enclosing.maxDepth = Math.max(enclosing.maxDepth, depth);
-            parent = enclosing;
+          if (chord.lead.printObject) {
+            for (const enclosing of visibleOpen) {
+              enclosing.maxDepth = Math.max(enclosing.maxDepth, depth);
+              parent = enclosing;
+            }
           }
           open.set(number, {
             start: i,
@@ -13994,7 +14969,11 @@ class TupletBuilder {
         open.delete(number);
         opened.group = chords.slice(opened.start, i + 1).map((c) => byLead.get(c.lead)).filter((n) => n !== undefined);
         if (opened.group.length > 0) {
-          closed.push(opened);
+          if (!opened.lead.printObject) {
+            this.rescaleSuppressed(opened.group, opened);
+          } else {
+            closed.push(opened);
+          }
         }
       }
     });
@@ -14079,7 +15058,7 @@ class TupletBuilder {
               continue;
             }
             open.delete(number);
-            if (opened.lead.measure === chord.lead.measure) {
+            if (!opened.lead.printObject || opened.lead.measure === chord.lead.measure) {
               continue;
             }
             const group = voiceChords.slice(opened.start, i + 1).map((c) => byLead.get(c.lead)).filter((n) => n !== undefined);
@@ -14104,6 +15083,24 @@ class TupletBuilder {
       }
     }
     return tuplets;
+  }
+  rescaleSuppressed(group, opened) {
+    const first = group[0];
+    if (!first) {
+      return;
+    }
+    const ratio = opened.lead.timeModification;
+    const numNotes = opened.display?.numNotes ?? ratio?.actual;
+    const notesOccupied = opened.display?.notesOccupied ?? ratio?.normal;
+    if (!numNotes || !notesOccupied || numNotes <= 0 || notesOccupied <= 0) {
+      return;
+    }
+    if (group.length === 1 && !needsTickRescale(opened.lead, first, this.reader)) {
+      return;
+    }
+    for (const note of group) {
+      note.applyTickMultiplier(notesOccupied, numNotes);
+    }
   }
   createTuplet(group, opened, overrides = {}) {
     const first = group[0];
@@ -14380,7 +15377,8 @@ class VoiceBuilder {
     const stems = voiceStems(voices, clef);
     const stemFor = (index) => stems[index];
     const midBars = [];
-    let verseOffset = 0;
+    let belowVerseOffset = 0;
+    let aboveVerseOffset = 0;
     const voiceTags = [];
     const vexVoices = voices.map((voice, voiceIndex) => {
       const chords = voice.chords;
@@ -14440,17 +15438,24 @@ class VoiceBuilder {
           }
         });
       }
-      if (verseOffset > 0 || voiceIndex < voices.length - 1) {
-        let rowsUsed = 0;
+      if (belowVerseOffset > 0 || aboveVerseOffset > 0 || voiceIndex < voices.length - 1) {
+        let belowRowsUsed = 0;
+        let aboveRowsUsed = 0;
         for (const tickable of tickables) {
           for (const modifier of tickable.getModifiers()) {
             if (isLyricMark(modifier) || isLyricExtendMark(modifier)) {
-              rowsUsed = Math.max(rowsUsed, modifier.verseIndex + 1);
-              modifier.shiftVerses(verseOffset);
+              if (modifier.placement === "above") {
+                aboveRowsUsed = Math.max(aboveRowsUsed, modifier.verseIndex + 1);
+                modifier.shiftVerses(aboveVerseOffset);
+              } else {
+                belowRowsUsed = Math.max(belowRowsUsed, modifier.verseIndex + 1);
+                modifier.shiftVerses(belowVerseOffset);
+              }
             }
           }
         }
-        verseOffset += rowsUsed;
+        belowVerseOffset += belowRowsUsed;
+        aboveVerseOffset += aboveRowsUsed;
       }
       return this.translator.softVoice(tickables, this.softmaxFactor);
     });
@@ -14503,6 +15508,7 @@ class VoiceBuilder {
         }
       }
     }
+    let rescaled = false;
     for (const p of pending) {
       const tupletLeads = aboveTupletLeads(p.tupletChords);
       for (const { groups, defaultStem, staffLines } of p.beamPlans) {
@@ -14570,12 +15576,16 @@ class VoiceBuilder {
             defaultStem: stem,
             staffLines,
             preserveStems,
-            notesByLead
+            notesByLead,
+            rowOf
           }));
         }
       }
       p.beamPlans.length = 0;
       for (const chords of p.tupletChords) {
+        if (chords.some((c) => c.lead.tuplets.length > 0)) {
+          rescaled = true;
+        }
         p.tuplets.push(...this.spanners.buildTuplets(chords, this.byLead));
         const tremolos = this.spanners.buildTremolos(chords, this.byLead);
         for (const tremolo of tremolos) {
@@ -14586,7 +15596,53 @@ class VoiceBuilder {
         p.tremolos.push(...tremolos);
       }
     }
-    let rescaled = false;
+    if (splitHalves.size > 0) {
+      const ownerOf = new Map;
+      for (const p of pending) {
+        for (const note of p.staveNotes) {
+          ownerOf.set(note, p);
+        }
+      }
+      for (const p of pending) {
+        for (const { note: main, chord } of p.noteChords) {
+          if (this.reader.isChordMember(chord.lead) || main instanceof InvisibleStaveNote) {
+            continue;
+          }
+          const extra = splitHalves.get(splitKey(chord.lead.voice, this.reader.measureBeatOf(chord.lead)));
+          if (!extra || !main.hasStem?.() || main.getBeam?.()) {
+            continue;
+          }
+          const halves = [main, ...extra].filter((note) => !(note instanceof InvisibleStaveNote) && note.hasStem?.() && !note.getBeam?.()).sort((a, b) => (rowOf.get(a) ?? 0) - (rowOf.get(b) ?? 0));
+          if (halves.length < 2) {
+            continue;
+          }
+          const direction = main.getStemDirection();
+          for (const half of halves) {
+            if (half.getStemDirection() !== direction) {
+              half.setStemDirection(direction);
+            }
+          }
+          const tip = direction === Stem6.UP ? halves[0] : halves[halves.length - 1];
+          const base = direction === Stem6.UP ? halves[halves.length - 1] : halves[0];
+          if (!tip || !base || tip === base) {
+            continue;
+          }
+          for (const half of halves) {
+            if (half !== tip) {
+              if (half instanceof VexmlStaveNote) {
+                half.suppressStemAndFlag = true;
+              }
+              this.crossStave.add(half);
+            }
+          }
+          if (tip instanceof VexmlStaveNote) {
+            const owner = ownerOf.get(tip) ?? p;
+            owner.crossStaffChords ??= [];
+            owner.crossStaffChords.push({ tip, base });
+          }
+        }
+      }
+    }
     const crossBarlineRescaled = new Set;
     for (const p of pending) {
       for (const chords of p.tupletChords) {
@@ -14736,6 +15792,20 @@ function aboveTupletLeads(chordRuns) {
   }
   return leads;
 }
+function explicitChordStem(chord) {
+  if (!chord) {
+    return;
+  }
+  if (chord.lead.stem === "up" || chord.lead.stem === "down") {
+    return chord.lead.stem;
+  }
+  for (const note of chord.notes) {
+    if (note.stem === "up" || note.stem === "down") {
+      return note.stem;
+    }
+  }
+  return;
+}
 function crossStaffStems(reader, measure, staffNumbers) {
   const stems = new Map;
   if (staffNumbers.length < 2) {
@@ -14751,7 +15821,11 @@ function crossStaffStems(reader, measure, staffNumbers) {
       const defaultStem = voiceStem(voiceIndex, staffVoices.length);
       const tupletLeads = aboveTupletLeads([voice.beamChords]);
       const chordOf = new Map(voice.beamChords.map((c) => [c.lead, c]));
+      const beamedLeads = new Set;
       for (const group of reader.beamRuns(voice.beamChords.map((c) => c.lead))) {
+        for (const lead of group.notes) {
+          beamedLeads.add(lead);
+        }
         const chords = group.notes.map((lead) => {
           const heads = new Map;
           for (const note of chordOf.get(lead)?.notes ?? []) {
@@ -14763,11 +15837,24 @@ function crossStaffStems(reader, measure, staffNumbers) {
           return heads;
         });
         const rows = new Set(chords.flatMap((heads) => [...heads.keys()]));
-        if (rows.size <= 1 || group.notes.every((lead) => lead.stem)) {
+        if (rows.size <= 1) {
+          continue;
+        }
+        if (group.notes.every((lead) => explicitChordStem(chordOf.get(lead)) !== undefined)) {
+          for (const lead of group.notes) {
+            const chord = chordOf.get(lead);
+            const dir = explicitChordStem(chord);
+            if (dir && chord) {
+              for (const note of chord.notes) {
+                stems.set(note, dir);
+              }
+            }
+          }
           continue;
         }
         const top = Math.min(...rows);
         const bottom = Math.max(...rows);
+        const mid = (top + bottom) / 2;
         const hasSplitChord = chords.some((heads) => heads.size > 1);
         const isAboveTuplet = group.notes.length > 0 && group.notes.every((lead) => tupletLeads.has(lead));
         if (defaultStem || hasSplitChord || isAboveTuplet) {
@@ -14775,7 +15862,7 @@ function crossStaffStems(reader, measure, staffNumbers) {
           for (const heads of chords) {
             let lean = 0;
             for (const [row, count] of heads) {
-              lean += row === bottom ? count : -count;
+              lean += (row - mid) * count;
             }
             below += lean > 0 ? 1 : -1;
           }
@@ -14794,6 +15881,39 @@ function crossStaffStems(reader, measure, staffNumbers) {
               }
             }
           }
+        }
+      }
+      for (const chord of voice.beamChords) {
+        if (beamedLeads.has(chord.lead) || chord.lead.isRest || chord.lead.isGrace || chord.lead.stem === "none") {
+          continue;
+        }
+        const heads = new Map;
+        for (const note of chord.notes) {
+          const row = rowOf.get(note.staff);
+          if (row !== undefined) {
+            heads.set(row, (heads.get(row) ?? 0) + 1);
+          }
+        }
+        if (heads.size <= 1) {
+          continue;
+        }
+        const explicit = explicitChordStem(chord);
+        let dir;
+        if (explicit) {
+          dir = explicit;
+        } else if (defaultStem) {
+          dir = defaultStem;
+        } else {
+          const rows = [...heads.keys()];
+          const mid = (Math.min(...rows) + Math.max(...rows)) / 2;
+          let lean = 0;
+          for (const [row, count] of heads) {
+            lean += (row - mid) * count;
+          }
+          dir = lean > 0 ? "up" : "down";
+        }
+        for (const note of chord.notes) {
+          stems.set(note, dir);
         }
       }
       let openTremolo;
@@ -14852,7 +15972,7 @@ function voiceStems(voices, clef) {
     if (keys.length === 0) {
       return null;
     }
-    const lines = new StaveNote5({ keys, duration: "w", clef }).getKeyProps().map((prop) => prop.line);
+    const lines = new StaveNote7({ keys, duration: "w", clef }).getKeyProps().map((prop) => prop.line);
     return [Math.min(...lines), Math.max(...lines)];
   };
   const v1 = lineRange(first);
@@ -14866,17 +15986,17 @@ function voiceStems(voices, clef) {
 // voice-note-offset.ts
 import {
   Dot as Dot4,
-  StaveNote as StaveNote7,
+  StaveNote as StaveNote9,
   Stem as Stem9
 } from "vexflow/core";
 
 // three-voice-offset.ts
-import { StaveNote as StaveNote6, Stem as Stem7 } from "vexflow/core";
+import { StaveNote as StaveNote8, Stem as Stem7 } from "vexflow/core";
 function offsetThreeVoices(context, members) {
   if (members.length !== 3) {
     return false;
   }
-  const notes = members.filter((member) => member instanceof StaveNote6);
+  const notes = members.filter((member) => member instanceof StaveNote8);
   if (notes.length !== 3) {
     return false;
   }
@@ -15044,7 +16164,7 @@ function offsetAdjacentVoices(voices, ties) {
 }
 function offsetPair(tickable, ties) {
   const context = tickable.getModifierContext();
-  const members = context?.getMembers(StaveNote7.CATEGORY);
+  const members = context?.getMembers(StaveNote9.CATEGORY);
   if (!context || !members || members[0] !== tickable) {
     return;
   }
@@ -15056,7 +16176,7 @@ function offsetPair(tickable, ties) {
     return;
   }
   const [first, second] = members;
-  if (!(first instanceof StaveNote7 && second instanceof StaveNote7) || first.getVoice() === second.getVoice()) {
+  if (!(first instanceof StaveNote9 && second instanceof StaveNote9) || first.getVoice() === second.getVoice()) {
     return;
   }
   const [up, down] = first.getStemDirection() === Stem9.DOWN && second.getStemDirection() === Stem9.UP ? [second, first] : [first, second];
@@ -15493,6 +16613,52 @@ class LayoutPlanner {
     const fontSize = gap.style?.fontSize ?? GAP_LABEL_FONT_SIZE;
     return gap.label.length * LABEL_CHAR_WIDTH * (fontSize / LABEL_FONT_SIZE) + 2 * LABEL_GAP;
   }
+  spreadHarmonyFloor(measures) {
+    let floor = 0;
+    for (const measure of measures) {
+      const harmonies = this.reader.harmoniesOf(measure);
+      if (!harmonies.some((h) => h.spread)) {
+        continue;
+      }
+      const endBeat = measure.endBeat;
+      if (endBeat <= EPSILON) {
+        continue;
+      }
+      const bySlot = new Map;
+      for (const h of harmonies) {
+        if (h.beat === null) {
+          continue;
+        }
+        const slotKey = `${h.staff}|${h.placement}`;
+        const list = bySlot.get(slotKey);
+        if (list) {
+          list.push(h);
+        } else {
+          bySlot.set(slotKey, [h]);
+        }
+      }
+      for (const list of bySlot.values()) {
+        if (!list.some((h) => h.spread)) {
+          continue;
+        }
+        list.sort((a, b) => (a.beat ?? 0) - (b.beat ?? 0));
+        for (let i = 0;i < list.length; i++) {
+          const cur = list[i];
+          if (!cur || cur.beat === null) {
+            continue;
+          }
+          const nextBeat = list[i + 1]?.beat ?? endBeat;
+          const fraction = (nextBeat - cur.beat) / endBeat;
+          if (fraction <= EPSILON) {
+            continue;
+          }
+          const width = cur.frame ? CHORD_DIAGRAM_WIDTH : cur.text.length * WORDS_CHAR_WIDTH * cur.format.scale;
+          floor = Math.max(floor, (width + 12) / fraction + 24);
+        }
+      }
+    }
+    return floor;
+  }
   trailingWordsPad(measures, noteSpacing) {
     const words = measures.flatMap((measure) => this.reader.wordsOf(measure));
     if (words.length === 0) {
@@ -15668,25 +16834,29 @@ class LayoutPlanner {
         offset += s === staves.length - 1 ? INTER_PART_SPACING : intra;
       });
     }
-    const labelChars = config.showPartLabels ? Math.max(0, ...parts.map((part) => this.reader.partLabelsAt(part, 0).name?.length ?? 0)) : 0;
-    const partLabelIndent = labelChars > 0 ? labelChars * LABEL_CHAR_WIDTH + LABEL_GAP : 0;
-    const groupChars = config.showPartLabels ? Math.max(0, ...this.reader.partGroups(score).map((group) => group.name?.length ?? 0)) : 0;
-    const labelIndent = partLabelIndent + (groupChars > 0 ? groupChars * LABEL_CHAR_WIDTH + LABEL_GAP : 0);
-    const maxLaterPartChars = (part) => {
-      let max = this.reader.partLabels(part).abbreviation?.length ?? 0;
+    const labelMeasureOpts = {
+      labelFont: new FontFamilies(config.fonts).textStack,
+      documentFonts: config.documentFonts
+    };
+    const partLabelWidth = config.showPartLabels ? Math.max(0, ...parts.map((part) => measureLabelSpansWidth(this.reader.partLabelSpansAt(part, 0).name, labelMeasureOpts))) : 0;
+    const partLabelIndent = partLabelWidth > 0 ? Math.ceil(partLabelWidth) + LABEL_GAP : 0;
+    const groupLabelWidth = config.showPartLabels ? Math.max(0, ...this.reader.partGroups(score).map((group) => measureLabelSpansWidth(group.nameSpans, labelMeasureOpts))) : 0;
+    const labelIndent = partLabelIndent + (groupLabelWidth > 0 ? Math.ceil(groupLabelWidth) + LABEL_GAP : 0);
+    const maxLaterPartWidth = (part) => {
+      let max = measureLabelSpansWidth(this.reader.partLabelSpans(part).abbreviation, labelMeasureOpts);
       for (let m = 1;m < part.measures.length; m++) {
         if (!part.measures[m]?.print) {
           continue;
         }
-        const at = this.reader.partLabelsAt(part, m);
-        max = Math.max(max, at.abbreviation?.length ?? 0, at.nameHere ? at.name?.length ?? 0 : 0);
+        const at = this.reader.partLabelSpansAt(part, m);
+        max = Math.max(max, measureLabelSpansWidth(at.abbreviation, labelMeasureOpts), at.nameHere ? measureLabelSpansWidth(at.name, labelMeasureOpts) : 0);
       }
       return max;
     };
-    const abbreviationChars = config.showPartLabels ? Math.max(0, ...parts.map(maxLaterPartChars)) : 0;
-    const groupAbbreviationChars = config.showPartLabels ? Math.max(0, ...this.reader.partGroups(score).map((group) => group.abbreviation?.length ?? 0)) : 0;
-    const abbreviationIndent = abbreviationChars > 0 ? abbreviationChars * LABEL_CHAR_WIDTH + LABEL_GAP : 0;
-    const laterLabelIndent = abbreviationIndent + (groupAbbreviationChars > 0 ? groupAbbreviationChars * LABEL_CHAR_WIDTH + LABEL_GAP : 0);
+    const abbreviationWidth = config.showPartLabels ? Math.max(0, ...parts.map(maxLaterPartWidth)) : 0;
+    const groupAbbreviationWidth = config.showPartLabels ? Math.max(0, ...this.reader.partGroups(score).map((group) => measureLabelSpansWidth(group.abbreviationSpans, labelMeasureOpts))) : 0;
+    const abbreviationIndent = abbreviationWidth > 0 ? Math.ceil(abbreviationWidth) + LABEL_GAP : 0;
+    const laterLabelIndent = abbreviationIndent + (groupAbbreviationWidth > 0 ? Math.ceil(groupAbbreviationWidth) + LABEL_GAP : 0);
     const systemOverhang = this.staves.systemOverhang(parts, this.reader.partGroups(score));
     const connectorIndent = systemOverhang > x ? systemOverhang + CONNECTOR_LEFT_PADDING - x : 0;
     const indentOf = (systemIndex, first) => Math.max(systemIndex === 0 ? labelIndent : laterLabelIndent, document?.systemMargins(first).left ?? 0, connectorIndent);
@@ -15764,7 +16934,16 @@ class LayoutPlanner {
       }
       return staves;
     };
-    const floorOf = (m) => multiRestLeads.has(m) ? MULTI_REST_MIN_WIDTH : BASE_VOICE_WIDTH;
+    const perMeasure = (read) => {
+      const values = new Map;
+      return (m) => {
+        if (!values.has(m)) {
+          values.set(m, read(m));
+        }
+        return values.get(m);
+      };
+    };
+    const floorOf = perMeasure((m) => Math.max(multiRestLeads.has(m) ? MULTI_REST_MIN_WIDTH : BASE_VOICE_WIDTH, gaps.has(m) ? 0 : this.spreadHarmonyFloor(parts.flatMap((part) => part.measures[m] ?? []))));
     const multiRestIdealOf = (m) => {
       const count = multiRestLeads.get(m);
       if (count === undefined) {
@@ -15775,15 +16954,6 @@ class LayoutPlanner {
     const withMultiRestIdeal = (m, area) => {
       const ideal = multiRestIdealOf(m);
       return ideal > area.ideal ? { min: area.min, ideal } : area;
-    };
-    const perMeasure = (read) => {
-      const values = new Map;
-      return (m) => {
-        if (!values.has(m)) {
-          values.set(m, read(m));
-        }
-        return values.get(m);
-      };
     };
     const memoized = (measure) => {
       const areas = new Map;
@@ -15856,9 +17026,9 @@ class LayoutPlanner {
         return false;
       }
       const time = part.measures[m]?.getTime(staffNumber) ?? null;
-      const spec = this.signatures.timeSignatureSpec(time);
+      const spec = this.signatures.timeSignatureKey(time);
       const prev = this.reader.timeAtEndOf(part.measures[m - 1], staffNumber);
-      const prevSpec = this.signatures.timeSignatureSpec(prev) ?? (m - 1 === (firstMusic ?? 0) && !prev ? "4/4" : null);
+      const prevSpec = this.signatures.timeSignatureKey(prev) ?? (m - 1 === (firstMusic ?? 0) && !prev ? "4/4" : null);
       return spec !== null && time?.getAttribute("print-object") !== "no" && spec !== prevSpec;
     })));
     const extendedTimeWidthAt = perMeasure((m) => {
@@ -15927,7 +17097,7 @@ class LayoutPlanner {
       if (isAfter !== afterBarline) {
         return false;
       }
-      return this.signatures.vexflowClefSpec(clef) !== this.signatures.vexflowClefSpec(this.reader.clefAtEndOf(part.measures[m - 1], staffNumber));
+      return this.signatures.isClefChange(clef, this.reader.clefAtEndOf(part.measures[m - 1], staffNumber));
     }));
     const afterBarlineClefAt = perMeasure((m) => hasClefChange(m, true));
     const openingCueClefAt = perMeasure((m) => parts.some((part) => this.staves.visibleNumbers(part).some((staffNumber) => {
@@ -15938,6 +17108,54 @@ class LayoutPlanner {
       return clef?.getAttribute("additional") === "yes" && clef.getAttribute("print-object") !== "no";
     })));
     const trailingClefChangeAt = perMeasure((m) => !gaps.has(m + 1) && hasClefChange(m + 1, false));
+    const cautionaryKeyPadAt = perMeasure((m) => {
+      if (m + 1 >= measureCount || gaps.has(m + 1)) {
+        return 0;
+      }
+      let max = 0;
+      for (const part of parts) {
+        const measure = part.measures[m];
+        const next = part.measures[m + 1];
+        if (!measure || !next) {
+          continue;
+        }
+        for (const staffNumber of this.staves.visibleNumbers(part)) {
+          if (this.staves.isTab(part, staffNumber)) {
+            continue;
+          }
+          const key = next.getKey(staffNumber);
+          if (!key || key.getAttribute("print-object") === "no") {
+            continue;
+          }
+          const spec = this.signatures.vexflowKeySpec(key);
+          if (!spec) {
+            continue;
+          }
+          const prevKey = this.reader.keyAtEndOf(measure, staffNumber);
+          if (this.reader.keyIdentity(key) === this.reader.keyIdentity(prevKey)) {
+            continue;
+          }
+          const nextClef = next.getClef(staffNumber);
+          if (this.signatures.customKeyAccidentals(key, nextClef ? this.signatures.clefName(nextClef) : "treble").length > 0) {
+            continue;
+          }
+          const cancel = this.signatures.keyCancel(key, prevKey, true);
+          const endClef = this.reader.clefAtEndOf(measure, staffNumber);
+          const sig = new CancellingKeySignature(spec, cancel?.spec, endClef ? this.signatures.clefName(endClef) : "treble", cancel?.location === "right");
+          sig.format();
+          const w = sig.getWidth();
+          if (w > 0) {
+            const { size, scaling } = StaveFactory.staffSizing(measure, staffNumber);
+            const ratio = scaling / 100;
+            const spacing = STAVE_LINE_DISTANCE * size / 100;
+            const barStyle = (parts[0]?.measures[m]?.barlines ?? []).find((bar) => bar.location === "right")?.barStyle ?? null;
+            const doubleBarExtra = barStyle === "light-light" ? thinDoubleInset(spacing, appearance) + spacing * 0.6 : 0;
+            max = Math.max(max, w * Math.max(1, ratio) + 12 + doubleBarExtra);
+          }
+        }
+      }
+      return max;
+    });
     const cautionaryTimePadAt = perMeasure((m) => {
       if (gaps.has(m + 1) || !hasTimeChangeAt(m + 1)) {
         return 0;
@@ -15950,9 +17168,9 @@ class LayoutPlanner {
         if (!measure) {
           continue;
         }
-        const notes = measure.notes.filter((n) => !n.isRest && !n.isGrace);
-        const last = notes.at(-1);
-        if (last && this.reader.lyricsOf(last).some((l) => l.extend && l.extendType === "start")) {
+        const chords = measure.chords.filter((c) => !c.lead.isRest && !c.lead.isGrace);
+        const last = chords.at(-1);
+        if (last?.notes.some((note) => this.reader.lyricsOf(note).some((l) => l.extend && l.extendType === "start"))) {
           return 18;
         }
       }
@@ -15960,7 +17178,7 @@ class LayoutPlanner {
     });
     const leadGlyphs = (m, systemStart) => (systemStart ? leadFull(m) + (openingCueClefAt(m) ? LEAD_CLEF_CHANGE : 0) : LEAD_BARLINE + (afterBarlineClefAt(m) ? LEAD_CLEF_CHANGE : 0) + (hasKeyChangeAt(m) ? LEAD_KEY + keyExtraAt(m) : 0) + (hasTimeChangeAt(m) ? Math.max(LEAD_TIME, extendedTimeWidthAt(m)) : 0)) + (drawsForwardRepeatAt(m, systemStart) ? LEAD_REPEAT_BEGIN : 0);
     const leadingPadOf = (m, systemStart) => Math.max(0, (leadingPads[m] ?? 0) - leadGlyphs(m, systemStart));
-    const leadOf = (m, systemStart, systemEnd = false) => isMusic(m) ? leadGlyphs(m, systemStart) + padOf(m) + (trailingClefChangeAt(m) ? LEAD_CLEF_CHANGE : 0) + (systemEnd ? cautionaryTimePadAt(m) + systemEndExtenderPadAt(m) : 0) + leadingPadOf(m, systemStart) : edgeLeadOf(m);
+    const leadOf = (m, systemStart, systemEnd = false) => isMusic(m) ? leadGlyphs(m, systemStart) + padOf(m) + (trailingClefChangeAt(m) ? LEAD_CLEF_CHANGE : 0) + (systemEnd ? cautionaryKeyPadAt(m) + cautionaryTimePadAt(m) + systemEndExtenderPadAt(m) : 0) + leadingPadOf(m, systemStart) : edgeLeadOf(m);
     const measureDistanceOf = (m) => this.reader.measureDistanceOf(score, m);
     const spanOf = (measures, isLast) => {
       const start = Math.max(0, measures.findIndex(isMusic));
@@ -16051,23 +17269,24 @@ class LayoutPlanner {
 
 // notation-translator.ts
 import {
+  MElement as MElement4,
   Score
 } from "@stringsync/mdom";
 import {
   Accidental as Accidental5,
   Metrics as Metrics6,
-  Modifier as Modifier13,
+  Modifier as Modifier16,
   Ornament as Ornament3,
   Stroke as Stroke4
 } from "vexflow/core";
 
 // buzz-roll.ts
-import { VexFlow as VexFlow6 } from "vexflow/core";
+import { VexFlow as VexFlow7 } from "vexflow/core";
 
 // stave-tremolo.ts
 import {
   Metrics as Metrics5,
-  StaveNote as StaveNote8,
+  StaveNote as StaveNote10,
   Stem as Stem10,
   Tremolo
 } from "vexflow/core";
@@ -16106,7 +17325,7 @@ class StaveTremolo extends Tremolo {
     note.getStem()?.setExtension(note.getStemExtension());
   }
   static minBeamReach(note, beamDepth) {
-    if (!(note instanceof StaveNote8) || !note.hasStem()) {
+    if (!(note instanceof StaveNote10) || !note.hasStem()) {
       return null;
     }
     const tremolo = note.getModifiers().find((mod) => mod instanceof StaveTremolo);
@@ -16171,7 +17390,7 @@ class StaveTremolo extends Tremolo {
   draw() {
     const ctx = this.checkContext();
     const note = this.checkAttachedNote();
-    if (!(note instanceof StaveNote8)) {
+    if (!(note instanceof StaveNote10)) {
       super.draw();
       return;
     }
@@ -16267,7 +17486,7 @@ function pickStaveLine(stave, headY, dir, sMin, sMax, target) {
 class BuzzRoll extends StaveTremolo {
   constructor() {
     super(1);
-    this.text = VexFlow6.Glyphs.buzzRoll;
+    this.text = VexFlow7.Glyphs.buzzRoll;
   }
 }
 
@@ -16288,7 +17507,7 @@ var FERMATA_GLYPHS = {
 };
 
 // technical-annotation.ts
-import { Annotation as Annotation3, Modifier as Modifier4 } from "vexflow/core";
+import { Annotation as Annotation3, Modifier as Modifier7 } from "vexflow/core";
 
 class TechnicalAnnotation extends Annotation3 {
   below;
@@ -16313,7 +17532,7 @@ class TechnicalAnnotation extends Annotation3 {
     const ctx = this.checkContext();
     const note = this.checkAttachedNote();
     this.setRendered();
-    const start = note.getModifierStartXY(Modifier4.Position.ABOVE, this.index);
+    const start = note.getModifierStartXY(Modifier7.Position.ABOVE, this.index);
     this.x = start.x - this.getWidth() / 2;
     this.y = this.textBaselineY();
     const style = this.getStyle();
@@ -16374,18 +17593,25 @@ class FootnoteAnnotation extends TechnicalAnnotation {
 }
 
 // lyric-annotation.ts
-import { Annotation as Annotation4 } from "vexflow/core";
+import {
+  Annotation as Annotation4,
+  Element as Element8,
+  Font
+} from "vexflow/core";
 class LyricAnnotation extends Annotation4 {
   verseIndex;
   extend;
   kind = "lyric";
+  placement;
   textSize;
   justify;
   extendType;
+  extendColor;
   hyphenated;
   continues;
   documentPosition;
   color;
+  spans;
   baselineY = 0;
   positionX = 0;
   constructor(text, verseIndex, extend, opts = {}) {
@@ -16393,23 +17619,28 @@ class LyricAnnotation extends Annotation4 {
     this.verseIndex = verseIndex;
     this.extend = extend;
     const { family, scale = 1, italic = false, bold = false } = opts;
+    this.placement = opts.placement ?? "below";
     this.justify = opts.justify ?? "center";
     this.extendType = opts.extendType ?? null;
+    this.extendColor = opts.extendColor ?? null;
     this.hyphenated = opts.hyphenated ?? false;
     this.continues = opts.continues ?? false;
     this.documentPosition = opts.documentPosition ?? null;
     this.color = opts.color ?? null;
-    this.setVerticalJustification(Annotation4.VerticalJustify.BOTTOM);
+    this.spans = opts.spans ?? [];
+    this.setVerticalJustification(this.placement === "above" ? Annotation4.VerticalJustify.TOP : Annotation4.VerticalJustify.BOTTOM);
     this.phraseManaged = true;
-    this.textSize = LYRIC_FONT_SIZE * scale;
+    const maxScale = this.spans.length > 0 ? Math.max(scale, ...this.spans.map((span) => span.scale ?? scale)) : scale;
+    this.textSize = LYRIC_FONT_SIZE * maxScale;
     const weight = bold ? "bold" : "normal";
     const fontStyle = italic ? "italic" : "normal";
+    const baseSize = LYRIC_FONT_SIZE * scale;
     if (family) {
-      this.setFont(family, this.textSize, weight, fontStyle);
+      this.setFont(family, baseSize, weight, fontStyle);
     } else if (italic || bold) {
-      this.setFont(this.fontInfo.family, this.textSize, weight, fontStyle);
+      this.setFont(this.fontInfo.family, baseSize, weight, fontStyle);
     } else {
-      this.setFontSize(this.textSize);
+      this.setFontSize(baseSize);
     }
   }
   setPositionX(x) {
@@ -16422,7 +17653,22 @@ class LyricAnnotation extends Annotation4 {
     this.verseIndex += rows;
   }
   getWidth() {
-    return super.getWidth() + 2 * LYRIC_PADDING;
+    if (this.spans.length === 0) {
+      return super.getWidth() + 2 * LYRIC_PADDING;
+    }
+    const ctx = Element8.getTextMeasurementCanvas()?.getContext("2d");
+    if (!ctx) {
+      return super.getWidth() + 2 * LYRIC_PADDING;
+    }
+    let total = 0;
+    for (const span of this.spans) {
+      ctx.font = Font.toCSSString(this.spanFontInfo(span));
+      total += ctx.measureText(span.text).width;
+    }
+    return total + 2 * LYRIC_PADDING;
+  }
+  spanFontInfo(span) {
+    return Font.validate(span.family ?? this.fontInfo.family, LYRIC_FONT_SIZE * (span.scale ?? 1), span.bold ? "bold" : "normal", span.italic ? "italic" : "normal");
   }
   boxLeft(noteheadBeginX, noteheadEndX) {
     const w = this.getWidth();
@@ -16456,6 +17702,14 @@ class LyricAnnotation extends Annotation4 {
     this.x = this.boxLeft(note.getNoteHeadBeginX(), note.getNoteHeadEndX());
     this.y = this.baselineY;
     ctx.openGroup("vexml-lyric");
+    if (this.spans.length > 0) {
+      try {
+        this.drawSpans(ctx);
+      } finally {
+        ctx.closeGroup();
+      }
+      return;
+    }
     if (this.color) {
       ctx.save();
       ctx.setFillStyle(this.color);
@@ -16469,23 +17723,43 @@ class LyricAnnotation extends Annotation4 {
       ctx.closeGroup();
     }
   }
+  drawSpans(ctx) {
+    let cursorX = this.x + this.xShift;
+    const y = this.y + this.yShift;
+    for (const span of this.spans) {
+      ctx.save();
+      try {
+        ctx.setFont(this.spanFontInfo(span));
+        const color = span.color ?? this.color;
+        if (color) {
+          ctx.setFillStyle(color);
+        }
+        ctx.fillText(span.text, cursorX, y);
+        cursorX += ctx.measureText(span.text).width;
+      } finally {
+        ctx.restore();
+      }
+    }
+  }
 }
 
 // lyric-extend-annotation.ts
-import { Modifier as Modifier5 } from "vexflow/core";
+import { Modifier as Modifier8 } from "vexflow/core";
 
-class LyricExtendAnnotation extends Modifier5 {
+class LyricExtendAnnotation extends Modifier8 {
   verseIndex;
   extendType;
+  placement;
   static get CATEGORY() {
     return "LyricExtendAnnotation";
   }
   kind = "lyric-extend";
-  constructor(verseIndex, extendType) {
+  constructor(verseIndex, extendType, placement = "below") {
     super();
     this.verseIndex = verseIndex;
     this.extendType = extendType;
-    this.setPosition(Modifier5.Position.BELOW);
+    this.placement = placement;
+    this.setPosition(placement === "above" ? Modifier8.Position.ABOVE : Modifier8.Position.BELOW);
     this.setWidth(0);
   }
   getCategory() {
@@ -16554,7 +17828,7 @@ class NonArpeggioBracket extends Stroke2 {
 var NON_ARPEGGIATE_THICKNESS = 1.5;
 
 // notehead-articulation.ts
-import { Modifier as Modifier7, Stem as Stem12 } from "vexflow/core";
+import { Modifier as Modifier10, Stem as Stem12 } from "vexflow/core";
 
 // stave-articulation.ts
 import {
@@ -16562,8 +17836,8 @@ import {
   getBottomY,
   getInitialOffset,
   getTopY,
-  Modifier as Modifier6,
-  StaveNote as StaveNote9,
+  Modifier as Modifier9,
+  StaveNote as StaveNote11,
   Stem as Stem11
 } from "vexflow/core";
 
@@ -16616,7 +17890,7 @@ class StaveArticulation extends Articulation2 {
     if (!this.lowerVoiceBelow || this.explicitPlacement) {
       return this;
     }
-    this.setPosition(Modifier6.Position.BELOW);
+    this.setPosition(Modifier9.Position.BELOW);
     if (this.isBowing && this.bowingBelowGlyph) {
       this.setText(this.bowingBelowGlyph);
     }
@@ -16626,7 +17900,7 @@ class StaveArticulation extends Articulation2 {
     if (!this.isFermata || this.explicitFermataType) {
       return this;
     }
-    this.setPosition(Modifier6.Position.BELOW);
+    this.setPosition(Modifier9.Position.BELOW);
     if (this.fermataBelowGlyph) {
       this.setText(this.fermataBelowGlyph);
     }
@@ -16657,7 +17931,7 @@ class StaveArticulation extends Articulation2 {
     return this;
   }
   sitsOutsideSlur(note) {
-    const stemSide = note.getStemDirection() === Stem11.UP ? Modifier6.Position.ABOVE : Modifier6.Position.BELOW;
+    const stemSide = note.getStemDirection() === Stem11.UP ? Modifier9.Position.ABOVE : Modifier9.Position.BELOW;
     return this.matchesSide(this.slurSides, stemSide);
   }
   inkBounds(includeStack = true) {
@@ -16737,7 +18011,7 @@ class StaveArticulation extends Articulation2 {
     }
   }
   noteheadOffsetX(note) {
-    if (!this.alignToNotehead || !(note instanceof StaveNote9)) {
+    if (!this.alignToNotehead || !(note instanceof StaveNote11)) {
       return 0;
     }
     const head = note.noteHeads[this.checkIndex()];
@@ -16749,7 +18023,7 @@ class StaveArticulation extends Articulation2 {
     const space = stave.getSpacingBetweenLines();
     const extra = this.extraLines(note);
     const line = this.textLine + extra;
-    const y = getBottomY(note, line) + (line + getInitialOffset(note, Modifier6.Position.BELOW)) * space;
+    const y = getBottomY(note, line) + (line + getInitialOffset(note, Modifier9.Position.BELOW)) * space;
     return Math.max(stave.getYForBottomText(Articulation2.INITIAL_OFFSET), y) + Math.max(0, this.slurShiftY(note) + this.tremoloShiftY(note, extra) + this.stackShiftY) + space;
   }
   tremoloShiftY(note, extra) {
@@ -16762,13 +18036,13 @@ class StaveArticulation extends Articulation2 {
     }
     const space = stave.getSpacingBetweenLines();
     const line = this.textLine + extra;
-    if (this.position === Modifier6.Position.ABOVE) {
-      const raw = getTopY(note, line) - (line + getInitialOffset(note, Modifier6.Position.ABOVE)) * space;
+    if (this.position === Modifier9.Position.ABOVE) {
+      const raw = getTopY(note, line) - (line + getInitialOffset(note, Modifier9.Position.ABOVE)) * space;
       const baseY = Math.min(stave.getYForTopText(Articulation2.INITIAL_OFFSET), raw) + this.baseLayoutShiftY;
       return baseY > this.tremoloBoundY ? this.tremoloBoundY - baseY : 0;
     }
-    if (this.position === Modifier6.Position.BELOW) {
-      const raw = getBottomY(note, line) + (line + getInitialOffset(note, Modifier6.Position.BELOW)) * space;
+    if (this.position === Modifier9.Position.BELOW) {
+      const raw = getBottomY(note, line) + (line + getInitialOffset(note, Modifier9.Position.BELOW)) * space;
       const baseY = Math.max(stave.getYForBottomText(Articulation2.INITIAL_OFFSET), raw) + this.baseLayoutShiftY;
       return baseY < this.tremoloBoundY ? this.tremoloBoundY - baseY : 0;
     }
@@ -16783,10 +18057,10 @@ class StaveArticulation extends Articulation2 {
       return 0;
     }
     const shift = 1.2 * stave.getSpacingBetweenLines();
-    return this.position === Modifier6.Position.ABOVE ? -shift : shift;
+    return this.position === Modifier9.Position.ABOVE ? -shift : shift;
   }
   extraLines(note) {
-    const stemSide = note.getStemDirection() === Stem11.UP ? Modifier6.Position.ABOVE : Modifier6.Position.BELOW;
+    const stemSide = note.getStemDirection() === Stem11.UP ? Modifier9.Position.ABOVE : Modifier9.Position.BELOW;
     let base = 0;
     if (note.hasStem() && this.position === stemSide) {
       base = note.hasBeam() ? 1 : 0;
@@ -16796,7 +18070,7 @@ class StaveArticulation extends Articulation2 {
     return base + this.ledgerExtraLines(note, base);
   }
   ledgerExtraLines(note, base) {
-    if (!this.articulation.betweenLines || !(note instanceof StaveNote9)) {
+    if (!this.articulation.betweenLines || !(note instanceof StaveNote11)) {
       return 0;
     }
     const stave = note.getStave();
@@ -16810,14 +18084,14 @@ class StaveArticulation extends Articulation2 {
     if (!Number.isFinite(noteLine) || noteY === undefined) {
       return 0;
     }
-    if (this.position === Modifier6.Position.BELOW) {
-      const baseY = getBottomY(note, base) + (base + getInitialOffset(note, Modifier6.Position.BELOW)) * space;
+    if (this.position === Modifier9.Position.BELOW) {
+      const baseY = getBottomY(note, base) + (base + getInitialOffset(note, Modifier9.Position.BELOW)) * space;
       const articLine = (noteY - baseY) / space + noteLine;
       const outerTopSpace = stave.getNumLines() - 0.5;
       return articLine > outerTopSpace ? articLine - outerTopSpace : 0;
     }
-    if (this.position === Modifier6.Position.ABOVE) {
-      const baseY = getTopY(note, base) - (base + getInitialOffset(note, Modifier6.Position.ABOVE)) * space;
+    if (this.position === Modifier9.Position.ABOVE) {
+      const baseY = getTopY(note, base) - (base + getInitialOffset(note, Modifier9.Position.ABOVE)) * space;
       const articLine = (noteY - baseY) / space + noteLine;
       const outerBottomSpace = 1.5;
       return articLine < outerBottomSpace ? outerBottomSpace - articLine : 0;
@@ -16831,9 +18105,9 @@ class StaveArticulation extends Articulation2 {
       case "both":
         return true;
       case "above":
-        return this.position === Modifier6.Position.ABOVE;
+        return this.position === Modifier9.Position.ABOVE;
       case "below":
-        return this.position === Modifier6.Position.BELOW;
+        return this.position === Modifier9.Position.BELOW;
       case "notehead":
         return this.position !== stemSide;
     }
@@ -16851,7 +18125,7 @@ class NoteheadArticulation extends StaveArticulation {
   setSide(staveNote, side = "notehead") {
     const stemUp = staveNote.getStemDirection() === Stem12.UP;
     const above = side === "stem" ? stemUp : !stemUp;
-    this.setPosition(above ? Modifier7.Position.ABOVE : Modifier7.Position.BELOW);
+    this.setPosition(above ? Modifier10.Position.ABOVE : Modifier10.Position.BELOW);
     const [aboveGlyph, belowGlyph] = this.codes;
     if (aboveGlyph !== belowGlyph) {
       this.setText(above ? aboveGlyph : belowGlyph);
@@ -16861,7 +18135,7 @@ class NoteheadArticulation extends StaveArticulation {
 }
 
 // pause-mark.ts
-import { BoundingBox, Modifier as Modifier8 } from "vexflow/core";
+import { BoundingBox, Modifier as Modifier11 } from "vexflow/core";
 var GLYPHS2 = {
   "breath-mark": "",
   "breath-tick": "",
@@ -16878,7 +18152,7 @@ var HEIGHT_SPACES = {
   caesura: 2.13
 };
 
-class PauseMark extends Modifier8 {
+class PauseMark extends Modifier11 {
   kind;
   placement;
   static get CATEGORY() {
@@ -16889,7 +18163,7 @@ class PauseMark extends Modifier8 {
     super();
     this.kind = kind;
     this.placement = placement;
-    this.setPosition(placement === "below" ? Modifier8.Position.BELOW : Modifier8.Position.ABOVE);
+    this.setPosition(placement === "below" ? Modifier11.Position.BELOW : Modifier11.Position.ABOVE);
     this.setWidth(0);
   }
   getCategory() {
@@ -16937,7 +18211,8 @@ class PauseMark extends Modifier8 {
 }
 
 // stave-ornament.ts
-import { Modifier as Modifier9, Ornament as Ornament2 } from "vexflow/core";
+import { Modifier as Modifier12, Ornament as Ornament2 } from "vexflow/core";
+var LOWER_ACCIDENTAL_GAP = 5;
 
 class StaveOrnament extends Ornament2 {
   explicitPlacement;
@@ -16945,7 +18220,7 @@ class StaveOrnament extends Ornament2 {
     super(type);
     this.explicitPlacement = placement === "above" || placement === "below";
     if (placement === "below") {
-      this.setPosition(Modifier9.Position.BELOW);
+      this.setPosition(Modifier12.Position.BELOW);
     }
   }
   get isTrill() {
@@ -16953,6 +18228,21 @@ class StaveOrnament extends Ornament2 {
   }
   getLine() {
     return this.textLine;
+  }
+  getBoundingBox() {
+    this.syncLowerAccidentalPadding();
+    return super.getBoundingBox();
+  }
+  draw() {
+    this.syncLowerAccidentalPadding();
+    super.draw();
+  }
+  syncLowerAccidentalPadding() {
+    if (!this.accidentalLower) {
+      return;
+    }
+    const descent = Math.max(0, this.getTextMetrics().actualBoundingBoxDescent);
+    this.renderOptions.accidentalLowerPadding = LOWER_ACCIDENTAL_GAP + descent;
   }
 }
 
@@ -16997,16 +18287,23 @@ class StringNumberAnnotation extends TechnicalAnnotation {
 // tab-bend.ts
 import {
   Bend,
-  Element as Element7,
-  Modifier as Modifier10,
+  Element as Element9,
+  Modifier as Modifier13,
   TabNote
 } from "vexflow/core";
+var QUARTER_FRACTIONS = ["", "¼", "½", "¾"];
 function bendLabel(semitones) {
-  const size = Math.abs(semitones);
-  const whole = Math.floor(size / 2);
-  const half = size % 2 === 1 ? "½" : "";
-  const amount = whole > 0 ? `${whole}${half}` : half || "0";
-  return semitones < 0 ? `-${amount}` : amount;
+  const steps = Math.abs(semitones) / 2;
+  const quarters = Math.round(steps * 4);
+  let amount;
+  if (Math.abs(steps * 4 - quarters) < 0.000001) {
+    const whole = Math.floor(quarters / 4);
+    const frac = QUARTER_FRACTIONS[quarters % 4] ?? "";
+    amount = whole > 0 ? `${whole}${frac}` : frac || "0";
+  } else {
+    amount = String(Number(steps.toFixed(3)));
+  }
+  return semitones < 0 && amount !== "0" ? `-${amount}` : amount;
 }
 var BAR_GLYPHS = {
   scoop: "",
@@ -17029,7 +18326,7 @@ class TabBend extends Bend {
     super(mark.release && !down ? [first, { type: Bend.DOWN, text: "" }] : [first]);
     this.mark = mark;
     this.down = down;
-    this.glyph = code ? new Element7().setText(code).setFontSize(BAR_GLYPH_SIZE) : null;
+    this.glyph = code ? new Element9().setText(code).setFontSize(BAR_GLYPH_SIZE) : null;
   }
   travels() {
     return !this.mark.preBend && this.glyph === null;
@@ -17130,7 +18427,7 @@ class TabBend extends Bend {
     ctx.stroke();
   }
   legStartX(note) {
-    return note.getModifierStartXY(Modifier10.Position.RIGHT, this.index ?? 0).x + 3;
+    return note.getModifierStartXY(Modifier13.Position.RIGHT, this.index ?? 0).x + 3;
   }
   legsWidth() {
     return this.phrase.reduce((sum, leg) => sum + (leg.drawWidth ?? 0), 0);
@@ -17150,7 +18447,7 @@ class TabBend extends Bend {
     const spacing = stave.getSpacingBetweenLines();
     const lowestY = Math.min(...note.getYs());
     const anchorY = note instanceof TabNote ? lowestY : Math.min(lowestY, stave.getYForLine(0));
-    const baseY = note.getModifierStartXY(Modifier10.Position.RIGHT, this.index ?? 0).y + 0.5;
+    const baseY = note.getModifierStartXY(Modifier13.Position.RIGHT, this.index ?? 0).y + 0.5;
     const tipY = anchorY - (this.textLine + 1) * spacing + 3;
     const { ascent, descent } = this.glyphInk();
     return { baseY, tipY, labelY: tipY - 4 - ascent - descent };
@@ -17162,7 +18459,7 @@ import {
   getBottomY as getBottomY2,
   getInitialOffset as getInitialOffset2,
   getTopY as getTopY2,
-  Modifier as Modifier11
+  Modifier as Modifier14
 } from "vexflow/core";
 var BOUND_RADIUS = 5.5;
 
@@ -17174,12 +18471,12 @@ class CanvasTechnical extends StaveArticulation {
     const start = note.getModifierStartXY(pos, this.checkIndex());
     const x = start.x + this.getXShift();
     const line = this.getLine();
-    if (pos === Modifier11.Position.BELOW) {
-      const raw = getBottomY2(note, line) + (line + getInitialOffset2(note, Modifier11.Position.BELOW)) * space;
+    if (pos === Modifier14.Position.BELOW) {
+      const raw = getBottomY2(note, line) + (line + getInitialOffset2(note, Modifier14.Position.BELOW)) * space;
       const y = Math.max(stave.getYForBottomText(StaveArticulation.INITIAL_OFFSET), raw) + space * 0.65;
       return { x, y };
     }
-    const raw = getTopY2(note, line) - (line + getInitialOffset2(note, Modifier11.Position.ABOVE)) * space;
+    const raw = getTopY2(note, line) - (line + getInitialOffset2(note, Modifier14.Position.ABOVE)) * space;
     const y = Math.min(stave.getYForTopText(StaveArticulation.INITIAL_OFFSET), raw) - space * 0.65;
     return { x, y };
   }
@@ -17375,7 +18672,7 @@ function projector(cx, cy, angle) {
 }
 
 // unbroken-arpeggio.ts
-import { Element as Element8, Stroke as Stroke3 } from "vexflow/core";
+import { Element as Element10, Stroke as Stroke3 } from "vexflow/core";
 var WIGGLE_UP = "";
 var WIGGLE_DOWN = "";
 var ARROWHEAD_UP = "";
@@ -17388,7 +18685,7 @@ class UnbrokenArpeggio extends Stroke3 {
   below = [];
   drawsLine = true;
   constructor(type, number = 1, unbroken = true, range) {
-    super(type);
+    super(type, { allVoices: false });
     this.number = number;
     this.unbroken = unbroken;
     this.range = range;
@@ -17401,6 +18698,9 @@ class UnbrokenArpeggio extends Stroke3 {
     const ys = note.getYs();
     if (!this.range) {
       return ys;
+    }
+    if (this.range.indices) {
+      return this.range.indices.map((i) => ys[i]).filter((y) => y !== undefined);
     }
     return ys.slice(this.range.low, this.range.high + 1);
   }
@@ -17449,7 +18749,7 @@ class UnbrokenArpeggio extends Stroke3 {
     }
     const down = arrowGlyph === ARROWHEAD_DOWN;
     const wiggleChar = down ? WIGGLE_DOWN : WIGGLE_UP;
-    const wiggle = new Element8().setText(wiggleChar);
+    const wiggle = new Element10().setText(wiggleChar);
     if (wiggle.getWidth() > 0) {
       while (wiggle.getWidth() < bottom - top) {
         wiggle.setText(wiggle.getText() + wiggleChar);
@@ -17461,14 +18761,14 @@ class UnbrokenArpeggio extends Stroke3 {
       ctx.closeRotation();
     }
     if (arrowGlyph) {
-      const arrow = new Element8().setText(arrowGlyph);
+      const arrow = new Element10().setText(arrowGlyph);
       arrow.renderText(ctx, x - arrow.getWidth() / 2, arrowY);
     }
   }
 }
 
 // woodwind-hole.ts
-import { Modifier as Modifier12 } from "vexflow/core";
+import { Modifier as Modifier15 } from "vexflow/core";
 var HOLE_RADIUS = 4.2;
 var HOLE_LINE_WIDTH = 1.1;
 
@@ -17502,7 +18802,7 @@ class WoodwindHole extends CanvasTechnical {
     if (label) {
       ctx.setFont("serif", 9, "normal", "italic");
       const width = ctx.measureText(label).width;
-      const labelY = this.getPosition() === Modifier12.Position.BELOW ? y + HOLE_RADIUS + 9 : y - HOLE_RADIUS - 3;
+      const labelY = this.getPosition() === Modifier15.Position.BELOW ? y + HOLE_RADIUS + 9 : y - HOLE_RADIUS - 3;
       ctx.fillText(label, x - width / 2, labelY);
     }
     ctx.restore();
@@ -17681,14 +18981,13 @@ class NotationTranslator {
         staveNote.addModifier(applyMarkColor(new FootnoteAnnotation(wrapped), level), 0);
       }
     }
-    if (lead.getAttribute("print-lyric") !== "no") {
-      this.addLyrics(staveNote, chord);
-    }
+    this.addLyrics(staveNote, chord);
   }
   attachRest(staveNote, chord) {
     if (!this.hidesNotations(chord.lead)) {
       this.addFermata(staveNote, chord.lead);
     }
+    this.addLyrics(staveNote, chord);
   }
   attachGrace(graceNote, chord) {
     if (!this.hidesNotations(chord.lead)) {
@@ -17728,7 +19027,7 @@ class NotationTranslator {
       }
       if (name === "strong-accent") {
         const strongType = mark.strongAccentType;
-        const position = mark.placement === "below" || mark.placement === null && strongType === "down" ? Modifier13.Position.BELOW : Modifier13.Position.ABOVE;
+        const position = mark.placement === "below" || mark.placement === null && strongType === "down" ? Modifier16.Position.BELOW : Modifier16.Position.ABOVE;
         let glyph = "a^";
         if (strongType === "down") {
           glyph = "";
@@ -17749,7 +19048,7 @@ class NotationTranslator {
           } else {
             glyph = code;
           }
-          articulation = new StaveArticulation(glyph).setPosition(above ? Modifier13.Position.ABOVE : Modifier13.Position.BELOW).clearTie(tieSides);
+          articulation = new StaveArticulation(glyph).setPosition(above ? Modifier16.Position.ABOVE : Modifier16.Position.BELOW).clearTie(tieSides);
         } else {
           articulation = new NoteheadArticulation(code).setSide(staveNote).clearTie(tieSides);
         }
@@ -17777,7 +19076,7 @@ class NotationTranslator {
           if (pair) {
             chosen = above ? pair[0] : pair[1];
           }
-          articulation = new StaveArticulation(chosen).setPosition(above ? Modifier13.Position.ABOVE : Modifier13.Position.BELOW).clearTie(tieSides);
+          articulation = new StaveArticulation(chosen).setPosition(above ? Modifier16.Position.ABOVE : Modifier16.Position.BELOW).clearTie(tieSides);
         } else {
           articulation = new NoteheadArticulation(pair ?? glyph).setSide(staveNote).clearTie(tieSides);
         }
@@ -17880,15 +19179,18 @@ class NotationTranslator {
         this.addTextMark(staveNote, mark);
         continue;
       }
-      staveNote.addModifier(new StaveArticulation(glyph).setPosition(mark.getAttribute("placement") === "below" ? Modifier13.Position.BELOW : Modifier13.Position.ABOVE));
+      staveNote.addModifier(new StaveArticulation(glyph).setPosition(mark.getAttribute("placement") === "below" ? Modifier16.Position.BELOW : Modifier16.Position.ABOVE));
     }
   }
   addOrnaments(staveNote, chord) {
+    let hasTremolo = false;
+    const isBeamed = chord.notes.some((n) => n.beams.length > 0);
     for (const note of chord.notes) {
       let last;
       let lastType;
       let hasUpper = false;
       let hasLower = false;
+      const hasWavyLine = note.wavyLines.some((w) => w.wavyLineType === "start" || w.wavyLineType === "continue");
       for (const ornament of this.reader.ornamentsOf(note)) {
         if (ornament.ornamentType === "accidental-mark") {
           if (last) {
@@ -17904,19 +19206,20 @@ class NotationTranslator {
                 hasUpper = true;
               }
             }
-          } else {
+          } else if (!hasWavyLine || ornament.placement === "below") {
             this.addStandaloneAccidentalMark(staveNote, ornament);
           }
           continue;
         }
         if (ornament.ornamentType === "tremolo") {
-          if (note !== chord.lead || ornament.tremoloType === "start" || ornament.tremoloType === "stop") {
+          if (hasTremolo || ornament.tremoloType === "start" || ornament.tremoloType === "stop") {
             continue;
           }
+          hasTremolo = true;
           const unmeasured = ornament.tremoloType === "unmeasured";
           const marks = unmeasured ? 1 : ornament.tremoloMarks || 1;
           staveNote.addModifier(applyMarkColor(unmeasured ? new BuzzRoll : new StaveTremolo(marks), ornament));
-          if (note.beams.length === 0) {
+          if (!isBeamed) {
             StaveTremolo.extendStem(staveNote, marks);
           }
           continue;
@@ -17955,7 +19258,7 @@ class NotationTranslator {
     const ornament = new Ornament3(new Accidental5(code).getText());
     ornament.setFontSize(Metrics6.get("Accidental.grace.fontSize"));
     if (mark.getAttribute("placement") === "below") {
-      ornament.setPosition(Modifier13.Position.BELOW);
+      ornament.setPosition(Modifier16.Position.BELOW);
     }
     staveNote.addModifier(applyMarkColor(ornament, mark));
   }
@@ -17976,6 +19279,56 @@ class NotationTranslator {
     }
     return label;
   }
+  partitionTechnicalBySide(marks, defaultBelow) {
+    const above = [];
+    const below = [];
+    let aboveExplicit = false;
+    let belowExplicit = false;
+    let lastBelow = defaultBelow;
+    let lastExplicit = false;
+    for (const mark of marks) {
+      let markBelow;
+      let markExplicit;
+      if (mark.placement === "above") {
+        markBelow = false;
+        markExplicit = true;
+      } else if (mark.placement === "below") {
+        markBelow = true;
+        markExplicit = true;
+      } else if ((mark.substitution || mark.alternate) && (above.length > 0 || below.length > 0)) {
+        markBelow = lastBelow;
+        markExplicit = lastExplicit;
+      } else {
+        markBelow = defaultBelow;
+        markExplicit = false;
+      }
+      lastBelow = markBelow;
+      lastExplicit = markExplicit;
+      if (markBelow) {
+        below.push(mark);
+        belowExplicit ||= markExplicit;
+      } else {
+        above.push(mark);
+        aboveExplicit ||= markExplicit;
+      }
+    }
+    const groups = [];
+    if (above.length > 0) {
+      groups.push({
+        below: false,
+        marks: above,
+        explicitPlacement: aboveExplicit
+      });
+    }
+    if (below.length > 0) {
+      groups.push({
+        below: true,
+        marks: below,
+        explicitPlacement: belowExplicit
+      });
+    }
+    return groups;
+  }
   addTechnicals(staveNote, chord) {
     const lowerOnlyCircle = this.isLowerOnlyChordCircle(staveNote, chord);
     const bowings = [];
@@ -17985,21 +19338,13 @@ class NotationTranslator {
     chord.notes.forEach((note, index) => {
       const fingeringMarks = [];
       const pluckMarks = [];
-      let fingeringPlacement = null;
-      let pluckPlacement = null;
       for (const mark of this.reader.technicalsOf(note)) {
         const explicitPlacement = mark.placement === "above" || mark.placement === "below";
         if (mark.technicalType === "fingering" || mark.technicalType === "tap" && mark.text?.trim()) {
-          if (explicitPlacement) {
-            fingeringPlacement = mark.placement;
-          }
           fingeringMarks.push(mark);
           continue;
         }
         if (mark.technicalType === "pluck") {
-          if (explicitPlacement) {
-            pluckPlacement = mark.placement;
-          }
           pluckMarks.push(mark);
           continue;
         }
@@ -18021,7 +19366,7 @@ class NotationTranslator {
         if (mark.technicalType === "other-technical") {
           const glyph = smuflGlyph(mark.smufl);
           if (glyph) {
-            staveNote.addModifier(applyMarkColor(new StaveArticulation(glyph).setPosition(mark.placement === "below" ? Modifier13.Position.BELOW : Modifier13.Position.ABOVE), mark), index);
+            staveNote.addModifier(applyMarkColor(new StaveArticulation(glyph).setPosition(mark.placement === "below" ? Modifier16.Position.BELOW : Modifier16.Position.ABOVE), mark), index);
           } else {
             this.addTextMark(staveNote, mark);
           }
@@ -18032,21 +19377,21 @@ class NotationTranslator {
           const shape = hole?.shape?.trim().toLowerCase() ?? "";
           const needsCanvas = hole !== null && (shape !== "" && shape !== "circle" || Boolean(hole.holeType?.trim()) || hole.closed === "half" && hole.location !== null && hole.location !== "left");
           if (needsCanvas && hole) {
-            staveNote.addModifier(applyMarkColor(new WoodwindHole(hole).setPosition(mark.placement === "below" ? Modifier13.Position.BELOW : Modifier13.Position.ABOVE), mark), index);
+            staveNote.addModifier(applyMarkColor(new WoodwindHole(hole).setPosition(mark.placement === "below" ? Modifier16.Position.BELOW : Modifier16.Position.ABOVE), mark), index);
             continue;
           }
         }
         if (mark.technicalType === "arrow") {
           const arrow = mark.arrow;
           if (arrow && TechnicalArrow.handles(arrow)) {
-            staveNote.addModifier(applyMarkColor(new TechnicalArrow(arrow).setPosition(mark.placement === "below" ? Modifier13.Position.BELOW : Modifier13.Position.ABOVE), mark), index);
+            staveNote.addModifier(applyMarkColor(new TechnicalArrow(arrow).setPosition(mark.placement === "below" ? Modifier16.Position.BELOW : Modifier16.Position.ABOVE), mark), index);
             continue;
           }
         }
         const code = technicalCode(mark);
         if (code) {
           const defaultBelow = !explicitPlacement && code === "ah" && lowerOnlyCircle;
-          const articulation = applyMarkColor(new StaveArticulation(code).setPosition(mark.placement === "below" || defaultBelow ? Modifier13.Position.BELOW : Modifier13.Position.ABOVE), mark);
+          const articulation = applyMarkColor(new StaveArticulation(code).setPosition(mark.placement === "below" || defaultBelow ? Modifier16.Position.BELOW : Modifier16.Position.ABOVE), mark);
           if (mark.technicalType === "open-string" || mark.technicalType === "stopped" || mark.technicalType === "up-bow" || mark.technicalType === "down-bow") {
             articulation.markLowerVoiceBelow(explicitPlacement);
           }
@@ -18062,34 +19407,40 @@ class NotationTranslator {
         }
       }
       for (const open of notationMarks(note, "technical", "open")) {
-        staveNote.addModifier(new StaveArticulation(smuflGlyph(open.getAttribute("smufl")) ?? "").setPosition(open.getAttribute("placement") === "below" ? Modifier13.Position.BELOW : Modifier13.Position.ABOVE), index);
+        staveNote.addModifier(new StaveArticulation(smuflGlyph(open.getAttribute("smufl")) ?? "").setPosition(open.getAttribute("placement") === "below" ? Modifier16.Position.BELOW : Modifier16.Position.ABOVE), index);
       }
       const bend = this.reader.bendOf(note);
       if (bend) {
         staveNote.addModifier(new TabBend(bendLabel(bend.semitones), bend), index);
       }
-      const fingeringText = this.fingeringLabel(fingeringMarks);
-      if (fingeringText) {
-        const hasFingering = fingeringMarks.some((mark) => mark.technicalType === "fingering");
-        const below = fingeringPlacement === "below" || fingeringPlacement === null && hasFingering && this.reader.isLowerGrandStaff(note);
+      const lowerGrandStaff = this.reader.isLowerGrandStaff(note);
+      const defaultFingeringBelow = lowerGrandStaff && fingeringMarks.some((mark) => mark.technicalType === "fingering");
+      for (const group of this.partitionTechnicalBySide(fingeringMarks, defaultFingeringBelow)) {
+        const text = this.fingeringLabel(group.marks);
+        if (!text) {
+          continue;
+        }
         fingerings.push({
           index,
-          text: fingeringText,
-          below,
-          explicitPlacement: fingeringPlacement !== null,
-          lowerVoiceBelow: hasFingering,
-          source: fingeringMarks[0]
+          text,
+          below: group.below,
+          explicitPlacement: group.explicitPlacement,
+          lowerVoiceBelow: group.marks.some((mark) => mark.technicalType === "fingering"),
+          source: group.marks[0]
         });
       }
-      const pluckText = this.fingeringLabel(pluckMarks);
-      if (pluckText) {
+      for (const group of this.partitionTechnicalBySide(pluckMarks, false)) {
+        const text = this.fingeringLabel(group.marks);
+        if (!text) {
+          continue;
+        }
         plucks.push({
           index,
-          text: pluckText,
-          below: pluckPlacement === "below",
-          explicitPlacement: pluckPlacement !== null,
+          text,
+          below: group.below,
+          explicitPlacement: group.explicitPlacement,
           lowerVoiceBelow: false,
-          source: pluckMarks[0]
+          source: group.marks[0]
         });
       }
     });
@@ -18167,7 +19518,7 @@ class NotationTranslator {
     const faces = FERMATA_SHAPES[shape ?? ""] ?? NORMAL_FERMATA;
     const belowGlyph = (FERMATA_GLYPHS[shape ?? ""] ?? NORMAL_FERMATA_GLYPHS)[1];
     const articulation = new StaveArticulation(faces[inverted ? 1 : 0]).markFermata({ belowGlyph, explicitType });
-    articulation.setPosition(inverted ? Modifier13.Position.BELOW : Modifier13.Position.ABOVE);
+    articulation.setPosition(inverted ? Modifier16.Position.BELOW : Modifier16.Position.ABOVE);
     staveNote.addModifier(applyMarkColor(articulation, fermataElement));
   }
   addArpeggio(staveNote, chord) {
@@ -18177,19 +19528,23 @@ class NotationTranslator {
       if (!arpeggiate) {
         return;
       }
+      const explicitNumber = arpeggiate.number !== null;
       const number = arpeggiate.number ?? 1;
-      const unbroken = note.child("notations")?.child("arpeggiate")?.getAttribute("unbroken") === "yes";
+      const unbrokenAttr = note.child("notations")?.child("arpeggiate")?.getAttribute("unbroken");
+      const joinable = unbrokenAttr === "yes" || explicitNumber && unbrokenAttr !== "no";
       const existing = groups.get(number);
       if (existing) {
         existing.high = index;
+        existing.indices.push(index);
         existing.direction = existing.direction ?? arpeggiate.direction;
-        existing.unbroken = existing.unbroken || unbroken;
+        existing.joinable = existing.joinable || joinable;
       } else {
         groups.set(number, {
           low: index,
           high: index,
+          indices: [index],
           direction: arpeggiate.direction,
-          unbroken
+          joinable
         });
       }
     });
@@ -18204,15 +19559,18 @@ class NotationTranslator {
       } else if (group.direction === "down") {
         type = Stroke4.Type.ROLL_UP;
       }
-      if (multiple) {
-        staveNote.addModifier(applyMarkColor(new UnbrokenArpeggio(type, number, group.unbroken, {
+      const partial = group.indices.length < chord.notes.length;
+      const arpeggiateNode = chord.notes[group.low]?.child("notations")?.child("arpeggiate");
+      if (multiple || partial) {
+        staveNote.addModifier(applyMarkColor(new UnbrokenArpeggio(type, number, group.joinable, {
           low: group.low,
-          high: group.high
-        }), chord.notes[group.low]?.child("notations")?.child("arpeggiate")), group.low);
-      } else if (group.unbroken) {
-        staveNote.addModifier(applyMarkColor(new UnbrokenArpeggio(type, number, true), chord.notes[group.low]?.child("notations")?.child("arpeggiate")), 0);
+          high: group.high,
+          indices: group.indices
+        }), arpeggiateNode), group.low);
+      } else if (group.joinable) {
+        staveNote.addModifier(applyMarkColor(new UnbrokenArpeggio(type, number, true), arpeggiateNode), 0);
       } else {
-        staveNote.addModifier(applyMarkColor(new Stroke4(type), chord.notes[group.low]?.child("notations")?.child("arpeggiate")), 0);
+        staveNote.addModifier(applyMarkColor(new Stroke4(type, { allVoices: false }), arpeggiateNode), 0);
       }
     }
   }
@@ -18233,49 +19591,76 @@ class NotationTranslator {
     const number = markNote?.nonArpeggiateNumber ?? 1;
     staveNote.addModifier(new NonArpeggioBracket(bottom < 0 ? 0 : bottom, top < 0 ? chord.notes.length - 1 : top, end, number), 0);
   }
+  chordLyricsOf(chord) {
+    const lyrics = [];
+    for (const note of chord.notes) {
+      lyrics.push(...this.reader.lyricsOf(note));
+    }
+    return lyrics;
+  }
   addLyrics(staveNote, chord) {
-    const lead = chord.lead;
-    const verses = [...this.reader.lyricsOf(lead)].sort((a, b) => {
+    const verses = this.chordLyricsOf(chord).sort((a, b) => {
       const diff = Number(a.verse) - Number(b.verse);
       if (diff !== 0) {
         return diff;
       }
       return (a.getAttribute("time-only") ?? "").localeCompare(b.getAttribute("time-only") ?? "");
     });
+    if (verses.length === 0) {
+      return;
+    }
     const prevChord = this.prevSoundingChord(chord);
-    const prevLyrics = prevChord ? this.reader.lyricsOf(prevChord.lead) : [];
+    const prevLyrics = prevChord ? this.chordLyricsOf(prevChord) : [];
     const fonts = this.lyricFontsOf(verses[0] ?? null);
     const baseLyricFont = fonts.find((font) => !font.getAttribute("number") && !font.getAttribute("name")) ?? fonts[0] ?? null;
-    verses.forEach((verse, index) => {
+    let aboveIndex = 0;
+    let belowIndex = 0;
+    verses.forEach((verse) => {
+      const placement = verse.placement ?? "below";
+      const index = placement === "above" ? aboveIndex++ : belowIndex++;
       const matchedFont = this.matchedLyricFontOf(verse, fonts) ?? baseLyricFont;
-      const textEl = verse.child("text");
-      const scale = fontScaleOf(textEl?.getAttribute("font-size") ?? matchedFont?.getAttribute("font-size") ?? null, baseLyricFont?.getAttribute("font-size") ?? null);
+      const baseSize = baseLyricFont?.getAttribute("font-size") ?? null;
+      const baseScale = fontScaleOf(verse.getAttribute("font-size") ?? matchedFont?.getAttribute("font-size") ?? null, baseSize);
+      const baseItalic = (verse.getAttribute("font-style") ?? matchedFont?.getAttribute("font-style")) === "italic";
+      const baseBold = (verse.getAttribute("font-weight") ?? matchedFont?.getAttribute("font-weight")) === "bold";
+      const baseFamily = this.lyricFaceOf(verse, matchedFont);
+      const baseColor = colorOf(verse);
+      const spans = this.lyricSpansOf(verse, matchedFont, baseSize);
       const syllabic = verse.syllabic;
       const hyphenated = syllabic === "begin" || syllabic === "middle";
       const continues = syllabic === "middle" || syllabic === "end";
-      const fontStyle = textEl?.getAttribute("font-style") ?? matchedFont?.getAttribute("font-style");
-      const fontWeight = textEl?.getAttribute("font-weight") ?? matchedFont?.getAttribute("font-weight");
-      const rawText = this.syllableOf(verse) || this.soundOf(verse);
+      const rawText = spans.length > 0 ? spans.map((span) => span.text).join("") : this.soundOf(verse);
       const timeOnly = verse.getAttribute("time-only")?.trim() ?? "";
       const startsTimeOnlyRun = timeOnly !== "" && !prevLyrics.some((prev) => prev.verse === verse.verse && (prev.getAttribute("time-only")?.trim() ?? "") === timeOnly);
-      const text = rawText && startsTimeOnlyRun && !rawText.startsWith(`${timeOnly}.`) ? `${timeOnly}. ${rawText}` : rawText;
+      const hasTimePrefix = Boolean(rawText) && startsTimeOnlyRun && !rawText.startsWith(`${timeOnly}.`);
+      const text = hasTimePrefix ? `${timeOnly}. ${rawText}` : rawText;
       if (text) {
+        const effectiveSpans = hasTimePrefix && spans.length > 0 && spans[0] ? [
+          { ...spans[0], text: `${timeOnly}. ${spans[0].text}` },
+          ...spans.slice(1)
+        ] : spans;
+        const first = effectiveSpans[0];
+        const hasStyledSpans = first !== undefined && effectiveSpans.length > 1 && effectiveSpans.some((span) => span.color !== first.color || span.italic !== first.italic || span.bold !== first.bold || span.scale !== first.scale || span.family !== first.family);
+        const extendEl = verse.child("extend");
         staveNote.addModifier(new LyricAnnotation(text, index, verse.extend, {
-          family: this.lyricFaceOf(verse),
-          italic: fontStyle === "italic",
-          bold: fontWeight === "bold",
+          placement,
+          family: hasStyledSpans ? baseFamily : first?.family ?? baseFamily,
+          italic: hasStyledSpans ? baseItalic : first?.italic ?? baseItalic,
+          bold: hasStyledSpans ? baseBold : first?.bold ?? baseBold,
           justify: this.justifyOf(verse, chord),
-          scale,
+          scale: hasStyledSpans ? baseScale : first?.scale ?? baseScale,
           extendType: verse.extendType,
+          extendColor: verse.extend ? colorOf(extendEl) ?? colorOf(verse) : null,
           hyphenated,
           continues,
           documentPosition: this.reader.positionOf(verse),
-          color: colorOf(textEl) ?? colorOf(verse)
+          color: hasStyledSpans ? baseColor : first?.color ?? baseColor,
+          ...hasStyledSpans ? { spans: effectiveSpans } : {}
         }));
       } else if (verse.extend && (verse.extendType === "stop" || verse.extendType === "continue")) {
         const parsed = Number(verse.verse);
         const verseIndex = Number.isInteger(parsed) && parsed >= 1 ? parsed - 1 : index;
-        staveNote.addModifier(new LyricExtendAnnotation(verseIndex, verse.extendType));
+        staveNote.addModifier(new LyricExtendAnnotation(verseIndex, verse.extendType, placement));
       }
     });
   }
@@ -18299,7 +19684,7 @@ class NotationTranslator {
     if (!next) {
       return false;
     }
-    const nextHasSyllable = this.reader.lyricsOf(next.lead).some((lyric) => lyric.verse === verse.verse && Boolean(this.syllableOf(lyric) || this.soundOf(lyric)));
+    const nextHasSyllable = this.chordLyricsOf(next).some((lyric) => lyric.verse === verse.verse && Boolean(this.syllableOf(lyric) || this.soundOf(lyric)));
     return !nextHasSyllable;
   }
   nextSoundingChord(chord) {
@@ -18354,15 +19739,30 @@ class NotationTranslator {
     const name = verse.getAttribute("name");
     return fonts.find((f) => number !== null && f.getAttribute("number") === number || name !== null && f.getAttribute("name") === name) ?? fonts.find((f) => f.getAttribute("number") === null && f.getAttribute("name") === null) ?? null;
   }
-  lyricFaceOf(verse) {
+  lyricFaceOf(verse, matchedFont, child) {
     const { documentFonts } = this.opts;
     if (!documentFonts) {
       return;
     }
-    const fonts = this.lyricFontsOf(verse);
-    const font = this.matchedLyricFontOf(verse, fonts);
-    const family = verse.child("text")?.getAttribute("font-family") ?? font?.getAttribute("font-family") ?? null;
+    const family = child?.getAttribute("font-family") ?? verse.getAttribute("font-family") ?? matchedFont?.getAttribute("font-family") ?? null;
     return FontFamilies.documentStack(family, documentFonts.textFont);
+  }
+  lyricSpansOf(verse, matchedFont, baseSize) {
+    const runEls = verse.childrenOfType(MElement4).filter((child) => child.tag === "text" || child.tag === "elision");
+    return runEls.map((child) => {
+      const text = child.tag === "elision" ? child.text || smuflGlyph(child.getAttribute("smufl")) || "‿" : child.text ?? "";
+      const fontStyle = child.getAttribute("font-style") ?? verse.getAttribute("font-style") ?? matchedFont?.getAttribute("font-style");
+      const fontWeight = child.getAttribute("font-weight") ?? verse.getAttribute("font-weight") ?? matchedFont?.getAttribute("font-weight");
+      const scale = fontScaleOf(child.getAttribute("font-size") ?? verse.getAttribute("font-size") ?? matchedFont?.getAttribute("font-size") ?? null, baseSize);
+      return {
+        text,
+        family: this.lyricFaceOf(verse, matchedFont, child),
+        italic: fontStyle === "italic",
+        bold: fontWeight === "bold",
+        scale,
+        color: colorOf(child) ?? colorOf(verse)
+      };
+    });
   }
   lyricFontsOf(verse) {
     if (!verse) {
@@ -18602,7 +20002,7 @@ function applyMarkColor(modifier, element) {
 }
 
 // probe-text-canvas.ts
-import { Element as Element9 } from "vexflow/core";
+import { Element as Element11 } from "vexflow/core";
 class ProbeTextCanvas {
   probe;
   state = PaintState.INITIAL;
@@ -18610,7 +20010,7 @@ class ProbeTextCanvas {
     this.probe = probe;
   }
   install() {
-    Element9.setTextMeasurementCanvas(this);
+    Element11.setTextMeasurementCanvas(this);
   }
   getContext(_kind) {
     return this;
@@ -19704,15 +21104,15 @@ class ProvisionalGeometry {
 import {
   Clef as ClefModifier,
   KeySignature as KeySignature3,
-  Metrics as Metrics8,
+  Metrics as Metrics9,
   MetricsDefaults,
   StaveModifierPosition as StaveModifierPosition9,
   TimeSignature as TimeSignature8
 } from "vexflow/core";
 
 // attributed-clef-note.ts
-import { ClefNote } from "vexflow/core";
-class AttributedClefNote extends ClefNote {
+import { ClefNote as ClefNote2 } from "vexflow/core";
+class AttributedClefNote extends ClefNote2 {
   source;
   constructor(type, size, annotation, source = null) {
     super(type, size, annotation);
@@ -19878,6 +21278,7 @@ class ConnectorDrawer {
   laterLabelIndent;
   abbreviationIndent;
   labelFont;
+  documentFonts;
   notationColor;
   textColor;
   constructor(context, _reader, staves, opts) {
@@ -19902,6 +21303,7 @@ class ConnectorDrawer {
     this.laterLabelIndent = opts.laterLabelIndent;
     this.abbreviationIndent = opts.abbreviationIndent;
     this.labelFont = opts.labelFont;
+    this.documentFonts = opts.documentFonts ?? false;
     this.notationColor = opts.notationColor;
     this.textColor = opts.textColor;
   }
@@ -20053,17 +21455,26 @@ class ConnectorDrawer {
       this.drawPartGroupNames(column);
     }
   }
-  drawPartSymbol(part, top, bottom, measureX) {
-    const symbol = this.staves.symbolOf(part);
-    if (top === bottom || !symbol) {
+  drawPartSymbol(part, stavesByNumber, measureX) {
+    const spec = this.staves.partSymbolOf(part);
+    if (!spec) {
       return;
     }
-    if (symbol === "bracket") {
+    const top = stavesByNumber.get(spec.topStaff);
+    const bottom = stavesByNumber.get(spec.bottomStaff);
+    if (!top || !bottom || top === bottom) {
+      return;
+    }
+    if (spec.kind === "square") {
+      this.drawSquareBracket(top, bottom, measureX - BRACKET_X_SHIFT);
+      return;
+    }
+    if (spec.kind === "bracket" || spec.kind === "line") {
       top.setX(measureX - BRACKET_X_SHIFT);
     }
     this.context.openGroup("vexml-staveconnector");
     try {
-      new StaveConnector2(top, bottom).setType(symbol).setContext(this.context).draw();
+      new StaveConnector2(top, bottom).setType(spec.kind === "line" ? "singleLeft" : spec.kind).setContext(this.context).draw();
     } finally {
       this.context.closeGroup();
     }
@@ -20100,7 +21511,8 @@ class ConnectorDrawer {
     }
     const suppressed = (partIndex) => column.partBarStyles?.[partIndex] === "none" || (skipParts?.has(partIndex) ?? false);
     const anySuppressed = skipParts !== undefined && skipParts.size > 0 || (column.partBarStyles !== undefined ? column.partBarStyles.some((style) => style === "none") : column.barStyle === "none");
-    if (this.barlineBreaks.size === 0 && !anySuppressed) {
+    const hasPartialPartSymbol = this.parts.some((part) => this.staves.partSymbolOf?.(part)?.partial === true);
+    if (this.barlineBreaks.size === 0 && !anySuppressed && !hasPartialPartSymbol) {
       return [{ top: systemTop, bottom: systemBottom }];
     }
     if (column.partStaves.length === 0) {
@@ -20117,6 +21529,43 @@ class ConnectorDrawer {
           bottom = undefined;
         }
         continue;
+      }
+      const part = this.parts[partIndex];
+      const spec = part ? this.staves.partSymbolOf?.(part) : null;
+      const partAll = column.partAllStaves?.[partIndex];
+      if (part && spec?.partial && partAll && partAll.length > 1) {
+        const visible = this.staves.visibleNumbers(part);
+        const topIdx = visible.indexOf(spec.topStaff);
+        const botIdx = visible.indexOf(spec.bottomStaff);
+        if (topIdx >= 0 && botIdx > topIdx && partAll.length === visible.length) {
+          if (topIdx > 0) {
+            if (top && bottom) {
+              runs.push({ top, bottom });
+              top = undefined;
+              bottom = undefined;
+            }
+            for (let i = 0;i < topIdx; i++) {
+              const lone = partAll[i];
+              if (lone) {
+                runs.push({ top: lone, bottom: lone });
+              }
+            }
+          }
+          top ??= partAll[topIdx];
+          bottom = partAll[botIdx];
+          if ((botIdx < partAll.length - 1 || this.barlineBreaks.has(partIndex)) && top && bottom) {
+            runs.push({ top, bottom });
+            top = undefined;
+            bottom = undefined;
+          }
+          for (let i = botIdx + 1;i < partAll.length; i++) {
+            const lone = partAll[i];
+            if (lone) {
+              runs.push({ top: lone, bottom: lone });
+            }
+          }
+          continue;
+        }
       }
       if (staves) {
         top ??= staves.top;
@@ -20213,6 +21662,9 @@ class ConnectorDrawer {
   drawPartGroupConnectors(column) {
     const drawable = [];
     for (const group of this.partGroups) {
+      if (group.symbol === null) {
+        continue;
+      }
       const top = column.partStaves[group.fromPart]?.top;
       const bottom = column.partStaves[group.toPart]?.bottom;
       if (!top || !bottom) {
@@ -20221,19 +21673,19 @@ class ConnectorDrawer {
       if (group.fromPart === group.toPart && top !== bottom && group.symbol === "brace") {
         continue;
       }
-      drawable.push({ group, top, bottom });
+      drawable.push({ group, symbol: group.symbol, top, bottom });
     }
-    for (const { group, top, bottom } of drawable) {
+    for (const { group, symbol, top, bottom } of drawable) {
       const offset = this.staves.partGroupOffset(group, this.parts, this.partGroups);
-      if (group.symbol === "square") {
+      if (symbol === "square") {
         this.drawSquareBracket(top, bottom, column.measureX - BRACKET_X_SHIFT - offset);
         continue;
       }
-      const singleStaveBrace = group.symbol === "brace" && top === bottom;
+      const singleStaveBrace = symbol === "brace" && top === bottom;
       top.setX(column.measureX - (singleStaveBrace ? 0 : BRACKET_X_SHIFT) - offset);
       this.context.openGroup("vexml-staveconnector");
       try {
-        new StaveConnector2(top, bottom).setType(group.symbol === "line" ? "singleLeft" : group.symbol).setContext(this.context).draw();
+        new StaveConnector2(top, bottom).setType(symbol === "line" ? "singleLeft" : symbol).setContext(this.context).draw();
       } finally {
         this.context.closeGroup();
       }
@@ -20264,21 +21716,22 @@ class ConnectorDrawer {
     if (column.partStaves.length === 0 || total <= inner) {
       return;
     }
-    this.context.save();
-    this.context.setFont(this.labelFont, LABEL_FONT_SIZE);
-    this.context.setFillStyle(this.textColor);
     for (const group of this.partGroups) {
       const top = column.partStaves[group.fromPart]?.top;
       const bottom = column.partStaves[group.toPart]?.bottom;
-      const text = first ? group.name : group.abbreviation;
-      if (!text || !top || !bottom) {
+      const spans = first ? group.nameSpans ?? (group.name ? [{ text: group.name, format: null }] : null) : group.abbreviationSpans ?? (group.abbreviation ? [{ text: group.abbreviation, format: null }] : null);
+      if (!spans || spans.length === 0 || !top || !bottom) {
         continue;
       }
-      const width = this.context.measureText(text).width;
       const cy = (top.getYForLine(0) + bottom.getBottomLineY()) / 2;
-      this.context.fillText(text, column.measureX - inner - LABEL_GAP - width, cy + 1.5);
+      drawLabelSpans(this.context, spans, {
+        rightX: column.measureX - inner - LABEL_GAP,
+        cy,
+        labelFont: this.labelFont,
+        textColor: this.textColor,
+        documentFonts: this.documentFonts
+      });
     }
-    this.context.restore();
   }
   drawSystemDivider(centerX, centerY) {
     const leftX = centerX - SYSTEM_DIVIDER_HALF_WIDTH;
@@ -20333,9 +21786,9 @@ var CUSTOM_BAR_STYLES = {
 // direction-placer.ts
 import {
   Barline as Barline5,
-  Element as Element11,
+  Element as Element13,
   StaveModifierPosition as StaveModifierPosition5,
-  StaveNote as StaveNote10,
+  StaveNote as StaveNote12,
   StaveTempo,
   TabNote as TabNote2,
   TimeSignature as TimeSignature4
@@ -20438,7 +21891,8 @@ class ChordDiagramGlyph {
     this.fretCount = this.style.fretCount;
     this.width = this.style.width * 0.75;
     this.spacing = this.width / this.stringCount;
-    const vRows = this.fretCount + 3 + (this.style.showTuning ? 1 : 0);
+    const hasFingering = this.chord.some(([, , finger]) => Boolean(finger));
+    const vRows = this.fretCount + 3 + (this.style.showTuning ? 1 : 0) + (this.style.showTuning && hasFingering ? 1 : 0);
     this.fretSpacing = this.style.height / vRows;
     this.originX = x + this.style.width * 0.15 + this.spacing / 2;
     this.originY = y + this.fretSpacing * 1.5;
@@ -20486,13 +21940,21 @@ class ChordDiagramGlyph {
       for (let i = 0;i < this.fretCount + 1; i += 1) {
         this.line(context, originX, originY + fretSpacing * i, originX + spacing * (this.stringCount - 1), originY + fretSpacing * i);
       }
+      const hasFingering = chord.some(([, , finger]) => Boolean(finger));
+      const fingerFontSize = Math.min(this.fontSize, Math.max(7, Math.floor(spacing * 1.25)));
+      const fingerTopY = originY + this.fretCount * fretSpacing + overhang + 2;
       if (this.style.showTuning && tuning.length > 0) {
+        const tuningTopY = hasFingering ? fingerTopY + fingerFontSize + 2 : originY + this.fretCount * fretSpacing + fretSpacing / 2;
         for (let i = 0;i < Math.min(this.stringCount, tuning.length); i += 1) {
-          this.text(context, originX + spacing * i, originY + this.fretCount * fretSpacing + fretSpacing / 2, tuning[i] ?? "", this.fontSize);
+          this.text(context, originX + spacing * i, tuningTopY, tuning[i] ?? "", this.fontSize);
         }
       }
-      for (const [string, fret] of chord) {
+      for (const [string, fret, finger] of chord) {
         this.lightUp(context, string, fret, position, positionText);
+        if (finger) {
+          const stringNum = this.stringCount - string;
+          this.text(context, originX + spacing * stringNum, fingerTopY, finger, fingerFontSize);
+        }
       }
       for (const barre of barres) {
         this.lightBar(context, barre, position, positionText);
@@ -20593,7 +22055,7 @@ class ChordDiagramGlyph {
 }
 
 // formatted-text.ts
-import { Element as Element10 } from "vexflow/core";
+import { Element as Element12 } from "vexflow/core";
 class FormattedText {
   context;
   text;
@@ -20623,7 +22085,7 @@ class FormattedText {
     this.inkLeft = 0;
     if (style.enclosure && this.lines.length === 1 && this.tracking === 0) {
       const { family, size, weight, fontStyle } = style.font;
-      const ink = new Element10().setFont(family, size, weight, fontStyle).setText(this.lines[0] ?? text).getTextMetrics();
+      const ink = new Element12().setFont(family, size, weight, fontStyle).setText(this.lines[0] ?? text).getTextMetrics();
       this.inkLeft = Math.max(ink.actualBoundingBoxLeft, 0);
       this.textW = Math.max(this.textW, ink.actualBoundingBoxRight) + this.inkLeft;
     }
@@ -20679,7 +22141,7 @@ class FormattedText {
       return anchorY - baseline;
     }
     const { family, size, weight, fontStyle } = this.style.font;
-    const ink = new Element10().setFont(family, size, weight, fontStyle).setText(this.text).getTextMetrics();
+    const ink = new Element12().setFont(family, size, weight, fontStyle).setText(this.text).getTextMetrics();
     const top = baseline - ink.actualBoundingBoxAscent;
     const bottom = baseline + ink.actualBoundingBoxDescent;
     if (align === "top") {
@@ -20727,7 +22189,7 @@ class FormattedText {
     }
     const inner = this.enclosure ? this.enclosure.textBox(placed, this.textW, this.innerH) : new Rect2(placed.x, placed.y, this.textW, this.innerH);
     const { family, size, weight, fontStyle } = this.style.font;
-    const font = new Element10().setFont(family, size, weight, fontStyle).getFont();
+    const font = new Element12().setFont(family, size, weight, fontStyle).getFont();
     return {
       text: this.text,
       font,
@@ -20740,7 +22202,7 @@ class FormattedText {
       return placed;
     }
     const { family, size, weight, fontStyle } = this.style.font;
-    const metrics = new Element10().setFont(family, size, weight, fontStyle).setText(this.text).getTextMetrics();
+    const metrics = new Element12().setFont(family, size, weight, fontStyle).setText(this.text).getTextMetrics();
     const h = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
     const w = Math.max(metrics.actualBoundingBoxLeft, 0) + Math.max(this.textW, metrics.actualBoundingBoxRight);
     if (h <= 0 || w <= 0) {
@@ -20922,7 +22384,46 @@ class DirectionPlacer {
   }
   placeColumn(column) {
     const qualified = new Map;
+    const compoundDynamicWords = new Map;
+    for (const word of column.words) {
+      if (word.dynamicDirection && !word.subitoAfterDynamic && !this.followed(word.position)) {
+        const list = compoundDynamicWords.get(word.dynamicDirection);
+        if (list) {
+          list.push(word);
+        } else {
+          compoundDynamicWords.set(word.dynamicDirection, [word]);
+        }
+      }
+    }
+    const compoundDynamicsByDir = new Map;
     for (const d of column.dynamics) {
+      if (d.direction && !this.followed(d.position)) {
+        const list = compoundDynamicsByDir.get(d.direction);
+        if (list) {
+          list.push(d);
+        } else {
+          compoundDynamicsByDir.set(d.direction, [d]);
+        }
+      }
+    }
+    const handledCompoundDirections = new Set;
+    for (const d of column.dynamics) {
+      const dir = d.direction;
+      if (dir && !this.followed(d.position)) {
+        const dirWords = compoundDynamicWords.get(dir);
+        const dirDynamics = compoundDynamicsByDir.get(dir) ?? [d];
+        if (dirWords && dirWords.length > 0 || dirDynamics.length > 1) {
+          if (handledCompoundDirections.has(dir)) {
+            continue;
+          }
+          handledCompoundDirections.add(dir);
+          const placedDyn = this.placeCompoundDynamic(column, dirDynamics, dirWords ?? []);
+          if (placedDyn && !qualified.has(dir)) {
+            qualified.set(dir, placedDyn);
+          }
+          continue;
+        }
+      }
       const placement = this.sideOf(d.placement, d.position);
       const interpolated = this.interpolateAnchorX(d.stave, d.anchor, d.subBeat, true);
       const anchor = interpolated ?? d.anchor;
@@ -20971,6 +22472,9 @@ class DirectionPlacer {
     const tempoWords = new Map;
     const tempoTaskDirections = new Set(column.tempos.flatMap((t) => t.direction && !this.followed(t.position) ? [t.direction] : []));
     for (const word of column.words) {
+      if (word.dynamicDirection && !word.subitoAfterDynamic && handledCompoundDirections.has(word.dynamicDirection)) {
+        continue;
+      }
       const dynamic = word.dynamicDirection && !this.followed(word.position) ? qualified.get(word.dynamicDirection) : undefined;
       if (dynamic) {
         const placed = this.placeWord(column, word, dynamic);
@@ -20979,7 +22483,28 @@ class DirectionPlacer {
         otherWords.push(word);
       }
     }
-    for (const word of otherWords) {
+    for (let i = 0;i < otherWords.length; i++) {
+      const word = otherWords[i];
+      if (word.direction && !this.followed(word.position) && !word.glyph) {
+        const group = [word];
+        while (i + 1 < otherWords.length) {
+          const next = otherWords[i + 1];
+          if (next.direction === word.direction && next.stave === word.stave && !this.followed(next.position) && !next.glyph) {
+            group.push(next);
+            i++;
+          } else {
+            break;
+          }
+        }
+        if (group.length > 1) {
+          const placed = this.placeCompoundWords(column, group);
+          const tempoDir = group.find((w) => w.tempoDirection)?.tempoDirection;
+          if (tempoDir && tempoTaskDirections.has(tempoDir)) {
+            tempoWords.set(tempoDir, placed);
+          }
+          continue;
+        }
+      }
       const placed = this.placeWord(column, word);
       if (word.tempoDirection && tempoTaskDirections.has(word.tempoDirection)) {
         tempoWords.set(word.tempoDirection, placed);
@@ -20994,7 +22519,7 @@ class DirectionPlacer {
         anchor = interpolated;
       } else if (sym.opensBar && sym.anchor?.isCenterAligned()) {
         anchor = sym.stave.getNoteStartX();
-      } else if (sym.anchorEnd && sym.anchor instanceof StaveNote10) {
+      } else if (sym.anchorEnd && sym.anchor instanceof StaveNote12) {
         anchor = sym.anchor.getNoteHeadEndX();
       }
       const placed = RecordingCanvasContext.withVoice(this.context, sym.voice ?? null, () => sym.lowerStave && sym.placement === "below" ? this.drawGlyphsBetween(sym.stave, sym.lowerStave, sym.glyph, anchor, null) : this.drawWords(sym.stave, sym.glyph, anchor, sym.placement, {
@@ -21122,7 +22647,7 @@ class DirectionPlacer {
             nextAnchor: nav.subBeat.nextLead ? column.resolveNote?.(nav.subBeat.nextLead) : undefined,
             fraction: nav.subBeat.fraction
           } : undefined;
-          x = this.interpolateAnchorX(topStave, navAnchor, subBeat, true) ?? (navAnchor instanceof StaveNote10 ? (navAnchor.getNoteHeadBeginX() + navAnchor.getNoteHeadEndX()) / 2 : navAnchor.getAbsoluteX());
+          x = this.interpolateAnchorX(topStave, navAnchor, subBeat, true) ?? (navAnchor instanceof StaveNote12 ? (navAnchor.getNoteHeadBeginX() + navAnchor.getNoteHeadEndX()) / 2 : navAnchor.getAbsoluteX());
         } else {
           x = this.barlineX(topStave, nav.location ?? "left", nav.source, column.midBarlineX);
         }
@@ -21157,25 +22682,36 @@ class DirectionPlacer {
       this.drawBarlineWavyLine(w, column.systemIndex, column.midBarlineX);
     }
     if (topStave && measure) {
-      for (const {
-        text,
-        format,
-        position,
-        lead,
-        subBeat
-      } of this.reader.rehearsalsOf(measure)) {
-        const anchor = lead ? column.resolveNote?.(lead) : undefined;
+      const rehearsals = this.reader.rehearsalsOf(measure);
+      for (let i = 0;i < rehearsals.length; i++) {
+        const first = rehearsals[i];
+        if (!first) {
+          continue;
+        }
+        const group = [first];
+        if (first.direction && !this.followed(first.position)) {
+          while (i + 1 < rehearsals.length) {
+            const next = rehearsals[i + 1];
+            if (next && next.direction === first.direction && !this.followed(next.position)) {
+              group.push(next);
+              i++;
+            } else {
+              break;
+            }
+          }
+        }
+        const anchor = first.lead ? column.resolveNote?.(first.lead) : undefined;
         let anchorX;
         if (anchor) {
-          const target = subBeat ? {
-            nextAnchor: subBeat.nextLead ? column.resolveNote?.(subBeat.nextLead) : undefined,
-            fraction: subBeat.fraction
+          const target = first.subBeat ? {
+            nextAnchor: first.subBeat.nextLead ? column.resolveNote?.(first.subBeat.nextLead) : undefined,
+            fraction: first.subBeat.fraction
           } : undefined;
           anchorX = this.interpolateAnchorX(topStave, anchor, target) ?? anchor.getAbsoluteX();
         }
-        const top = this.drawRehearsal(topStave, text, {
-          format,
-          position,
+        const top = group.length > 1 ? this.drawCompoundRehearsal(topStave, group, { anchorX }) : this.drawRehearsal(topStave, first.text, {
+          format: first.format,
+          position: first.position,
           anchorX
         });
         this.reporter.growPageTop(top);
@@ -21290,11 +22826,102 @@ class DirectionPlacer {
       this.context.closeGroup();
     }
   }
+  drawCompoundRehearsal(stave, runs, opts = {}) {
+    const first = runs[0];
+    if (!first) {
+      return stave.getYForLine(0);
+    }
+    this.context.openGroup("vexml-rehearsal");
+    try {
+      this.context.save();
+      const enclosureName = first.format.enclosure ?? "rectangle";
+      const enclosure = enclosureName === "none" ? null : new TextEnclosure(enclosureName, REHEARSAL_PADDING);
+      const measured = runs.map((run) => {
+        const size = REHEARSAL_FONT_SIZE * (run.format.scale ?? 1);
+        const font = {
+          family: this.faceOf(run.format),
+          size,
+          weight: run.format.bold ?? true ? "bold" : "normal",
+          fontStyle: run.format.italic ? "italic" : "normal"
+        };
+        this.context.setFont(font.family, font.size, font.weight, font.fontStyle);
+        const formatted = new FormattedText(this.context, run.text, {
+          font,
+          textHeight: size,
+          underline: run.format.underline,
+          overline: run.format.overline,
+          lineThrough: run.format.lineThrough,
+          letterSpacing: run.format.letterSpacing,
+          lineHeight: run.format.lineHeight,
+          dir: run.format.dir
+        });
+        return {
+          run,
+          font,
+          size,
+          formatted,
+          offsetX: 0
+        };
+      });
+      let cursorX = 0;
+      for (const item of measured) {
+        item.offsetX = cursorX;
+        cursorX += item.formatted.w;
+      }
+      let inkLeft = 0;
+      let trailingOverhang = 0;
+      const head = measured[0];
+      const tail = measured[measured.length - 1];
+      if (enclosure && head && tail) {
+        const headInk = new Element13().setFont(head.font.family, head.font.size, head.font.weight, head.font.fontStyle).setText(head.run.text).getTextMetrics();
+        inkLeft = Math.max(headInk.actualBoundingBoxLeft, 0);
+        const tailInk = new Element13().setFont(tail.font.family, tail.font.size, tail.font.weight, tail.font.fontStyle).setText(tail.run.text).getTextMetrics();
+        trailingOverhang = Math.max(0, tailInk.actualBoundingBoxRight - tail.formatted.w);
+      }
+      const textW = inkLeft + cursorX + trailingOverhang;
+      const maxSize = Math.max(...measured.map((m) => m.size));
+      const innerH = Math.max(...measured.map((m) => m.formatted.h));
+      const boxSize = enclosure ? enclosure.size(textW, innerH) : { w: textW, h: innerH };
+      const x = (opts.anchorX ?? stave.getX()) - alignOffsetOf(first.format.align, boxSize.w);
+      let bottom = stave.getYForLine(0) - REHEARSAL_Y_OFFSET;
+      for (const mark of this.aboveMarks.get(stave) ?? []) {
+        bottom = Math.min(bottom, mark.y - REHEARSAL_NOTE_CLEARANCE);
+      }
+      const natural = new Rect2(x, bottom - boxSize.h, boxSize.w, boxSize.h);
+      const band = this.reporter.rowOf(stave);
+      const placed = this.collisionResolver.nudgeInsideX(this.collisionResolver.liftClear(natural, REHEARSAL_NOTE_CLEARANCE, {
+        kinds: TEXT_CLEAR_KINDS,
+        band
+      }), this.scratchViewport, PAGE_MARGIN_X);
+      this.reporter.recordAnnotationSpill(stave, placed);
+      if (enclosure) {
+        this.context.setStrokeStyle(first.format.color ?? this.textColor);
+        this.context.setLineWidth(this.enclosureWidth ?? 1);
+        enclosure.draw(this.context, placed);
+      }
+      const inner = enclosure ? enclosure.textBox(placed, textW, innerH) : placed;
+      const baselineY = inner.y + maxSize * (enclosure ? ENCLOSED_BASELINE : 1);
+      for (const item of measured) {
+        const color = item.run.format.color ?? this.textColor;
+        this.context.setFont(item.font.family, item.font.size, item.font.weight, item.font.fontStyle);
+        this.context.setFillStyle(color);
+        this.context.setStrokeStyle(color);
+        const top = item.formatted.topAt(baselineY, "baseline");
+        item.formatted.draw(new Rect2(inner.x + inkLeft + item.offsetX, top, item.formatted.w, item.formatted.h));
+      }
+      this.context.restore();
+      this.collisionResolver.add({ rect: placed, kind: "annotation", band });
+      this.recordAboveMark(stave, placed);
+      return placed.y;
+    } finally {
+      this.context.closeGroup();
+    }
+  }
   measureTempo(task) {
     const tempo = task.tempo;
-    const glyph = new Element11("StaveTempo.glyph").setText("");
-    const dot = new Element11("StaveTempo.glyph").setText("");
-    const text = new Element11("StaveTempo");
+    const glyph = new Element13("StaveTempo.glyph").setText("");
+    const dot = new Element13("StaveTempo.glyph").setText("");
+    const text = new Element13("StaveTempo");
     const ink = glyph.getTextMetrics();
     let w = 0;
     let ascent = ink.actualBoundingBoxAscent;
@@ -21588,7 +23215,7 @@ class DirectionPlacer {
     if (!subBeat || !anchor) {
       return;
     }
-    const noteX = (note) => centerNoteHead && note instanceof StaveNote10 ? (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2 : note.getAbsoluteX();
+    const noteX = (note) => centerNoteHead && note instanceof StaveNote12 ? (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2 : note.getAbsoluteX();
     const startX = noteX(anchor);
     const endX = subBeat.nextAnchor ? noteX(subBeat.nextAnchor) : stave.getNoteEndX();
     return startX + subBeat.fraction * (endX - startX);
@@ -21653,7 +23280,7 @@ class DirectionPlacer {
     }
     const resolvedAnchors = tasks.map((f) => {
       const interpolated = this.interpolateAnchorX(f.stave, f.anchor, f.subBeat, true);
-      const anchorX = interpolated ?? (f.anchor instanceof StaveNote10 ? (f.anchor.getNoteHeadBeginX() + f.anchor.getNoteHeadEndX()) / 2 : f.anchor?.getAbsoluteX() ?? f.stave.getNoteStartX());
+      const anchorX = interpolated ?? (f.anchor instanceof StaveNote12 ? (f.anchor.getNoteHeadBeginX() + f.anchor.getNoteHeadEndX()) / 2 : f.anchor?.getAbsoluteX() ?? f.stave.getNoteStartX());
       return { interpolated, anchorX };
     });
     for (let t = 0;t < tasks.length; t++) {
@@ -21745,7 +23372,7 @@ class DirectionPlacer {
         }
         const startX = open.systemIndex === column.systemIndex ? open.startX : f.stave.getNoteStartX();
         const lineY = open.systemIndex === column.systemIndex ? open.y : staveRefY + open.staveOffsetY;
-        const stopX = f.anchor instanceof StaveNote10 && !f.subBeat ? Math.max(anchorX + FIGURED_BASS_EXTEND_HALF_FALLBACK, f.anchor.getNoteHeadEndX()) : anchorX + FIGURED_BASS_EXTEND_HALF_FALLBACK;
+        const stopX = f.anchor instanceof StaveNote12 && !f.subBeat ? Math.max(anchorX + FIGURED_BASS_EXTEND_HALF_FALLBACK, f.anchor.getNoteHeadEndX()) : anchorX + FIGURED_BASS_EXTEND_HALF_FALLBACK;
         if (fig.extend === "stop") {
           this.drawFiguredBassExtendLine(f.stave, startX, stopX, lineY, placement, open.bandOffsetTop, open.bandHeight, column.systemIndex);
           this.openFiguredBassExtends.delete(key);
@@ -21777,10 +23404,10 @@ class DirectionPlacer {
       return interpolated - FIGURED_BASS_EXTEND_GAP;
     }
     if (extendEnd.beforeLead) {
-      const leadLeft = extendEnd.anchor instanceof StaveNote10 ? extendEnd.anchor.getNoteHeadBeginX() : extendEnd.anchor.getAbsoluteX();
+      const leadLeft = extendEnd.anchor instanceof StaveNote12 ? extendEnd.anchor.getNoteHeadBeginX() : extendEnd.anchor.getAbsoluteX();
       return leadLeft - FIGURED_BASS_EXTEND_GAP;
     }
-    return extendEnd.anchor instanceof StaveNote10 ? extendEnd.anchor.getNoteHeadEndX() : extendEnd.anchor.getAbsoluteX() + FIGURED_BASS_EXTEND_HALF_FALLBACK;
+    return extendEnd.anchor instanceof StaveNote12 ? extendEnd.anchor.getNoteHeadEndX() : extendEnd.anchor.getAbsoluteX() + FIGURED_BASS_EXTEND_HALF_FALLBACK;
   }
   drawFiguredBassExtendLine(stave, startX, endX, y, placement, bandOffsetTop, bandHeight, systemIndex) {
     if (endX - startX < FIGURED_BASS_EXTEND_MIN_LENGTH) {
@@ -21814,6 +23441,278 @@ class DirectionPlacer {
       this.recordAboveMark(stave, bandRect);
       this.reporter.growPageTop(bandRect.y);
       this.spill.growDecorationTop(systemIndex, bandRect.y);
+    }
+  }
+  placeCompoundDynamic(column, dynamics, words) {
+    const primary = dynamics[0];
+    if (!primary) {
+      return null;
+    }
+    const placement = this.sideOf(primary.placement, primary.position);
+    const ordered = [
+      ...dynamics.map((task, idx) => ({
+        order: task.directionOrder ?? idx,
+        subOrder: idx,
+        run: this.dynamicToRun(task)
+      })),
+      ...words.map((task, idx) => ({
+        order: task.directionOrder ?? dynamics.length + idx,
+        subOrder: dynamics.length + idx,
+        run: this.wordToRun(task)
+      }))
+    ].sort((a, b) => a.order - b.order || a.subOrder - b.subOrder).map((entry) => entry.run);
+    const interpolated = this.interpolateAnchorX(primary.stave, primary.anchor, primary.subBeat, true);
+    const anchor = interpolated ?? primary.anchor;
+    const { placed, results } = this.drawCompoundRuns(primary.stave, ordered, anchor, placement, {
+      align: "center",
+      centerOnDynamic: true,
+      kinds: DYNAMIC_CLEAR_KINDS,
+      keepsGap: true,
+      subBeatAnchored: interpolated !== undefined
+    });
+    let firstDynRect = null;
+    for (const item of results) {
+      if (item.run.dynamicTask) {
+        const d = item.run.dynamicTask;
+        if (!firstDynRect) {
+          firstDynRect = item.rect;
+        }
+        const onStave = this.placedDynamics.get(d.stave);
+        if (onStave) {
+          onStave.push(item.rect);
+        } else {
+          this.placedDynamics.set(d.stave, [item.rect]);
+        }
+        this.recordMarking("dynamic", d.stave, column.measureIndex, item.ink, d.source ?? d.direction ?? null, item.glyph);
+      } else if (item.run.wordTask) {
+        const w = item.run.wordTask;
+        this.recordMarking("text", w.stave, column.measureIndex, item.ink, w.source ?? null, item.glyph);
+      }
+    }
+    if (placement === "below") {
+      this.reporter.dropLyricsBelow(column.systemIndex, primary.stave, placed);
+      if (words.length > 0) {
+        const placedOnStave = this.belowWords.get(primary.stave);
+        if (placedOnStave) {
+          placedOnStave.push(placed);
+        } else {
+          this.belowWords.set(primary.stave, [placed]);
+        }
+      }
+    } else {
+      if (words.length > 0) {
+        const placedOnStave = this.aboveWords.get(primary.stave);
+        if (placedOnStave) {
+          placedOnStave.push(placed);
+        } else {
+          this.aboveWords.set(primary.stave, [placed]);
+        }
+      }
+      this.reporter.growPageTop(placed.y);
+      this.spill.growDecorationTop(column.systemIndex, placed.y);
+    }
+    return { box: firstDynRect ?? placed, placement };
+  }
+  placeCompoundWords(column, words) {
+    const first = words[0];
+    if (!first) {
+      return new Rect2(0, 0, 0, 0);
+    }
+    const placement = this.sideOf(first.placement, first.position);
+    const runs = words.map((w) => this.wordToRun(w));
+    const underVolta = placement !== "below";
+    const clearBase = underVolta ? UNDER_VOLTA_CLEAR_KINDS : TEXT_CLEAR_KINDS;
+    const { placed, results } = this.drawCompoundRuns(first.stave, runs, this.wordsAnchor(first, column.isSystemStart), placement, {
+      align: first.format?.align ?? this.wordsAlign(first) ?? "left",
+      centerOnDynamic: false,
+      kinds: [...clearBase, "hairpin"],
+      underVolta,
+      subBeatAnchored: first.subBeat !== undefined
+    });
+    for (const item of results) {
+      const w = item.run.wordTask;
+      if (!w) {
+        continue;
+      }
+      this.recordMarking(w.tempo ? "tempo" : "text", w.stave, column.measureIndex, item.ink, w.source ?? null, item.glyph);
+    }
+    if (placement === "below") {
+      const placedOnStave = this.belowWords.get(first.stave);
+      if (placedOnStave) {
+        placedOnStave.push(placed);
+      } else {
+        this.belowWords.set(first.stave, [placed]);
+      }
+    } else {
+      const placedOnStave = this.aboveWords.get(first.stave);
+      if (placedOnStave) {
+        placedOnStave.push(placed);
+      } else {
+        this.aboveWords.set(first.stave, [placed]);
+      }
+      this.reporter.growPageTop(placed.y);
+      this.spill.growDecorationTop(column.systemIndex, placed.y);
+    }
+    return placed;
+  }
+  dynamicToRun(d) {
+    const size = (d.glyph ? DYNAMICS_FONT_SIZE : WORDS_FONT_SIZE) * (d.format?.scale ?? 1);
+    return {
+      kind: "dynamic",
+      text: d.glyph ? this.dynamics.spell(d.text) : d.text,
+      rawText: d.text,
+      font: d.glyph ? {
+        family: this.notationFont,
+        size,
+        weight: "normal",
+        fontStyle: "normal"
+      } : {
+        family: this.faceOf(d.format),
+        size,
+        weight: d.format?.bold ? "bold" : "normal",
+        fontStyle: d.format?.italic ?? true ? "italic" : "normal"
+      },
+      color: d.format?.color ?? (d.glyph ? this.notationColor : this.textColor),
+      textHeight: size,
+      ...this.decorationOf(d.format),
+      voice: d.voice,
+      dynamicTask: d
+    };
+  }
+  wordToRun(w) {
+    const size = (w.tempo && !w.explicitSize ? TEMPO_WORDS_FONT_SIZE : WORDS_FONT_SIZE) * (w.format?.scale ?? 1);
+    return {
+      kind: "word",
+      text: w.text,
+      rawText: w.text,
+      font: {
+        family: this.faceOf(w.format),
+        size,
+        weight: w.format?.bold ?? Boolean(w.tempo) ? "bold" : "normal",
+        fontStyle: w.format?.italic ? "italic" : "normal"
+      },
+      color: w.format?.color ?? this.textColor,
+      textHeight: size,
+      ...this.decorationOf(w.format),
+      voice: w.voice,
+      wordTask: w
+    };
+  }
+  compoundRunGap(prev, next) {
+    if (prev.kind === "word" && next.kind === "word") {
+      return 0;
+    }
+    if (prev.kind === "dynamic" && next.kind === "dynamic") {
+      return COMPOUND_DYNAMIC_GAP;
+    }
+    if (prev.kind === "word") {
+      if (prev.enclosure) {
+        return COMPOUND_DYNAMIC_GAP;
+      }
+      return /\s$/.test(prev.rawText) ? COMPOUND_DYNAMIC_SPACE_PAD : COMPOUND_DYNAMIC_GAP;
+    }
+    if (next.enclosure) {
+      return COMPOUND_DYNAMIC_GAP;
+    }
+    return /^\s/.test(next.rawText) ? COMPOUND_DYNAMIC_SPACE_PAD : COMPOUND_DYNAMIC_GAP;
+  }
+  drawCompoundRuns(stave, runs, anchor, placement, opts) {
+    this.context.openGroup("vexml-words");
+    try {
+      const below = placement === "below";
+      const baseY = below ? stave.getBottomLineY() + WORDS_Y_OFFSET : stave.getYForLine(0) - WORDS_Y_OFFSET;
+      let anchorX = typeof anchor === "number" ? anchor : anchor?.getAbsoluteX() ?? stave.getNoteStartX();
+      if (anchor instanceof StaveNote12 && (opts.centerOnDynamic || opts.align === "center")) {
+        anchorX = (anchor.getNoteHeadBeginX() + anchor.getNoteHeadEndX()) / 2;
+      }
+      this.context.save();
+      const measured = runs.map((run) => {
+        this.context.setFont(run.font.family, run.font.size, run.font.weight, run.font.fontStyle);
+        const formatted = new FormattedText(this.context, run.text, {
+          font: run.font,
+          textHeight: run.textHeight,
+          underline: run.underline,
+          overline: run.overline,
+          lineThrough: run.lineThrough,
+          letterSpacing: run.letterSpacing,
+          lineHeight: run.lineHeight,
+          dir: run.dir,
+          rotation: run.rotation,
+          enclosure: run.enclosure,
+          padding: ENCLOSURE_PADDING,
+          enclosureWidth: this.enclosureWidth
+        });
+        const ascent = -formatted.topAt(0, "baseline");
+        const descent = formatted.h - ascent;
+        let inkLeft = 0;
+        if (run.kind === "dynamic" && !run.enclosure) {
+          const metrics = new Element13().setFont(run.font.family, run.font.size, run.font.weight, run.font.fontStyle).setText(run.text).getTextMetrics();
+          inkLeft = Math.max(metrics.actualBoundingBoxLeft, 0);
+        }
+        return {
+          run,
+          formatted,
+          ascent,
+          descent,
+          inkLeft,
+          offsetX: 0,
+          offsetY: 0
+        };
+      });
+      let cursorX = 0;
+      for (let i = 0;i < measured.length; i++) {
+        const item = measured[i];
+        if (!item) {
+          continue;
+        }
+        const prev = i > 0 ? measured[i - 1] : undefined;
+        if (prev) {
+          cursorX += this.compoundRunGap(prev.run, item.run) + item.inkLeft;
+        }
+        item.offsetX = cursorX;
+        cursorX += item.formatted.w;
+      }
+      const totalW = cursorX;
+      const maxAscent = Math.max(...measured.map((m) => m.ascent));
+      const maxDescent = Math.max(...measured.map((m) => m.descent));
+      const totalH = maxAscent + maxDescent;
+      for (const item of measured) {
+        item.offsetY = maxAscent - item.ascent;
+      }
+      let naturalX = anchorX - alignOffsetOf(opts.align, totalW);
+      if (opts.centerOnDynamic) {
+        const firstDyn = measured.find((m) => m.run.kind === "dynamic");
+        if (firstDyn) {
+          naturalX = anchorX - (firstDyn.offsetX + firstDyn.formatted.w / 2);
+        }
+      }
+      const textTop = below ? baseY : baseY - totalH;
+      const natural = new Rect2(naturalX, textTop, totalW, totalH);
+      const placed = this.placeBeside(stave, natural, typeof anchor !== "number" || Boolean(opts.subBeatAnchored), {
+        below,
+        kinds: opts.kinds,
+        keepsGap: opts.keepsGap,
+        registerKind: opts.underVolta ? "tempo" : "annotation"
+      });
+      const results = measured.map((item) => {
+        const rect = new Rect2(placed.x + item.offsetX, placed.y + item.offsetY, item.formatted.w, item.formatted.h);
+        RecordingCanvasContext.withVoice(this.context, item.run.voice ?? null, () => {
+          this.context.setFont(item.run.font.family, item.run.font.size, item.run.font.weight, item.run.font.fontStyle);
+          this.context.setFillStyle(item.run.color);
+          this.context.setStrokeStyle(item.run.color);
+          item.formatted.draw(rect);
+        });
+        return {
+          run: item.run,
+          rect,
+          ink: item.formatted.inkRect(rect),
+          glyph: item.formatted.glyphAt(rect)
+        };
+      });
+      this.context.restore();
+      return { placed, results };
+    } finally {
+      this.context.closeGroup();
     }
   }
   placeWord(column, w, dynamic) {
@@ -21871,7 +23770,7 @@ class DirectionPlacer {
       const below = placement === "below";
       const baseY = below ? stave.getBottomLineY() + WORDS_Y_OFFSET : stave.getYForLine(0) - WORDS_Y_OFFSET;
       let anchorX = typeof anchor === "number" ? anchor : anchor?.getAbsoluteX() ?? stave.getNoteStartX();
-      if (anchor instanceof StaveNote10 && style.align === "center") {
+      if (anchor instanceof StaveNote12 && style.align === "center") {
         anchorX = (anchor.getNoteHeadBeginX() + anchor.getNoteHeadEndX()) / 2;
       }
       this.context.save();
@@ -21977,14 +23876,14 @@ class DirectionPlacer {
     try {
       const doc = this.followed(position);
       let anchorX = typeof anchor === "number" ? anchor : anchor?.getAbsoluteX() ?? stave.getNoteStartX();
-      if (anchor instanceof StaveNote10) {
+      if (anchor instanceof StaveNote12) {
         anchorX = (anchor.getNoteHeadBeginX() + anchor.getNoteHeadEndX()) / 2;
       }
       this.context.save();
       this.context.setFont(this.notationFont, DYNAMICS_FONT_SIZE, "normal", "normal");
       this.context.setFillStyle(this.notationColor);
       this.context.setStrokeStyle(this.notationColor);
-      const ink = new Element11().setFont(this.notationFont, DYNAMICS_FONT_SIZE).setText(glyphs).getTextMetrics();
+      const ink = new Element13().setFont(this.notationFont, DYNAMICS_FONT_SIZE).setText(glyphs).getTextMetrics();
       const left = -ink.actualBoundingBoxLeft;
       const w = Math.max(this.context.measureText(glyphs).width, ink.actualBoundingBoxRight - left);
       const ascent = ink.actualBoundingBoxAscent;
@@ -22023,7 +23922,7 @@ class DirectionPlacer {
       }
       const below = placement === "below";
       const x = interpolated ?? anchor?.getAbsoluteX() ?? stave.getNoteStartX();
-      const metrics = (glyph) => new Element11().setFont(this.notationFont, PICTOGRAM_FONT_SIZE).setText(glyph).getTextMetrics();
+      const metrics = (glyph) => new Element13().setFont(this.notationFont, PICTOGRAM_FONT_SIZE).setText(glyph).getTextMetrics();
       const ink = symbol.kind === "glyph" ? metrics(symbol.glyph) : null;
       const layers = ink && symbol.kind === "glyph" ? [{ glyph: symbol.glyph, ink, x: 0, y: 0 }] : [];
       if (ink && symbol.kind === "glyph" && symbol.enclosure) {
@@ -22104,7 +24003,7 @@ class DirectionPlacer {
     });
     return placed;
   }
-  drawDirectionLines(lines) {
+  drawDirectionLines(lines, lyricObstacles) {
     for (const {
       span,
       start,
@@ -22124,6 +24023,20 @@ class DirectionPlacer {
       }
       let left = rawLeft;
       let right = rawRight;
+      const toward = span.above ? 1 : -1;
+      const startLen = span.startEndLength ?? DIRECTION_LINE_HOOK;
+      const stopLen = span.stopEndLength ?? DIRECTION_LINE_HOOK;
+      const hookOf = (end, len) => end === "up" || end === "down" ? (end === "up" ? -1 : 1) * toward * len : 0;
+      const riseOf = (end, len) => {
+        if (end === "both") {
+          return len;
+        }
+        if (end === "arrow") {
+          return Math.max(5, Math.min(12, len)) * 0.55;
+        }
+        const hook = hookOf(end, len);
+        return hook < 0 ? -hook : 0;
+      };
       const continuesWord = start !== undefined && (span.kind === "dashes" || span.startEnd === "none" && span.dash !== null);
       const leadingWord = continuesWord ? (span.above ? this.aboveWords.get(stave) ?? [] : this.belowWords.get(stave) ?? []).find((rect) => left >= rect.x - 2 && left <= rect.right + 2) : undefined;
       const naturalY = span.above ? stave.getYForTopText(DIRECTION_LINE_TEXT_LINE) : stave.getYForBottomText(DIRECTION_LINE_TEXT_LINE);
@@ -22132,11 +24045,16 @@ class DirectionPlacer {
         left = leadingWord.right + DIRECTION_LINE_WORD_GAP;
         y = leadingWord.bottom - leadingWord.h * 0.28;
       } else if (!span.above) {
+        const topRise = Math.max(riseOf(span.startEnd, startLen), riseOf(span.stopEnd, stopLen));
         const scoped = new CollisionResolver(this.scratchViewport, {});
         for (const rect of this.belowWordsOn(stave)) {
           scoped.add({ rect, kind: "annotation" });
         }
-        y = scoped.dropClear(new Rect2(left, naturalY, Math.max(1, right - left), 1), WORDS_NOTE_CLEARANCE, {}).y;
+        for (const rect of lyricObstacles?.(stave) ?? []) {
+          scoped.add({ rect, kind: "lyric" });
+        }
+        const placed = scoped.dropClear(new Rect2(left, naturalY - topRise, Math.max(1, right - left), Math.max(1, topRise)), WORDS_NOTE_CLEARANCE, {});
+        y = placed.y + topRise;
       }
       if (span.kind === "dashes" && stop) {
         const stopStave = stop.checkStave();
@@ -22149,10 +24067,6 @@ class DirectionPlacer {
       if (right <= left) {
         continue;
       }
-      const toward = span.above ? 1 : -1;
-      const startLen = span.startEndLength ?? DIRECTION_LINE_HOOK;
-      const stopLen = span.stopEndLength ?? DIRECTION_LINE_HOOK;
-      const hookOf = (end, len) => end === "up" || end === "down" ? (end === "up" ? -1 : 1) * toward * len : 0;
       RecordingCanvasContext.withVoice(this.context, span.voice ?? null, () => {
         this.context.openGroup(span.kind === "dashes" ? "vexml-dashes" : "vexml-bracket");
         try {
@@ -22239,11 +24153,13 @@ function alignOffsetOf(align, w) {
   }
   return align === "right" ? w : 0;
 }
+var COMPOUND_DYNAMIC_GAP = 4;
+var COMPOUND_DYNAMIC_SPACE_PAD = 2;
 
 // geometry-collector.ts
 import {
   GraceNote as GraceNote3,
-  Modifier as Modifier14,
+  Modifier as Modifier17,
   Stem as Stem13,
   Stroke as Stroke5
 } from "vexflow/core";
@@ -22390,18 +24306,27 @@ class GeometryCollector {
   modifierInk(note, mod, index, ys) {
     const category = mod.getCategory();
     const stroke = category === Stroke5.CATEGORY;
-    if (!stroke && (!INK_CATEGORIES.has(category) || mod.getIndex() !== index)) {
+    const chordParen = mod instanceof ChordParenthesis ? mod : null;
+    if (!stroke && !chordParen?.indices.includes(index) && (!INK_CATEGORIES.has(category) || mod.getIndex() !== index)) {
       return null;
     }
     const position = mod.getPosition();
-    const left = position === Modifier14.Position.LEFT;
-    if (!left && position !== Modifier14.Position.RIGHT) {
+    const left = position === Modifier17.Position.LEFT;
+    if (!left && position !== Modifier17.Position.RIGHT) {
       return null;
     }
     const start = note.getModifierStartXY(position, mod.checkIndex(), {
       forceFlagRight: true
     });
     const w = mod.getWidth();
+    if (chordParen) {
+      const bounds = chordParen.verticalBounds(note);
+      if (!bounds) {
+        return null;
+      }
+      const x = start.x + mod.getXShift();
+      return new Rect2(x, bounds.top, w, bounds.bottom - bounds.top);
+    }
     const x = start.x + mod.getXShift() - (left ? w : 0);
     if (stroke) {
       const space = note.checkStave().getSpacingBetweenLines();
@@ -22500,7 +24425,7 @@ function drawSystemHyphens(input) {
     if (p.system !== system) {
       continue;
     }
-    const key = `${p.row}:${p.verseIndex}`;
+    const key = `${p.row}:${p.lyric.placement}:${p.verseIndex}`;
     let list = groups.get(key);
     if (!list) {
       list = [];
@@ -22516,7 +24441,7 @@ function drawSystemHyphens(input) {
   for (const list of groups.values()) {
     list.sort((a, b) => a.left - b.left);
     const first = list[0];
-    if (first && system > 0 && first.lyric.continues && endedHyphenated(pinned, system - 1, first.row, first.verseIndex)) {
+    if (first && system > 0 && first.lyric.continues && endedHyphenated(pinned, system - 1, first.row, first.lyric.placement, first.verseIndex)) {
       const to = first.left + LYRIC_PADDING;
       const staveLeft = typeof first.stave.getX === "function" ? first.stave.getX() + 4 : to - HYPHEN_EDGE_OFFSET;
       RecordingCanvasContext.withVoice(context, first.voice ?? null, () => {
@@ -22653,10 +24578,10 @@ function avoidNoteheads(ideal, low, high, noteheads) {
   }
   return leftCandidate ?? rightCandidate ?? ideal;
 }
-function endedHyphenated(pinned, system, row, verseIndex) {
+function endedHyphenated(pinned, system, row, placement, verseIndex) {
   let last;
   for (const p of pinned) {
-    if (p.system === system && p.row === row && p.verseIndex === verseIndex && (!last || p.left >= last.left)) {
+    if (p.system === system && p.row === row && p.lyric.placement === placement && p.verseIndex === verseIndex && (!last || p.left >= last.left)) {
       last = p;
     }
   }
@@ -22665,18 +24590,18 @@ function endedHyphenated(pinned, system, row, verseIndex) {
 
 // lyric-melismas.ts
 function drawSystemMelismas(input) {
-  const outgoingOpen = new Set;
+  const outgoingOpen = new Map;
   const { measuresByRow } = input;
   if (!measuresByRow || measuresByRow.size === 0) {
     return outgoingOpen;
   }
-  const strokeLine = (x1, x2, y, row, startLyric, voice) => {
+  const strokeLine = (x1, x2, y, row, startLyric, voice, color) => {
     if (x2 <= x1) {
       return;
     }
     RecordingCanvasContext.withVoice(input.context, voice, () => {
       input.context.save();
-      input.context.setStrokeStyle(input.notationColor);
+      input.context.setStrokeStyle(color ?? input.notationColor);
       input.context.setLineWidth(input.extendWidth);
       const crisp = Math.round(y) + 0.5;
       input.context.beginPath();
@@ -22701,45 +24626,58 @@ function drawSystemMelismas(input) {
     if (measures.length === 0) {
       continue;
     }
-    for (const { notes, baseline } of measures) {
-      for (const [i, note] of notes.entries()) {
-        for (const lyric of lyricsOf(note)) {
-          if (!lyric.extend || lyric.extendType) {
-            continue;
-          }
-          const next = notes.findIndex((n, j) => j > i && lyricsOf(n).some((l) => l.verseIndex === lyric.verseIndex));
-          const last = notes[(next === -1 ? notes.length : next) - 1];
-          if (!last || last === note) {
-            continue;
-          }
-          const y = input.baselineOf(lyric, note.checkStave(), row, baseline);
-          const x1 = syllableRightX(note, lyric);
-          const x2 = last.getAbsoluteX() + input.noteheadHalfWidth;
-          strokeLine(x1, x2, y, row, lyric, input.noteVoices?.get(note) ?? null);
-        }
-      }
-    }
     const flatNotes = [];
-    const explicitVerses = new Set;
+    const explicitTracks = new Map;
+    const addTrack = (placement, verseIndex) => {
+      const id = `${placement}:${verseIndex}`;
+      if (!explicitTracks.has(id)) {
+        explicitTracks.set(id, { placement, verseIndex });
+      }
+    };
     if (input.incomingOpen) {
       const prefix = `${row}:`;
-      for (const key of input.incomingOpen) {
+      for (const key of input.incomingOpen.keys()) {
         if (key.startsWith(prefix)) {
-          explicitVerses.add(Number(key.slice(prefix.length)));
+          const rest = key.slice(prefix.length);
+          const sep = rest.indexOf(":");
+          const placement = sep !== -1 && rest.slice(0, sep) === "above" ? "above" : "below";
+          const verseIndex = Number(sep !== -1 ? rest.slice(sep + 1) : rest);
+          addTrack(placement, verseIndex);
         }
       }
     }
     for (const m of measures) {
       for (const note of m.notes) {
-        flatNotes.push({ note, stave: m.stave, baseline: m.baseline });
+        flatNotes.push({
+          note,
+          stave: m.stave,
+          baseline: m.baseline,
+          aboveBaseline: m.aboveBaseline
+        });
         for (const lyric of lyricsOf(note)) {
           if (lyric.extend && lyric.extendType) {
-            explicitVerses.add(lyric.verseIndex);
+            addTrack(lyric.placement, lyric.verseIndex);
           }
         }
         for (const mark of extendMarksOf(note)) {
-          explicitVerses.add(mark.verseIndex);
+          addTrack(mark.placement, mark.verseIndex);
         }
+      }
+    }
+    for (const [i, { note, baseline, aboveBaseline }] of flatNotes.entries()) {
+      for (const lyric of lyricsOf(note)) {
+        if (!lyric.extend || lyric.extendType) {
+          continue;
+        }
+        const stop = flatNotes.findIndex((entry, j) => j > i && (isRest(entry.note) || lyricsOf(entry.note).some((l) => l.verseIndex === lyric.verseIndex && l.placement === lyric.placement)));
+        const last = flatNotes[(stop === -1 ? flatNotes.length : stop) - 1]?.note;
+        if (!last || last === note) {
+          continue;
+        }
+        const y = input.baselineOf(lyric, note.checkStave(), row, baseline, aboveBaseline);
+        const x1 = syllableRightX(note, lyric);
+        const x2 = last.getAbsoluteX() + input.noteheadHalfWidth;
+        strokeLine(x1, x2, y, row, lyric, input.noteVoices?.get(note) ?? null, lyric.extendColor ?? null);
       }
     }
     const firstMeasure = measures[0];
@@ -22747,13 +24685,19 @@ function drawSystemMelismas(input) {
     if (!firstMeasure || !lastMeasure) {
       continue;
     }
-    for (const verseIndex of explicitVerses) {
-      const openKey = `${row}:${verseIndex}`;
+    for (const { placement, verseIndex } of explicitTracks.values()) {
+      const openKey = `${row}:${placement}:${verseIndex}`;
       let active = null;
       if (input.incomingOpen?.has(openKey)) {
         const x1 = systemStartX(firstMeasure.stave, flatNotes[0]?.note);
-        const y = input.verseBaselineOf(verseIndex, firstMeasure.stave, row, firstMeasure.baseline);
-        active = { x1, y, startNote: null, startLyric: null };
+        const y = input.verseBaselineOf(verseIndex, firstMeasure.stave, row, firstMeasure.baseline, placement, firstMeasure.aboveBaseline);
+        active = {
+          x1,
+          y,
+          startNote: null,
+          startLyric: null,
+          color: input.incomingOpen.get(openKey) ?? null
+        };
       }
       const voiceFor = (startNote, endNote) => {
         if (startNote) {
@@ -22768,26 +24712,26 @@ function drawSystemMelismas(input) {
             return found;
           }
         }
-        const prior = input.pinned.findLast((p) => p.row === row && p.verseIndex === verseIndex && p.voice);
+        const prior = input.pinned.findLast((p) => p.row === row && p.verseIndex === verseIndex && p.lyric.placement === placement && p.voice);
         return prior?.voice ?? null;
       };
       let prevNote = null;
-      for (const { note, baseline } of flatNotes) {
-        const lyrics = lyricsOf(note).filter((l) => l.verseIndex === verseIndex);
-        const marks = extendMarksOf(note).filter((m) => m.verseIndex === verseIndex);
+      for (const { note, baseline, aboveBaseline } of flatNotes) {
+        const lyrics = lyricsOf(note).filter((l) => l.verseIndex === verseIndex && l.placement === placement);
+        const marks = extendMarksOf(note).filter((m) => m.verseIndex === verseIndex && m.placement === placement);
         const hasStop = marks.some((m) => m.extendType === "stop") || lyrics.some((l) => l.extend && l.extendType === "stop");
         if (hasStop) {
           if (active) {
             if (note !== active.startNote) {
               const x2 = note.getAbsoluteX() + input.noteheadHalfWidth;
-              strokeLine(active.x1, x2, active.y, row, active.startLyric, voiceFor(active.startNote, note));
+              strokeLine(active.x1, x2, active.y, row, active.startLyric, voiceFor(active.startNote, note), active.color);
             }
             active = null;
           }
         } else if (active && lyrics.length > 0) {
           if (prevNote && prevNote !== active.startNote) {
             const x2 = prevNote.getAbsoluteX() + input.noteheadHalfWidth;
-            strokeLine(active.x1, x2, active.y, row, active.startLyric, voiceFor(active.startNote, prevNote));
+            strokeLine(active.x1, x2, active.y, row, active.startLyric, voiceFor(active.startNote, prevNote), active.color);
           }
           active = null;
         }
@@ -22795,9 +24739,10 @@ function drawSystemMelismas(input) {
         if (starter) {
           active = {
             x1: syllableRightX(note, starter),
-            y: input.baselineOf(starter, note.checkStave(), row, baseline),
+            y: input.baselineOf(starter, note.checkStave(), row, baseline, aboveBaseline),
             startNote: note,
-            startLyric: starter
+            startLyric: starter,
+            color: starter.extendColor ?? null
           };
         }
         prevNote = note;
@@ -22807,12 +24752,12 @@ function drawSystemMelismas(input) {
           const lastNote = findLastNonRest(flatNotes);
           if (lastNote && lastNote !== active.startNote) {
             const x2 = lastNote.getAbsoluteX() + input.noteheadHalfWidth;
-            strokeLine(active.x1, x2, active.y, row, active.startLyric, voiceFor(active.startNote, lastNote));
+            strokeLine(active.x1, x2, active.y, row, active.startLyric, voiceFor(active.startNote, lastNote), active.color);
           }
         } else {
           const x2 = systemEndX(lastMeasure.stave);
-          strokeLine(active.x1, x2, active.y, row, active.startLyric, voiceFor(active.startNote, prevNote));
-          outgoingOpen.add(openKey);
+          strokeLine(active.x1, x2, active.y, row, active.startLyric, voiceFor(active.startNote, prevNote), active.color);
+          outgoingOpen.set(openKey, active.color);
         }
       }
     }
@@ -22834,10 +24779,13 @@ function systemEndX(stave) {
   }
   return stave.getX() + stave.getWidth();
 }
+function isRest(note) {
+  return typeof note.isRest === "function" && note.isRest();
+}
 function findLastNonRest(notes) {
   for (let i = notes.length - 1;i >= 0; i--) {
     const note = notes[i]?.note;
-    if (note && !(typeof note.isRest === "function" && note.isRest())) {
+    if (note && !isRest(note)) {
       return note;
     }
   }
@@ -22863,6 +24811,8 @@ class LyricPlacer {
   noteVoices;
   observedLyricDrops = new Map;
   steppedSystems = new Set;
+  steppedAboveSystems = new Set;
+  aboveSystems = new Set;
   pinned = [];
   rests = new Map;
   systemMeasures = new Map;
@@ -22878,35 +24828,57 @@ class LyricPlacer {
     this.hyphenDistance = opts.hyphenDistance ?? null;
     this.noteVoices = opts.noteVoices;
   }
-  rowKey(system, row) {
-    return `${system}:${row}`;
+  rowKey(system, row, placement = "below") {
+    return placement === "above" ? `${system}:${row}:above` : `${system}:${row}`;
+  }
+  recordExtent(system, row, value, placement) {
+    const key = this.rowKey(system, row, placement);
+    const seen = this.observedLyricDrops.get(key);
+    if (seen !== undefined && seen !== value) {
+      (placement === "above" ? this.steppedAboveSystems : this.steppedSystems).add(system);
+    }
+    this.observedLyricDrops.set(key, Math.max(seen ?? 0, value));
+  }
+  requestExtent(system, row, value, placement) {
+    const key = this.rowKey(system, row, placement);
+    const hung = Math.max(this.observedLyricDrops.get(key) ?? 0, this.lyricDrops.get(key) ?? 0);
+    if (value > hung) {
+      this.recordExtent(system, row, value, placement);
+      (placement === "above" ? this.steppedAboveSystems : this.steppedSystems).add(system);
+    }
   }
   recordDrop(system, row, drop) {
-    const key = this.rowKey(system, row);
-    const seen = this.observedLyricDrops.get(key);
-    if (seen !== undefined && seen !== drop) {
-      this.steppedSystems.add(system);
-    }
-    this.observedLyricDrops.set(key, Math.max(seen ?? 0, drop));
+    this.recordExtent(system, row, drop, "below");
+  }
+  recordRise(system, row, rise) {
+    this.recordExtent(system, row, rise, "above");
   }
   requestDrop(system, row, drop) {
-    const key = this.rowKey(system, row);
-    const hung = Math.max(this.observedLyricDrops.get(key) ?? 0, this.lyricDrops.get(key) ?? 0);
-    if (drop > hung) {
-      this.recordDrop(system, row, drop);
-      this.steppedSystems.add(system);
-    }
+    this.requestExtent(system, row, drop, "below");
+  }
+  requestRise(system, row, rise) {
+    this.requestExtent(system, row, rise, "above");
   }
   carriedDrop(system, row) {
-    return this.lyricDrops.get(this.rowKey(system, row)) ?? 0;
+    return this.lyricDrops.get(this.rowKey(system, row, "below")) ?? 0;
+  }
+  carriedRise(system, row) {
+    return this.lyricDrops.get(this.rowKey(system, row, "above")) ?? 0;
   }
   pin(notes, row, baseline, opts = {}) {
     const { system = 0 } = opts;
+    const firstStave = notes[0]?.checkStave();
+    const aboveBaseline = opts.aboveBaseline ?? (firstStave ? firstStave.getYForLine(0) - LYRIC_ABOVE_Y_OFFSET : 0);
     this.recordRests(system, row, notes);
-    this.recordMeasure(system, row, notes, baseline);
+    this.recordMeasure(system, row, notes, baseline, aboveBaseline);
     const lyricNotes = notes.map((note) => ({ note, lyrics: this.lyricsOf(note) })).filter(({ lyrics }) => lyrics.length > 0);
     if (lyricNotes.length === 0) {
       return;
+    }
+    for (const { lyrics } of lyricNotes) {
+      if (lyrics.some((lyric) => lyric.placement === "above")) {
+        this.aboveSystems.add(system);
+      }
     }
     if (this.documentPositions) {
       for (const { note, lyrics } of lyricNotes) {
@@ -22914,19 +24886,20 @@ class LyricPlacer {
           if (lyric.documentPosition?.y == null) {
             continue;
           }
-          const key = `${system}:${row}:${lyric.verseIndex}`;
-          const drop = note.checkStave().getYForLine(0) - lyric.documentPosition.y - note.checkStave().getBottomLineY();
-          const desired = Math.max(this.observedLyricDrops.get(key) ?? -Infinity, drop);
+          const isAbove = lyric.placement === "above";
+          const key = `${this.rowKey(system, row, lyric.placement)}:${lyric.verseIndex}`;
+          const extent = isAbove ? lyric.documentPosition.y : note.checkStave().getYForLine(0) - lyric.documentPosition.y - note.checkStave().getBottomLineY();
+          const desired = Math.max(this.observedLyricDrops.get(key) ?? -Infinity, extent);
           this.observedLyricDrops.set(key, desired);
           if (desired > (this.lyricDrops.get(key) ?? -Infinity)) {
-            this.steppedSystems.add(system);
+            (isAbove ? this.steppedAboveSystems : this.steppedSystems).add(system);
           }
         }
       }
     }
     for (const { note, lyrics } of lyricNotes) {
       for (const lyric of lyrics) {
-        const y = this.baselineOf(lyric, note.checkStave(), row, system, baseline);
+        const y = this.baselineOf(lyric, note.checkStave(), row, system, baseline, aboveBaseline);
         lyric.setPositionX(this.documentPositions ? lyric.documentPosition?.dx ?? 0 : 0);
         lyric.setBaselineY(y);
         lyric.setStyle({ fillStyle: this.notationColor });
@@ -22949,7 +24922,7 @@ class LyricPlacer {
       }
     }
   }
-  recordMeasure(system, row, notes, baseline) {
+  recordMeasure(system, row, notes, baseline, aboveBaseline) {
     const stave = notes[0]?.checkStave();
     if (!stave) {
       return;
@@ -22964,7 +24937,7 @@ class LyricPlacer {
       list = [];
       byRow.set(row, list);
     }
-    list.push({ stave, notes, baseline });
+    list.push({ stave, notes, baseline, aboveBaseline });
   }
   recordRests(system, row, notes) {
     let byRow = this.rests.get(system);
@@ -22986,21 +24959,36 @@ class LyricPlacer {
       }
     }
   }
-  baselineOf(lyric, stave, row, system, baseline) {
-    const automatic = baseline + lyric.verseIndex * LYRIC_LINE_HEIGHT;
+  resolveBaseline(placement, verseIndex, stave, row, system, rowBaseline) {
+    const isAbove = placement === "above";
+    const automatic = isAbove ? rowBaseline - verseIndex * LYRIC_LINE_HEIGHT : rowBaseline + verseIndex * LYRIC_LINE_HEIGHT;
     if (!this.documentPositions) {
       return automatic;
     }
-    const key = `${system}:${row}:${lyric.verseIndex}`;
-    const drop = this.lyricDrops.get(key) ?? this.observedLyricDrops.get(key);
-    const document = drop === undefined ? automatic : stave.getBottomLineY() + drop;
-    return (this.documentPositions === "strict" ? document : Math.max(automatic, document)) - (lyric.documentPosition?.dy ?? 0);
+    const key = `${this.rowKey(system, row, placement)}:${verseIndex}`;
+    const extent = this.lyricDrops.get(key) ?? this.observedLyricDrops.get(key);
+    let document = automatic;
+    if (extent !== undefined) {
+      document = isAbove ? stave.getYForLine(0) - extent : stave.getBottomLineY() + extent;
+    }
+    if (this.documentPositions === "strict") {
+      return document;
+    }
+    return isAbove ? Math.min(automatic, document) : Math.max(automatic, document);
+  }
+  baselineOf(lyric, stave, row, system, baseline, aboveBaseline) {
+    const rowBaseline = lyric.placement === "above" ? aboveBaseline ?? stave.getYForLine(0) - LYRIC_ABOVE_Y_OFFSET : baseline;
+    return this.resolveBaseline(lyric.placement, lyric.verseIndex, stave, row, system, rowBaseline) - (this.documentPositions ? lyric.documentPosition?.dy ?? 0 : 0);
   }
   pinnedSyllables() {
     return this.pinned;
   }
   rowDrop(system, row) {
-    const key = this.rowKey(system, row);
+    const key = this.rowKey(system, row, "below");
+    return Math.max(this.observedLyricDrops.get(key) ?? 0, this.lyricDrops.get(key) ?? 0);
+  }
+  rowRise(system, row) {
+    const key = this.rowKey(system, row, "above");
     return Math.max(this.observedLyricDrops.get(key) ?? 0, this.lyricDrops.get(key) ?? 0);
   }
   drawSystemMelismas(system, opts = {}) {
@@ -23015,22 +25003,21 @@ class LyricPlacer {
       context: this.context,
       collisionResolver: this.collisionResolver,
       noteVoices: this.noteVoices,
-      baselineOf: (lyric, stave, row, baseline) => this.baselineOf(lyric, stave, row, system, baseline),
-      verseBaselineOf: (verseIndex, stave, row, baseline) => this.verseBaselineOf(verseIndex, stave, row, system, baseline)
+      baselineOf: (lyric, stave, row, baseline, aboveBaseline) => this.baselineOf(lyric, stave, row, system, baseline, aboveBaseline),
+      verseBaselineOf: (verseIndex, stave, row, baseline, placement, aboveBaseline) => this.verseBaselineOf(verseIndex, stave, row, system, baseline, placement, aboveBaseline)
     });
     this.openMelismasAfter.set(system, outgoing);
   }
-  verseBaselineOf(verseIndex, stave, row, system, baseline) {
-    const drop = this.rowDrop(system, row);
-    const rowBaseline = drop > 0 ? Math.max(baseline, stave.getBottomLineY() + drop) : baseline;
-    const automatic = rowBaseline + verseIndex * LYRIC_LINE_HEIGHT;
-    if (!this.documentPositions) {
-      return automatic;
-    }
-    const key = `${system}:${row}:${verseIndex}`;
-    const docDrop = this.lyricDrops.get(key) ?? this.observedLyricDrops.get(key);
-    const document = docDrop === undefined ? automatic : stave.getBottomLineY() + docDrop;
-    return this.documentPositions === "strict" ? document : Math.max(automatic, document);
+  verseBaselineOf(verseIndex, stave, row, system, baseline, placement = "below", aboveBaseline) {
+    const rowBaseline = placement === "above" ? (() => {
+      const rise = this.rowRise(system, row);
+      const topBase = aboveBaseline ?? stave.getYForLine(0) - LYRIC_ABOVE_Y_OFFSET;
+      return rise > 0 ? Math.min(topBase, stave.getYForLine(0) - rise) : topBase;
+    })() : (() => {
+      const drop = this.rowDrop(system, row);
+      return drop > 0 ? Math.max(baseline, stave.getBottomLineY() + drop) : baseline;
+    })();
+    return this.resolveBaseline(placement, verseIndex, stave, row, system, rowBaseline);
   }
   drawSystemHyphens(system) {
     drawSystemHyphens({
@@ -23050,7 +25037,7 @@ class LyricPlacer {
     return this.observedLyricDrops;
   }
   stepped(system) {
-    return this.steppedSystems.has(system);
+    return this.steppedSystems.has(system) || this.steppedAboveSystems.has(system) && this.aboveSystems.has(system);
   }
   observedDropsOf(system) {
     const drops = new Map;
@@ -23069,6 +25056,8 @@ class LyricPlacer {
   }
   forgetSystem(system) {
     this.steppedSystems.delete(system);
+    this.steppedAboveSystems.delete(system);
+    this.aboveSystems.delete(system);
     this.rests.delete(system);
     this.systemMeasures.delete(system);
     this.openMelismasAfter.delete(system);
@@ -23160,14 +25149,15 @@ class RepeatWingDrawer {
 
 // spanner-resolver.ts
 import {
-  Font as Font2,
+  Font as Font3,
+  GraceNote as GraceNote4,
   Tuplet as Tuplet3
 } from "vexflow/core";
 
 // crisp-curve.ts
 import {
   Curve,
-  StaveNote as StaveNote11
+  StaveNote as StaveNote13
 } from "vexflow/core";
 var CURVE_THICKNESS = 2.93;
 var CURVE_TIP = 1.25;
@@ -23228,7 +25218,7 @@ class CrispCurve extends Curve {
   }
   reachedEnds(params) {
     const endX = (note, reach, sign) => {
-      if (!(note instanceof StaveNote11) || reach === "edge") {
+      if (!(note instanceof StaveNote13) || reach === "edge") {
         return null;
       }
       if (reach === "stem") {
@@ -23305,7 +25295,7 @@ class CrispCurve extends Curve {
 }
 
 // dashed-tie.ts
-import { Dot as Dot5, StaveNote as StaveNote12, StaveTie } from "vexflow/core";
+import { Dot as Dot5, StaveNote as StaveNote14, StaveTie } from "vexflow/core";
 var TIE_RISE = 0.255;
 var TIE_MAX_RISE = 1.35;
 var TIE_MIDDLE = 0.215;
@@ -23394,8 +25384,8 @@ class DashedTie extends StaveTie {
           const width = stave ? stave.getNoteEndX() - stave.getNoteStartX() : 0;
           return width > 0 ? frac * width : null;
         };
-        const startX = resolveX(start, notes.firstNote instanceof StaveNote12 ? notes.firstNote : undefined);
-        const endX = resolveX(end, notes.lastNote instanceof StaveNote12 ? notes.lastNote : undefined);
+        const startX = resolveX(start, notes.firstNote instanceof StaveNote14 ? notes.firstNote : undefined);
+        const endX = resolveX(end, notes.lastNote instanceof StaveNote14 ? notes.lastNote : undefined);
         const x0 = startX === null ? firstX + (lastX - firstX) / 3 : firstX + startX;
         const x1 = endX === null ? lastX - (lastX - firstX) / 3 : lastX + endX;
         const y0 = start.y === null ? firstY + 2 * (middle - firstY) / 3 : firstY - start.y;
@@ -23468,7 +25458,7 @@ class DashedTie extends StaveTie {
       const middle = TIE_MIDDLE * space / 2;
       const nearLift = (rise - middle + tip) / 0.75;
       const farLift = (rise + middle - tip) / 0.75;
-      if (!first && last instanceof StaveNote12) {
+      if (!first && last instanceof StaveNote14) {
         const shift = this.accidentalClearance(last, firstX, lastX, firstY, lastY, nearLift, dir, space);
         firstY += dir * shift;
         lastY += dir * shift;
@@ -23492,7 +25482,7 @@ class DashedTie extends StaveTie {
     }
   }
   offHead(note, headY, dir, stave) {
-    if (!(note instanceof StaveNote12) || note.getKeys().length < 2) {
+    if (!(note instanceof StaveNote14) || note.getKeys().length < 2) {
       return TIE_OFF_HEAD;
     }
     const space = stave.getSpacingBetweenLines();
@@ -23584,7 +25574,7 @@ class DashedTie extends StaveTie {
     return edge;
   }
   startX(note, index, off, dir, fallback, space) {
-    if (!(note instanceof StaveNote12)) {
+    if (!(note instanceof StaveNote14)) {
       return fallback;
     }
     const obstacle = this.endObstacle(note, index, off, dir, "start", fallback);
@@ -23596,7 +25586,7 @@ class DashedTie extends StaveTie {
     return Math.max(note.getNoteHeadEndX(), this.lineRightEdge(note, index, note.getNoteHeadEndX())) - TIE_TUCK * space;
   }
   endX(note, index, off, dir, fallback, space) {
-    if (!(note instanceof StaveNote12)) {
+    if (!(note instanceof StaveNote14)) {
       return fallback;
     }
     const obstacle = this.endObstacle(note, index, off, dir, "end", fallback);
@@ -23675,11 +25665,11 @@ function tieLineBand(line, dir, chord, lengthInSpaces) {
 import {
   BoundingBox as BoundingBox2,
   Dot as Dot6,
-  Font,
+  Font as Font2,
   Metrics as Metrics7,
-  Modifier as Modifier15,
+  Modifier as Modifier18,
   Renderer,
-  StaveNote as StaveNote13,
+  StaveNote as StaveNote15,
   TextBracket
 } from "vexflow/core";
 var NUMERAL_LEFT_OFFSET = 0.35;
@@ -23764,7 +25754,7 @@ class OttavaBracket extends TextBracket {
       return;
     }
     const { family, size, weight, style } = this.fontInfo;
-    const basePx = Font.convertSizeToPixelValue(size);
+    const basePx = Font2.convertSizeToPixelValue(size);
     this.textElement.setFont(family, `${basePx}px`, weight, style);
     const metrics = this.textElement.getTextMetrics();
     const inkHeight = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
@@ -23812,7 +25802,7 @@ class OttavaBracket extends TextBracket {
   }
   stopRightEdge() {
     let right = this.stop.getAbsoluteX() + this.stop.getGlyphWidth();
-    if (this.stop instanceof StaveNote13) {
+    if (this.stop instanceof StaveNote15) {
       for (const head of this.stop.noteHeads) {
         const box = head.isRendered() ? head.getBoundingBox() : undefined;
         if (box) {
@@ -23821,7 +25811,7 @@ class OttavaBracket extends TextBracket {
       }
       for (const mod of this.stop.getModifiers()) {
         if (mod.getCategory() === Dot6.CATEGORY) {
-          const pos = this.stop.getModifierStartXY(Modifier15.Position.RIGHT, mod.checkIndex(), { forceFlagRight: true });
+          const pos = this.stop.getModifierStartXY(Modifier18.Position.RIGHT, mod.checkIndex(), { forceFlagRight: true });
           right = Math.max(right, pos.x + mod.getXShift() + mod.getWidth());
         }
       }
@@ -23832,7 +25822,7 @@ class OttavaBracket extends TextBracket {
 
 // single-slide.ts
 import {
-  Modifier as Modifier16
+  Modifier as Modifier19
 } from "vexflow/core";
 class SingleSlide {
   note;
@@ -23857,7 +25847,7 @@ class SingleSlide {
     if (!ctx) {
       return;
     }
-    const side = this.kind === "in" ? Modifier16.Position.LEFT : Modifier16.Position.RIGHT;
+    const side = this.kind === "in" ? Modifier19.Position.LEFT : Modifier19.Position.RIGHT;
     const y = this.note.getModifierStartXY(side, this.index).y;
     const half = this.note.getGlyphWidth() / 2;
     const pad = SLIDE_PADDING + this.extraPad;
@@ -23888,7 +25878,9 @@ class SingleSlide {
 // trill-line.ts
 import {
   Accidental as Accidental6,
-  Modifier as Modifier17,
+  Element as Element14,
+  Metrics as Metrics8,
+  Modifier as Modifier20,
   Stroke as Stroke6,
   VibratoBracket
 } from "vexflow/core";
@@ -23898,19 +25890,67 @@ var BARLINE_GAP_SPACES = 0.15;
 var TRILL_CENTER_RATIO = 0.55;
 var MIN_SINGLE_WIGGLE_RATIO = 0.7;
 var DEFAULT_VIBRATO_CODE = 60080;
+var ACCIDENTAL_GAP = 4;
 
 class TrillLine extends VibratoBracket {
   startNote;
   end;
+  startLead;
+  accidentals;
+  explicitBelow;
   vibratoCode = DEFAULT_VIBRATO_CODE;
-  constructor(startNote, stopNote, end) {
+  liftPx = 0;
+  dropPx = 0;
+  topY;
+  bottomY;
+  constructor(startNote, stopNote, end, startLead, accidentals = [], explicitBelow = false) {
     super({ start: startNote, stop: stopNote });
     this.startNote = startNote;
     this.end = end;
+    this.startLead = startLead;
+    this.accidentals = accidentals;
+    this.explicitBelow = explicitBelow;
+  }
+  getTopY() {
+    return this.topY;
+  }
+  getBottomY() {
+    return this.bottomY;
   }
   setVibratoCode(code) {
     this.vibratoCode = code;
     return super.setVibratoCode(code);
+  }
+  setLift(px) {
+    this.liftPx = Math.max(0, px);
+    return this;
+  }
+  setDrop(px) {
+    this.dropPx = Math.max(0, px);
+    return this;
+  }
+  get trillSign() {
+    return this.startNote.getModifiers().find((mod) => mod instanceof StaveOrnament && mod.isTrill);
+  }
+  get below() {
+    const trill = this.trillSign;
+    return trill ? trill.getPosition() === Modifier20.Position.BELOW : this.explicitBelow;
+  }
+  inkRect() {
+    const stave = this.startNote.getStave();
+    if (!stave) {
+      return null;
+    }
+    const space = stave.getSpacingBetweenLines();
+    const { startX, y } = this.startOrigin(stave, space);
+    const stopX = this.stopEdge(space);
+    if (stopX <= startX) {
+      return null;
+    }
+    const code = String.fromCodePoint(this.vibratoCode);
+    this.vibrato.setText(code);
+    const ink = this.vibrato.getTextInk(0, 0);
+    return new Rect2(startX, y - this.liftPx + this.dropPx + ink.y, stopX - startX, ink.h);
   }
   draw() {
     const ctx = this.checkContext();
@@ -23938,14 +25978,35 @@ class TrillLine extends VibratoBracket {
     }
     this.vibrato.setText(code.repeat(count));
     const ink = this.vibrato.getTextInk(0, 0);
-    this.vibrato.renderText(ctx, startX - ink.x, y);
+    const drawX = startX - ink.x;
+    const drawY = y - this.liftPx + this.dropPx;
+    this.vibrato.renderText(ctx, drawX, drawY);
+    const wavyInk = this.vibrato.getTextInk(drawX, drawY);
+    this.topY = wavyInk.y;
+    this.bottomY = wavyInk.y + wavyInk.h;
+    for (const mark of this.accidentals) {
+      const acc = new Element14().setText(new Accidental6(mark.code).getText());
+      acc.setFontSize(Metrics8.get("Accidental.grace.fontSize"));
+      if (mark.color) {
+        acc.setStyle({ fillStyle: mark.color, strokeStyle: mark.color });
+      }
+      const metrics = acc.getTextMetrics();
+      const noteStart = mark.note.getModifierStartXY(Modifier20.Position.ABOVE, 0);
+      const accX = noteStart.x - acc.getWidth() / 2;
+      const accY = wavyInk.y - ACCIDENTAL_GAP - metrics.actualBoundingBoxDescent;
+      acc.renderText(ctx, accX, accY);
+      const accTop = accY - metrics.actualBoundingBoxAscent;
+      if (accTop < this.topY) {
+        this.topY = accTop;
+      }
+    }
   }
   startOrigin(stave, space) {
-    const trill = this.startNote.getModifiers().find((mod) => mod instanceof StaveOrnament && mod.isTrill);
+    const trill = this.trillSign;
     if (!trill) {
       return {
         startX: this.startNote.getAbsoluteX(),
-        y: stave.getYForTopText(this.line)
+        y: this.below ? stave.getYForBottomText(this.line + 1) : stave.getYForTopText(this.line)
       };
     }
     const trBox = trill.getBoundingBox();
@@ -23974,13 +26035,13 @@ class TrillLine extends VibratoBracket {
       }
     }
     for (const mod of note.getModifiers()) {
-      if (mod.getPosition() !== Modifier17.Position.LEFT) {
+      if (mod.getPosition() !== Modifier20.Position.LEFT) {
         continue;
       }
       if (mod instanceof Accidental6) {
         left = Math.min(left, mod.getInkBounds().getX());
       } else if (mod.getCategory() === Stroke6.CATEGORY) {
-        const start = note.getModifierStartXY(Modifier17.Position.LEFT, mod.checkIndex());
+        const start = note.getModifierStartXY(Modifier20.Position.LEFT, mod.checkIndex());
         left = Math.min(left, start.x + mod.getXShift() - mod.getWidth());
       }
     }
@@ -24017,6 +26078,7 @@ class SpannerResolver {
   placedPedals = new Map;
   stackedHairpins = new Map;
   stackedOttavas = new Map;
+  liftedTrills = new Map;
   constructor(opts) {
     this.context = opts.context;
     this.spanners = opts.spanners;
@@ -24056,6 +26118,7 @@ class SpannerResolver {
     this.systemReach.delete(system);
     this.stackedHairpins.delete(system);
     this.stackedOttavas.delete(system);
+    this.liftedTrills.delete(system);
     for (const [stave, placement] of this.staveRows) {
       if (placement.system === system) {
         this.belowOttavas.delete(stave);
@@ -24322,6 +26385,7 @@ class SpannerResolver {
           this.context.save();
           this.context.setLineWidth(bracket.renderOptions.lineWidth);
           this.context.setStrokeStyle(bracketColor);
+          this.context.setFillStyle(bracketColor);
           bracket.setContext(this.context).draw();
           this.context.restore();
           this.context.closeGroup();
@@ -24341,12 +26405,25 @@ class SpannerResolver {
       const start = anchors.byLead.get(span.from);
       const stop = anchors.byLead.get(span.to);
       return start && stop && scope.owns(start, stop) ? this.splitDirectionLine(span, start, stop) : [];
-    }));
+    }), (stave) => this.lyricObstaclesOnRowOf(stave));
     for (const bracket of this.spanners.buildWavyLines(pool.chords, anchors.byLead, scope)) {
+      if (bracket instanceof TrillLine) {
+        this.clearTrillLine(bracket, anchors.byLead.values());
+      }
       RecordingCanvasContext.withVoice(this.context, bracket instanceof TrillLine ? this.voiceOfNote(bracket.startNote) : null, () => {
         this.context.openGroup("vexml-trill-line");
         bracket.setContext(this.context).draw();
         this.context.closeGroup();
+        if (bracket instanceof TrillLine) {
+          const topY = bracket.getTopY();
+          if (topY !== undefined) {
+            this.reporter.growPageTop(topY);
+          }
+          const bottomY = bracket.getBottomY();
+          if (bottomY !== undefined) {
+            this.reporter.growPageBottom(bottomY);
+          }
+        }
       });
     }
     for (const tuplet of this.spanners.buildCrossBarlineTuplets(pool.chords, anchors.byLead, {
@@ -24444,6 +26521,9 @@ class SpannerResolver {
     }
     for (const rect of this.placedPedalsOnRowOf(stave)) {
       scoped.add({ rect, kind: "annotation" });
+    }
+    for (const rect of this.lyricObstaclesOnRowOf(stave)) {
+      scoped.add({ rect, kind: "lyric" });
     }
     const placed = scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
     this.addPlacedPedal(stave, placed);
@@ -24660,6 +26740,99 @@ class SpannerResolver {
   observedOttavaBands() {
     return this.stackedOttavas;
   }
+  observedTrillLifts() {
+    return this.liftedTrills;
+  }
+  clearTrillLine(line, notes) {
+    const natural = line.inkRect();
+    const stave = line.startNote.getStave();
+    if (!natural || !stave) {
+      return;
+    }
+    const placement = this.staveRows.get(stave);
+    const scoped = new CollisionResolver(this.scratchViewport, {});
+    if (line.below) {
+      if (line.trillSign) {
+        return;
+      }
+      for (const note of notes) {
+        const noteStave = note.getStave();
+        if (!noteStave) {
+          continue;
+        }
+        if (placement) {
+          const notePlacement = this.staveRows.get(noteStave);
+          if (notePlacement?.system !== placement.system || notePlacement.row !== placement.row) {
+            continue;
+          }
+        } else if (noteStave !== stave) {
+          continue;
+        }
+        const rect = this.reporter.noteObstacle(note);
+        if (rect.right < natural.left || rect.left > natural.right) {
+          continue;
+        }
+        scoped.add({ rect, kind: "note" });
+      }
+      for (const rect of this.bowsOnRowOf(stave)) {
+        scoped.add({ rect, kind: "tie" });
+      }
+      for (const rect of this.lyricObstaclesOnRowOf(stave)) {
+        scoped.add({ rect, kind: "lyric" });
+      }
+      const placed = scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
+      const drop = placed.y - natural.y;
+      if (drop > 0.5) {
+        line.setDrop(drop);
+      }
+      this.reporter.growPageBottom(placed.bottom);
+      if (placement) {
+        this.spill.recordDrop(placement.system, placement.row, stave, placed);
+      }
+      return;
+    }
+    for (const note of notes) {
+      if (!(note instanceof GraceNote4)) {
+        continue;
+      }
+      const noteStave = note.getStave();
+      if (!noteStave) {
+        continue;
+      }
+      if (placement) {
+        const notePlacement = this.staveRows.get(noteStave);
+        if (notePlacement?.system !== placement.system || notePlacement.row !== placement.row) {
+          continue;
+        }
+      } else if (noteStave !== stave) {
+        continue;
+      }
+      const rect = this.reporter.noteObstacle(note);
+      if (rect.right < natural.left || rect.left > natural.right) {
+        continue;
+      }
+      scoped.add({ rect, kind: "note" });
+    }
+    const placed = scoped.liftClear(natural, WORDS_NOTE_CLEARANCE, {});
+    const lift = natural.y - placed.y;
+    if (lift <= 0.5) {
+      return;
+    }
+    line.setLift(lift);
+    this.reporter.growPageTop(placed.y);
+    if (placement) {
+      this.spill.recordRise(placement.system, placement.row, stave, placed);
+      this.spill.growHighestTop(placement.system, placed.y);
+      if (line.startLead && line.trillSign) {
+        let lifts = this.liftedTrills.get(placement.system);
+        if (!lifts) {
+          lifts = new Map;
+          this.liftedTrills.set(placement.system, lifts);
+        }
+        lifts.set(line.startLead, Math.max(lifts.get(line.startLead) ?? 0, lift));
+      }
+    }
+  }
   alignWedgeChains(wedges) {
     const touch = 2 * this.translator.noteheadHalfWidth();
     const sorted = [...wedges].sort((a, b) => a.rect.left - b.rect.left);
@@ -24711,6 +26884,19 @@ class SpannerResolver {
       this.bows.set(stave, [rect]);
     }
   }
+  lyricObstaclesOnRowOf(stave) {
+    const placement = this.staveRows.get(stave);
+    if (!placement) {
+      return [...this.reporter.lyricObstacles(stave)];
+    }
+    const rects = [];
+    for (const [other, at] of this.staveRows) {
+      if (at.system === placement.system && at.row === placement.row) {
+        rects.push(...this.reporter.lyricObstacles(other));
+      }
+    }
+    return rects;
+  }
   belowOttavasOnRowOf(stave) {
     return this.rectsOnRowOf(this.belowOttavas, stave);
   }
@@ -24759,12 +26945,20 @@ class SpannerResolver {
   }
   clearLyricsOfBow(stave, rect, crossStave) {
     const placement = this.staveRows.get(stave);
-    if (!placement || crossStave || rect.bottom <= stave.getBottomLineY()) {
+    if (!placement || crossStave) {
       return;
     }
-    const over = this.reporter.lyricObstacles(stave).some((lyric) => lyric.left < rect.right && lyric.right > rect.left);
-    if (over) {
-      this.reporter.dropLyricsBelow(placement.system, placement.row, stave, rect.bottom);
+    if (rect.bottom > stave.getBottomLineY()) {
+      const over = this.reporter.lyricObstacles(stave, "below").some((lyric) => lyric.left < rect.right && lyric.right > rect.left);
+      if (over) {
+        this.reporter.dropLyricsBelow(placement.system, placement.row, stave, rect.bottom);
+      }
+    }
+    if (rect.top < stave.getYForLine(0) && this.reporter.raiseLyricsAbove) {
+      const under = this.reporter.lyricObstacles(stave, "above").some((lyric) => lyric.left < rect.right && lyric.right > rect.left);
+      if (under) {
+        this.reporter.raiseLyricsAbove(placement.system, placement.row, stave, rect.top);
+      }
     }
   }
   tieRect(tie) {
@@ -24879,7 +27073,7 @@ class SpannerResolver {
       return;
     }
     const baseline = above ? stave.getYForTopText(OTTAVA_TEXT_LINE) : stave.getYForBottomText(OTTAVA_TEXT_LINE + 1);
-    const height = Font2.convertSizeToPixelValue(bracket.fontInfo.size);
+    const height = Font3.convertSizeToPixelValue(bracket.fontInfo.size);
     const hw = this.translator.noteheadHalfWidth();
     const xs = notes.map((note) => note.getAbsoluteX());
     const left = Math.min(...xs) - hw;
@@ -24896,6 +27090,11 @@ class SpannerResolver {
             kind: "note"
           });
         }
+      }
+    }
+    if (!above) {
+      for (const rect of this.lyricObstaclesOnRowOf(stave)) {
+        scoped.add({ rect, kind: "lyric" });
       }
     }
     const placed = above ? scoped.liftClear(natural, WORDS_NOTE_CLEARANCE, {}) : scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
@@ -25051,7 +27250,7 @@ class EndingVolta extends Volta2 {
       if (type === Volta2.type.END || type === Volta2.type.BEGIN_END) {
         ctx.fillRect(left + width, topY, line, px(endJog, defaultJog));
       }
-      if (begins) {
+      if (begins && this.decoration.label.length > 0) {
         this.renderText(ctx, x + px(textX, DEFAULT_TEXT_X), topY - this.yShift + TEXT_DROP);
       }
       ctx.fillRect(left, topY, width, line);
@@ -25281,8 +27480,8 @@ class StaveBuilder {
       return null;
     }
     const curTime = this.reader.timeAtEndOf(measure, staffNumber);
-    const curSpec = this.signatures.timeSignatureSpec(curTime) ?? (opensScore && !curTime ? "4/4" : null);
-    return nextSpec !== curSpec ? { time: nextTime, spec: nextSpec } : null;
+    const curKey = this.signatures.timeSignatureKey(curTime) ?? (opensScore && !curTime ? "4/4" : null);
+    return this.signatures.timeSignatureKey(nextTime) !== curKey ? { time: nextTime, spec: nextSpec } : null;
   }
   clefChangeAt(next, prev, staffNumber) {
     if (!next || !prev) {
@@ -25292,10 +27491,7 @@ class StaveBuilder {
     if (!clef || clef.getAttribute("print-object") === "no") {
       return null;
     }
-    if (this.signatures.vexflowClefSpec(clef) === this.signatures.vexflowClefSpec(this.reader.clefAtEndOf(prev, staffNumber))) {
-      return null;
-    }
-    return clef;
+    return this.signatures.isClefChange(clef, this.reader.clefAtEndOf(prev, staffNumber)) ? clef : null;
   }
   build(part, measure, staffNumber, visibleCount, column) {
     const m = column.measureIndex;
@@ -25357,7 +27553,16 @@ class StaveBuilder {
     const nextCancel = isTab ? null : this.endCancelOf(nextMeasure, measure, staffNumber);
     const cautionary = column.nextOnNextSystem && !isTab && !this.gaps.has(m + 1) ? this.cautionaryKeyOf(nextMeasure, measure, staffNumber) : null;
     if (cautionary) {
-      this.factory.addEndKey(stave, cautionary.key, cautionary.cancel, this.reader.clefAtEndOf(measure, staffNumber));
+      const spacing = stave.getSpacingBetweenLines();
+      let endBarInset = 0;
+      if (column.repeatBoth || column.decoration.repeatEnd) {
+        endBarInset = repeatEndInset(spacing, this.appearance);
+      } else if (drawsFinalBarline(column.barStyle ?? null, column.isLastMeasure, column.decoration.repeatEnd)) {
+        endBarInset = finalBarlineInset(spacing, this.appearance);
+      } else if (column.barStyle === "light-light") {
+        endBarInset = thinDoubleInset(spacing, this.appearance);
+      }
+      this.factory.addEndKey(stave, cautionary.key, cautionary.cancel, this.reader.clefAtEndOf(measure, staffNumber), endBarInset);
     } else if (nextCancel) {
       this.factory.addEndCancel(stave, nextCancel, this.reader.clefAtEndOf(measure, staffNumber));
     }
@@ -25402,8 +27607,9 @@ class StaveBuilder {
     }
     const time = measure.getTime(staffNumber);
     const timeSpec = this.signatures.timeSignatureSpec(time) ?? (column.opensScore && !time ? "4/4" : null);
-    const prevTimeSpec = this.signatures.timeSignatureSpec(this.reader.timeAtEndOf(prevMeasure, staffNumber));
-    if (timeSpec && !isTab && time?.getAttribute("print-object") !== "no" && (column.opensScore || timeSpec !== prevTimeSpec)) {
+    const timeKey = this.signatures.timeSignatureKey(time) ?? (column.opensScore && !time ? "4/4" : null);
+    const prevTimeKey = this.signatures.timeSignatureKey(this.reader.timeAtEndOf(prevMeasure, staffNumber));
+    if (timeSpec && !isTab && time?.getAttribute("print-object") !== "no" && (column.opensScore || timeKey !== prevTimeKey)) {
       const extended = this.signatures.extendedTimeSpec(time);
       const make = () => extended ? new ExtendedTimeSignature(extended) : new TimeSignature6(timeSpec);
       if (span >= 0) {
@@ -25426,7 +27632,8 @@ class StaveBuilder {
     }
     const showNumber = !this.gaps.has(m) && this.measureNumbers.numbers(partIndex, staffNumber, m, column.isSystemStart);
     const partTop = this.staves.visibleNumbers(part)[0] === staffNumber;
-    const numberOccluded = column.isSystemStart && partTop && (visibleCount > 1 && this.staves.symbolOf(part) === "bracket" || partIndex === 0 && this.staves.partsPairTabWithNotation(this.parts) || this.partGroups.some((group) => group.symbol === "bracket" && group.fromPart === partIndex));
+    const partSym = this.staves.partSymbolOf(part);
+    const numberOccluded = column.isSystemStart && (visibleCount > 1 && partSym?.kind === "bracket" && partSym.topStaff === staffNumber || partTop && partIndex === 0 && this.staves.partsPairTabWithNotation(this.parts) || partTop && this.partGroups.some((group) => group.symbol === "bracket" && group.fromPart === partIndex));
     const numberBeside = !numberOccluded && column.staveRow > 0;
     const numberLabel = measure.text || (measure.number === "0" ? "" : measure.number);
     if (showNumber && numberLabel) {
@@ -25521,12 +27728,12 @@ class StaveBuilder {
 }
 
 // stem-width.ts
-import { VexFlow as VexFlow7 } from "vexflow/core";
+import { VexFlow as VexFlow8 } from "vexflow/core";
 
 class StemWidth {
-  static vexflow = VexFlow7.STEM_WIDTH;
+  static vexflow = VexFlow8.STEM_WIDTH;
   set(width) {
-    VexFlow7.STEM_WIDTH = width ?? StemWidth.vexflow;
+    VexFlow8.STEM_WIDTH = width ?? StemWidth.vexflow;
   }
 }
 
@@ -25537,15 +27744,15 @@ import {
   BarNote as BarNote4,
   Bend as Bend2,
   Clef as Clef2,
-  ClefNote as ClefNote2,
+  ClefNote as ClefNote3,
   GraceNoteGroup as GraceNoteGroup3,
   getBottomY as getBottomY3,
   getInitialOffset as getInitialOffset3,
   KeySignature as KeySignature2,
-  Modifier as Modifier20,
+  Modifier as Modifier23,
   Stave as Stave4,
   StaveModifierPosition as StaveModifierPosition8,
-  StaveNote as StaveNote15,
+  StaveNote as StaveNote17,
   Stem as Stem15,
   Stroke as Stroke7,
   TickContext as TickContext2,
@@ -25557,14 +27764,14 @@ import {
 // after-grace-group.ts
 import {
   GraceNoteGroup as GraceNoteGroup2,
-  Modifier as Modifier18
+  Modifier as Modifier21
 } from "vexflow/core";
 
 class AfterGraceGroup extends GraceNoteGroup2 {
   reach = 0;
   constructor(...args) {
     super(...args);
-    this.setPosition(Modifier18.Position.RIGHT);
+    this.setPosition(Modifier21.Position.RIGHT);
   }
   setReach(px) {
     this.reach = px;
@@ -25603,7 +27810,7 @@ function isTechnicalMark(modifier) {
 }
 
 // voice-articulation-placer.ts
-import { Modifier as Modifier19, StaveNote as StaveNote14, Stem as Stem14 } from "vexflow/core";
+import { Modifier as Modifier22, StaveNote as StaveNote16, Stem as Stem14 } from "vexflow/core";
 class VoiceArticulationPlacer {
   place(voices) {
     if (voices.length < 2) {
@@ -25616,7 +27823,7 @@ class VoiceArticulationPlacer {
         if (hasOtherVoice && note.getStemDirection() === Stem14.DOWN) {
           for (const mod of note.getModifiers()) {
             if (mod instanceof StaveOrnament && mod.isTrill && !mod.explicitPlacement) {
-              mod.setPosition(Modifier19.Position.BELOW);
+              mod.setPosition(Modifier22.Position.BELOW);
             } else if (mod instanceof StaveArticulation && mod.fermata) {
               mod.invertFermata();
             } else if (mod instanceof StaveArticulation) {
@@ -25654,7 +27861,7 @@ class VoiceArticulationPlacer {
     const out = new Map;
     let tick = 0;
     for (const tickable of tickables) {
-      if (tickable instanceof StaveNote14 && !tickable.isRest() && tickable.renderOptions.draw !== false) {
+      if (tickable instanceof StaveNote16 && !tickable.isRest() && tickable.renderOptions.draw !== false) {
         out.set(tick, tickable);
       }
       tick += tickable.getTicks().value();
@@ -25736,7 +27943,7 @@ class SystemFormatter {
   }
   shrinkNoteheads(note, stave) {
     const ratio = staveRatio(stave);
-    if (ratio === 1 || !(note instanceof StaveNote15)) {
+    if (ratio === 1 || !(note instanceof StaveNote17)) {
       return;
     }
     for (const head of note.noteHeads) {
@@ -25791,6 +27998,7 @@ class SystemFormatter {
     for (const p of pending) {
       this.articulationPlacer.place(p.vexVoices);
       formatter.joinVoices(p.vexVoices);
+      this.pinSimultaneousPitchedRests(p);
       offsetAdjacentVoices(p.vexVoices, p.vexVoices.length > 1 ? this.voiceTieEnds(p.noteChords) : undefined);
       tuckChordAccidentals(p.vexVoices);
     }
@@ -25826,6 +28034,7 @@ class SystemFormatter {
     this.placePauseMarks(pending, noteEndX);
     for (const p of pending) {
       this.orderFermatasOutsideOrnaments(p);
+      this.applyTrillLifts(p, column.trillLifts);
       this.placeRests(p);
       this.moveRestsOffBeams(p);
     }
@@ -25849,6 +28058,7 @@ class SystemFormatter {
       }
     }
     const lyricDrops = new Map;
+    const lyricRises = new Map;
     for (const p of pending) {
       if (p.isTab) {
         continue;
@@ -25862,20 +28072,35 @@ class SystemFormatter {
         continue;
       }
       const floorY = p.stave.getBottomLineY();
+      const ceilY = p.stave.getYForLine(0);
       let drop = Math.max(lyricDrops.get(p.row) ?? 0, LYRIC_Y_OFFSET);
+      let rise = Math.max(lyricRises.get(p.row) ?? 0, LYRIC_ABOVE_Y_OFFSET);
       for (const tremolo of p.tremolos) {
         tremolo.extendStems();
         tremolo.placeFermatas();
       }
+      for (const { tip, base } of p.crossStaffChords ?? []) {
+        const baseYs = base.getYs();
+        if (baseYs.length > 0) {
+          tip.crossStaffStemBaseY = tip.getStemDirection() === Stem15.UP ? Math.max(...baseYs) : Math.min(...baseYs);
+        }
+      }
       for (const note of p.staveNotes) {
         drop = Math.max(drop, this.noteBottom(note) + LYRIC_NOTE_CLEARANCE - floorY);
+        rise = Math.max(rise, ceilY - (this.noteGlyphTop(note) - LYRIC_ABOVE_NOTE_CLEARANCE));
         const marksBottom = this.belowMarksBottom(note, p.stave);
         if (marksBottom !== null) {
           drop = Math.max(drop, marksBottom + LYRIC_NOTE_CLEARANCE - floorY);
         }
+        const marksTop = this.aboveMarksTop(note, p.stave);
+        if (marksTop !== null) {
+          rise = Math.max(rise, ceilY - (marksTop - LYRIC_ABOVE_NOTE_CLEARANCE));
+        }
       }
       lyricDrops.set(p.row, drop);
       this.lyricPlacer.recordDrop(column.systemIndex, p.row, drop);
+      lyricRises.set(p.row, rise);
+      this.lyricPlacer.recordRise(column.systemIndex, p.row, rise);
     }
     for (const p of pending) {
       if (p.isTab) {
@@ -25893,16 +28118,20 @@ class SystemFormatter {
         this.stretchBends(p.stave, p.vexVoices);
       }
       this.pinTechnicals(p);
-      this.lyricPlacer.pin(p.staveNotes, p.row, p.stave.getBottomLineY() + Math.max(lyricDrops.get(p.row) ?? LYRIC_Y_OFFSET, this.lyricPlacer.carriedDrop(column.systemIndex, p.row)), { system: column.systemIndex });
+      const graceNotes = p.graceChords.length > 0 ? new Set(p.graceChords.map((entry) => entry.note)) : null;
+      this.lyricPlacer.pin(graceNotes ? p.staveNotes.filter((note) => !graceNotes.has(note)) : p.staveNotes, p.row, p.stave.getBottomLineY() + Math.max(lyricDrops.get(p.row) ?? LYRIC_Y_OFFSET, this.lyricPlacer.carriedDrop(column.systemIndex, p.row)), {
+        system: column.systemIndex,
+        aboveBaseline: p.stave.getYForLine(0) - Math.max(lyricRises.get(p.row) ?? LYRIC_ABOVE_Y_OFFSET, this.lyricPlacer.carriedRise(column.systemIndex, p.row))
+      });
       for (const vexVoice of p.vexVoices) {
         for (const note of vexVoice.getTickables()) {
-          if (note instanceof BarNote4 || note instanceof ClefNote2 || note instanceof MidKeyNote || note instanceof MidTimeNote) {
+          if (note instanceof BarNote4 || note instanceof ClefNote3 || note instanceof MidKeyNote || note instanceof MidTimeNote) {
             continue;
           }
           note.getStem()?.setStyle({
             strokeStyle: this.notationColor
           });
-          if (note instanceof StaveNote15) {
+          if (note instanceof StaveNote17) {
             note.setLedgerLineStyle({ strokeStyle: Ink.LEDGER });
           }
         }
@@ -25954,6 +28183,21 @@ class SystemFormatter {
         if (hostHasLyrics && tuplet instanceof DisplayTuplet && tuplet.getLocation() === Tuplet4.LOCATION_BOTTOM && rect.bottom > host.stave.getBottomLineY()) {
           const drop = rect.bottom + LYRIC_Y_OFFSET - host.stave.getBottomLineY();
           this.lyricPlacer.requestDrop(column.systemIndex, host.row, drop);
+        } else if (hostHasLyrics && tuplet instanceof DisplayTuplet && tuplet.getLocation() === Tuplet4.LOCATION_TOP && rect.top < host.stave.getYForLine(0)) {
+          const rise = host.stave.getYForLine(0) - (rect.top - LYRIC_ABOVE_Y_OFFSET);
+          this.lyricPlacer.requestRise(column.systemIndex, host.row, rise);
+        }
+      }
+      if (column.trillLifts && column.trillLifts.size > 0) {
+        for (const { note, chord } of p.noteChords) {
+          if (!column.trillLifts.has(chord.lead)) {
+            continue;
+          }
+          for (const mod of note.getModifiers()) {
+            if (mod instanceof StaveOrnament && mod.isTrill) {
+              top = Math.min(top, mod.getBoundingBox().getY());
+            }
+          }
         }
       }
       for (const note of p.staveNotes) {
@@ -25984,7 +28228,7 @@ class SystemFormatter {
           });
         }
         for (const mod of note.getModifiers()) {
-          if (mod.getCategory() === "Ornament" && mod.getPosition() === Modifier20.Position.BELOW) {
+          if (mod.getCategory() === "Ornament" && mod.getPosition() === Modifier23.Position.BELOW) {
             const mbox = mod.getBoundingBox();
             const mrect = new Rect2(mbox.getX(), mbox.getY(), mbox.getW(), mbox.getH());
             bottom = Math.max(bottom, mrect.bottom);
@@ -26021,7 +28265,15 @@ class SystemFormatter {
           this.collisionResolver.add({ rect: bend, kind: "note", band: p.row });
         }
       }
-      const hasLyrics = p.noteChords.some(({ chord }) => chord.notes.some((note) => this.opts.reader.lyricsOf(note).length > 0));
+      const hasBelowLyrics = p.noteChords.some(({ chord }) => chord.notes.some((note) => this.opts.reader.lyricsOf(note).some((lyric) => lyric.placement !== "above")));
+      const hasAboveLyrics = p.noteChords.some(({ chord }) => chord.notes.some((note) => this.opts.reader.lyricsOf(note).some((lyric) => lyric.placement === "above")));
+      if (hasAboveLyrics) {
+        const ceilY = p.stave.getYForLine(0);
+        for (const note of p.staveNotes) {
+          const noteRise = ceilY - (this.noteTop(note) - LYRIC_ABOVE_NOTE_CLEARANCE);
+          this.lyricPlacer.requestRise(column.systemIndex, p.row, noteRise);
+        }
+      }
       for (const slur of this.spanners.buildSlurs(p.noteChords.map(({ chord }) => chord), this.byLead)) {
         if (slur.stave === p.stave && !slur.crossStave) {
           this.collisionResolver.add({
@@ -26030,8 +28282,12 @@ class SystemFormatter {
             band: p.row
           });
           const drop = slur.bottom + LYRIC_NOTE_CLEARANCE - p.stave.getBottomLineY();
-          if (hasLyrics && drop > (lyricDrops.get(p.row) ?? LYRIC_Y_OFFSET)) {
+          if (hasBelowLyrics && drop > (lyricDrops.get(p.row) ?? LYRIC_Y_OFFSET)) {
             this.lyricPlacer.recordDrop(column.systemIndex, p.row, drop);
+          }
+          const rise = p.stave.getYForLine(0) - (slur.top - LYRIC_ABOVE_NOTE_CLEARANCE);
+          if (hasAboveLyrics && slur.top < p.stave.getYForLine(0) && rise > (lyricRises.get(p.row) ?? LYRIC_ABOVE_Y_OFFSET)) {
+            this.lyricPlacer.requestRise(column.systemIndex, p.row, rise);
           }
         }
       }
@@ -26112,7 +28368,7 @@ class SystemFormatter {
   openingNoteStart(pending, startX) {
     let minimumStartX = startX;
     for (const row of pending) {
-      const openingNotes = row.vexVoices.map((voice) => voice.getTickables()[0]).filter((note) => note instanceof StaveNote15 && !(note instanceof InvisibleStaveNote) && !note.isRest());
+      const openingNotes = row.vexVoices.map((voice) => voice.getTickables()[0]).filter((note) => note instanceof StaveNote17 && !(note instanceof InvisibleStaveNote) && !note.isRest());
       if (openingNotes.length === 0) {
         continue;
       }
@@ -26204,10 +28460,10 @@ class SystemFormatter {
             continue;
           }
           const next = tickables.slice(i + 1).find((t) => !(t instanceof InvisibleStaveNote));
-          const hostRightX = note.getAbsoluteX() + (note instanceof StaveNote15 ? note.getGlyphWidth() + note.getMetrics().modRightPx : note.getWidth());
+          const hostRightX = note.getAbsoluteX() + (note instanceof StaveNote17 ? note.getGlyphWidth() + note.getMetrics().modRightPx : note.getWidth());
           let targetX = areaEndX;
           if (next) {
-            targetX = next instanceof StaveNote15 ? next.getAbsoluteX() - next.getMetrics().modLeftPx : next.getAbsoluteX();
+            targetX = next instanceof StaveNote17 ? next.getAbsoluteX() - next.getMetrics().modLeftPx : next.getAbsoluteX();
           }
           const avail = targetX - hostRightX;
           for (const mark of marks) {
@@ -26222,6 +28478,34 @@ class SystemFormatter {
       }
     }
   }
+  applyTrillLifts(p, trillLifts) {
+    if (p.isTab || !trillLifts || trillLifts.size === 0) {
+      return;
+    }
+    const space = p.stave.getSpacingBetweenLines();
+    for (const { note, chord } of p.noteChords) {
+      const lift = trillLifts.get(chord.lead);
+      if (!lift || lift <= 0) {
+        continue;
+      }
+      const delta = lift / space;
+      let lifted = false;
+      for (const mod of note.getModifiers()) {
+        if (mod instanceof StaveOrnament && mod.isTrill && mod.getPosition() !== Modifier23.Position.BELOW) {
+          mod.setTextLine(mod.getLine() + delta);
+          lifted = true;
+        }
+      }
+      if (!lifted) {
+        continue;
+      }
+      for (const mod of note.getModifiers()) {
+        if (mod instanceof StaveArticulation && mod.fermata && mod.getPosition() === Modifier23.Position.ABOVE) {
+          mod.setTextLine(mod.getLine() + delta);
+        }
+      }
+    }
+  }
   orderFermatasOutsideOrnaments(p) {
     if (p.isTab) {
       return;
@@ -26230,7 +28514,7 @@ class SystemFormatter {
     const space = p.stave.getSpacingBetweenLines();
     const bottomLineY = p.stave.getBottomLineY();
     for (const note of p.staveNotes) {
-      for (const side of [Modifier20.Position.ABOVE, Modifier20.Position.BELOW]) {
+      for (const side of [Modifier23.Position.ABOVE, Modifier23.Position.BELOW]) {
         const ornaments = note.getModifiers().filter((mod) => mod instanceof StaveOrnament && mod.getPosition() === side);
         if (ornaments.length === 0) {
           continue;
@@ -26238,7 +28522,7 @@ class SystemFormatter {
         const fermatas = note.getModifiers().filter((mod) => mod instanceof StaveArticulation && mod.fermata && mod.getPosition() === side);
         if (fermatas.length > 0) {
           let line = Math.min(...fermatas.map((f) => f.getLine()));
-          if (side === Modifier20.Position.ABOVE) {
+          if (side === Modifier23.Position.ABOVE) {
             let curTop = note.getLineNumber(true) + line;
             const stem = note.getStem();
             if (stem && note.getStemDirection() === Stem15.UP) {
@@ -26257,8 +28541,8 @@ class SystemFormatter {
             line += 2;
           }
         }
-        if (side === Modifier20.Position.BELOW) {
-          const initialOffset = getInitialOffset3(note, Modifier20.Position.BELOW);
+        if (side === Modifier23.Position.BELOW) {
+          const initialOffset = getInitialOffset3(note, Modifier23.Position.BELOW);
           const minBaselineY = bottomLineY + 2 * space;
           let shift = 0;
           for (const ornament of ornaments) {
@@ -26287,7 +28571,7 @@ class SystemFormatter {
         if (!mod.below) {
           top = Math.min(top, mod.getBoundingBox().getY());
         }
-      } else if (mod.getCategory() === "Articulation" && mod.getPosition() === Modifier20.Position.ABOVE) {
+      } else if (mod.getCategory() === "Articulation" && mod.getPosition() === Modifier23.Position.ABOVE) {
         top = Math.min(top, mod.getBoundingBox().getY());
       } else if (mod instanceof PauseMark && mod.placement === "above") {
         top = Math.min(top, mod.getBoundingBox().getY());
@@ -26328,7 +28612,7 @@ class SystemFormatter {
         if (mod.below) {
           column += mod.rowHeight();
         }
-      } else if (mod instanceof StaveArticulation && mod.getPosition() === Modifier20.Position.BELOW) {
+      } else if (mod instanceof StaveArticulation && mod.getPosition() === Modifier23.Position.BELOW) {
         bottom = Math.max(bottom ?? -Infinity, mod.belowBottomY());
       }
     }
@@ -26338,6 +28622,19 @@ class SystemFormatter {
     }
     return bottom;
   }
+  aboveMarksTop(note, stave) {
+    let column = 0;
+    for (const mod of note.getModifiers()) {
+      if (isTechnicalMark(mod) && !mod.below) {
+        column += mod.rowHeight();
+      }
+    }
+    if (column === 0) {
+      return null;
+    }
+    const edge = Math.min(stave.getYForLine(0), this.noteGlyphTop(note));
+    return edge - TECHNICAL_EDGE_GAP - column;
+  }
   pinTechnicals(p) {
     for (const note of p.staveNotes) {
       const marks = note.getModifiers().filter(isTechnicalMark);
@@ -26345,7 +28642,7 @@ class SystemFormatter {
         continue;
       }
       note.setStave(p.stave);
-      const aboveArticulations = note.getModifiers().filter((mod) => mod instanceof StaveArticulation && mod.getPosition() === Modifier20.Position.ABOVE);
+      const aboveArticulations = note.getModifiers().filter((mod) => mod instanceof StaveArticulation && mod.getPosition() === Modifier23.Position.ABOVE);
       const innerAbove = aboveArticulations.filter((mod) => !mod.bowing && !mod.fermata);
       const outerAbove = aboveArticulations.filter((mod) => mod.bowing || mod.fermata);
       let aboveEdge = Math.min(p.stave.getYForLine(0), this.noteGlyphTop(note)) - TECHNICAL_EDGE_GAP;
@@ -26401,6 +28698,42 @@ class SystemFormatter {
       }
     }
   }
+  pinSimultaneousPitchedRests(p) {
+    if (p.isTab || p.vexVoices.length < 2) {
+      return;
+    }
+    const pitched = new Map;
+    for (const { note, chord } of p.noteChords) {
+      if (note.isRest() && !(note instanceof InvisibleStaveNote) && chord.lead.restPosition) {
+        const { step, octave } = chord.lead.restPosition;
+        pitched.set(note, `${step}/${octave}`);
+      }
+    }
+    if (pitched.size < 2) {
+      return;
+    }
+    const visited = new Set;
+    for (const note of pitched.keys()) {
+      const context = note.getModifierContext();
+      if (!context || visited.has(context)) {
+        continue;
+      }
+      visited.add(context);
+      const rests = context.getMembers(StaveNote17.CATEGORY).filter((m) => m instanceof StaveNote17 && pitched.has(m));
+      if (rests.length < 2) {
+        continue;
+      }
+      const positions = new Set(rests.map((r) => pitched.get(r)));
+      if (positions.size < 2) {
+        continue;
+      }
+      for (const rest of rests) {
+        rest.setRestLine(rest.getKeyLine(0));
+        rest.setStave(p.stave);
+        this.shrinkNoteheads(rest, p.stave);
+      }
+    }
+  }
   placeRests(p) {
     if (p.isTab || p.vexVoices.length < 2) {
       return;
@@ -26452,7 +28785,7 @@ class SystemFormatter {
       return;
     }
     const spacing = p.stave.getSpacingBetweenLines();
-    const rests = p.noteChords.filter(({ note }) => note instanceof StaveNote15 && note.isRest() && !(note instanceof InvisibleStaveNote) && note.renderOptions.draw !== false);
+    const rests = p.noteChords.filter(({ note }) => note instanceof StaveNote17 && note.isRest() && !(note instanceof InvisibleStaveNote) && note.renderOptions.draw !== false);
     if (rests.length === 0) {
       return;
     }
@@ -26531,7 +28864,7 @@ class SystemFormatter {
     for (const voice of voices) {
       for (const note of voice.getTickables()) {
         const group = this.graceGroupOf(this.translator, note);
-        if (!group || group.getPosition() === Modifier20.Position.RIGHT) {
+        if (!group || group.getPosition() === Modifier23.Position.RIGHT) {
           continue;
         }
         const tick = note.getTickContext();
@@ -26564,7 +28897,7 @@ class SystemFormatter {
       }
       const target = Math.min(...entries.map((entry) => entry.offset));
       for (const entry of entries) {
-        entry.group.setSpacingFromNextModifier(Math.max(StaveNote15.minNoteheadPadding, target - entry.headX));
+        entry.group.setSpacingFromNextModifier(Math.max(StaveNote17.minNoteheadPadding, target - entry.headX));
       }
     }
   }
@@ -26576,7 +28909,7 @@ class SystemFormatter {
       }
       for (const voice of p.vexVoices) {
         for (const note of voice.getTickables()) {
-          if (note instanceof BarNote4 || note instanceof ClefNote2 || note instanceof MidKeyNote || note instanceof MidTimeNote) {
+          if (note instanceof BarNote4 || note instanceof ClefNote3 || note instanceof MidKeyNote || note instanceof MidTimeNote) {
             continue;
           }
           const tc = note.checkTickContext();
@@ -26591,7 +28924,7 @@ class SystemFormatter {
     for (const voice of voices) {
       for (const note of voice.getTickables()) {
         const group = this.graceGroupOf(this.translator, note);
-        if (!group || group.getPosition() === Modifier20.Position.RIGHT) {
+        if (!group || group.getPosition() === Modifier23.Position.RIGHT) {
           continue;
         }
         const tc = note.getTickContext();
@@ -26675,6 +29008,7 @@ class DrawPass {
   systemContentBottom;
   systemBottoms = new Map;
   header;
+  enclosureWidth;
   headerWidth;
   headerTop = null;
   staveLines = new Map;
@@ -26762,6 +29096,7 @@ class DrawPass {
   voltaLifts;
   hairpinBands;
   ottavaBands;
+  trillLifts;
   constructor(opts) {
     const {
       chords,
@@ -26798,6 +29133,7 @@ class DrawPass {
     this.voltaLifts = opts.voltaLifts ?? new Map;
     this.hairpinBands = opts.hairpinBands ?? new Map;
     this.ottavaBands = opts.ottavaBands ?? new Map;
+    this.trillLifts = opts.trillLifts ?? new Map;
     const {
       boxes,
       staveOffsets,
@@ -26831,6 +29167,7 @@ class DrawPass {
     this.groupTimeSpans = this.reader.groupTimeSpans(this.score);
     this.systemDividers = this.reader.systemDividersOf(this.score);
     this.header = HeaderPlan.of(config, this.reader.headerOf(this.score), this.reader.headerStylesOf(this.score));
+    this.enclosureWidth = layout.appearance.lineWidth("enclosure") ?? undefined;
     this.headerWidth = width;
     const barlineBreaks = this.staves.partsPairTabWithNotation(this.parts) ? new Set : this.reader.barlineBreaks(this.score);
     this.connectorDrawer = new ConnectorDrawer(context, reader, this.staves, {
@@ -26845,6 +29182,7 @@ class DrawPass {
       laterLabelIndent,
       abbreviationIndent,
       labelFont,
+      documentFonts: this.documentFonts,
       notationColor: this.notationColor,
       textColor: this.textColor
     });
@@ -26951,9 +29289,13 @@ class DrawPass {
       geometry: this.geometry,
       reporter: {
         noteObstacle: (note) => this.systemFormatter.noteRect(note),
-        lyricObstacles: (stave) => this.lyricPlacer.pinnedSyllables().filter((syllable) => syllable.stave === stave).map((syllable) => syllable.rect),
+        lyricObstacles: (stave, placement) => this.lyricPlacer.pinnedSyllables().filter((syllable) => syllable.stave === stave && (!placement || syllable.lyric.placement === placement)).map((syllable) => syllable.rect),
         dropLyricsBelow: (system, row, stave, bottom) => {
           this.lyricPlacer.requestDrop(system, row, bottom + LYRIC_NOTE_CLEARANCE - stave.getBottomLineY());
+          this.reportVerseSpill(system, 0);
+        },
+        raiseLyricsAbove: (system, row, stave, top) => {
+          this.lyricPlacer.requestRise(system, row, stave.getYForLine(0) - (top - LYRIC_ABOVE_NOTE_CLEARANCE));
           this.reportVerseSpill(system, 0);
         },
         growPageTop: (top) => {
@@ -26975,7 +29317,7 @@ class DrawPass {
     this.context.setFillStyle(this.notationColor);
     this.context.setStrokeStyle(this.notationColor);
     MetricsDefaults.Stem.strokeStyle = this.notationColor;
-    Metrics8.clear("Stem");
+    Metrics9.clear("Stem");
     new StemWidth().set(layout.appearance.lineWidth("stem") ?? DEFAULT_STEM_WIDTH);
     new BarlineWidths().set(layout.appearance.lineWidth("light barline"), layout.appearance.lineWidth("heavy barline"), layout.appearance.lineWidth("beam") ?? DEFAULT_BEAM_WIDTH);
     spanners.useAppearance(layout.appearance);
@@ -27012,8 +29354,12 @@ class DrawPass {
         byKey.set(key, group);
       }
     }
+    const topLine = (note) => {
+      const props = note.getKeyProps();
+      return props.length > 0 ? Math.max(...props.map((p) => p.line)) : Number.NEGATIVE_INFINITY;
+    };
     for (const group of byKey.values()) {
-      group.sort((a, b) => a.staff - b.staff);
+      group.sort((a, b) => a.staff - b.staff || topLine(b.staveNote) - topLine(a.staveNote));
       const [top, ...rest] = group;
       if (!top) {
         continue;
@@ -27127,6 +29473,7 @@ class DrawPass {
     const voltaLift = this.observedVoltaLifts.get(system);
     const hairpinBands = this.spannerResolver.observedHairpinBands().get(system);
     const ottavaBands = this.spannerResolver.observedOttavaBands().get(system);
+    const trillLifts = this.spannerResolver.observedTrillLifts().get(system);
     return {
       overflow: this.spill.observedOverflow().get(system) ?? 0,
       staveSpill: this.spill.observedStaveSpill().get(system),
@@ -27137,7 +29484,9 @@ class DrawPass {
       hairpinBands,
       hairpinsStacked: hairpinBands !== undefined && !this.hairpinBands.has(system),
       ottavaBands,
-      ottavasStacked: ottavaBands !== undefined && !this.ottavaBands.has(system)
+      ottavasStacked: ottavaBands !== undefined && !this.ottavaBands.has(system),
+      trillLifts,
+      trillsLifted: trillLifts !== undefined && !this.trillLifts.has(system)
     };
   }
   multiRestEnd(m) {
@@ -27339,7 +29688,10 @@ class DrawPass {
         text,
         glyph,
         source,
+        direction,
+        directionOrder,
         dynamicDirection,
+        subitoAfterDynamic,
         tempoDirection,
         staffNumber,
         lead,
@@ -27360,10 +29712,13 @@ class DrawPass {
           const anchor = lead ? this.byLead.get(lead) ?? this.byTabLead.get(lead) : undefined;
           this.wordsTasks.push({
             source,
+            direction,
+            directionOrder,
             stave: targetStave,
             text,
             glyph,
             dynamicDirection,
+            subitoAfterDynamic,
             tempoDirection,
             anchor: anchor ?? target?.staveNotes[0],
             subBeat: this.subBeatTarget(subBeat),
@@ -27382,7 +29737,9 @@ class DrawPass {
       for (const {
         text,
         glyph,
+        source,
         direction,
+        directionOrder,
         staffNumber,
         lead,
         subBeat,
@@ -27391,7 +29748,7 @@ class DrawPass {
         position,
         voice
       } of this.reader.dynamicsOf(measure)) {
-        const qualified = qualifiedDirections.has(direction);
+        const qualified = direction !== undefined && qualifiedDirections.has(direction);
         const side = this.directionPlacer.sideOf(placement, position);
         if (this.directionPlacer.suppressesDynamic(`${partIndex}:${staffNumber}:${side}`, text, m) && !qualified) {
           continue;
@@ -27400,11 +29757,12 @@ class DrawPass {
         if (target) {
           const anchor = lead ? this.byLead.get(lead) ?? this.byTabLead.get(lead) : undefined;
           this.dynamicsTasks.push({
-            source: direction,
+            source,
             stave: target.stave,
             text,
             glyph,
-            direction: qualified ? direction : undefined,
+            direction,
+            directionOrder,
             anchor: anchor ?? target.staveNotes[0],
             subBeat: this.subBeatTarget(subBeat),
             placement,
@@ -27540,24 +29898,20 @@ class DrawPass {
       this.spannerResolver.addPedals(this.reader.pedalsOf(measure));
       this.spannerResolver.addWedges(this.reader.wedgesOf(measure));
       if (partTop && partBottom && staves.length > 1 && this.isSystemStart) {
-        this.connectorDrawer.drawPartSymbol(part, partTop, partBottom, this.measureX);
+        this.connectorDrawer.drawPartSymbol(part, staveByNumber, this.measureX);
       }
-      const labels = this.reader.partLabelsAt(part, m);
+      const labels = this.reader.partLabelSpansAt(part, m);
       const isFullName = this.systemIndex === 0 || labels.nameHere;
-      const text = isFullName ? labels.name : labels.abbreviation;
-      if ((this.systemIndex === 0 ? this.labelIndent : this.laterLabelIndent) > 0 && text && this.isSystemStart && partTop && partBottom) {
-        const labelFmt = this.reader.partLabelFormat(part, isFullName ? "name" : "abbreviation");
-        const face = this.documentFonts && labelFmt?.family ? FontFamilies.documentStack(labelFmt.family, this.labelFont) : this.labelFont;
-        const size = LABEL_FONT_SIZE * (labelFmt?.scale ?? 1);
-        const weight = labelFmt?.bold ? "bold" : "normal";
-        const style = labelFmt?.italic ? "italic" : "normal";
-        this.context.save();
-        this.context.setFont(face, size, weight, style);
-        this.context.setFillStyle(labelFmt?.color ?? this.textColor);
-        const tw = this.context.measureText(text).width;
+      const spans = isFullName ? labels.name : labels.abbreviation;
+      if ((this.systemIndex === 0 ? this.labelIndent : this.laterLabelIndent) > 0 && spans && spans.length > 0 && this.isSystemStart && partTop && partBottom) {
         const cy = (partTop.getYForLine(0) + partBottom.getBottomLineY()) / 2;
-        this.context.fillText(text, this.measureX - LABEL_GAP - tw, cy + 1.5);
-        this.context.restore();
+        drawLabelSpans(this.context, spans, {
+          rightX: this.measureX - LABEL_GAP,
+          cy,
+          labelFont: this.labelFont,
+          textColor: this.textColor,
+          documentFonts: this.documentFonts
+        });
       }
     }
     this.begRepeatX = this.systemFormatter.alignBegModifiers(this.columnStaves);
@@ -27633,7 +29987,8 @@ class DrawPass {
       systemIndex: this.systemIndex,
       isSystemStart: this.isSystemStart,
       measureLeadingPad: this.measureLeadingPad,
-      measureTrailingPad: this.measureTrailingPad
+      measureTrailingPad: this.measureTrailingPad,
+      trillLifts: this.trillLifts.get(this.systemIndex)
     };
   }
   midBarlineX() {
@@ -27787,8 +30142,15 @@ class DrawPass {
   }
   reportVerseSpill(system, from) {
     for (const syllable of this.lyricPlacer.pinnedSyllables().slice(from).filter((s) => s.system === system)) {
-      const baseline = this.lyricPlacer.baselineOf(syllable.lyric, syllable.stave, syllable.row, system, syllable.stave.getBottomLineY() + this.lyricPlacer.rowDrop(system, syllable.row));
-      this.spill.recordDrop(system, syllable.row, syllable.stave, new Rect2(syllable.left, baseline - syllable.textSize, syllable.width, syllable.textSize));
+      const baseline = this.lyricPlacer.baselineOf(syllable.lyric, syllable.stave, syllable.row, system, syllable.stave.getBottomLineY() + this.lyricPlacer.rowDrop(system, syllable.row), syllable.stave.getYForLine(0) - this.lyricPlacer.rowRise(system, syllable.row));
+      const rect = new Rect2(syllable.left, baseline - syllable.textSize, syllable.width, syllable.textSize);
+      if (syllable.lyric.placement === "above") {
+        this.spill.recordRise(system, syllable.row, syllable.stave, rect);
+        this.spill.growHighestTop(system, rect.y);
+        this.pageTop = Math.min(this.pageTop, rect.y);
+      } else {
+        this.spill.recordDrop(system, syllable.row, syllable.stave, rect);
+      }
     }
   }
   buildStave(part, measure, m, staffNumber, visibleCount) {
@@ -28016,7 +30378,10 @@ class DrawPass {
           });
         }
         const keySource = targetMeasure.getKey(staffNumber);
-        for (const mod of stave.getModifiers(pos, KeySignature3.CATEGORY)) {
+        for (const mod of [
+          ...stave.getModifiers(pos, KeySignature3.CATEGORY),
+          ...stave.getModifiers(pos, BeforeBarlineCancel.CATEGORY)
+        ]) {
           let rect = null;
           if (mod instanceof StaffKeySignature) {
             const accs = mod.getAccidentals();
@@ -28317,7 +30682,7 @@ class DrawPass {
     if (row === undefined) {
       return;
     }
-    const hasLyrics = this.lyricPlacer.pinnedSyllables().some((syllable) => syllable.stave === stave);
+    const hasLyrics = this.lyricPlacer.pinnedSyllables().some((syllable) => syllable.stave === stave && syllable.lyric.placement !== "above");
     if (!hasLyrics) {
       return;
     }
@@ -28373,32 +30738,70 @@ class DrawPass {
   widenPage(width) {
     this.headerWidth = width;
   }
-  drawHeader() {
+  drawHeader(pageOriginY) {
     this.headerTop = null;
     const inkTop = this.spill.systemTops().get(0);
     if (!this.header || this.header.height(this.headerWidth) === 0 || inkTop === undefined) {
       return;
     }
     const top = Math.min(inkTop, this.pageTop) - HEADER_GAP - this.header.height(this.headerWidth);
+    const usePageCoords = this.documentLayout && pageOriginY !== undefined;
+    const lastBottomByAlign = new Map;
+    let drawnTop = Infinity;
     this.context.save();
     for (const line of this.header.lines(this.headerWidth)) {
-      let face = this.labelFont;
-      if (line.glyph) {
-        face = this.notationFont;
-      } else if (this.documentFonts && line.family) {
-        face = FontFamilies.documentStack(line.family, this.labelFont);
-      }
-      this.context.setFont(face, line.size, line.weight, line.italic ? "italic" : "normal");
-      this.context.setFillStyle(line.color ?? this.textColor);
-      const width = this.context.measureText(line.text).width;
-      const lead = { left: 0, center: 0.5, right: 1 }[line.align];
       const x = this.documentLayout && line.docX != null ? line.docX : line.x;
-      const baseline = this.documentLayout && line.docY != null ? line.docY : top + line.baseline;
-      this.context.fillText(line.text, x - lead * width, baseline);
+      let baseline;
+      if (usePageCoords && line.docY != null) {
+        baseline = pageOriginY + Math.max(line.size, line.docY);
+      } else if (usePageCoords && lastBottomByAlign.has(line.align)) {
+        baseline = lastBottomByAlign.get(line.align) + line.size;
+      } else {
+        baseline = top + line.baseline;
+      }
+      const bounds = this.drawHeaderLine(line, x, baseline);
+      lastBottomByAlign.set(line.align, Math.max(bounds.bottom, baseline + line.size * HEADER_LINE_DESCENT));
+      drawnTop = Math.min(drawnTop, bounds.top);
     }
     this.context.restore();
-    this.headerTop = top;
-    this.pageTop = Math.min(this.pageTop, top);
+    const headerTop = drawnTop === Infinity ? top : drawnTop;
+    this.headerTop = headerTop;
+    this.pageTop = Math.min(this.pageTop, headerTop);
+  }
+  drawHeaderLine(line, x, baseline) {
+    let face = this.labelFont;
+    if (line.glyph) {
+      face = this.notationFont;
+    } else if (this.documentFonts && line.family) {
+      face = FontFamilies.documentStack(line.family, this.labelFont);
+    }
+    const fontStyle = line.italic ? "italic" : "normal";
+    this.context.setFont(face, line.size, line.weight, fontStyle);
+    const color = line.color ?? this.textColor;
+    this.context.setFillStyle(color);
+    const lead = { left: 0, center: 0.5, right: 1 }[line.align];
+    const enclosure = line.format?.enclosure;
+    if (enclosure && enclosure !== "none") {
+      this.context.setStrokeStyle(color);
+      const formatted = new FormattedText(this.context, line.text, {
+        font: {
+          family: face,
+          size: line.size,
+          weight: line.weight,
+          fontStyle
+        },
+        textHeight: line.size,
+        enclosure,
+        padding: headerEnclosurePadding(line.size),
+        enclosureWidth: this.enclosureWidth
+      });
+      const box = new Rect2(x - lead * formatted.w, formatted.topAt(baseline, "baseline"), formatted.w, formatted.h);
+      formatted.draw(box);
+      return { top: box.y, bottom: box.bottom };
+    }
+    const width = this.context.measureText(line.text).width;
+    this.context.fillText(line.text, x - lead * width, baseline);
+    return { top: baseline - line.size, bottom: baseline };
   }
   drawPageNumber(text, x, y, align) {
     this.context.openGroup("vexml-page-number");
@@ -28419,16 +30822,14 @@ class DrawPass {
       return;
     }
     const top = this.pageBottom + FOOTER_GAP;
+    let maxBottom = top + footer.height;
     this.context.save();
     for (const line of footer.lines) {
-      const face = this.documentFonts && line.family ? FontFamilies.documentStack(line.family, this.labelFont) : this.labelFont;
-      this.context.setFont(face, line.size, line.weight, line.italic ? "italic" : "normal");
-      this.context.setFillStyle(line.color ?? this.textColor);
-      const width = this.context.measureText(line.text).width;
-      this.context.fillText(line.text, line.x - width / 2, top + line.baseline);
+      const bounds = this.drawHeaderLine(line, line.x, top + line.baseline);
+      maxBottom = Math.max(maxBottom, bounds.bottom);
     }
     this.context.restore();
-    this.pageBottom = top + footer.height;
+    this.pageBottom = maxBottom;
     this.systemBottoms.set(this.currentSystem, this.pageBottom);
   }
   systemExtents() {
@@ -28672,7 +31073,7 @@ class SignatureFold {
     const partStaves = column.partStaves.map((entry) => entry ? { top: entry.top, bottom: entry.bottom } : undefined);
     for (const entry of column.partStaves) {
       if (entry) {
-        connectors.drawPartSymbol(entry.part, entry.top, entry.bottom, this.systemX);
+        connectors.drawPartSymbol(entry.part, entry.staveByNumber, this.systemX);
       }
     }
     connectors.drawSystemStart({
@@ -28718,17 +31119,19 @@ class SignatureFold {
         continue;
       }
       const built = [];
+      const staveByNumber = new Map;
       for (const staffNumber of numbers) {
         const placed = this.factory.create(part, measure, staffNumber, this.systemX, this.opts.rowYs[row] ?? 0, width);
         placed.stave.setBegBarType(placed.isTab && this.opts.totalStaves === 1 ? Barline9.type.SINGLE : Barline9.type.NONE);
         placed.stave.setEndBarType(Barline9.type.NONE);
         this.factory.addOpening(placed, measure, staffNumber);
         built.push(placed.stave);
+        staveByNumber.set(staffNumber, placed.stave);
         row++;
       }
       const top = built[0];
       const bottom = built.at(-1);
-      partStaves.push(top && bottom ? { part, top, bottom } : undefined);
+      partStaves.push(top && bottom ? { part, top, bottom, staveByNumber } : undefined);
       staves.push(...built);
     }
     return { staves, partStaves };
@@ -28754,6 +31157,7 @@ class SystemDraw {
   voltaLifts = new Map;
   hairpinBands = new Map;
   ottavaBands = new Map;
+  trillLifts = new Map;
   marks = new Map;
   activeFloorHeight;
   settled = 0;
@@ -28808,7 +31212,8 @@ class SystemDraw {
       lyricDrops: this.lyricDrops,
       voltaLifts: this.voltaLifts,
       hairpinBands: this.hairpinBands,
-      ottavaBands: this.ottavaBands
+      ottavaBands: this.ottavaBands,
+      trillLifts: this.trillLifts
     });
     const { page } = layout;
     this.walk = page ? new PagePlanner(page.height, page.marginTop, page.marginBottom).walk() : null;
@@ -28963,7 +31368,8 @@ class SystemDraw {
       lyricsStepped: seen.lyricsStepped,
       voltasLifted: seen.voltasLifted,
       hairpinsStacked: seen.hairpinsStacked,
-      ottavasStacked: seen.ottavasStacked
+      ottavasStacked: seen.ottavasStacked,
+      trillsLifted: seen.trillsLifted
     }, this.plan.placedSystems(), this.plannedStaveOffsets, this.fixedGaps);
     return { seen, revision };
   }
@@ -28986,11 +31392,15 @@ class SystemDraw {
     if (seen.ottavaBands) {
       this.ottavaBands.set(system, seen.ottavaBands);
     }
+    if (seen.trillLifts) {
+      this.trillLifts.set(system, seen.trillLifts);
+    }
   }
   drawHeader() {
     this.pageWidth = this.layout.width;
     const at = this.list.ops.length;
-    this.drawing.drawHeader();
+    const pageOriginY = this.walk && this.layout.documentSystems?.[0]?.topSystemDistance != null ? this.walk.result().cropTop : undefined;
+    this.drawing.drawHeader(pageOriginY);
     this.headerOps = this.list.ops.splice(at);
     const { pageTop } = this.drawing.collected();
     for (const mark of this.marks.values()) {
@@ -29511,7 +31921,7 @@ class SpacedBeam extends Beam {
   distance = null;
   crossStaffLayout = null;
   hooks = new Map;
-  secondaryBreaks = new Set;
+  secondaryBreaks = new Map;
   setDistance(distance) {
     this.distance = distance;
     return this;
@@ -29521,10 +31931,25 @@ class SpacedBeam extends Beam {
     return this;
   }
   breakSecondaryAt(indices) {
-    this.secondaryBreaks = new Set(indices);
-    return super.breakSecondaryAt(indices);
+    return this.breakSecondaryLevelsAt(new Map(indices.map((i) => [i, 2])));
+  }
+  breakSecondaryLevelsAt(levels) {
+    this.secondaryBreaks = new Map(levels);
+    return super.breakSecondaryAt([...levels.keys()]);
+  }
+  breaksAt(duration) {
+    const level = Math.log2(Number.parseInt(duration, 10)) - 1;
+    const indices = new Set;
+    for (const [index, from] of this.secondaryBreaks) {
+      if (from <= level) {
+        indices.add(index);
+      }
+    }
+    return indices;
   }
   getBeamLines(duration) {
+    const breaks = this.breaksAt(duration);
+    super.breakSecondaryAt([...breaks]);
     if (this.hooks.size === 0) {
       return super.getBeamLines(duration);
     }
@@ -29553,7 +31978,7 @@ class SpacedBeam extends Beam {
       tickTally += note.getTicks().value();
       let shouldBreak = false;
       if (Number.parseInt(duration, 10) >= 8) {
-        shouldBreak = this.secondaryBreaks.has(i);
+        shouldBreak = breaks.has(i);
         if (this.renderOptions.secondaryBreakTicks && tickTally >= this.renderOptions.secondaryBreakTicks) {
           tickTally = 0;
           shouldBreak = true;
@@ -29799,7 +32224,7 @@ class SpacedBeam extends Beam {
       return false;
     }
     const dir = this.getStemDirection();
-    if (this.notes.some((note) => note.getStemDirection() !== dir)) {
+    if (this.notes.some((note) => note.getStemDirection() !== dir || note.getStave() !== stave)) {
       return false;
     }
     const dx = last.getStemX() - first.getStemX();
@@ -30012,12 +32437,18 @@ class BeamBuilder {
     this.appearance = appearance;
   }
   build(groups, byLead, opts = {}) {
-    const { defaultStem, preserveStems, notesByLead, staffLines = 5 } = opts;
+    const {
+      defaultStem,
+      preserveStems,
+      notesByLead,
+      rowOf,
+      staffLines = 5
+    } = opts;
     const beams = [];
     for (const group of groups) {
       const pairs = group.notes.filter((note) => !note.isGrace).flatMap((mdomNote) => (notesByLead?.get(mdomNote) ?? [byLead.get(mdomNote)]).map((staveNote) => ({ mdomNote, staveNote }))).filter((pair) => pair.staveNote !== undefined && !(pair.staveNote instanceof InvisibleStaveNote));
       const notes = pairs.map((pair) => pair.staveNote);
-      if (notes.length > 1) {
+      if (notes.length > 1 && notes.every((note) => note.getIntrinsicTicks() < QUARTER_NOTE_TICKS)) {
         const targetStem = beamStem(notes, staffLines);
         const autoStem = !defaultStem && !preserveStems && group.notes.every((note) => !note.stem) && !notes.every((note) => note.getStemDirection() === targetStem);
         if (autoStem) {
@@ -30064,12 +32495,13 @@ class BeamBuilder {
           });
         }
         const opposed = notes.some((note) => note.getStemDirection() !== notes[0]?.getStemDirection());
-        if (!opposed && this.isFlatBeam(group, byLead)) {
+        if (!opposed && this.isFlatBeam(group, byLead, notesByLead, rowOf)) {
           beam.renderOptions.flatBeams = true;
           beam.renderOptions.minFlatBeamOffset = Stem18.HEIGHT - beam.levelDistance();
         }
-        if (group.breaksAfter.length > 0) {
-          beam.breakSecondaryAt(group.breaksAfter);
+        const breaks = secondaryBreaksOf(pairs, this.reader);
+        if (breaks.size > 0) {
+          beam.breakSecondaryLevelsAt(breaks);
         }
         beams.push(beam);
       }
@@ -30083,12 +32515,26 @@ class BeamBuilder {
     }
     return new SpacedBeam(notes, autoStem).setDistance(distance);
   }
-  isFlatBeam(group, byLead) {
-    const events = group.notes.filter((note) => !note.isGrace && !note.isRest).map((note) => byLead.get(note)).filter((note) => note !== undefined);
+  isFlatBeam(group, byLead, notesByLead, rowOf) {
+    const leads = group.notes.filter((note) => !note.isGrace && !note.isRest);
+    const firstNote = notesByLead?.get(leads[0])?.[0] ?? (leads[0] ? byLead.get(leads[0]) : undefined);
+    const up = firstNote?.getStemDirection() !== Stem18.DOWN;
+    const events = leads.map((note) => {
+      const halves = notesByLead?.get(note);
+      if (halves && halves.length > 0) {
+        return up ? halves[0] : halves.at(-1);
+      }
+      return byLead.get(note);
+    }).filter((note) => note !== undefined);
     if (events.length < 2) {
       return false;
     }
-    const up = events[0]?.getStemDirection() !== Stem18.DOWN;
+    if (rowOf && notesByLead && notesByLead.size > 0) {
+      const rows = new Set(events.map((note) => rowOf.get(note)).filter((r) => r !== undefined));
+      if (rows.size > 1) {
+        return false;
+      }
+    }
     const near = events.map((note) => {
       const lines = note.getKeyProps().map((key) => key.line);
       return up ? Math.max(...lines) : -Math.min(...lines);
@@ -30168,6 +32614,19 @@ var HOOK_LEVEL_DURATION = {
   "7": "256",
   "8": "512"
 };
+function secondaryBreaksOf(pairs, reader) {
+  const breaks = new Map;
+  pairs.forEach(({ mdomNote }, index) => {
+    if (index === pairs.length - 1 || mdomNote === pairs[index + 1]?.mdomNote) {
+      return;
+    }
+    const levels = reader.beamsOf(mdomNote).filter((beam) => beam.number !== "1" && beam.text === "end").map((beam) => Number.parseInt(beam.number, 10)).filter((level) => level >= 2);
+    if (levels.length > 0) {
+      breaks.set(index, Math.min(...levels));
+    }
+  });
+  return breaks;
+}
 function hooksOf(pairs, reader) {
   const hooks = new Map;
   pairs.forEach(({ mdomNote }, index) => {
@@ -30218,6 +32677,10 @@ class CurveConnectors {
   tiesOf(note) {
     let ties = this.ties.get(note);
     if (!ties) {
+      if (!note.printObject) {
+        this.ties.set(note, []);
+        return [];
+      }
       ties = this.reader.tiesOf(note).filter((tie) => tie.tieType === "start" || tie.tieType === "let-ring" || this.documentCurves && tie.tieType === "continue").map((tie) => {
         const letRing = tie.tieType === "let-ring";
         const segment = !letRing && this.documentCurves ? curveSegmentOf(tie, (m) => this.reader.bezierScaleOf(m)) : null;
@@ -30239,6 +32702,11 @@ class CurveConnectors {
     const cached = this.connectors.get(note);
     if (cached) {
       return cached;
+    }
+    if (!note.printObject) {
+      const empty = { slurs: [], techniques: [] };
+      this.connectors.set(note, empty);
+      return empty;
     }
     const resolved = {
       slurs: note.slurs.filter((s) => s.slurType === "start" || this.documentCurves && s.slurType === "continue").map((s) => {
@@ -30303,6 +32771,11 @@ class CurveConnectors {
   reach(note) {
     let reach = this.reaches.get(note);
     if (reach === undefined) {
+      if (!note.printObject) {
+        reach = note.measure.index;
+        this.reaches.set(note, reach);
+        return reach;
+      }
       const { slurs, techniques } = this.connectorsOf(note);
       const partners = [
         ...this.tiesOf(note).map((tie) => tie.partner),
@@ -30335,16 +32808,17 @@ function placementOfBezier(bezier) {
 }
 
 // notation-slide.ts
-import { Modifier as Modifier21 } from "vexflow/core";
-var GLISS_LINE_WIDTH = 1.5;
-var GLISS_GAP = 4.5;
-var NOTEHEAD_RY = 4.5;
-
+import {
+  Element as Element15,
+  Modifier as Modifier24
+} from "vexflow/core";
 class NotationSlide {
   from;
   to;
   context;
   dash;
+  wavy;
+  text;
   direction;
   fromIndex;
   toIndex;
@@ -30354,6 +32828,8 @@ class NotationSlide {
     this.fromIndex = opts.fromIndex;
     this.toIndex = opts.toIndex;
     this.dash = opts.dash ?? null;
+    this.wavy = opts.wavy ?? false;
+    this.text = opts.text;
     this.direction = opts.direction;
   }
   setContext(context) {
@@ -30365,8 +32841,8 @@ class NotationSlide {
     if (!ctx) {
       return;
     }
-    const startY = this.from.getModifierStartXY(Modifier21.Position.RIGHT, this.fromIndex).y;
-    const endY = this.to.getModifierStartXY(Modifier21.Position.LEFT, this.toIndex).y;
+    const startY = this.from.getModifierStartXY(Modifier24.Position.RIGHT, this.fromIndex).y;
+    const endY = this.to.getModifierStartXY(Modifier24.Position.LEFT, this.toIndex).y;
     const fromLeft = this.from.getAbsoluteX();
     const fromWidth = this.from.getGlyphWidth();
     const fromRight = fromLeft + fromWidth;
@@ -30424,29 +32900,61 @@ class NotationSlide {
       y2 = startY + rise * t2;
     }
     ctx.save();
-    ctx.setLineWidth?.(GLISS_LINE_WIDTH);
-    const canvas = ctx.context2D;
-    if (canvas) {
-      canvas.lineCap = "round";
+    let lineHalfHeight = GLISS_LINE_WIDTH / 2;
+    if (this.wavy) {
+      lineHalfHeight = drawWavyLine(ctx, x1, y1, x2, y2);
+    } else {
+      ctx.setLineWidth?.(GLISS_LINE_WIDTH);
+      const canvas = ctx.context2D;
+      if (canvas) {
+        canvas.lineCap = "round";
+      }
+      if (this.dash) {
+        ctx.setLineDash(this.dash);
+      }
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
     }
-    if (this.dash) {
-      ctx.setLineDash(this.dash);
+    if (this.text) {
+      this.drawLabel(ctx, x1, y1, x2, y2, lineHalfHeight);
     }
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
     ctx.restore();
+  }
+  drawLabel(ctx, x1, y1, x2, y2, lineHalfHeight) {
+    const text = this.text;
+    if (!text) {
+      return;
+    }
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const label = new Element15().setText(text).setFont(GLISS_TEXT_FONT, `${GLISS_TEXT_SIZE}px`, "normal", "italic");
+    const width = label.getWidth();
+    if (width > len) {
+      return;
+    }
+    const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2;
+    const angleDeg = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+    const descent = label.getTextMetrics().actualBoundingBoxDescent || 0;
+    const baselineY = midY - lineHalfHeight - GLISS_TEXT_GAP - descent;
+    if (typeof ctx.openRotation === "function") {
+      ctx.openRotation(angleDeg, midX, midY);
+      label.renderText(ctx, midX - width / 2, baselineY);
+      ctx.closeRotation();
+    } else {
+      label.renderText(ctx, midX - width / 2, baselineY);
+    }
   }
   accidentalLeftEdge(startY, endY) {
     const minY = Math.min(startY, endY);
     const maxY = Math.max(startY, endY);
     let left = null;
     for (const mod of this.to.getModifiers()) {
-      if (mod.getCategory() !== "Accidental" || mod.getPosition() !== Modifier21.Position.LEFT) {
+      if (mod.getCategory() !== "Accidental" || mod.getPosition() !== Modifier24.Position.LEFT) {
         continue;
       }
-      const start = this.to.getModifierStartXY(Modifier21.Position.LEFT, mod.checkIndex());
+      const start = this.to.getModifierStartXY(Modifier24.Position.LEFT, mod.checkIndex());
       const modLeft = start.x + mod.getXShift() - mod.getWidth();
       if (mod.getIndex() !== this.toIndex) {
         const metrics = mod.getTextMetrics();
@@ -30460,6 +32968,62 @@ class NotationSlide {
     }
     return left;
   }
+}
+var GLISS_LINE_WIDTH = 1.5;
+var GLISS_GAP = 4.5;
+var NOTEHEAD_RY = 4.5;
+var WIGGLE_GLISSANDO = "";
+var WAVY_FALLBACK_PERIOD = 8;
+var WAVY_FALLBACK_AMPLITUDE = 2.5;
+var GLISS_TEXT_FONT = "Times New Roman, serif";
+var GLISS_TEXT_SIZE = 11;
+var GLISS_TEXT_GAP = 2.5;
+function drawWavyLine(ctx, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len <= 0) {
+    return 0;
+  }
+  const midX = (x1 + x2) / 2;
+  const midY = (y1 + y2) / 2;
+  const angleDeg = Math.atan2(dy, dx) * 180 / Math.PI;
+  const wiggle = new Element15().setText(WIGGLE_GLISSANDO);
+  const unitWidth = wiggle.getWidth();
+  if (unitWidth > 0 && typeof ctx.openRotation === "function") {
+    const count = Math.max(1, Math.floor(len / unitWidth));
+    wiggle.setText(WIGGLE_GLISSANDO.repeat(count));
+    const ink = wiggle.getTextInk(0, 0);
+    ctx.openRotation(angleDeg, midX, midY);
+    wiggle.renderText(ctx, midX - (ink.x + ink.w / 2), midY - (ink.y + ink.h / 2));
+    ctx.closeRotation();
+    return ink.h / 2;
+  }
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy;
+  const ny = ux;
+  const halfWaves = Math.max(2, Math.round(len / (WAVY_FALLBACK_PERIOD / 2)));
+  const step = len / halfWaves;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  for (let i = 0;i < halfWaves; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const cDist = (i + 0.5) * step;
+    const eDist = (i + 1) * step;
+    const cx = x1 + ux * cDist + nx * side * WAVY_FALLBACK_AMPLITUDE;
+    const cy = y1 + uy * cDist + ny * side * WAVY_FALLBACK_AMPLITUDE;
+    const ex = x1 + ux * eDist;
+    const ey = y1 + uy * eDist;
+    if (typeof ctx.quadraticCurveTo === "function") {
+      ctx.quadraticCurveTo(cx, cy, ex, ey);
+    } else {
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(ex, ey);
+    }
+  }
+  ctx.stroke();
+  return WAVY_FALLBACK_AMPLITUDE;
 }
 
 // glissando-builder.ts
@@ -30488,16 +33052,23 @@ class GlissandoBuilder {
           ...note.slides.map((s) => ({
             type: s.slideType,
             partner: s.partner,
-            dash: lineDashOf(s)
+            dash: lineDashOf(s),
+            lineType: s.lineType,
+            text: s.text
           })),
           ...note.glissandos.map((g) => ({
             type: g.glissandoType,
             partner: g.partner,
-            dash: lineDashOf(g)
+            dash: lineDashOf(g),
+            lineType: g.lineType,
+            text: g.text
           }))
         ];
         for (const marker of markers) {
           if (marker.type === "start") {
+            if (!note.printObject) {
+              continue;
+            }
             if (!marker.partner) {
               if (scope.ownsOpen(note)) {
                 lines.push(new SingleSlide(at.staveNote, at.index, "out", SINGLE_SLIDE_GAP));
@@ -30508,14 +33079,18 @@ class GlissandoBuilder {
             if (!to || !scope.owns(at.staveNote, to.staveNote)) {
               continue;
             }
+            const lineType = marker.lineType ?? marker.partner.lineType;
+            const label = marker.text?.trim() || marker.partner.text?.trim() || undefined;
             lines.push(new NotationSlide(at.staveNote, to.staveNote, {
               fromIndex: at.index,
               toIndex: to.index,
               dash: marker.dash ?? lineDashOf(marker.partner),
+              wavy: lineType === "wavy",
+              text: label,
               direction: sameLetterDirection(note, marker.partner.note)
             }));
           } else if (marker.type === "stop" && !marker.partner) {
-            if (scope.owns(at.staveNote, at.staveNote)) {
+            if (note.printObject && scope.owns(at.staveNote, at.staveNote)) {
               lines.push(new SingleSlide(at.staveNote, at.index, "in", 0));
             }
           }
@@ -30652,7 +33227,7 @@ class HammerPullBuilder {
 }
 
 // pedal-line.ts
-import { Font as Font3, PedalMarking } from "vexflow/core";
+import { Font as Font4, PedalMarking } from "vexflow/core";
 var GLYPHS3 = {
   ped: "",
   p: "",
@@ -30679,17 +33254,22 @@ class PedalLine extends PedalMarking {
   draw() {
     const ctx = this.checkContext();
     this.setRendered();
-    if (this.renderOptions.color !== undefined) {
-      ctx.setStrokeStyle(this.renderOptions.color);
-      ctx.setFillStyle(this.renderOptions.color);
-    }
-    ctx.setFont(this.fontInfo);
-    ctx.setLineWidth(this.renderOptions.bracketLineWidth);
-    const y = this.down.checkStave().getYForBottomText(this.line + 3);
-    if (this.pedal.line) {
-      this.drawLine(y);
-    } else if (this.pedal.sign) {
-      this.drawSigns(y);
+    ctx.save();
+    try {
+      if (this.renderOptions.color !== undefined) {
+        ctx.setStrokeStyle(this.renderOptions.color);
+        ctx.setFillStyle(this.renderOptions.color);
+      }
+      ctx.setFont(this.fontInfo);
+      ctx.setLineWidth(this.renderOptions.bracketLineWidth);
+      const y = this.down.checkStave().getYForBottomText(this.line + 3);
+      if (this.pedal.line) {
+        this.drawLine(y);
+      } else if (this.pedal.sign) {
+        this.drawSigns(y);
+      }
+    } finally {
+      ctx.restore();
     }
   }
   drawLine(y) {
@@ -30744,7 +33324,7 @@ class PedalLine extends PedalMarking {
       ctx.fillText(depress, x, y);
       return ctx.measureText(depress).width;
     }
-    const basePx = Font3.convertSizeToPixelValue(this.fontInfo.size);
+    const basePx = Font4.convertSizeToPixelValue(this.fontInfo.size);
     const parenFont = {
       family: "Academico, serif",
       size: `${Math.round(basePx * 0.55)}px`,
@@ -30889,17 +33469,18 @@ import { TabSlide as TabSlide2 } from "vexflow/core";
 
 // crisp-tab-slide.ts
 import { TabSlide } from "vexflow/core";
-
 class CrispTabSlide extends TabSlide {
   dash;
+  wavy;
   constructor(notes, direction, style = {}) {
     super(notes, direction);
     this.dash = style.dash ?? null;
+    this.wavy = style.wavy ?? false;
   }
   renderTie(params) {
     const ctx = this.checkContext();
     ctx.save();
-    if (this.dash) {
+    if (this.dash && !this.wavy) {
       ctx.setLineDash(this.dash);
     }
     for (const index of this.getNotes().firstIndexes ?? []) {
@@ -30908,10 +33489,16 @@ class CrispTabSlide extends TabSlide {
         continue;
       }
       const slideY = y + this.renderOptions.yShift;
-      ctx.beginPath();
-      ctx.moveTo(params.firstX, slideY + 3 * params.direction);
-      ctx.lineTo(params.lastX, slideY - 3 * params.direction);
-      ctx.stroke();
+      const y1 = slideY + 3 * params.direction;
+      const y2 = slideY - 3 * params.direction;
+      if (this.wavy) {
+        drawWavyLine(ctx, params.firstX, y1, params.lastX, y2);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(params.firstX, y1);
+        ctx.lineTo(params.lastX, y2);
+        ctx.stroke();
+      }
     }
     ctx.restore();
     this.setRendered();
@@ -30971,12 +33558,16 @@ class SlideBuilder {
           ...note.slides.map((s) => ({
             number: s.number,
             type: s.slideType,
-            dash: lineDashOf(s)
+            dash: lineDashOf(s),
+            lineType: s.lineType,
+            text: s.text
           })),
           ...note.glissandos.map((g) => ({
             number: g.number,
             type: g.glissandoType,
-            dash: lineDashOf(g)
+            dash: lineDashOf(g),
+            lineType: g.lineType,
+            text: g.text
           }))
         ];
         for (const marker of markers) {
@@ -30987,20 +33578,22 @@ class SlideBuilder {
               index,
               fret,
               source: note,
-              dash: marker.dash
+              dash: marker.dash,
+              lineType: marker.lineType,
+              text: marker.text
             });
           } else if (marker.type === "stop") {
             const from = open.get(number);
             open.delete(number);
             if (!from) {
-              if (scope.owns(tabNote, tabNote)) {
+              if (note.printObject && scope.owns(tabNote, tabNote)) {
                 slides.push(new SingleSlide(tabNote, index, "in", SINGLE_SLIDE_GAP, {
                   dash: marker.dash
                 }));
               }
               continue;
             }
-            if (!scope.owns(from.note, tabNote)) {
+            if (!from.source.printObject || !scope.owns(from.note, tabNote)) {
               continue;
             }
             const notes = {
@@ -31009,10 +33602,15 @@ class SlideBuilder {
               firstIndexes: [from.index],
               lastIndexes: [index]
             };
+            const lineType = from.lineType ?? marker.lineType;
+            const label = from.text?.trim() || marker.text?.trim() || undefined;
             const slide = new CrispTabSlide(notes, fret > from.fret ? TabSlide2.SLIDE_UP : TabSlide2.SLIDE_DOWN, {
-              dash: from.dash ?? marker.dash
+              dash: from.dash ?? marker.dash,
+              wavy: lineType === "wavy"
             });
-            if (!showText) {
+            if (label) {
+              slide.setText(label);
+            } else if (!showText) {
               slide.setText("");
             }
             slides.push(new TabSlideLine(slide));
@@ -31021,7 +33619,7 @@ class SlideBuilder {
       }
     }
     for (const { note, index, source, dash } of open.values()) {
-      if (scope.ownsOpen(source)) {
+      if (source.printObject && scope.ownsOpen(source)) {
         slides.push(new SingleSlide(note, index, "out", SINGLE_SLIDE_GAP, {
           dash
         }));
@@ -31045,7 +33643,7 @@ function positionIndexOf(chord, note, noteIndex, tabNote) {
 }
 
 // slur-bow.ts
-import { Curve as Curve2, GraceNote as GraceNote4 } from "vexflow/core";
+import { Curve as Curve2, GraceNote as GraceNote5 } from "vexflow/core";
 class SlurBow {
   obstacles;
   from;
@@ -31099,7 +33697,7 @@ class SlurBow {
   anchorY(note) {
     const bulgeSide = (top, bottom) => this.bulgeUp ? Math.min(top, bottom) : Math.max(top, bottom);
     const { yTop, yBottom } = note.getNoteHeadBounds();
-    if (!(note instanceof GraceNote4) || !note.hasStem() || !this.towardBulge(note)) {
+    if (!(note instanceof GraceNote5) || !note.hasStem() || !this.towardBulge(note)) {
       return bulgeSide(yTop, yBottom);
     }
     const { topY, baseY } = note.getStemExtents();
@@ -31176,8 +33774,8 @@ class SlurBow {
 
 // head-curve.ts
 import {
-  GraceNote as GraceNote5,
-  StaveNote as StaveNote16
+  GraceNote as GraceNote6,
+  StaveNote as StaveNote18
 } from "vexflow/core";
 class HeadCurve extends CrispCurve {
   fromY;
@@ -31207,14 +33805,14 @@ class HeadCurve extends CrispCurve {
   }
 }
 function startX(note) {
-  if (!(note instanceof GraceNote5)) {
+  if (!(note instanceof GraceNote6)) {
     return note.getTieRightX();
   }
   const left = note.getNoteHeadBeginX();
   return left + (note.getNoteHeadEndX() - left) * GRACE_START;
 }
 function endX(note, from, above) {
-  if (from instanceof GraceNote5 && note instanceof StaveNote16) {
+  if (from instanceof GraceNote6 && note instanceof StaveNote18) {
     if (above) {
       return (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2;
     }
@@ -31451,7 +34049,7 @@ function tupletOuterLineY(tuplet, bulgeUp) {
 }
 
 // slur-obstacles.ts
-import { Articulation as Articulation3, Modifier as Modifier22 } from "vexflow/core";
+import { Articulation as Articulation3, Modifier as Modifier25, Stem as Stem19 } from "vexflow/core";
 var PREFERRED_SIDE_BONUS = 8;
 
 class SlurObstacles {
@@ -31498,7 +34096,7 @@ class SlurObstacles {
     return { top, bottom };
   }
   marksOnSide(note, above, includeOutsideSlur = true) {
-    const side = above ? Modifier22.Position.ABOVE : Modifier22.Position.BELOW;
+    const side = above ? Modifier25.Position.ABOVE : Modifier25.Position.BELOW;
     let top = Infinity;
     let bottom = -Infinity;
     for (const mod of note.getModifiers()) {
@@ -31517,12 +34115,26 @@ class SlurObstacles {
     return top === Infinity ? null : { top, bottom };
   }
   fermataBoxes(note, above) {
-    const side = above ? Modifier22.Position.ABOVE : Modifier22.Position.BELOW;
+    const side = above ? Modifier25.Position.ABOVE : Modifier25.Position.BELOW;
     return note.getModifiers().filter((mod) => mod instanceof StaveArticulation && mod.fermata && mod.getPosition() === side).map((mod) => mod.getBoundingBox());
   }
   hasTenutoOnSide(note, above) {
-    const side = above ? Modifier22.Position.ABOVE : Modifier22.Position.BELOW;
+    const side = above ? Modifier25.Position.ABOVE : Modifier25.Position.BELOW;
     return note.getModifiers().some((mod) => mod instanceof Articulation3 && mod.getPosition() === side && mod.type === "a-");
+  }
+  upwardFlagSpan(note) {
+    if (!note.shouldDrawFlag() || note.getStemDirection() !== Stem19.UP) {
+      return null;
+    }
+    const { topY, baseY } = note.getStemExtents();
+    const left = note.getStemX();
+    const flag = note.flag;
+    const width = flag ? flag.getWidth() : 0;
+    return {
+      left,
+      right: left + width,
+      top: Math.min(topY, baseY)
+    };
   }
   accidentalBoxes(note) {
     return note.getModifiers().filter((mod) => mod.getCategory() === "Accidental").map((mod) => mod.getBoundingBox());
@@ -31560,6 +34172,15 @@ class SlurShape {
       const outerY = bow.bulgeUp ? box.getY() : box.getY() + box.getH();
       return [0.25, 0.5, 0.75].map((f) => needAt(box.getX() + f * box.getW(), outerY, SLUR_FERMATA_GAP));
     });
+    const flagClearances = bow.isGrace || bow.crossStave || !bow.bulgeUp ? [] : interiorNotes.flatMap((n) => {
+      const flag = bow.obstacles.upwardFlagSpan(n);
+      if (!flag) {
+        return [];
+      }
+      const flagWidth = flag.right - flag.left;
+      return [0, 0.35].map((f) => needAt(flag.left + f * flagWidth, flag.top, SLUR_FLAG_GAP));
+    });
+    const exemptClearances = [...fermataClearances, ...flagClearances];
     let baseShoulder = SLUR_SHOULDER;
     if (bow.isGrace) {
       baseShoulder = 0.25;
@@ -31568,22 +34189,22 @@ class SlurShape {
     }
     const inMiddle = (c) => c.s >= SLUR_END_ZONE && c.s <= 1 - SLUR_END_ZONE;
     const inflation = Math.max(0, ...clearances.filter(inMiddle).map((c) => c.need / riseFactor(c.s, baseShoulder)));
-    const fermataInflation = Math.max(0, ...fermataClearances.filter(inMiddle).map((c) => c.need / riseFactor(c.s, baseShoulder)));
+    const exemptInflation = Math.max(0, ...exemptClearances.filter(inMiddle).map((c) => c.need / riseFactor(c.s, baseShoulder)));
     const sharedBeam = bow.crossStave && bow.from.getBeam() !== null && bow.from.getBeam() !== undefined && bow.from.getBeam() === bow.to.getBeam();
     const reachSpan = sharedBeam ? Math.hypot(width, yR - yL) : width;
     const reach = reachSpan * SLUR_MAX_ASPECT;
     const maxCpY = bow.isGrace ? Infinity : SLUR_MAX_CP_Y;
-    const cpY = Math.max(floor, Math.min(reach, inflation, maxCpY), Math.min(fermataInflation, maxCpY));
-    const capped = cpY === SLUR_MAX_CP_Y && Math.max(inflation, fermataInflation) > cpY;
-    const middle = [...clearances, ...fermataClearances].filter(inMiddle);
+    const cpY = Math.max(floor, Math.min(reach, inflation, maxCpY), Math.min(exemptInflation, maxCpY));
+    const capped = cpY === SLUR_MAX_CP_Y && Math.max(inflation, exemptInflation) > cpY;
+    const middle = [...clearances, ...exemptClearances].filter(inMiddle);
     let shoulder = baseShoulder;
     while (capped && shoulder > SLUR_MIN_SHOULDER && middle.some((c) => c.need > riseFactor(c.s, shoulder) * cpY)) {
       shoulder = Math.max(SLUR_MIN_SHOULDER, shoulder - 0.01);
     }
     const shortfall = Math.max(0, ...clearances.map((c) => c.need - riseFactor(c.s, shoulder) * cpY));
-    const fermataShortfall = Math.max(0, ...fermataClearances.map((c) => c.need - riseFactor(c.s, shoulder) * cpY));
-    const yShift = Math.max(bow.baseYShift + Math.min(shortfall, Math.max(0, reach - 0.75 * cpY)), bow.baseYShift + fermataShortfall, minYShift);
-    const blocked = [...clearances, ...fermataClearances].some((c) => c.need - riseFactor(c.s, shoulder) * cpY - (yShift - bow.baseYShift) > SLUR_GHOST_OVERLAP);
+    const exemptShortfall = Math.max(0, ...exemptClearances.map((c) => c.need - riseFactor(c.s, shoulder) * cpY));
+    const yShift = Math.max(bow.baseYShift + Math.min(shortfall, Math.max(0, reach - 0.75 * cpY)), bow.baseYShift + exemptShortfall, minYShift);
+    const blocked = [...clearances, ...exemptClearances].some((c) => c.need - riseFactor(c.s, shoulder) * cpY - (yShift - bow.baseYShift) > SLUR_GHOST_OVERLAP);
     this.cpY = cpY;
     this.yShift = yShift;
     this.shoulder = shoulder;
@@ -32121,6 +34742,15 @@ class TieBuilder {
     for (const chord of chords) {
       const heads = chord.notes.length;
       const voice = `${chord.lead.staff}/${chord.lead.voice}`;
+      const props = byLead.get(chord.lead)?.getKeyProps();
+      const pitchRank = heads > 1 && props ? (() => {
+        const order = Array.from({ length: heads }, (_, i) => i).sort((a, b) => (props[a]?.line ?? a) - (props[b]?.line ?? b));
+        const ranks = new Array(heads);
+        order.forEach((index, rank) => {
+          ranks[index] = rank;
+        });
+        return ranks;
+      })() : null;
       const pending = [];
       for (const note of chord.notes) {
         const from = placement.get(note);
@@ -32146,11 +34776,12 @@ class TieBuilder {
           if (doubleStemmed) {
             direction = from.staveNote.getStemDirection() === 1 ? -1 : 1;
           } else if (heads > 1) {
+            const rank = pitchRank?.[from.index] ?? from.index;
             const middle = (heads - 1) / 2;
-            if (from.index === middle) {
+            if (rank === middle) {
               direction = from.staveNote.getStemDirection() === 1 ? 1 : -1;
             } else {
-              direction = from.index > middle ? -1 : 1;
+              direction = rank > middle ? -1 : 1;
             }
           } else if (to && from.staveNote.getStemDirection() !== 0 && from.staveNote.getStemDirection() !== to.staveNote.getStemDirection()) {
             direction = from.staveNote.getStemDirection();
@@ -32369,9 +35000,9 @@ class TieBuilder {
 
 // bowed-tremolo.ts
 import {
-  Element as Element12,
-  Modifier as Modifier23,
-  Stem as Stem19
+  Element as Element16,
+  Modifier as Modifier26,
+  Stem as Stem20
 } from "vexflow/core";
 var HEAD_CLEARANCE_SPACES = 1.25;
 var NOTIONAL_STEM_SPACES = 3.5;
@@ -32380,7 +35011,7 @@ var STEM_GAP_SPACES = 0.6;
 var MIN_STEM_GAP_SPACES = 0.25;
 var MAX_WIDTH_SPACES = 4;
 
-class BowedTremolo extends Element12 {
+class BowedTremolo extends Element16 {
   from;
   to;
   marks;
@@ -32402,10 +35033,10 @@ class BowedTremolo extends Element12 {
     }
     const notes = [];
     const fromIsUpper = row1 < row2;
-    if (this.from.hasStem() && this.from.getStemDirection() === (fromIsUpper ? Stem19.DOWN : Stem19.UP)) {
+    if (this.from.hasStem() && this.from.getStemDirection() === (fromIsUpper ? Stem20.DOWN : Stem20.UP)) {
       notes.push(this.from);
     }
-    if (this.to.hasStem() && this.to.getStemDirection() === (fromIsUpper ? Stem19.UP : Stem19.DOWN)) {
+    if (this.to.hasStem() && this.to.getStemDirection() === (fromIsUpper ? Stem20.UP : Stem20.DOWN)) {
       notes.push(this.to);
     }
     return notes;
@@ -32457,13 +35088,13 @@ class BowedTremolo extends Element12 {
     const sameStave = stave1 === stave2;
     const dir = sameStave ? this.sameStaffDirection() : null;
     const layout = sameStave && dir !== null && !this.sharesBeam() ? this.sameDirectionLayout(stave1, space, dir) : null;
-    for (const side of [Modifier23.Position.ABOVE, Modifier23.Position.BELOW]) {
+    for (const side of [Modifier26.Position.ABOVE, Modifier26.Position.BELOW]) {
       const onFrom = fromFermatas.filter((f) => f.getPosition() === side);
       const onTo = toFermatas.filter((f) => f.getPosition() === side);
       if (onFrom.length > 0 && onTo.length > 0 || onFrom.length === 0 && onTo.length === 0) {
         continue;
       }
-      const onBeamSide = sameStave && (side === Modifier23.Position.ABOVE && dir === Stem19.UP || side === Modifier23.Position.BELOW && dir === Stem19.DOWN);
+      const onBeamSide = sameStave && (side === Modifier26.Position.ABOVE && dir === Stem20.UP || side === Modifier26.Position.BELOW && dir === Stem20.DOWN);
       const targetX = onBeamSide ? beamMidX : headMidX;
       const boundY = sameStave ? this.fermataBoundY(side, onBeamSide, layout, space) : null;
       for (const fermata of [...onFrom, ...onTo]) {
@@ -32478,7 +35109,7 @@ class BowedTremolo extends Element12 {
     return (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2;
   }
   fermataBoundY(side, onBeamSide, layout, space) {
-    if (side === Modifier23.Position.ABOVE) {
+    if (side === Modifier26.Position.ABOVE) {
       let edge = Math.min(this.from.getNoteHeadBounds().yTop, this.to.getNoteHeadBounds().yTop);
       if (this.from.hasStem()) {
         edge = Math.min(edge, this.from.getStemExtents().topY);
@@ -32491,7 +35122,7 @@ class BowedTremolo extends Element12 {
       }
       return edge - (onBeamSide ? 1.5 : 1) * space;
     }
-    if (side === Modifier23.Position.BELOW) {
+    if (side === Modifier26.Position.BELOW) {
       let edge = Math.max(this.from.getNoteHeadBounds().yBottom, this.to.getNoteHeadBounds().yBottom);
       if (this.from.hasStem()) {
         edge = Math.max(edge, this.from.getStemExtents().topY);
@@ -32569,13 +35200,13 @@ class BowedTremolo extends Element12 {
       ...this.to.getKeyProps().map((k) => k.line)
     ];
     if (lines.length === 0) {
-      return Stem19.UP;
+      return Stem20.UP;
     }
-    return stemFromKeyLines(lines) === "up" ? Stem19.UP : Stem19.DOWN;
+    return stemFromKeyLines(lines) === "up" ? Stem20.UP : Stem20.DOWN;
   }
   headNearestBeam(note, dir) {
     const ys = note.getYs();
-    return dir === Stem19.DOWN ? Math.max(...ys) : Math.min(...ys);
+    return dir === Stem20.DOWN ? Math.max(...ys) : Math.min(...ys);
   }
   tipY(note, stave, dir, space) {
     if (note.hasStem()) {
@@ -32584,7 +35215,7 @@ class BowedTremolo extends Element12 {
     const head = this.headNearestBeam(note, dir);
     const notional = head - dir * NOTIONAL_STEM_SPACES * space;
     const midLine = stave.getYForLine(Math.floor(stave.getNumLines() / 2));
-    return dir === Stem19.UP ? Math.min(notional, midLine) : Math.max(notional, midLine);
+    return dir === Stem20.UP ? Math.min(notional, midLine) : Math.max(notional, midLine);
   }
   sameDirectionLayout(stave, space, dir) {
     const head1 = this.headNearestBeam(this.from, dir);
@@ -32598,9 +35229,9 @@ class BowedTremolo extends Element12 {
     const minReach = stackHeight + HEAD_CLEARANCE_SPACES * space;
     const tip1 = this.tipY(this.from, stave, dir, space);
     const tip2 = this.tipY(this.to, stave, dir, space);
-    const req1 = dir === Stem19.UP ? Math.min(tip1, head1 - minReach) : Math.max(tip1, head1 + minReach);
-    const req2 = dir === Stem19.UP ? Math.min(tip2, head2 - minReach) : Math.max(tip2, head2 + minReach);
-    const outerY1 = dir === Stem19.UP ? Math.min(req1, req2 - rise) : Math.max(req1, req2 - rise);
+    const req1 = dir === Stem20.UP ? Math.min(tip1, head1 - minReach) : Math.max(tip1, head1 + minReach);
+    const req2 = dir === Stem20.UP ? Math.min(tip2, head2 - minReach) : Math.max(tip2, head2 + minReach);
+    const outerY1 = dir === Stem20.UP ? Math.min(req1, req2 - rise) : Math.max(req1, req2 - rise);
     return { outerY1, outerY2: outerY1 + rise };
   }
   crossStaffLayout(stave1, stave2, x1, x2, space) {
@@ -32645,16 +35276,16 @@ class BowedTremolo extends Element12 {
     const topAt = (x) => midY - stackHeight / 2 + slope * (x - midX);
     const bottomAt = (x) => topAt(x) + stackHeight;
     if (this.from.hasStem()) {
-      const expected = fromIsUpper ? Stem19.DOWN : Stem19.UP;
+      const expected = fromIsUpper ? Stem20.DOWN : Stem20.UP;
       if (this.from.getStemDirection() === expected) {
-        const target = expected === Stem19.UP ? topAt(x1) : bottomAt(x1);
+        const target = expected === Stem20.UP ? topAt(x1) : bottomAt(x1);
         this.fitCrossStaffStem(this.from, target, expected, space);
       }
     }
     if (this.to.hasStem()) {
-      const expected = fromIsUpper ? Stem19.UP : Stem19.DOWN;
+      const expected = fromIsUpper ? Stem20.UP : Stem20.DOWN;
       if (this.to.getStemDirection() === expected) {
-        const target = expected === Stem19.UP ? topAt(x2) : bottomAt(x2);
+        const target = expected === Stem20.UP ? topAt(x2) : bottomAt(x2);
         this.fitCrossStaffStem(this.to, target, expected, space);
       }
     }
@@ -32666,7 +35297,7 @@ class BowedTremolo extends Element12 {
     }
     const head = this.headNearestBeam(note, dir);
     const minTarget = head - dir * MIN_CROSS_STEM_SPACES * space;
-    const clamped = dir === Stem19.UP ? Math.min(targetY, minTarget) : Math.max(targetY, minTarget);
+    const clamped = dir === Stem20.UP ? Math.min(targetY, minTarget) : Math.max(targetY, minTarget);
     const tip = note.getStemExtents().topY;
     const extra = (tip - clamped) * dir;
     if (Math.abs(extra) > 0.25) {
@@ -32688,7 +35319,7 @@ class BowedTremolo extends Element12 {
     const span = x2 - x1;
     const gap = Math.min(STEM_GAP_SPACES * space, Math.max(MIN_STEM_GAP_SPACES * space, span * 0.25));
     const available = span - 2 * gap;
-    if (available <= Stem19.WIDTH) {
+    if (available <= Stem20.WIDTH) {
       return null;
     }
     const width = Math.min(available, MAX_WIDTH_SPACES * space);
@@ -32790,12 +35421,23 @@ class TremoloBuilder {
         continue;
       }
       if (tremolo.tremoloType === "start") {
-        open = { note: staveNote, marks: tremolo.tremoloMarks || 1 };
+        open = {
+          lead,
+          note: staveNote,
+          marks: tremolo.tremoloMarks ?? 0,
+          visible: lead.printObject
+        };
       } else if (tremolo.tremoloType === "stop" && open) {
-        out.push(new BowedTremolo(open.note, staveNote, open.marks, {
-          beamWidth,
-          levelDistance
-        }));
+        if (open.visible) {
+          const beam = open.note.getBeam();
+          const sharesBeam = beam !== null && beam !== undefined && beam === staveNote.getBeam();
+          const unbuiltBeams = sharesBeam ? 0 : Math.min(this.reader.beamsOf(open.lead).length, this.reader.beamsOf(lead).length);
+          const marks = open.marks + unbuiltBeams || 1;
+          out.push(new BowedTremolo(open.note, staveNote, marks, {
+            beamWidth,
+            levelDistance
+          }));
+        }
         open = undefined;
       }
     }
@@ -32826,8 +35468,16 @@ class WavyLineBuilder {
         continue;
       }
       for (const wavy of chord.lead.wavyLines) {
+        const rawPlacement = wavy.getAttribute("placement");
+        const placement = rawPlacement === "above" || rawPlacement === "below" ? rawPlacement : null;
         if (wavy.wavyLineType === "start") {
-          open.set(wavy.number, { chordIndex: i, note: staveNote });
+          open.set(wavy.number, {
+            chordIndex: i,
+            lead: chord.lead,
+            note: staveNote,
+            suppressed: !chord.lead.printObject,
+            placement
+          });
           continue;
         }
         if (wavy.wavyLineType !== "stop") {
@@ -32835,13 +35485,57 @@ class WavyLineBuilder {
         }
         const from = open.get(wavy.number);
         open.delete(wavy.number);
-        if (from && from.note !== staveNote && scope.owns(from.note, staveNote)) {
+        if (from && !from.suppressed && from.note !== staveNote && scope.owns(from.note, staveNote)) {
           const end = this.resolveEnd(chords, byLead, notesByStave, from.chordIndex, i, from.note, staveNote);
-          brackets.push(new TrillLine(from.note, staveNote, end));
+          const accidentals = this.collectAccidentals(chords, byLead, from.chordIndex, i, from.note.checkStave(), wavy.number);
+          const resolvedPlacement = from.placement ?? placement;
+          brackets.push(new TrillLine(from.note, staveNote, end, from.lead, accidentals, resolvedPlacement === "below"));
         }
       }
     }
     return brackets;
+  }
+  collectAccidentals(chords, byLead, fromIndex, stopIndex, fromStave, wavyNumber) {
+    const rowY = fromStave.getY();
+    const accidentals = [];
+    for (let k = fromIndex;k < stopIndex; k++) {
+      const chord = chords[k];
+      if (!chord) {
+        continue;
+      }
+      const note = byLead.get(chord.lead);
+      const stave = note?.getStave();
+      if (!note || !stave || stave.getY() !== rowY) {
+        continue;
+      }
+      for (const member of chord.notes) {
+        const hasMatchingWavy = member.wavyLines.some((w) => w.number === wavyNumber && (w.wavyLineType === "start" || w.wavyLineType === "continue"));
+        if (!hasMatchingWavy) {
+          continue;
+        }
+        let hasPrecedingOrnament = false;
+        for (const ornament of member.ornaments) {
+          if (ornament.ornamentType === "accidental-mark") {
+            if (!hasPrecedingOrnament && ornament.placement !== "below") {
+              const value = ornament.accidentalMark ?? "";
+              const code = value === "other" ? smuflGlyph(ornament.getAttribute("smufl")) : ACCIDENTAL_CODES[value];
+              if (code) {
+                accidentals.push({
+                  note,
+                  code,
+                  color: colorOf(ornament) ?? undefined
+                });
+              }
+            }
+            continue;
+          }
+          if (ornament.ornamentType !== "tremolo") {
+            hasPrecedingOrnament = true;
+          }
+        }
+      }
+    }
+    return accidentals;
   }
   resolveEnd(chords, byLead, notesByStave, fromIndex, stopIndex, fromNote, stopNote) {
     const fromStave = fromNote.checkStave();
@@ -33257,10 +35951,11 @@ class SpillResolver {
     const needsVoltaLift = report.voltasLifted;
     const needsHairpinRoom = report.hairpinsStacked;
     const needsOttavaRoom = Boolean(report.ottavasStacked);
+    const needsTrillLift = Boolean(report.trillsLifted);
     const grewBy = Math.max(0, ...[...systemStaveOffsets].map(([system, offsets]) => (offsets.at(-1) ?? 0) - (plannedOf(system).at(-1) ?? 0)));
     return {
       systemStaveOffsets,
-      needed: respace || needsOverflow || needsLyricPin || needsVoltaLift || needsHairpinRoom || needsOttavaRoom,
+      needed: respace || needsOverflow || needsLyricPin || needsVoltaLift || needsHairpinRoom || needsOttavaRoom || needsTrillLift,
       grewBy
     };
   }
@@ -33309,11 +36004,11 @@ class SpillResolver {
 // tab-voice-translator.ts
 import {
   Annotation as Annotation5,
-  Element as Element13,
+  Element as Element17,
   GhostNote as GhostNote4,
   GraceNoteGroup as GraceNoteGroup4,
   GraceTabNote,
-  Stem as Stem20,
+  Stem as Stem21,
   TabNote as TabNote3,
   Vibrato as Vibrato2
 } from "vexflow/core";
@@ -33391,7 +36086,7 @@ class TabVoiceTranslator {
       positions: this.positions(chord, tuning),
       duration,
       dots: this.reader.dotsOf(lead),
-      stemDirection: this.tabStemPlacement === "above" ? Stem20.UP : Stem20.DOWN
+      stemDirection: this.tabStemPlacement === "above" ? Stem21.UP : Stem21.DOWN
     }, this.tabStemPlacement !== "none");
     this.styleFrets(tabNote, TAB_FRET_SCALE);
     this.addTabModifiers(tabNote, lead);
@@ -33504,7 +36199,7 @@ class TabVoiceTranslator {
     el.setWidth(openWidth + digitsWidth + close.getWidth());
   }
   harmonicBracket(glyph, fontSizeInPoints) {
-    const el = new Element13("TabNote.text");
+    const el = new Element17("TabNote.text");
     el.setText(glyph);
     el.setFontSize(fontSizeInPoints);
     el.setYShift(el.getHeight() / 2 + 1);
@@ -33522,7 +36217,7 @@ import {
   Accidental as Accidental8,
   GhostNote as GhostNote6,
   GraceNoteGroup as GraceNoteGroup6,
-  StaveNote as StaveNote17,
+  StaveNote as StaveNote19,
   Voice
 } from "vexflow/core";
 
@@ -33536,6 +36231,14 @@ class GraceHostGhostNote extends GhostNote5 {
       mc.addMember(modifier);
     }
     this.preFormatted = false;
+    return this;
+  }
+  preFormat() {
+    if (this.preFormatted) {
+      return this;
+    }
+    this.modifierContext?.preFormat();
+    this.preFormatted = true;
     return this;
   }
   draw() {
@@ -33617,7 +36320,7 @@ class VoiceTranslator {
       for (let change = midClefs[nextClef];change && change.beat <= upTo + EPSILON; change = midClefs[nextClef]) {
         activeClef = change.clef;
         if (drawMidClefs) {
-          const note = new AttributedClefNote(change.clef, change.size.size, change.annotation, change.source ?? null);
+          const note = new AttributedClefNote(change.drawn ?? change.clef, change.size.size, change.annotation, change.source ?? null);
           setClefGlyph(note.getClef(), change.glyph);
           scaleClefGlyph(note.getClef(), change.size.scale);
           lastClefClearance = change.cue ? staffSpace * 0.6 : 0;
@@ -33659,6 +36362,8 @@ class VoiceTranslator {
     const loneCode = lone?.isRest ? this.durations.code(lone) : undefined;
     const centerWholeRest = Boolean(lone?.isMeasureRest) || loneCode === "w" || loneCode === "1/2";
     let cursor = 0;
+    const { graceHost, localRunLeads } = runGraceHosts(chords, run);
+    const crossStaffGraces = new Map;
     let pendingGrace = [];
     const flushAfterGraces = (pendingAfter) => {
       const host = tickables.at(-1);
@@ -33677,6 +36382,24 @@ class VoiceTranslator {
     };
     for (const chord of chords) {
       if (chord.lead.isGrace) {
+        const hostLead = graceHost.get(chord.lead);
+        if (hostLead && !localRunLeads.has(hostLead)) {
+          const hostOnset = this.reader.measureBeatOf(hostLead) ?? cursor;
+          const entry = {
+            note: this.chords.staveNote(chord, clefAtBeat(clef, midClefs, hostOnset), {
+              octaveShift: octaveShiftOf(chord.lead),
+              defaultStem
+            }),
+            lead: chord.lead
+          };
+          const list = crossStaffGraces.get(hostLead);
+          if (list) {
+            list.push(entry);
+          } else {
+            crossStaffGraces.set(hostLead, [entry]);
+          }
+          continue;
+        }
         pendingGrace.push({
           note: this.chords.staveNote(chord, activeClef, {
             octaveShift: octaveShiftOf(chord.lead),
@@ -33689,7 +36412,13 @@ class VoiceTranslator {
       const onset = this.reader.measureBeatOf(chord.lead) ?? cursor;
       if (onset > cursor + EPSILON) {
         flushInline(cursor);
-        tickables.push(...this.gapFill(cursor, onset, run, recordStandIn, inTuplet));
+        tickables.push(...this.gapFill(cursor, onset, run, {
+          recordStandIn,
+          inTuplet,
+          crossStaffGraces,
+          record,
+          prev: tickables.at(-1)
+        }));
       }
       flushInline(onset);
       const opensSystem = Boolean(opts.opensSystem) && onset <= EPSILON;
@@ -33735,28 +36464,24 @@ class VoiceTranslator {
       tickables.push(staveNote);
       cursor = onset + (this.reader.beatsOf(chord.lead) ?? 0);
     }
-    if (tickables.length === 0 && pendingGrace.length > 0) {
-      tickables.push(...this.gapFill(cursor, endBeat, run, recordStandIn, inTuplet, true));
-      cursor = endBeat;
-      const lead = tickables[0];
-      if (lead instanceof GraceHostGhostNote) {
-        const group = new GraceNoteGroup6(pendingGrace.map((g) => g.note));
-        if (this.beamsGraceGroup(pendingGrace)) {
-          group.beamNotes();
-        }
-        group.preFormat();
-        lead.addModifier(group, 0);
-        for (const g of pendingGrace) {
-          record?.(g.lead, g.note);
-        }
-        pendingGrace = [];
-      }
-    }
     flushAfterGraces(pendingGrace);
     pendingGrace = [];
+    if (crossStaffGraces.size > 0 && endBeat > cursor + EPSILON) {
+      tickables.push(...this.gapFill(cursor, endBeat, run, {
+        recordStandIn,
+        inTuplet,
+        crossStaffGraces,
+        record,
+        prev: tickables.at(-1)
+      }));
+      cursor = endBeat;
+    }
     flushInline(Number.POSITIVE_INFINITY);
     if (endBeat > cursor + EPSILON) {
-      tickables.push(...this.gapFill(cursor, endBeat, run, recordStandIn, inTuplet));
+      tickables.push(...this.gapFill(cursor, endBeat, run, {
+        recordStandIn,
+        inTuplet
+      }));
     }
     return tickables;
   }
@@ -33880,7 +36605,8 @@ class VoiceTranslator {
       bar: this.reader.meterBeats(time)
     });
   }
-  gapFill(from, to, run, recordStandIn, inTuplet, hostsGraces = false) {
+  gapFill(from, to, run, opts) {
+    const { recordStandIn, inTuplet, crossStaffGraces, record } = opts;
     const ghosts = [];
     let cursor = from;
     for (const chord of run) {
@@ -33894,10 +36620,28 @@ class VoiceTranslator {
         duration: this.durations.code(lead),
         dots: this.reader.dotsOf(lead)
       };
-      const ghost = hostsGraces && ghosts.length === 0 ? new GraceHostGhostNote(struct) : new GhostNote6(struct);
+      const graces = crossStaffGraces?.get(lead);
+      const ghost = graces && graces.length > 0 ? new GraceHostGhostNote(struct) : new GhostNote6(struct);
       const tremoloRatio = this.tremoloTimeModification(lead, inTuplet.has(lead));
       if (tremoloRatio) {
         ghost.applyTickMultiplier(tremoloRatio.normal, tremoloRatio.actual);
+      }
+      if (ghost instanceof GraceHostGhostNote && graces) {
+        const group = new GraceNoteGroup6(graces.map((g) => g.note));
+        if (this.beamsGraceGroup(graces)) {
+          group.beamNotes();
+        }
+        group.preFormat();
+        ghost.addModifier(group, 0);
+        const prev = ghosts.at(-1) ?? opts.prev;
+        const prevHasDots = prev?.getModifiers().some((m) => m.getCategory() === "Dot");
+        if (prev && !prevHasDots) {
+          prev.setRightDisplacedHeadPx(prev.getRightDisplacedHeadPx() + GRACE_SPACING);
+        }
+        for (const g of graces) {
+          record?.(g.lead, g.note);
+        }
+        crossStaffGraces?.delete(lead);
       }
       ghosts.push(ghost);
       recordStandIn?.(lead, ghost);
@@ -33925,7 +36669,7 @@ class VoiceTranslator {
   noteheadHalfWidthCache = 0;
   noteheadHalfWidth() {
     if (this.noteheadHalfWidthCache === 0) {
-      this.noteheadHalfWidthCache = new StaveNote17({ keys: ["c/4"], duration: "q" }).getGlyphWidth() / 2;
+      this.noteheadHalfWidthCache = new StaveNote19({ keys: ["c/4"], duration: "q" }).getGlyphWidth() / 2;
     }
     return this.noteheadHalfWidthCache;
   }
@@ -33968,6 +36712,47 @@ function tupletedLeads(chords) {
     }
   }
   return inside;
+}
+function runGraceHosts(chords, run) {
+  const graceHost = new Map;
+  const localRunLeads = new Set;
+  if (run.length === 0) {
+    return { graceHost, localRunLeads };
+  }
+  const runLeadOf = new Map;
+  let pending = [];
+  for (const chord of run) {
+    if (chord.lead.isGrace) {
+      for (const note of chord.notes) {
+        pending.push(note);
+      }
+    } else {
+      for (const note of chord.notes) {
+        runLeadOf.set(note, chord.lead);
+      }
+      for (const note of pending) {
+        graceHost.set(note, chord.lead);
+      }
+      pending = [];
+    }
+  }
+  for (const chord of chords) {
+    if (!chord.lead.isGrace) {
+      localRunLeads.add(runLeadOf.get(chord.lead) ?? chord.lead);
+    }
+  }
+  return { graceHost, localRunLeads };
+}
+function clefAtBeat(openingClef, midClefs, beat) {
+  let active = openingClef;
+  for (const change of midClefs) {
+    if (change.beat <= beat + EPSILON) {
+      active = change.clef;
+    } else {
+      break;
+    }
+  }
+  return active;
 }
 
 // score-engraver.ts

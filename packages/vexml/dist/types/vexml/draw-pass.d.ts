@@ -1,4 +1,4 @@
-import type { Score } from '@stringsync/mdom';
+import type { Note, Score } from '@stringsync/mdom';
 import { type RenderContext } from 'vexflow/core';
 import { type BarlineTranslator } from './barline-translator.js';
 import type { ChordTranslator } from './chord-translator.js';
@@ -43,6 +43,7 @@ export declare class DrawPass {
     private systemContentBottom;
     private readonly systemBottoms;
     private readonly header;
+    private readonly enclosureWidth;
     private headerWidth;
     private headerTop;
     private readonly staveLines;
@@ -130,6 +131,7 @@ export declare class DrawPass {
     private readonly voltaLifts;
     private readonly hairpinBands;
     private readonly ottavaBands;
+    private readonly trillLifts;
     constructor(opts: DrawPassOptions);
     private measuresOf;
     private joinUnbrokenArpeggios;
@@ -180,7 +182,8 @@ export declare class DrawPass {
     private spanLines;
     private drawSystemDividers;
     widenPage(width: number): void;
-    drawHeader(): void;
+    drawHeader(pageOriginY?: number): void;
+    private drawHeaderLine;
     drawPageNumber(text: string, x: number, y: number, align: 'left' | 'right'): void;
     private drawFooter;
     private systemExtents;
@@ -211,6 +214,7 @@ export interface DrawPassOptions {
     voltaLifts?: Map<number, number>;
     hairpinBands?: Map<number, HairpinBand[]>;
     ottavaBands?: Map<number, HairpinBand[]>;
+    trillLifts?: Map<number, Map<Note, number>>;
 }
 export interface SystemExtent {
     top: number;
@@ -227,6 +231,8 @@ export interface SystemObservation {
     hairpinsStacked: boolean;
     ottavaBands: HairpinBand[] | undefined;
     ottavasStacked: boolean;
+    trillLifts: Map<Note, number> | undefined;
+    trillsLifted: boolean;
 }
 export interface DrawPassResult {
     pageTop: number;

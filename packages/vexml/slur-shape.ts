@@ -8,6 +8,7 @@ import {
 	SLUR_BOW_MIN,
 	SLUR_END_ZONE,
 	SLUR_FERMATA_GAP,
+	SLUR_FLAG_GAP,
 	SLUR_GHOST_OVERLAP,
 	SLUR_GRACE_CP_Y,
 	SLUR_GRACE_MARGIN,
@@ -141,6 +142,24 @@ export class SlurShape {
 							needAt(box.getX() + f * box.getW(), outerY, SLUR_FERMATA_GAP),
 						);
 					});
+		// Above-staff slurs spanning mixed-stem unbeamed flagged notes must clear
+		// intermediate upward flags even on a compact three-note slur whose aspect
+		// budget (`reach`) would otherwise let the arc clip the flag tip. Sample the
+		// stem tip and the flag's upper shoulder, exempting them from the aspect ceiling.
+		const flagClearances =
+			bow.isGrace || bow.crossStave || !bow.bulgeUp
+				? []
+				: interiorNotes.flatMap((n) => {
+						const flag = bow.obstacles.upwardFlagSpan(n);
+						if (!flag) {
+							return [];
+						}
+						const flagWidth = flag.right - flag.left;
+						return [0, 0.35].map((f) =>
+							needAt(flag.left + f * flagWidth, flag.top, SLUR_FLAG_GAP),
+						);
+					});
+		const exemptClearances = [...fermataClearances, ...flagClearances];
 		// A nested outer slur pulls its shoulders closer to the ends so it clears an inner
 		// slur near a shared endpoint without ballooning high across the middle.
 		let baseShoulder = SLUR_SHOULDER;
@@ -160,9 +179,9 @@ export class SlurShape {
 				.filter(inMiddle)
 				.map((c) => c.need / riseFactor(c.s, baseShoulder)),
 		);
-		const fermataInflation = Math.max(
+		const exemptInflation = Math.max(
 			0,
-			...fermataClearances
+			...exemptClearances
 				.filter(inMiddle)
 				.map((c) => c.need / riseFactor(c.s, baseShoulder)),
 		);
@@ -184,14 +203,14 @@ export class SlurShape {
 		const cpY = Math.max(
 			floor,
 			Math.min(reach, inflation, maxCpY),
-			Math.min(fermataInflation, maxCpY),
+			Math.min(exemptInflation, maxCpY),
 		);
 		// A bow held under the ceiling flattens instead: its control points slide
 		// toward the ends, as little as clears the notes the depth was for. Only the
 		// ceiling does this: a short slur the aspect cap stopped keeps its shape.
 		const capped =
-			cpY === SLUR_MAX_CP_Y && Math.max(inflation, fermataInflation) > cpY;
-		const middle = [...clearances, ...fermataClearances].filter(inMiddle);
+			cpY === SLUR_MAX_CP_Y && Math.max(inflation, exemptInflation) > cpY;
+		const middle = [...clearances, ...exemptClearances].filter(inMiddle);
 		let shoulder = baseShoulder;
 		while (
 			capped &&
@@ -201,21 +220,21 @@ export class SlurShape {
 			shoulder = Math.max(SLUR_MIN_SHOULDER, shoulder - 0.01);
 		}
 		// Whatever that bow still doesn't reach, the endpoints make up by rising,
-		// out of what's left of the same budget (fermatas bypass the aspect ceiling).
+		// out of what's left of the same budget (fermatas and upward flags bypass the aspect ceiling).
 		const shortfall = Math.max(
 			0,
 			...clearances.map((c) => c.need - riseFactor(c.s, shoulder) * cpY),
 		);
-		const fermataShortfall = Math.max(
+		const exemptShortfall = Math.max(
 			0,
-			...fermataClearances.map((c) => c.need - riseFactor(c.s, shoulder) * cpY),
+			...exemptClearances.map((c) => c.need - riseFactor(c.s, shoulder) * cpY),
 		);
 		const yShift = Math.max(
 			bow.baseYShift + Math.min(shortfall, Math.max(0, reach - 0.75 * cpY)),
-			bow.baseYShift + fermataShortfall,
+			bow.baseYShift + exemptShortfall,
 			minYShift,
 		);
-		const blocked = [...clearances, ...fermataClearances].some(
+		const blocked = [...clearances, ...exemptClearances].some(
 			(c) =>
 				c.need - riseFactor(c.s, shoulder) * cpY - (yShift - bow.baseYShift) >
 				SLUR_GHOST_OVERLAP,

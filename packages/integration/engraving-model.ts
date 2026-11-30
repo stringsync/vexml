@@ -36,12 +36,20 @@ export interface EngravingOptions {
 	rule?: string;
 	/** Screenshot PNG bytes produced alongside the geometry. */
 	image?: Buffer;
+	/** @internal Precomputed geometry shared by `withRule()`. */
+	shared?: SharedGeometry;
 }
 
 /** A measured value paired with the Engraving that recorded its visual marks. */
 export interface EngravingCheck<T> {
 	readonly engraving: Engraving;
 	readonly value: T;
+}
+
+interface SharedGeometry {
+	readonly shift: MarkPoint;
+	readonly inks: Ink[];
+	readonly notes: EngravedNote[];
 }
 
 /** A render's notes, each with its stem's ink, in score pixels. */
@@ -59,11 +67,20 @@ export class Engraving {
 	) {
 		this.rule = opts.rule ?? null;
 		this.image = opts.image ?? null;
+		if (opts.shared) {
+			this.shift = opts.shared.shift;
+			this.inks = opts.shared.inks;
+			this.notes = opts.shared.notes.map((note) => ({
+				...note,
+				marks: this.marks,
+			}));
+			return;
+		}
 		// Masks are in capture pixels, offset from score space by the capture's margin: find
 		// the shift that lands the most notehead ink on notehead rects, and undo it.
 		this.shift = maskShift(raw);
-		this.inks = raw.masks.map((m) =>
-			new Ink(m).moved(-this.shift.x, -this.shift.y),
+		this.inks = raw.masks.map(
+			(m) => new Ink({ ...m, x: m.x - this.shift.x, y: m.y - this.shift.y }),
 		);
 		const stems = this.of('stem');
 		const flags = this.of('flag');
@@ -76,6 +93,15 @@ export class Engraving {
 			marks: this.marks,
 			middleLine: middleLineSpan(raw.staves, note.measure),
 		}));
+	}
+
+	/** A fresh Engraving over the same decoded geometry, with its own rule name and marks. */
+	withRule(rule: string): Engraving {
+		return new Engraving(this.raw, {
+			rule,
+			image: this.image ?? undefined,
+			shared: { shift: this.shift, inks: this.inks, notes: this.notes },
+		});
 	}
 
 	/** Measure indices present in the render, in score order. */

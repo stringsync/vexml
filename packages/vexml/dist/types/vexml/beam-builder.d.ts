@@ -8,6 +8,7 @@ export type BeamOptions = {
     /** Keep each note's already-settled stem direction (e.g. double-stemmed cross-staff beams). */
     preserveStems?: boolean;
     notesByLead?: Map<Note, StaveNote[]>;
+    rowOf?: ReadonlyMap<StaveNote, number>;
 };
 export declare class BeamBuilder {
     private readonly reader;

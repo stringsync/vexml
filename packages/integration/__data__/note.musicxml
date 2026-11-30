@@ -251,5 +251,38 @@
         <type>1024th</type>
       </note>
     </measure>
+    <!-- M8: a maxima (C5) in 16/2 (03a-Rhythm-Durations.musicxml). -->
+    <measure number="8">
+      <attributes>
+        <time>
+          <beats>16</beats>
+          <beat-type>2</beat-type>
+        </time>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>8192</duration>
+        <type>maxima</type>
+      </note>
+    </measure>
+    <!-- M9: a long then a breve (C5) in 12/2 (03a-Rhythm-Durations.musicxml). -->
+    <measure number="9">
+      <attributes>
+        <time>
+          <beats>12</beats>
+          <beat-type>2</beat-type>
+        </time>
+      </attributes>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>4096</duration>
+        <type>long</type>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>2048</duration>
+        <type>breve</type>
+      </note>
+    </measure>
   </part>
 </score-partwise>

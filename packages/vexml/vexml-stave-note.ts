@@ -1,4 +1,12 @@
-import { Element, type NoteHead, StaveNote, Stem } from 'vexflow/core';
+import {
+	Element,
+	Modifier,
+	type NoteHead,
+	StaveNote,
+	Stem,
+	VexFlow,
+} from 'vexflow/core';
+import { chordParenthesisPx } from './chord-parenthesis';
 import { CUE_HEAD_SCALE } from './cue-note';
 import {
 	drawVisibleNoteHeads,
@@ -9,6 +17,26 @@ import {
 
 const NO_CUE_NOTE_HEADS: ReadonlySet<number> = new Set();
 const NO_NOTE_HEAD_SCALES: ReadonlyMap<number, number> = new Map();
+
+/*
+ * Modern heads for the note values longer than a breve, keyed by vexflow duration. vexflow
+ * draws these in black mensural style (a filled head, the longa without a stem); in modern
+ * notation a long is a breve head (noteheadDoubleWhole) and a maxima a wider open head
+ * (mensuralNoteheadMaximaWhite), each with a stem on its right side, as MuseScore and
+ * LilyPond draw them.
+ */
+const LONG_HEADS: Readonly<
+	Record<string, { readonly modern: string; readonly mensural: string }>
+> = {
+	'1/4': {
+		modern: VexFlow.Glyphs.noteheadDoubleWhole,
+		mensural: VexFlow.Glyphs.mensuralNoteheadLongaBlack,
+	},
+	'1/8': {
+		modern: VexFlow.Glyphs.mensuralNoteheadMaximaWhite,
+		mensural: VexFlow.Glyphs.mensuralNoteheadMaximaBlack,
+	},
+};
 
 /* A StaveNote carrying vexml's dot gap, ledger-line, hidden-notehead, and per-head sizing choices. */
 export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
@@ -38,6 +66,48 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 
 	/* True for `<stem>double</stem>`: draw a second stem (and flag when unbeamed) in the opposite direction. */
 	doubleStem = false;
+
+	/* True on non-tip halves of an unbeamed cross-staff chord: the tip note draws the one shared stem and flag. */
+	suppressStemAndFlag = false;
+
+	/* Far-staff notehead Y for an unbeamed cross-staff chord's shared stem (bottommost Y for up-stems, topmost Y for down-stems). */
+	crossStaffStemBaseY: number | null = null;
+
+	constructor(...args: ConstructorParameters<typeof StaveNote>) {
+		super(...args);
+		const head = this.noteType === 'n' ? LONG_HEADS[this.duration] : undefined;
+		if (head) {
+			this.glyphProps = {
+				...this.glyphProps,
+				codeHead: head.modern,
+				stem: true,
+			};
+			// Only the plain head: a key-suffix shape (x, diamond, ...) keeps its own glyph.
+			for (const props of this.keyProps) {
+				if (props.code === head.mensural) {
+					props.code = head.modern;
+				}
+			}
+			this.reset();
+		}
+	}
+
+	/* A long or maxima hangs its stem from the head's right edge, whichever way it points. */
+	override getStemX(): number {
+		const head =
+			this.noteType === 'n' && LONG_HEADS[this.duration]
+				? this.noteHeads[0]
+				: undefined;
+		if (!head) {
+			return super.getStemX();
+		}
+		return (
+			this.getNoteHeadBeginX() +
+			head.getXShift() +
+			head.getWidth() -
+			Stem.WIDTH / 2
+		);
+	}
 
 	override buildNoteHeads(): NoteHead[] {
 		const heads = super.buildNoteHeads();
@@ -132,7 +202,7 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 		}
 	}
 
-	override getLeftParenthesisPx(index: number): number {
+	private singleLeftParenthesisPx(index: number): number {
 		const base = super.getLeftParenthesisPx(index);
 		const head = this.noteHeads[index];
 		if (!head || head.isDisplaced() || !this.hasScaledHeads()) {
@@ -141,13 +211,57 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 		return base - this.scaledHeadShift(index);
 	}
 
-	override getRightParenthesisPx(index: number): number {
+	private singleRightParenthesisPx(index: number): number {
 		const base = super.getRightParenthesisPx(index);
 		const head = this.noteHeads[index];
 		if (!head || head.isDisplaced() || !this.hasScaledHeads()) {
 			return base;
 		}
 		return base - (this.scaledHeadDelta(index) - this.scaledHeadShift(index));
+	}
+
+	override getLeftParenthesisPx(index: number): number {
+		return chordParenthesisPx(this, index, Modifier.Position.LEFT, (i) =>
+			this.singleLeftParenthesisPx(i),
+		);
+	}
+
+	override getRightParenthesisPx(index: number): number {
+		return chordParenthesisPx(this, index, Modifier.Position.RIGHT, (i) =>
+			this.singleRightParenthesisPx(i),
+		);
+	}
+
+	override hasFlag(): boolean {
+		return !this.suppressStemAndFlag && super.hasFlag();
+	}
+
+	override drawStem(stemOptions?: Parameters<StaveNote['drawStem']>[0]): void {
+		if (this.suppressStemAndFlag) {
+			return;
+		}
+		if (this.crossStaffStemBaseY !== null && this.stem) {
+			const { yTop, yBottom } = this.getNoteHeadBounds();
+			const stem = this.stem as Stem & {
+				stemUpYOffset: number;
+				stemDownYOffset: number;
+				stemUpYBaseOffset: number;
+				stemDownYBaseOffset: number;
+			};
+			this.stem.setOptions({
+				stemUpYOffset: stem.stemUpYOffset,
+				stemDownYOffset: stem.stemDownYOffset,
+				stemUpYBaseOffset:
+					this.getStemDirection() === Stem.UP
+						? this.crossStaffStemBaseY - yBottom
+						: stem.stemUpYBaseOffset,
+				stemDownYBaseOffset:
+					this.getStemDirection() === Stem.DOWN
+						? this.crossStaffStemBaseY - yTop
+						: stem.stemDownYBaseOffset,
+			});
+		}
+		super.drawStem(stemOptions);
 	}
 
 	override draw(): void {
