@@ -13,6 +13,7 @@ export class PaintedScore {
 		private readonly box: ScoreBox,
 		// vet-ignore noop-objects-over-null: an absent value is part of this public shape, and a Noop stand-in would change what callers and tests see
 		private readonly surface: TiledSurface | null,
+		private readonly onDispose: () => void = () => {},
 	) {}
 
 	/** Remove what `paint` drew and put back the container's styles. Does nothing once a
@@ -22,6 +23,7 @@ export class PaintedScore {
 			return;
 		}
 		this.disposed = true;
+		this.onDispose();
 		if (!this.box.isPainted) {
 			return;
 		}

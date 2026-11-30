@@ -11,6 +11,7 @@ import type {
 	RawMeasure,
 	RawNote,
 } from './geometry-collector';
+import { LoadedImages } from './image-loader';
 import type { LayoutPlan } from './layout-plan';
 import type { ScoreLayout } from './layout-planner';
 import type { PaintOp } from './paint-op';
@@ -89,8 +90,13 @@ export class ScoreDrawer {
 	 * score space, the engraving, and the sticky fold when a panoramic layout asks for one.
 	 * `probe` answers the text measurements the recording needs.
 	 */
-	draw(probe: PaintProbe, score: Score, layout: ScoreLayout): DrawResult {
-		const run = this.begin(probe, score, new WholeLayoutPlan(layout));
+	draw(
+		probe: PaintProbe,
+		score: Score,
+		layout: ScoreLayout,
+		images: LoadedImages = LoadedImages.EMPTY,
+	): DrawResult {
+		const run = this.begin(probe, score, new WholeLayoutPlan(layout), images);
 		while (!run.done()) {
 			run.drawNext();
 		}
@@ -99,7 +105,12 @@ export class ScoreDrawer {
 
 	/* Begin a draw to continue a system at a time (see SystemDraw), over a layout placed as the
 	 * systems are drawn or planned whole (see LayoutPlan). */
-	begin(probe: PaintProbe, score: Score, plan: LayoutPlan): SystemDraw {
+	begin(
+		probe: PaintProbe,
+		score: Score,
+		plan: LayoutPlan,
+		images: LoadedImages = LoadedImages.EMPTY,
+	): SystemDraw {
 		return new SystemDraw(
 			{
 				config: this.config,
@@ -113,6 +124,7 @@ export class ScoreDrawer {
 				spanners: this.spanners,
 				gaps: this.gaps,
 				spillResolver: this.spillResolver,
+				images,
 			},
 			probe,
 			score,

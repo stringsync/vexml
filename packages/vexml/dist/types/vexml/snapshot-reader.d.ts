@@ -17,5 +17,5 @@ export declare class SnapshotReader {
     constructor(config: Config);
     static isSnapshot(input: unknown): input is ScoreSnapshot;
     check(snapshot: ScoreSnapshot): void;
-    read(snapshot: ScoreSnapshot): ReadSnapshot;
+    read(snapshot: ScoreSnapshot, images?: readonly (CanvasImageSource | null)[]): ReadSnapshot;
 }

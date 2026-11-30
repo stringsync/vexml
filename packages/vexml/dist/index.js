@@ -24,6 +24,7 @@ import {
   DEFAULT_FONT_CONFIG,
   resolveConfig,
   FontFamilies,
+  LoadedImages,
   System2,
   TabPosition2,
   Voice2,
@@ -33,7 +34,7 @@ import {
   snapshotConfig,
   ScoreEngraver,
   CanvasPaintProbe
-} from "./index-sdxcdtx8.js";
+} from "./index-ban3wzz4.js";
 import {
   disposables,
   Disposer,
@@ -41,7 +42,7 @@ import {
   SnapshotMismatchError2,
   ScoreBox,
   TiledSurface
-} from "./index-rrdcmpbw.js";
+} from "./index-rs8j7ck0.js";
 import {
   Rect2,
   MAX_CANVAS_AREA,
@@ -73,7 +74,7 @@ import {
   SNAPSHOT_FORMAT,
   PaintDecoder,
   PaintReplayer
-} from "./index-dv24drjm.js";
+} from "./index-cwnhbs7e.js";
 // bravura-url.ts
 var BRAVURA_URL = new URL("./assets/fonts/Bravura.woff2", import.meta.url).href;
 var BRAVURA_COMMON_URL = new URL("./assets/fonts/BravuraCommon.woff2", import.meta.url).href;
@@ -1853,6 +1854,234 @@ class DefaultFontLoader {
   }
 }
 
+// ../core/time/duration.ts
+class Duration {
+  _ms;
+  constructor(_ms) {
+    this._ms = _ms;
+  }
+  static zero() {
+    return new Duration(0);
+  }
+  static ms(ms) {
+    return new Duration(ms);
+  }
+  static secs(secs) {
+    return Duration.ms(secs * 1000);
+  }
+  static mins(mins) {
+    return Duration.secs(mins * 60);
+  }
+  static hrs(hrs) {
+    return Duration.mins(hrs * 60);
+  }
+  static days(days) {
+    return Duration.hrs(days * 24);
+  }
+  static min(...durations) {
+    return durations.reduce((min, duration) => duration.isLessThan(min) ? duration : min, Duration.ms(Number.POSITIVE_INFINITY));
+  }
+  static max(...durations) {
+    return durations.reduce((max, duration) => duration.isGreaterThan(max) ? duration : max, Duration.ms(Number.NEGATIVE_INFINITY));
+  }
+  get ms() {
+    return this._ms;
+  }
+  get secs() {
+    return this._ms / 1000;
+  }
+  get mins() {
+    return this.secs / 60;
+  }
+  get hrs() {
+    return this.mins / 60;
+  }
+  isEqual(other) {
+    return this._ms === other._ms;
+  }
+  isLessThan(other) {
+    return this._ms < other._ms;
+  }
+  isGreaterThan(other) {
+    return this._ms > other._ms;
+  }
+  isLessThanOrEqual(other) {
+    return this._ms <= other._ms;
+  }
+  isGreaterThanOrEqual(other) {
+    return this._ms >= other._ms;
+  }
+  add(other) {
+    return new Duration(this._ms + other._ms);
+  }
+  subtract(other) {
+    return new Duration(this._ms - other._ms);
+  }
+  multiply(factor) {
+    return new Duration(this._ms * factor);
+  }
+  clamp(min, max) {
+    return new Duration(Math.min(Math.max(this._ms, min._ms), max._ms));
+  }
+  negate() {
+    return new Duration(-this._ms);
+  }
+  toString() {
+    return `${this._ms}ms`;
+  }
+  human() {
+    if (this._ms < 1000) {
+      return `${Math.round(this._ms)}ms`;
+    }
+    if (this.secs < 60) {
+      return `${this.secs.toFixed(1)}s`;
+    }
+    const mins = Math.floor(this.mins);
+    return `${mins}m ${String(Math.round(this.secs - mins * 60)).padStart(2, "0")}s`;
+  }
+}
+
+// ../core/time/clock/system-clock.ts
+class SystemClock {
+  now() {
+    return Duration.ms(performance.now());
+  }
+}
+// ../core/time/timer/system-timer.ts
+class SystemTimer {
+  setTimeout(callback, delay) {
+    const id = setTimeout(callback, delay.ms);
+    return disposables.callback(() => clearTimeout(id));
+  }
+  setInterval(callback, interval) {
+    const id = setInterval(callback, interval.ms);
+    return disposables.callback(() => clearInterval(id));
+  }
+}
+// default-image-loader.ts
+var DATA_URI_SCHEME = /^data:/i;
+var URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+var DEFAULT_IMAGE_TIMEOUT = Duration.ms(5000);
+var BASE64_CHUNK_SIZE = 32768;
+
+class DefaultImageLoader {
+  timer;
+  timeout;
+  createImage;
+  constructor(opts = {}) {
+    this.timer = opts.timer ?? new SystemTimer;
+    this.timeout = opts.timeout ?? DEFAULT_IMAGE_TIMEOUT;
+    this.createImage = opts.createImage ?? (typeof Image !== "undefined" ? () => new Image : null);
+  }
+  async load(sources, archive) {
+    if (sources.length === 0 || !this.createImage) {
+      return LoadedImages.EMPTY;
+    }
+    const unique = new Map;
+    for (const ref of sources) {
+      const key = ref.source.trim();
+      if (!key) {
+        continue;
+      }
+      const existing = unique.get(key);
+      if (existing === undefined || existing === null && ref.type !== null) {
+        unique.set(key, ref.type);
+      }
+    }
+    const entries = new Map;
+    await Promise.all(Array.from(unique.entries(), async ([source, fallbackType]) => {
+      const dataUri = this.resolveDataUri(source, fallbackType, archive);
+      if (!dataUri) {
+        return;
+      }
+      const loaded = await this.decode(dataUri);
+      if (loaded) {
+        entries.set(source, loaded);
+      }
+    }));
+    return entries.size > 0 ? new LoadedImages(entries) : LoadedImages.EMPTY;
+  }
+  async loadDataUris(uris) {
+    if (uris.length === 0 || !this.createImage) {
+      return uris.map(() => null);
+    }
+    return Promise.all(uris.map(async (uri) => {
+      if (!DATA_URI_SCHEME.test(uri.trim())) {
+        return null;
+      }
+      const loaded = await this.decode(uri.trim());
+      return loaded ? loaded.image : null;
+    }));
+  }
+  resolveDataUri(source, fallbackType, archive) {
+    if (DATA_URI_SCHEME.test(source)) {
+      return source;
+    }
+    if (URI_SCHEME.test(source) || source.startsWith("//")) {
+      return null;
+    }
+    const entry = archive?.get(source);
+    if (!entry) {
+      return null;
+    }
+    const mime = entry.mimeType ?? (fallbackType?.trim() || null) ?? "application/octet-stream";
+    return `data:${mime};base64,${encodeBase64(entry.bytes)}`;
+  }
+  decode(dataUri) {
+    const factory = this.createImage;
+    if (!factory) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      const img = factory();
+      let settled = false;
+      const onLoad = () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          finish({
+            image: img,
+            width: img.naturalWidth,
+            height: img.naturalHeight,
+            dataUri
+          });
+        } else {
+          finish(null);
+        }
+      };
+      const onError = () => {
+        finish(null);
+      };
+      const finish = (result) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        timeoutHandle.dispose();
+        img.removeEventListener("load", onLoad);
+        img.removeEventListener("error", onError);
+        resolve(result);
+      };
+      const timeoutHandle = this.timer.setTimeout(() => {
+        finish(null);
+      }, this.timeout);
+      img.addEventListener("load", onLoad);
+      img.addEventListener("error", onError);
+      try {
+        img.src = dataUri;
+      } catch {
+        finish(null);
+      }
+    });
+  }
+}
+function encodeBase64(bytes) {
+  let binary = "";
+  for (let i = 0;i < bytes.length; i += BASE64_CHUNK_SIZE) {
+    const slice = bytes.subarray(i, i + BASE64_CHUNK_SIZE);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
 // color-style.ts
 var COLOR_PAD = 4;
 
@@ -2088,6 +2317,16 @@ class GlyphCollector {
   }
   createImageData(sw, sh, settings) {
     return this.probe.createImageData(sw, sh, settings);
+  }
+}
+
+// noop-image-loader.ts
+class NoopImageLoader {
+  async load(_sources, _archive) {
+    return LoadedImages.EMPTY;
+  }
+  async loadDataUris(uris) {
+    return uris.map(() => null);
   }
 }
 
@@ -2784,8 +3023,8 @@ class SnapshotReader {
       throw new SnapshotMismatchError2("config", "render: the snapshot was engraved with a different config");
     }
   }
-  read(snapshot) {
-    const decoder = new PaintDecoder(snapshot.paint, snapshot.outlines);
+  read(snapshot, images = []) {
+    const decoder = new PaintDecoder(snapshot.paint, snapshot.outlines, images);
     const { engraving, fold, elements, sequence } = snapshot;
     const outlined = (glyph) => {
       const outline = decoder.outline(glyph.font, glyph.text);
@@ -2909,7 +3148,8 @@ class ScoreRenderer {
   elementFactory;
   sequenceFactory;
   scheduler;
-  constructor(config, stage, fontLoader, parser, engraver, elementFactory, sequenceFactory, scheduler) {
+  imageLoader;
+  constructor(config, stage, fontLoader, parser, engraver, elementFactory, sequenceFactory, scheduler, imageLoader = new NoopImageLoader) {
     this.config = config;
     this.stage = stage;
     this.fontLoader = fontLoader;
@@ -2918,12 +3158,15 @@ class ScoreRenderer {
     this.elementFactory = elementFactory;
     this.sequenceFactory = sequenceFactory;
     this.scheduler = scheduler;
+    this.imageLoader = imageLoader;
   }
   async render(input) {
     this.engraver.check();
     const fonts = this.fontLoader.load(this.stage.container, this.config.fonts);
     if (SnapshotReader.isSnapshot(input)) {
-      const read = new SnapshotReader(this.config).read(input);
+      const embeddedImages = input.paint.images;
+      const decodedImages = embeddedImages?.length ? await this.imageLoader.loadDataUris(embeddedImages) : [];
+      const read = new SnapshotReader(this.config).read(input, decodedImages);
       if (input.outlines) {
         fonts.catch(() => {});
       } else {
@@ -2936,32 +3179,33 @@ class ScoreRenderer {
     const collector = new GlyphCollector(this.stage.probe);
     const first = await this.engrave(input, collector);
     if (!await this.fontLoader.ensure(collector.samples())) {
-      return first();
+      return first.finish();
     }
     this.stage.probe.forget();
-    return (await this.engrave(input, this.stage.probe))();
+    return (await this.engrave(input, this.stage.probe, first.images)).finish();
   }
   async renderLive(document2, engravers) {
     this.engraver.check();
     await this.fontLoader.load(this.stage.container, this.config.fonts);
+    const images = await this.imageLoader.load(this.engraver.imageSourcesOf(document2.score), document2.archive);
     const decorations = new DefaultDecorations(this.stage);
     const collector = new GlyphCollector(this.stage.probe);
-    let first = this.liveRender(engravers(), document2, collector, decorations);
+    let first = this.liveRender(engravers(), document2, collector, decorations, images);
     if (await this.fontLoader.ensure(collector.samples())) {
       this.stage.probe.forget();
-      first = this.liveRender(engravers(), document2, this.stage.probe, decorations);
+      first = this.liveRender(engravers(), document2, this.stage.probe, decorations, images);
     }
     this.show(first.engraving, first.fold);
     const renders = new LiveRenders({
       history: document2.history,
       stage: this.stage,
-      engrave: () => this.liveRender(engravers(), document2, this.stage.probe, decorations),
+      engrave: () => this.liveRender(engravers(), document2, this.stage.probe, decorations, images),
       clearDecorations: () => decorations.clear()
     }, first);
     return new Score(this.stage, first.elements, decorations, first.sequence, this.stage.scroller, first.gaps, { pages: first.pages, snapshots: first.snapshots, renders });
   }
-  liveRender(engraver, document2, probe, decorations) {
-    const engraved = engraver.engrave(document2, probe, this.stage, decorations);
+  liveRender(engraver, document2, probe, decorations, images) {
+    const engraved = engraver.engrave(document2, probe, this.stage, decorations, images);
     return {
       elements: engraved.elements,
       sequence: engraved.sequence,
@@ -2972,22 +3216,29 @@ class ScoreRenderer {
       fold: engraved.drawn.fold
     };
   }
-  async engrave(input, probe) {
+  async engrave(input, probe, preloadedImages) {
     const document2 = await this.parser.parse(input);
+    const images = preloadedImages ?? await this.imageLoader.load(this.engraver.imageSourcesOf(document2.score), document2.archive);
     const decorations = new DefaultDecorations(this.stage);
-    const progressive = this.config.progressive && this.config.layout.type === "standard" ? this.engraver.beginProgressive(document2, probe, this.stage, decorations, this.scheduler, this.stage) : null;
+    const progressive = this.config.progressive && this.config.layout.type === "standard" ? this.engraver.beginProgressive(document2, probe, this.stage, decorations, this.scheduler, this.stage, images) : null;
     if (progressive) {
-      return () => {
-        progressive.drawFirstScreen(this.stage);
-        const score = this.score(progressive.elements, decorations, progressive.sequence, progressive.gaps, [], new ProgressiveRecording(progressive), progressive);
-        progressive.start();
-        return score;
+      return {
+        images,
+        finish: () => {
+          progressive.drawFirstScreen(this.stage);
+          const score = this.score(progressive.elements, decorations, progressive.sequence, progressive.gaps, [], new ProgressiveRecording(progressive), progressive);
+          progressive.start();
+          return score;
+        }
       };
     }
-    const engraved = this.engraver.engrave(document2, probe, this.stage, decorations);
-    return () => {
-      this.show(engraved.drawn.engraving, engraved.drawn.fold);
-      return this.score(engraved.elements, decorations, engraved.sequence, engraved.gaps, engraved.drawn.pages, engraved.recording, undefined, engraved.drawn.pageNumbers);
+    const engraved = this.engraver.engrave(document2, probe, this.stage, decorations, images);
+    return {
+      images,
+      finish: () => {
+        this.show(engraved.drawn.engraving, engraved.drawn.fold);
+        return this.score(engraved.elements, decorations, engraved.sequence, engraved.gaps, engraved.drawn.pages, engraved.recording, undefined, engraved.drawn.pageNumbers);
+      }
     };
   }
   restore(snapshot, read) {
@@ -3336,110 +3587,6 @@ class ManagedMarker {
   }
 }
 
-// ../core/time/duration.ts
-class Duration {
-  _ms;
-  constructor(_ms) {
-    this._ms = _ms;
-  }
-  static zero() {
-    return new Duration(0);
-  }
-  static ms(ms) {
-    return new Duration(ms);
-  }
-  static secs(secs) {
-    return Duration.ms(secs * 1000);
-  }
-  static mins(mins) {
-    return Duration.secs(mins * 60);
-  }
-  static hrs(hrs) {
-    return Duration.mins(hrs * 60);
-  }
-  static days(days) {
-    return Duration.hrs(days * 24);
-  }
-  static min(...durations) {
-    return durations.reduce((min, duration) => duration.isLessThan(min) ? duration : min, Duration.ms(Number.POSITIVE_INFINITY));
-  }
-  static max(...durations) {
-    return durations.reduce((max, duration) => duration.isGreaterThan(max) ? duration : max, Duration.ms(Number.NEGATIVE_INFINITY));
-  }
-  get ms() {
-    return this._ms;
-  }
-  get secs() {
-    return this._ms / 1000;
-  }
-  get mins() {
-    return this.secs / 60;
-  }
-  get hrs() {
-    return this.mins / 60;
-  }
-  isEqual(other) {
-    return this._ms === other._ms;
-  }
-  isLessThan(other) {
-    return this._ms < other._ms;
-  }
-  isGreaterThan(other) {
-    return this._ms > other._ms;
-  }
-  isLessThanOrEqual(other) {
-    return this._ms <= other._ms;
-  }
-  isGreaterThanOrEqual(other) {
-    return this._ms >= other._ms;
-  }
-  add(other) {
-    return new Duration(this._ms + other._ms);
-  }
-  subtract(other) {
-    return new Duration(this._ms - other._ms);
-  }
-  multiply(factor) {
-    return new Duration(this._ms * factor);
-  }
-  clamp(min, max) {
-    return new Duration(Math.min(Math.max(this._ms, min._ms), max._ms));
-  }
-  negate() {
-    return new Duration(-this._ms);
-  }
-  toString() {
-    return `${this._ms}ms`;
-  }
-  human() {
-    if (this._ms < 1000) {
-      return `${Math.round(this._ms)}ms`;
-    }
-    if (this.secs < 60) {
-      return `${this.secs.toFixed(1)}s`;
-    }
-    const mins = Math.floor(this.mins);
-    return `${mins}m ${String(Math.round(this.secs - mins * 60)).padStart(2, "0")}s`;
-  }
-}
-
-// ../core/time/clock/system-clock.ts
-class SystemClock {
-  now() {
-    return Duration.ms(performance.now());
-  }
-}
-// ../core/time/timer/system-timer.ts
-class SystemTimer {
-  setTimeout(callback, delay) {
-    const id = setTimeout(callback, delay.ms);
-    return disposables.callback(() => clearTimeout(id));
-  }
-  setInterval(callback, interval) {
-    const id = setInterval(callback, interval.ms);
-    return disposables.callback(() => clearInterval(id));
-  }
-}
 // scroll-controller.ts
 class ScrollController {
   host;
@@ -4269,7 +4416,7 @@ function renderer(resolved, reader, gaps, container) {
   return new ScoreRenderer(resolved, stage, new DefaultFontLoader([
     { url: BRAVURA_COMMON_URL, unicodeRange: BRAVURA_COMMON_RANGE },
     { url: BRAVURA_URL, unicodeRange: BRAVURA_REST_RANGE }
-  ]), new DefaultScoreParser, ScoreEngraver.create(resolved, reader, gaps, elements, sequences), elements, sequences, new BrowserIdleScheduler);
+  ]), new DefaultScoreParser, ScoreEngraver.create(resolved, reader, gaps, elements, sequences), elements, sequences, new BrowserIdleScheduler, new DefaultImageLoader);
 }
 export {
   BRAVURA_COMMON_RANGE,

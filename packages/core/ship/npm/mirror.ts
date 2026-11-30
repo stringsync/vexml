@@ -160,7 +160,7 @@ export async function writeMirror(opts: MirrorOptions): Promise<string> {
 				field,
 				Object.fromEntries(
 					Object.entries(coreManifest[field] ?? {}).filter(([name]) =>
-						imported.has(name),
+						neededByCore(name, imported),
 					),
 				),
 			]),
@@ -251,7 +251,8 @@ export async function writeMirror(opts: MirrorOptions): Promise<string> {
 			await copy(fs, from, join(opts.into, file));
 		}
 	}
-	await writeBiome(fs, opts.root, opts.into);
+	await writeGitignore(fs, opts.root, opts.into);
+	await writeBiome(fs, opts.root, opts.into, [...folded.dirs, "packages/core"]);
 	return pkgDir;
 }
 
@@ -417,10 +418,41 @@ async function rebase(fs: Fs, into: string, dir: string): Promise<void> {
 }
 
 /**
+ * mono's `.gitignore` with the project's appended, since in mono a project's
+ * `.gitignore` inherits root rules such as `dist` and `node_modules`.
+ */
+async function writeGitignore(
+	fs: Fs,
+	root: string,
+	into: string,
+): Promise<void> {
+	const base = join(root, ".gitignore");
+	if (!(await fs.exists(base))) {
+		return;
+	}
+	const own = join(into, ".gitignore");
+	const rootText = (await fs.read(base)).trimEnd();
+	if (!(await fs.exists(own))) {
+		await fs.write(own, `${rootText}\n`);
+		return;
+	}
+	const ownText = (await fs.read(own)).trim();
+	const combined = ownText ? `${rootText}\n\n${ownText}\n` : `${rootText}\n`;
+	await fs.write(own, combined);
+}
+
+/**
  * mono's `biome.json` with the project's laid over it, as the mirror's root
  * config, since the project's extends a root the mirror does not have.
+ * Vendored packages (`packages/core` and any folded packages) are excluded so
+ * downstream style overrides do not flag code checked under mono's root config.
  */
-async function writeBiome(fs: Fs, root: string, into: string): Promise<void> {
+async function writeBiome(
+	fs: Fs,
+	root: string,
+	into: string,
+	vendoredDirs: readonly string[],
+): Promise<void> {
 	const base = join(root, "biome.json");
 	if (!(await fs.exists(base))) {
 		return;
@@ -432,7 +464,37 @@ async function writeBiome(fs: Fs, root: string, into: string): Promise<void> {
 	);
 	delete merged.root;
 	delete merged.extends;
-	await writeJson(fs, own, merged);
+	if (vendoredDirs.length > 0) {
+		const files = isObject(merged.files) ? { ...merged.files } : {};
+		const includes = Array.isArray(files.includes)
+			? [...files.includes]
+			: ["**"];
+		for (const dir of vendoredDirs) {
+			const exclude = `!${dir}`;
+			if (!includes.includes(exclude)) {
+				includes.push(exclude);
+			}
+		}
+		files.includes = includes;
+		merged.files = files;
+	}
+	await fs.write(own, `${formatJson(merged, 0)}\n`);
+}
+
+/**
+ * Whether `name` from `core`'s manifest is needed by the copied files:
+ * directly imported, or a `@types/<pkg>` package for one that is.
+ */
+function neededByCore(name: string, imported: ReadonlySet<string>): boolean {
+	if (imported.has(name)) {
+		return true;
+	}
+	if (!name.startsWith("@types/")) {
+		return false;
+	}
+	const typed = name.slice("@types/".length);
+	const runtime = typed.includes("__") ? `@${typed.replace("__", "/")}` : typed;
+	return imported.has(runtime);
 }
 
 /** `over` laid on `base`: objects merge key by key, anything else is replaced. */
@@ -493,6 +555,49 @@ async function writeJson(fs: Fs, path: string, value: unknown): Promise<void> {
 }
 
 /**
+ * Formats JSON with tabs and single-line short primitive arrays to match
+ * Biome's default formatter (tab width 2, line width 80).
+ */
+function formatJson(value: unknown, depth: number, keyPrefix = ""): string {
+	if (Array.isArray(value)) {
+		if (value.length === 0) {
+			return "[]";
+		}
+		const allPrimitive = value.every(
+			(item) => item === null || typeof item !== "object",
+		);
+		if (allPrimitive) {
+			const inline = `[${value.map((item) => JSON.stringify(item)).join(", ")}]`;
+			if (depth * 2 + keyPrefix.length + inline.length <= 80) {
+				return inline;
+			}
+		}
+		const innerIndent = "\t".repeat(depth + 1);
+		const outerIndent = "\t".repeat(depth);
+		const items = value.map(
+			(item) => `${innerIndent}${formatJson(item, depth + 1)}`,
+		);
+		return `[\n${items.join(",\n")}\n${outerIndent}]`;
+	}
+	if (isObject(value)) {
+		const entries = Object.entries(value).filter(
+			([, val]) => val !== undefined,
+		);
+		if (entries.length === 0) {
+			return "{}";
+		}
+		const innerIndent = "\t".repeat(depth + 1);
+		const outerIndent = "\t".repeat(depth);
+		const lines = entries.map(([key, item]) => {
+			const prefix = `${JSON.stringify(key)}: `;
+			return `${innerIndent}${prefix}${formatJson(item, depth + 1, prefix)}`;
+		});
+		return `{\n${lines.join(",\n")}\n${outerIndent}}`;
+	}
+	return JSON.stringify(value);
+}
+
+/**
  * Only helps agents or mono's own checks, so never leaves mono. Matched
  * against each path relative to the project folder.
  */
@@ -517,7 +622,7 @@ const OVERLAY = "mirror";
 const CORE_LEFT_OUT = /(\.test\.tsx?$|(^|\/)fixtures\/)/;
 
 /** The root tooling a mirror carries, since it has no mono root above it. */
-const ROOT_FILES = ["tsconfig.base.json", "bunfig.toml", ".gitignore"];
+const ROOT_FILES = ["tsconfig.base.json", "bunfig.toml"];
 
 /** Root dev dependencies the mirror keeps, the rest being mono's own tools. */
 const ROOT_TOOLS = ["@biomejs/biome", "@types/bun", "typescript"];

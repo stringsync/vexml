@@ -3,6 +3,7 @@ import { Appearance } from './appearance.js';
 import type { ChordFrame } from './chord-diagram-glyph.js';
 import { DocumentLayout } from './document-layout.js';
 import type { DynamicGlyphs } from './dynamic-glyphs.js';
+import type { ImageSourceRef } from './image-loader.js';
 import type { TempoModulation } from './metronome-glyph.js';
 import type { PaintVoice } from './paint-op.js';
 import type { Jump, TempoChange } from './sequence.js';
@@ -168,6 +169,12 @@ export declare class ScoreReader {
         voice?: PaintVoice;
         color: string | null;
     }[];
+    /** Every `<image>` direction and page-one `<credit-image>` source in `score`, so the
+     * image loader can decode them before layout and engraving. */
+    imageSourcesOf(score: Score): ImageSourceRef[];
+    /** A measure's `<image>` directions, in document order, with dimensions in tenths (= px),
+     * alignment, staff/note anchoring, and optional document position. */
+    imagesOf(measure: Measure): DirectionImage[];
     private directionSymbolOf;
     harpPedalsOf(measure: Measure): {
         glyphs: string;
@@ -514,6 +521,24 @@ export type TextFormat = {
     /** Explicit MusicXML `@color` (CSS-normalized), or null to use the theme ink role. */
     color?: string | null;
 };
+export type DirectionImage = {
+    /** Trimmed MusicXML `source` attribute (data URI or `.mxl` archive-relative path). */
+    source: string;
+    /** Optional MusicXML `type` attribute (MIME type). */
+    type: string | null;
+    /** Explicit width in tenths (= px), or null when omitted or non-positive. */
+    width: number | null;
+    /** Explicit height in tenths (= px), or null when omitted or non-positive. */
+    height: number | null;
+    staffNumber: string;
+    lead: Note | null;
+    subBeat?: SubBeatAnchor;
+    placement: Placement | null;
+    position: DocumentPosition | null;
+    halign: 'left' | 'center' | 'right' | null;
+    valign: 'top' | 'middle' | 'bottom' | null;
+    voice?: PaintVoice;
+};
 export type Pictogram = {
     kind: 'glyph';
     glyph: string;
@@ -641,6 +666,27 @@ export type ScoreHeaderStyles = {
     footer: (CreditStyle | null)[];
     pageHeight?: number;
 };
+/** One `<credit-image>` read from a page-one `<credit>`. */
+export type CreditImage = {
+    /** Trimmed MusicXML `source` attribute (data URI or `.mxl` archive-relative path). */
+    source: string;
+    /** Optional MusicXML `type` attribute (MIME type). */
+    type: string | null;
+    /** Explicit width in tenths (= px), or null when omitted or non-positive. */
+    width: number | null;
+    /** Explicit height in tenths (= px), or null when omitted or non-positive. */
+    height: number | null;
+    /** Side in the fixed header layout: from `halign`, else `default-x` third, else `'left'`. */
+    side: 'left' | 'center' | 'right';
+    /** Explicit `halign` attribute, or null when omitted. */
+    halign: 'left' | 'center' | 'right' | null;
+    /** Explicit `valign` attribute, or null when omitted. */
+    valign: 'top' | 'middle' | 'bottom' | null;
+    /** Optional `default-x` (+ `relative-x`) in tenths (= px). */
+    defaultX?: number;
+    /** Optional `default-y` (+ `relative-y`) in tenths (= px). */
+    defaultY?: number;
+};
 /** The heading above the first system (see ScoreReader.headerOf). */
 export type ScoreHeader = {
     title: string | null;
@@ -652,6 +698,8 @@ export type ScoreHeader = {
     right: string[];
     /** SMuFL glyphs from `<credit-symbol>`, centered in a row under the subtitles. */
     symbols: string[];
+    /** Graphics from page-one `<credit-image>` elements. */
+    images?: CreditImage[];
     /** The copyright lines, centered at the foot of the score. */
     footer: string[];
 };

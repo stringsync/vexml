@@ -71,8 +71,11 @@ export class SnapshotReader {
 		}
 	}
 
-	read(snapshot: ScoreSnapshot): ReadSnapshot {
-		const decoder = new PaintDecoder(snapshot.paint, snapshot.outlines);
+	read(
+		snapshot: ScoreSnapshot,
+		images: readonly (CanvasImageSource | null)[] = [],
+	): ReadSnapshot {
+		const decoder = new PaintDecoder(snapshot.paint, snapshot.outlines, images);
 		const { engraving, fold, elements, sequence } = snapshot;
 		const outlined = (glyph: NoteGlyph): NoteGlyph => {
 			const outline = decoder.outline(glyph.font, glyph.text);

@@ -6,6 +6,7 @@ import type { Config } from './config.js';
 import { DirectionPlacer } from './direction-placer.js';
 import type { Gaps } from './gaps.js';
 import { type GeometryMark, type RawChordDiagram, type RawMarking, type RawMeasure, type RawNote } from './geometry-collector.js';
+import { LoadedImages } from './image-loader.js';
 import type { ScoreLayout } from './layout-planner.js';
 import type { PaintContext, PaintContextMark } from './paint-context.js';
 import type { PaintList, PaintListMark } from './paint-list.js';
@@ -29,6 +30,7 @@ export declare class DrawPass {
     private readonly showNotation;
     private readonly parts;
     private readonly gaps;
+    private readonly images;
     private columnMultiRests;
     private columnMeasureStyles;
     private readonly notationColor;
@@ -102,6 +104,7 @@ export declare class DrawPass {
     private dynamicsTasks;
     private symbolTasks;
     private pictogramTasks;
+    private imageTasks;
     private figuredBassTasks;
     private staveByStaffKey;
     private harpPedalTasks;
@@ -215,6 +218,7 @@ export interface DrawPassOptions {
     hairpinBands?: Map<number, HairpinBand[]>;
     ottavaBands?: Map<number, HairpinBand[]>;
     trillLifts?: Map<number, Map<Note, number>>;
+    images?: LoadedImages;
 }
 export interface SystemExtent {
     top: number;

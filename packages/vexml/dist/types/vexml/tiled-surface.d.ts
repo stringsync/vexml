@@ -33,6 +33,7 @@ export declare class TiledSurface implements PaintSink, Resource {
     get painted(): number;
     getVoiceFocus(): VoiceFocus | null;
     setVoiceFocus(focus: VoiceFocus | null): void;
+    repaint(): void;
     resize(width: number, height: number, origin?: GridOrigin): void;
     grow(height: number): void;
     load(ops: readonly PaintOp[], width: number, height: number, origin: GridOrigin): void;

@@ -15,8 +15,8 @@ import {
  * anchorOf), so the same glyph or line drawn anywhere stores the same four small numbers. A
  * path segment stores its transform only where it differs from the one before (the op's own,
  * for the first), and its argument count only where the call's varies. Throws on what a
- * snapshot cannot carry: images, Path2D, gradients and patterns, which vexml's own engraving
- * never draws.
+ * snapshot cannot carry: images without a data URI, Path2D, gradients and patterns, which
+ * vexml's own engraving never draws.
  *
  * The op stream, per op: call * 4 + (1 when it has bounds) + (2 for text with no maxWidth),
  * state, [x, y, w, h], the path's segment count or -1, each segment, then the call's own
@@ -25,6 +25,8 @@ import {
 export class PaintEncoder {
 	private readonly strings: string[] = [];
 	private readonly stringIndex = new Map<string, number>();
+	private readonly images: string[] = [];
+	private readonly imageIndex = new Map<string, number>();
 	private readonly matrices: number[] = [];
 	private readonly matrixIndex = new Map<Affine, number>();
 	private readonly matrixByValue = new Map<string, number>();
@@ -40,6 +42,12 @@ export class PaintEncoder {
 	private readonly states: number[] = [];
 	private readonly stateIndex = new Map<PaintState, number>();
 	private readonly stateByValue = new Map<string, number>();
+
+	constructor(
+		private readonly imageDataUri: (
+			image: CanvasImageSource,
+		) => string | null = () => null,
+	) {}
 
 	encode(ops: readonly PaintOp[]): PaintStream {
 		const out: PaintStream = [];
@@ -83,6 +91,7 @@ export class PaintEncoder {
 	tables(): EncodedPaint {
 		return {
 			strings: this.strings,
+			...(this.images.length > 0 ? { images: this.images } : {}),
 			matrices: this.matrices,
 			props: this.props,
 			clips: this.clips,
@@ -116,6 +125,14 @@ export class PaintEncoder {
 					out.push(exact(call.maxWidth));
 				}
 				return;
+			case 'drawImage': {
+				const uri = this.imageDataUri(call.image);
+				if (!uri) {
+					throw new Error('vexml: a snapshot cannot hold a drawImage');
+				}
+				out.push(this.image(uri), call.args.length, ...call.args.map(exact));
+				return;
+			}
 		}
 	}
 
@@ -290,6 +307,16 @@ export class PaintEncoder {
 		}
 		return index;
 	}
+
+	private image(dataUri: string): number {
+		let index = this.imageIndex.get(dataUri);
+		if (index === undefined) {
+			index = this.images.length;
+			this.images.push(dataUri);
+			this.imageIndex.set(dataUri, index);
+		}
+		return index;
+	}
 }
 
 /*
@@ -299,6 +326,8 @@ export class PaintEncoder {
  */
 export interface EncodedPaint {
 	strings: string[];
+	/* Deduplicated self-contained `data:` URIs referenced by `drawImage` ops; absent when none. */
+	images?: string[];
 	/* Six numbers per transform, in the canvas's (a, b, c, d, e, f) order. */
 	matrices: number[];
 	/* Only the props that differ from a fresh context's: an op leaves most at their defaults. */
@@ -323,6 +352,7 @@ export const PAINT_CALLS = [
 	'clearRect',
 	'fillText',
 	'strokeText',
+	'drawImage',
 ] as const;
 export const PATH_KINDS: readonly PathKind[] = [
 	'moveTo',
@@ -376,6 +406,14 @@ export function anchorOf(
 	} else if ('x' in call) {
 		x = call.x;
 		y = call.y;
+	} else if (call.kind === 'drawImage') {
+		if (call.args.length === 8) {
+			x = call.args[4];
+			y = call.args[5];
+		} else {
+			x = call.args[0];
+			y = call.args[1];
+		}
 	}
 	const px = typeof x === 'number' ? x : 0;
 	const py = typeof y === 'number' ? y : 0;

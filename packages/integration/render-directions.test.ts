@@ -130,6 +130,21 @@ describe('render directions', () => {
 		).toMatchScreenshot('direction_pictograms.png');
 	});
 
+	// Direction <image> elements: embedded PNG data URIs sized by width/height/proportional/natural,
+	// placed above/below with halign and collision clearance, skipping remote http(s) URLs.
+	it.concurrent('renders direction_images.png', async () => {
+		expect(await testing.render('direction_images.musicxml')).toMatchScreenshot(
+			'direction_images.png',
+		);
+	});
+
+	// Direction <image> elements bundled inside a compressed .mxl archive, resolved relative to the rootfile.
+	it.concurrent('renders direction_images_mxl.png', async () => {
+		expect(await testing.render('direction_images_mxl.mxl')).toMatchScreenshot(
+			'direction_images_mxl.png',
+		);
+	});
+
 	// <segno> and <coda> drawn as SMuFL glyphs at the measure's left edge, stacked clear of text.
 	// Engraving only: D.C./D.S. playback is deliberately out of scope; sign placement/offset is ignored.
 	// See also stave_repetitions_coda_etc_positioning.xml.

@@ -1,4 +1,4 @@
-import type { MDocument } from '@stringsync/mdom';
+import type { MDocument, Score } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import { BarlineTranslator } from './barline-translator';
 import { ChordTranslator } from './chord-translator';
@@ -11,6 +11,7 @@ import type { ElementIndex } from './element-index';
 import { FontFamilies } from './font-families';
 import type { Gaps } from './gaps';
 import type { IdleScheduler } from './idle-scheduler';
+import { type ImageSourceRef, LoadedImages } from './image-loader';
 import { LayoutPlanner } from './layout-planner';
 import { NotationTranslator } from './notation-translator';
 import type { PaintProbe } from './paint-probe';
@@ -179,6 +180,11 @@ export class ScoreEngraver {
 		}
 	}
 
+	/** Image sources referenced by printed `<image>` directions in `score`. */
+	imageSourcesOf(score: Score): ImageSourceRef[] {
+		return this.reader.imageSourcesOf(score);
+	}
+
 	/* Engrave `document`, its fonts already set up. The elements map through `viewport` and
 	 * delegate their color and halo to `decorations`. */
 	engrave(
@@ -186,6 +192,7 @@ export class ScoreEngraver {
 		probe: PaintProbe,
 		viewport: Viewport,
 		decorations: Decorations,
+		images: LoadedImages = LoadedImages.EMPTY,
 	): EngravedScore {
 		// A gap is an ordinary measure of the document: found where the caller put it, or
 		// inserted into vexml's own parse.
@@ -200,7 +207,8 @@ export class ScoreEngraver {
 				? this.scoreDrawer.draw(
 						probe,
 						document.score,
-						this.layoutPlanner.plan(document.score, this.config),
+						this.layoutPlanner.plan(document.score, this.config, images),
+						images,
 					)
 				: {
 						geometry: {
@@ -239,6 +247,7 @@ export class ScoreEngraver {
 				notes: elements.notes(),
 				sequence,
 				gaps,
+				images,
 			},
 			probe,
 		);
@@ -258,6 +267,7 @@ export class ScoreEngraver {
 		decorations: Decorations,
 		scheduler: IdleScheduler,
 		sink: ProgressiveSink,
+		images: LoadedImages = LoadedImages.EMPTY,
 	): ProgressiveEngraving | null {
 		const parts = document.score.parts;
 		if (parts.length === 0) {
@@ -267,7 +277,7 @@ export class ScoreEngraver {
 		new ProbeTextCanvas(probe).install();
 		// The first system and the next are planned exactly, which the forecast of the rest is
 		// scaled from; each draw step plans one more.
-		const plan = this.layoutPlanner.begin(document.score, this.config);
+		const plan = this.layoutPlanner.begin(document.score, this.config, images);
 		plan.placeThrough(1);
 		const provisional = new ProvisionalGeometry(
 			this.reader,
@@ -289,7 +299,7 @@ export class ScoreEngraver {
 		);
 		const sequence = timeline.place(planned);
 		return new ProgressiveEngraving({
-			draw: this.scoreDrawer.begin(probe, document.score, plan),
+			draw: this.scoreDrawer.begin(probe, document.score, plan, images),
 			plan,
 			provisional,
 			planned,
@@ -304,6 +314,7 @@ export class ScoreEngraver {
 			probe,
 			scheduler,
 			sink,
+			images,
 		});
 	}
 

@@ -8,7 +8,7 @@ import type { PaintVoice } from './paint-op';
  * replays and paint-time voice dimming can separate elements without changing layout. */
 export class RecordingCanvasContext extends CanvasContext {
 	constructor(
-		paint: PaintContext,
+		private readonly paint: PaintContext,
 		private readonly list: PaintList,
 	) {
 		super(paint as unknown as CanvasRenderingContext2D);
@@ -28,6 +28,24 @@ export class RecordingCanvasContext extends CanvasContext {
 
 	popVoice(): void {
 		this.list.popVoice();
+	}
+
+	/** Draw an image onto the underlying 2D context, recording a drawImage op when recording. */
+	static drawImage(
+		context: RenderContext,
+		image: CanvasImageSource,
+		x: number,
+		y: number,
+		w: number,
+		h: number,
+	): void {
+		if (context instanceof RecordingCanvasContext) {
+			context.paint.drawImage(image, x, y, w, h);
+			return;
+		}
+		if (context instanceof CanvasContext) {
+			context.context2D.drawImage(image, x, y, w, h);
+		}
 	}
 
 	/** Run `fn` with `voice` active on the recording list (or null to suspend voice tagging for

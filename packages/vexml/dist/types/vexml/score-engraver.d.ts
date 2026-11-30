@@ -1,10 +1,11 @@
-import type { MDocument } from '@stringsync/mdom';
+import type { MDocument, Score } from '@stringsync/mdom';
 import type { Config } from './config.js';
 import type { Decorations } from './decoration.js';
 import type { ElementFactory } from './element-factory.js';
 import type { ElementIndex } from './element-index.js';
 import type { Gaps } from './gaps.js';
 import type { IdleScheduler } from './idle-scheduler.js';
+import { type ImageSourceRef, LoadedImages } from './image-loader.js';
 import { LayoutPlanner } from './layout-planner.js';
 import type { PaintProbe } from './paint-probe.js';
 import { ProgressiveEngraving, type ProgressiveSink } from './progressive-engraving.js';
@@ -37,7 +38,9 @@ export declare class ScoreEngraver {
     constructor(config: Config, layoutPlanner: LayoutPlanner, scoreDrawer: ScoreDrawer, elementFactory: ElementFactory, sequenceFactory: SequenceFactory, configuredGaps: Gaps, reader: ScoreReader, staves: StavePlan);
     static create(config: Config, reader: ScoreReader, gaps: Gaps, elements: ElementFactory, sequences: SequenceFactory): ScoreEngraver;
     check(): void;
-    engrave(document: MDocument, probe: PaintProbe, viewport: Viewport, decorations: Decorations): EngravedScore;
-    beginProgressive(document: MDocument, probe: PaintProbe, viewport: Viewport, decorations: Decorations, scheduler: IdleScheduler, sink: ProgressiveSink): ProgressiveEngraving | null;
+    /** Image sources referenced by printed `<image>` directions in `score`. */
+    imageSourcesOf(score: Score): ImageSourceRef[];
+    engrave(document: MDocument, probe: PaintProbe, viewport: Viewport, decorations: Decorations, images?: LoadedImages): EngravedScore;
+    beginProgressive(document: MDocument, probe: PaintProbe, viewport: Viewport, decorations: Decorations, scheduler: IdleScheduler, sink: ProgressiveSink, images?: LoadedImages): ProgressiveEngraving | null;
     private gapInfos;
 }

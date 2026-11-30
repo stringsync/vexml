@@ -15,7 +15,7 @@ import {
 	SEGMENT_COUNT,
 	SEGMENT_MATRIX,
 } from './paint-encoder';
-import type { PaintCall, PaintOp, PathSegment } from './paint-op';
+import type { PaintCall, PaintElement, PaintOp, PathSegment } from './paint-op';
 import { type Clip, type PaintProps, PaintState } from './paint-state';
 import type { SnapshotOutlines } from './score-snapshot';
 import { type PlacedGlyph, TextOutline } from './text-outline';
@@ -38,6 +38,7 @@ export class PaintDecoder {
 		private readonly tables: EncodedPaint,
 		// vet-ignore noop-objects-over-null: recordings made before outlines existed carry none; absence is recorded data the decoder falls back from
 		outlines: SnapshotOutlines | null = null,
+		private readonly images: readonly (CanvasImageSource | null)[] = [],
 	) {
 		if (outlines) {
 			this.readOutlines(outlines);
@@ -85,11 +86,16 @@ export class PaintDecoder {
 		}
 	}
 
-	decode(stream: PaintStream): PaintOp[] {
+	decode(
+		stream: PaintStream,
+		elements?: readonly (PaintElement | null)[],
+	): PaintOp[] {
 		const ops: PaintOp[] = [];
 		let at = 0;
+		let opIndex = 0;
 		const next = () => num(stream[at++]);
 		while (at < stream.length) {
+			const element = elements?.[opIndex++] ?? undefined;
 			const code = next();
 			const stateIndex = next();
 			const state = must(this.states[stateIndex]);
@@ -134,6 +140,20 @@ export class PaintDecoder {
 					call = outline ? { kind, text, x, y, outline } : { kind, text, x, y };
 					break;
 				}
+				case 'drawImage': {
+					const imageIndex = next();
+					const argCount = next();
+					const args: number[] = [];
+					for (let i = 0; i < argCount; i++) {
+						args.push(next());
+					}
+					const image = this.images[imageIndex] ?? null;
+					if (!image) {
+						continue;
+					}
+					call = { kind, image, args };
+					break;
+				}
 				default:
 					throw new Error('vexml: unknown paint call in a snapshot');
 			}
@@ -147,7 +167,11 @@ export class PaintDecoder {
 					must(box[3]),
 				);
 			}
-			ops.push({ state, path, call, bounds });
+			ops.push(
+				element
+					? { element, state, path, call, bounds }
+					: { state, path, call, bounds },
+			);
 		}
 		return ops;
 	}

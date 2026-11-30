@@ -1,8 +1,17 @@
 import { expect, test } from 'bun:test';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { MemoryLogger } from 'core/log';
-import { view } from 'core/ship';
+import { type Ctx, steps, view } from 'core/ship';
 import { FakeFs, FakePs } from 'core/system/testing';
 import { MIRROR_OMIT, vexmlShip } from './ship';
 import { dockerfileCopySources } from './test';
@@ -27,6 +36,48 @@ test('vexml ships to npm through its mirror after mdom, at the bump asked for', 
 		'publish',
 		'tag',
 	]);
+});
+
+test("vexml's mirror step runs the mirror's own fix --check and tests before it pushes", async () => {
+	const cache = mkdtempSync(path.join(tmpdir(), 'vexml-ship-'));
+	const before = process.env.XDG_CACHE_HOME;
+	process.env.XDG_CACHE_HOME = cache;
+	try {
+		const mirror = steps(vexmlShip, {
+			upstream: () => ({ version: '2.3.4' }),
+		}).find((each) => each.id === 'mirror');
+		const npmDir = path.join(cache, 'core-ship/npm');
+		mkdirSync(npmDir, { recursive: true });
+		writeFileSync(
+			path.join(npmDir, '-stringsync-vexml.json'),
+			JSON.stringify({ version: '2.0.1', dir: 'vexml/packages/vexml' }),
+		);
+		const commands: string[] = [];
+		const ctx: Ctx = {
+			sh: async (command) => {
+				commands.push(command);
+				return 'ok\n';
+			},
+			update: () => {},
+			released: () => {},
+			confirm: async () => true,
+			openLink: async () => {},
+			ask: async () => '',
+		};
+		await mirror?.run(ctx);
+		const at = (needle: string) =>
+			commands.findIndex((each) => each.includes(needle));
+		expect(at('cli.ts build')).toBeLessThan(at('bin/vex fix --check'));
+		expect(at('bin/vex fix --check')).toBeLessThan(at('bin/vex test'));
+		expect(at('bin/vex test')).toBeLessThan(at('git push'));
+	} finally {
+		if (before === undefined) {
+			delete process.env.XDG_CACHE_HOME;
+		} else {
+			process.env.XDG_CACHE_HOME = before;
+		}
+		rmSync(cache, { recursive: true, force: true });
+	}
 });
 
 test("vexml's plan reads the version mdom released", () => {

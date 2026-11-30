@@ -28,11 +28,27 @@ export function release(opts: ReleaseOptions): Step[] {
 	const slug = opts.package.replace(/[^\w-]+/g, "-");
 	const cacheDir = opts.cacheDir ?? defaultCacheDir();
 	const statePath = join(cacheDir, `${slug}.json`);
+	const legacyStatePath =
+		opts.cacheDir === undefined
+			? join(homedir(), ".cache", "core-ship", "npm", `${slug}.json`)
+			: undefined;
 	const checkout = join(cacheDir, `${slug}-mirror`);
 	const remote = `https://github.com/${opts.repository}.git`;
 
-	const read = async (): Promise<State> =>
-		JSON.parse(await readFile(statePath, "utf8"));
+	const read = async (): Promise<State> => {
+		try {
+			return JSON.parse(await readFile(statePath, "utf8"));
+		} catch (error) {
+			if (legacyStatePath && legacyStatePath !== statePath) {
+				try {
+					return JSON.parse(await readFile(legacyStatePath, "utf8"));
+				} catch {
+					// Fall through to the primary error.
+				}
+			}
+			throw error;
+		}
+	};
 	const readIfExists = async (): Promise<State | undefined> => {
 		try {
 			return await read();
@@ -473,6 +489,9 @@ export function release(opts: ReleaseOptions): Step[] {
 					);
 				}
 				await rm(statePath, { force: true });
+				if (legacyStatePath && legacyStatePath !== statePath) {
+					await rm(legacyStatePath, { force: true });
+				}
 				ctx.update(`Released ${opts.package}@${version}`);
 			},
 		}),
@@ -531,7 +550,7 @@ interface ReleaseBaseOptions {
 	waitDelay?: number;
 	/** Maximum polls waiting for a newly published version to appear on npm (default 180). */
 	waitAttempts?: number;
-	/** Where the mirror checkout and in-progress state live (default: `$XDG_CACHE_HOME/core-ship/npm` or `~/.cache/core-ship/npm`). */
+	/** Where the mirror checkout and in-progress state live (default: `$XDG_CACHE_HOME/core-ship/npm`, `~/Library/Caches/core-ship/npm` on macOS, or `~/.local/state/core-ship/npm`). */
 	cacheDir?: string;
 }
 
@@ -565,9 +584,17 @@ const PUBLISH_WAIT_ATTEMPTS = 180;
 const WORKFLOW_ERROR_WAIT_ATTEMPTS = 24;
 const PUBLISH_WAIT_DELAY = 5000;
 
-/** Persistent cache outside `tmpdir()` (so OS temp cleanup never reaps it) and outside mono. */
+/**
+ * Persistent cache outside `tmpdir()` (so OS temp cleanup never reaps it),
+ * outside mono, and without a `.cache` path segment (which Biome's project
+ * scanner ignores, breaking `noUndeclaredDependencies` inside mirror checks).
+ */
 function defaultCacheDir(): string {
-	const base = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
+	const base =
+		process.env.XDG_CACHE_HOME ||
+		(process.platform === "darwin"
+			? join(homedir(), "Library", "Caches")
+			: join(homedir(), ".local", "state"));
 	return join(base, "core-ship", "npm");
 }
 

@@ -116,7 +116,7 @@ are picked by hand.
 | `concert-score` | ignored | metadata: marks written pitch as concert pitch, nothing to draw |
 | `creator` | drawn | `header_catalog.musicxml`, `header_creator_fallback.musicxml`: with showHeader and no credits, composer, arranger, and typeless/non-standard creators at the right, lyricist, poet and translator at the left |
 | `credit` | drawn | `header.musicxml`: page one's, with showHeader; page numbers and footers in the page's lower half dropped |
-| `credit-image` | missing | the canvas context loads no images; mdom raw only |
+| `credit-image` | drawn | `header_credit_images.musicxml`, `header_credit_images_mxl.mxl`: page-one header images from data URIs and `.mxl` archives with showHeader (flanking the title block by default, authored page coordinates under documentLayout; remote URLs skipped) |
 | `credit-symbol` | drawn | `header_extras.musicxml`: a SMuFL glyph (segno, coda, clefs, fermatas, accidentals by name) centered under the subtitles |
 | `credit-type` | drawn | `header.musicxml`, `header_part_name.musicxml`: title, subtitle, part name, composer, arranger, lyricist, poet, translator; page number dropped, rights credit printed as the footer |
 | `credit-words` | drawn | `header.musicxml`, `text_decorations_fonts.musicxml`: header text with font styling, color, and default-x/y under documentLayout |
@@ -239,7 +239,7 @@ are picked by hand.
 | `hole-type` | drawn | `technical_marks.musicxml`, `technical_holes_arrows.musicxml`: hole label (e.g. "thumb") |
 | `humming` | drawn | `lyrics_sounds.musicxml`: text-less lyric draws "mm" |
 | `identification` | drawn | `header_catalog.musicxml`: its creators and rights |
-| `image` | missing | the canvas context loads no images; mdom raw only |
+| `image` | drawn | `direction_images.musicxml` (inline data URI, sizing, placement, halign, collision lift) and `direction_images_mxl.mxl` (archive-bundled relative path); remote http(s) URLs skipped to avoid canvas tainting |
 | `instrument` | ignored | playback instrument link |
 | `instrument-abbreviation` | ignored | playback instrument metadata, part-abbreviation is the printed label |
 | `instrument-change` | ignored | sound only |

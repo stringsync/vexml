@@ -1,5 +1,6 @@
 import type { Score } from '@stringsync/vexml';
 import { Affine } from '../vexml/affine';
+import { DefaultImageLoader } from '../vexml/default-image-loader';
 import { PaintDecoder } from '../vexml/paint-decoder';
 import type { InkMask } from './ink-mask';
 import { PaintInkMasks } from './paint-ink-masks';
@@ -13,7 +14,7 @@ export class VexmlInkMasks {
 		private readonly pixelRatio: number = window.devicePixelRatio,
 	) {}
 
-	capture(separateNoteDots = false): InkMask[] {
+	async capture(separateNoteDots = false): Promise<InkMask[]> {
 		const snapshot = this.score.snapshot();
 		const engraving = snapshot.engraving;
 		if (!engraving?.elements) {
@@ -36,12 +37,17 @@ export class VexmlInkMasks {
 			(base.y - shot.y) * ratio -
 			(Math.round(-engraving.origin[1] * density) / density) * scale;
 		const transform = new Affine(scale, 0, 0, scale, dx, dy);
-		const ops = new PaintDecoder(snapshot.paint, snapshot.outlines).decode(
-			engraving.ops,
-		);
+		const images = snapshot.paint.images?.length
+			? await new DefaultImageLoader().loadDataUris(snapshot.paint.images)
+			: [];
+		const ops = new PaintDecoder(
+			snapshot.paint,
+			snapshot.outlines,
+			images,
+		).decode(engraving.ops, engraving.elements);
 		return new PaintInkMasks(
 			ops.map((op, i) => {
-				const element = engraving.elements?.[i] ?? undefined;
+				const element = op.element;
 				const kind =
 					separateNoteDots && op.call.kind === 'fillText'
 						? splitGlyphKind(element?.kind, op.call.text)

@@ -5,6 +5,7 @@ import { Appearance } from './appearance.js';
 import { type ChordFrame } from './chord-diagram-glyph.js';
 import { CollisionResolver } from './collision-resolver.js';
 import type { GeometryCollector } from './geometry-collector.js';
+import type { LoadedImage } from './image-loader.js';
 import { type TempoModulation } from './metronome-glyph.js';
 import type { PaintVoice } from './paint-op.js';
 import type { DirectionLineSpan, DocumentPosition, FiguredBassFigure, HarmonySymbol, Pictogram, Placement, ScoreReader, TempoMark, TextFormat } from './score-reader.js';
@@ -115,6 +116,7 @@ export declare class DirectionPlacer {
     sideOf(placement: Placement, position: DocumentPosition | null | undefined): Placement;
     private drawGlyphsBetween;
     private drawPictogram;
+    private drawImage;
     private placeBeside;
     drawDirectionLines(lines: readonly DirectionLineTask[], lyricObstacles?: (stave: Stave) => readonly Rect[]): void;
 }
@@ -288,6 +290,21 @@ export type FiguredBassExtendEndTarget = {
     subBeat?: SubBeatTarget;
     beforeLead?: boolean;
 };
+/** A queued `<image>` direction with its decoded image, optional MusicXML dimensions in tenths
+ * (= px), alignment, and optional document position. */
+export type ImageTask = {
+    stave: Stave;
+    image: LoadedImage;
+    width: number | null;
+    height: number | null;
+    anchor: StaveNote | TabNote | undefined;
+    subBeat?: SubBeatTarget;
+    placement: Placement | null;
+    position: DocumentPosition | null;
+    halign: 'left' | 'center' | 'right' | null;
+    valign: 'top' | 'middle' | 'bottom' | null;
+    voice?: PaintVoice;
+};
 /** A queued <figured-bass> stack. `figures` is the whole stack, top row first; it draws as
  * one row per figure under (or over) its bound stave. */
 export type FiguredBassTask = {
@@ -342,6 +359,7 @@ export interface DirectionColumn {
     dynamics: readonly DynamicsTask[];
     symbols: readonly SymbolTask[];
     pictograms: readonly PictogramTask[];
+    images?: readonly ImageTask[];
     figuredBasses: readonly FiguredBassTask[];
     /** Each visible stave in this column keyed by `<partIndex>:<staffNumber>`, so open
      * figured-bass extenders track their stave across empty bars and system breaks. */

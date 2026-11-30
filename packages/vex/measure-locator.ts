@@ -113,12 +113,12 @@ function measureNumbers(musicXML: string): string[] {
 // closing over module scope. Each measures from #screenshot, the element the capture is
 // of, and scales by the device pixel ratio, since the PNG is in device pixels.
 
-function vexmlCapture({ score, inkMasks }: VexmlContext): {
+async function vexmlCapture({ score, inkMasks }: VexmlContext): Promise<{
 	measures: RawMeasure[];
 	masks: InkMask[];
-} {
+}> {
 	// Snapshotting the ink finishes a progressive render before measuring it.
-	const masks = inkMasks();
+	const masks = await inkMasks();
 	const origin = document.getElementById('screenshot')?.getBoundingClientRect();
 	const ratio = window.devicePixelRatio;
 	const measures = score

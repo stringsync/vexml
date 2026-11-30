@@ -13,6 +13,7 @@ import { DrawPass, type DrawPassResult, type SystemMark } from './draw-pass';
 import { FontFamilies } from './font-families';
 import type { Gaps } from './gaps';
 import type { RawNote } from './geometry-collector';
+import { LoadedImages } from './image-loader';
 import { Ink } from './ink';
 import type { LayoutPlan } from './layout-plan';
 import type { PageFrame, ScoreLayout } from './layout-planner';
@@ -48,6 +49,7 @@ export interface SystemDrawDeps {
 	spanners: SpannerBuilder;
 	gaps: Gaps;
 	spillResolver: SpillResolver;
+	images?: LoadedImages;
 }
 
 /*
@@ -189,6 +191,7 @@ export class SystemDraw {
 			hairpinBands: this.hairpinBands,
 			ottavaBands: this.ottavaBands,
 			trillLifts: this.trillLifts,
+			images: deps.images ?? LoadedImages.EMPTY,
 		});
 		const { page } = layout;
 		this.walk = page

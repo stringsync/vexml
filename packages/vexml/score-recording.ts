@@ -1,6 +1,7 @@
 import type { Rect } from 'core/geometry';
 import type { ElementModel } from './element-model';
 import type { Fold } from './fold';
+import { LoadedImages } from './image-loader';
 import type { Note } from './note';
 import { PaintContext } from './paint-context';
 import { PaintEncoder } from './paint-encoder';
@@ -32,6 +33,7 @@ export interface ScoreRecordingParts {
 	notes: readonly Note[];
 	sequence: Sequence;
 	gaps: readonly GapInfo[];
+	images?: LoadedImages;
 }
 
 /*
@@ -49,9 +51,19 @@ export class ScoreRecording implements SnapshotSource {
 	) {}
 
 	snapshot(): ScoreSnapshot {
-		const { config, engraving, fold, pages, elements, notes, sequence, gaps } =
-			this.parts;
-		const encoder = new PaintEncoder();
+		const {
+			config,
+			engraving,
+			fold,
+			pages,
+			elements,
+			notes,
+			sequence,
+			gaps,
+			images,
+		} = this.parts;
+		const loadedImages = images ?? LoadedImages.EMPTY;
+		const encoder = new PaintEncoder((image) => loadedImages.dataUriOf(image));
 		const engraved = engraving && {
 			ops: encoder.encode(engraving.ops),
 			elements: engraving.ops.map((op) => op.element ?? null),

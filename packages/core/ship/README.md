@@ -288,8 +288,10 @@ export const mdom = target({
   whitespace, build metadata, or unresolved upstream placeholder) and must not
   already be published on npm unless resuming that same release's cached state.
   The chosen version is kept beside the mirror's checkout (under
-  `~/.cache/core-ship/npm/`, respecting `XDG_CACHE_HOME`), so OS temp cleanup
-  never reaps either and a resumed release keeps it.
+  `~/Library/Caches/core-ship/npm/` on macOS or `~/.local/state/core-ship/npm/`
+  elsewhere, respecting `XDG_CACHE_HOME`, avoiding a `.cache` path segment that
+  Biome's project scanner ignores), so OS temp cleanup never reaps either and a
+  resumed release keeps it.
 - **workflow** commits `.github/workflows/publish.yml` to the mirror when
   it differs: the job checks out the release commit, installs, builds the
   package and runs `npm publish` on the build.

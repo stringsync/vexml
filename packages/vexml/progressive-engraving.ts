@@ -8,6 +8,7 @@ import type { ElementIndex } from './element-index';
 import type { ElementPlacer } from './element-placer';
 import type { RawMeasure, RawNote } from './geometry-collector';
 import type { IdleScheduler, IdleSlice } from './idle-scheduler';
+import type { LoadedImages } from './image-loader';
 import type { LayoutPlan } from './layout-plan';
 import type { PaintProbe } from './paint-probe';
 import type { ProvisionalGeometry } from './provisional-geometry';
@@ -59,6 +60,7 @@ export interface ProgressiveEngravingDeps {
 	probe: PaintProbe;
 	scheduler: IdleScheduler;
 	sink: ProgressiveSink;
+	images?: LoadedImages;
 }
 
 /*
@@ -173,8 +175,16 @@ export class ProgressiveEngraving implements Drawing {
 	recording(): ScoreRecording {
 		this.drawAll();
 		if (!this.recorded) {
-			const { config, probe, factory, parts, elements, sequence, gaps } =
-				this.deps;
+			const {
+				config,
+				probe,
+				factory,
+				parts,
+				elements,
+				sequence,
+				gaps,
+				images,
+			} = this.deps;
 			const result = this.result();
 			const model = factory.model(result.geometry, parts);
 			this.recorded = new ScoreRecording(
@@ -189,6 +199,7 @@ export class ProgressiveEngraving implements Drawing {
 					),
 					sequence,
 					gaps,
+					images,
 				},
 				probe,
 			);

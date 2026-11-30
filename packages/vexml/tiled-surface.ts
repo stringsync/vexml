@@ -113,6 +113,13 @@ export class TiledSurface implements PaintSink, Resource {
 		}
 	}
 
+	/* Repaint every currently open tile in place (e.g. after deferred snapshot images finish decoding). */
+	repaint(): void {
+		for (const [index, tile] of this.tiles) {
+			this.repaintTile(index, tile);
+		}
+	}
+
 	/* Size the surface in CSS px, dropping everything drawn on it, as resizing a canvas does.
 	 * `origin` is where recorded space's (0, 0) lands on the surface. */
 	resize(width: number, height: number, origin?: GridOrigin): void {

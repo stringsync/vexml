@@ -165,6 +165,34 @@ describe('render structure', () => {
 		).toMatchScreenshot('header_typed_below_midpage.png');
 	});
 
+	// Page-one <credit-image> logos from inline data URIs flank the title block (remote URLs skipped).
+	it.concurrent('renders header_credit_images.png', async () => {
+		expect(
+			await testing.render('header_credit_images.musicxml', {
+				showHeader: true,
+			}),
+		).toMatchScreenshot('header_credit_images.png');
+	});
+
+	// Under documentLayout, <credit-image> switches to its authored default-x/default-y page coordinates.
+	it.concurrent('renders header_credit_images_document_layout.png', async () => {
+		expect(
+			await testing.render('header_credit_images.musicxml', {
+				showHeader: true,
+				layout: { type: 'standard', documentLayout: 'follow' },
+			}),
+		).toMatchScreenshot('header_credit_images_document_layout.png');
+	});
+
+	// Page-one <credit-image> resolved from a relative entry inside an .mxl archive.
+	it.concurrent('renders header_credit_images_mxl.png', async () => {
+		expect(
+			await testing.render('header_credit_images_mxl.mxl', {
+				showHeader: true,
+			}),
+		).toMatchScreenshot('header_credit_images_mxl.png');
+	});
+
 	// Tab across separate parts: notation+TAB parts get a bracket; an all-tab score gets no brace.
 	// Also a <staff>2 words direction on a two-stave TAB part, and a textless power <harmony> on tab.
 	it.concurrent('renders structure_tab_parts.png', async () => {

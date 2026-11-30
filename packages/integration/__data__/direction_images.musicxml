@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Piano</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <direction placement="above">
+        <direction-type>
+          <image source="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAWUlEQVR4nGMQ0Y36P5CYYdA44MPX/3TFVHHApQo5MKa7A2AWo2OaOwCXxeQ4hCQHEGsxKQ4hygHkWkyMQ4aGAwY8CgZNIhw02RCXQ8jRO/iKYpGBrowGCgMAsxKfrNl5Ny0AAAAASUVORK5CYII=" type="image/png" width="32" height="16" halign="left"/>
+        </direction-type>
+      </direction>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+      <direction placement="above">
+        <direction-type>
+          <image source="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAWUlEQVR4nGMQ0Y36P5CYYdA44MPX/3TFVHHApQo5MKa7A2AWo2OaOwCXxeQ4hCQHEGsxKQ4hygHkWkyMQ4aGAwY8CgZNIhw02RCXQ8jRO/iKYpGBrowGCgMAsxKfrNl5Ny0AAAAASUVORK5CYII=" type="image/png" width="24" halign="center"/>
+        </direction-type>
+      </direction>
+      <note><pitch><step>A</step><octave>5</octave></pitch><duration>2</duration><type>half</type></note>
+    </measure>
+    <measure number="2">
+      <direction placement="above">
+        <direction-type><words>below image</words></direction-type>
+      </direction>
+      <direction placement="below">
+        <direction-type>
+          <image source="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAWUlEQVR4nGMQ0Y36P5CYYdA44MPX/3TFVHHApQo5MKa7A2AWo2OaOwCXxeQ4hCQHEGsxKQ4hygHkWkyMQ4aGAwY8CgZNIhw02RCXQ8jRO/iKYpGBrowGCgMAsxKfrNl5Ny0AAAAASUVORK5CYII=" type="image/png" height="18" halign="center"/>
+        </direction-type>
+      </direction>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+    </measure>
+    <measure number="3">
+      <direction placement="above">
+        <direction-type>
+          <image source="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAWUlEQVR4nGMQ0Y36P5CYYdA44MPX/3TFVHHApQo5MKa7A2AWo2OaOwCXxeQ4hCQHEGsxKQ4hygHkWkyMQ4aGAwY8CgZNIhw02RCXQ8jRO/iKYpGBrowGCgMAsxKfrNl5Ny0AAAAASUVORK5CYII=" type="image/png" halign="left"/>
+        </direction-type>
+      </direction>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+      <direction placement="above">
+        <direction-type>
+          <image source="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAWUlEQVR4nGMQ0Y36P5CYYdA44MPX/3TFVHHApQo5MKa7A2AWo2OaOwCXxeQ4hCQHEGsxKQ4hygHkWkyMQ4aGAwY8CgZNIhw02RCXQ8jRO/iKYpGBrowGCgMAsxKfrNl5Ny0AAAAASUVORK5CYII=" type="image/png" width="40" height="10" halign="center"/>
+        </direction-type>
+      </direction>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><type>half</type></note>
+    </measure>
+    <measure number="4">
+      <direction placement="above">
+        <direction-type>
+          <image source="https://example.com/unavailable.png" type="image/png" width="24" height="16"/>
+        </direction-type>
+      </direction>
+      <direction placement="above">
+        <direction-type>
+          <image source="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAWUlEQVR4nGMQ0Y36P5CYYdA44MPX/3TFVHHApQo5MKa7A2AWo2OaOwCXxeQ4hCQHEGsxKQ4hygHkWkyMQ4aGAwY8CgZNIhw02RCXQ8jRO/iKYpGBrowGCgMAsxKfrNl5Ny0AAAAASUVORK5CYII=" type="image/png" width="28" height="14" halign="right"/>
+        </direction-type>
+      </direction>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+      <barline location="right"><bar-style>light-heavy</bar-style></barline>
+    </measure>
+  </part>
+</score-partwise>

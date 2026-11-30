@@ -3,6 +3,7 @@ import type { BarlineTranslator } from './barline-translator.js';
 import type { ChordTranslator } from './chord-translator.js';
 import type { Config } from './config.js';
 import type { Gaps } from './gaps.js';
+import { LoadedImages } from './image-loader.js';
 import type { LayoutPlan } from './layout-plan.js';
 import type { PaintProbe } from './paint-probe.js';
 import type { DrawResult } from './score-drawer.js';
@@ -25,6 +26,7 @@ export interface SystemDrawDeps {
     spanners: SpannerBuilder;
     gaps: Gaps;
     spillResolver: SpillResolver;
+    images?: LoadedImages;
 }
 export declare class SystemDraw {
     private readonly deps;

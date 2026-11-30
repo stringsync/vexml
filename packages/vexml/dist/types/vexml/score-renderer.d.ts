@@ -5,6 +5,7 @@ import type { Fold } from './fold.js';
 import type { FontLoader } from './font-loader.js';
 import type { Host } from './host.js';
 import type { IdleScheduler } from './idle-scheduler.js';
+import type { ImageLoader } from './image-loader.js';
 import type { PagePainter } from './page-painter.js';
 import type { PaintProbe } from './paint-probe.js';
 import type { ProgressiveSink, ProgressiveView } from './progressive-engraving.js';
@@ -36,7 +37,8 @@ export declare class ScoreRenderer {
     private readonly elementFactory;
     private readonly sequenceFactory;
     private readonly scheduler;
-    constructor(config: Config, stage: RenderStage, fontLoader: FontLoader, parser: ScoreParser, engraver: ScoreEngraver, elementFactory: ElementFactory, sequenceFactory: SequenceFactory, scheduler: IdleScheduler);
+    private readonly imageLoader;
+    constructor(config: Config, stage: RenderStage, fontLoader: FontLoader, parser: ScoreParser, engraver: ScoreEngraver, elementFactory: ElementFactory, sequenceFactory: SequenceFactory, scheduler: IdleScheduler, imageLoader?: ImageLoader);
     render(input: string | Blob | MDocument | ScoreSnapshot): Promise<Score>;
     renderLive(document: MDocument, engravers: () => ScoreEngraver): Promise<Score>;
     private liveRender;

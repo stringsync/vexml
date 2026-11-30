@@ -13,9 +13,12 @@ export interface ReachCapture {
 // Runs in the browser via toString(), so it stays self-contained: no closing over module
 // scope. Reads the spanners off the MusicXML the score was rendered from, then places each
 // end on the note the render drew.
-export function reachCapture({ score, inkMasks }: VexmlContext): ReachCapture {
+export async function reachCapture({
+	score,
+	inkMasks,
+}: VexmlContext): Promise<ReachCapture> {
 	// Snapshotting the ink finishes a progressive render before measuring it.
-	const masks = inkMasks();
+	const masks = await inkMasks();
 	const origin = document.getElementById('screenshot')?.getBoundingClientRect();
 	const ratio = window.devicePixelRatio;
 	const boxOf = (element: { getBoundingClientRect(): DOMRect }): PxBox => {

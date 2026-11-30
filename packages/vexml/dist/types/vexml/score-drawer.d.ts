@@ -6,6 +6,7 @@ import type { Config } from './config.js';
 import type { Fold } from './fold.js';
 import type { Gaps } from './gaps.js';
 import type { RawChordDiagram, RawMarking, RawMeasure, RawNote } from './geometry-collector.js';
+import { LoadedImages } from './image-loader.js';
 import type { LayoutPlan } from './layout-plan.js';
 import type { ScoreLayout } from './layout-planner.js';
 import type { PaintOp } from './paint-op.js';
@@ -55,6 +56,6 @@ export declare class ScoreDrawer {
     private gaps;
     private spillResolver;
     constructor(config: Config, translator: VoiceTranslator, chords: ChordTranslator, tab: TabVoiceTranslator, signatures: SignatureTranslator, staves: StavePlan, barlines: BarlineTranslator, reader: ScoreReader, spanners: SpannerBuilder, gaps: Gaps, spillResolver: SpillResolver);
-    draw(probe: PaintProbe, score: Score, layout: ScoreLayout): DrawResult;
-    begin(probe: PaintProbe, score: Score, plan: LayoutPlan): SystemDraw;
+    draw(probe: PaintProbe, score: Score, layout: ScoreLayout, images?: LoadedImages): DrawResult;
+    begin(probe: PaintProbe, score: Score, plan: LayoutPlan, images?: LoadedImages): SystemDraw;
 }

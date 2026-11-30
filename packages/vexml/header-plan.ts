@@ -8,12 +8,27 @@ import {
 	HEADER_TITLE_SIZE,
 	PAGE_MARGIN_X,
 } from './constants';
+import { LoadedImages } from './image-loader';
 import type {
+	CreditImage,
 	CreditStyle,
 	ScoreHeader,
 	ScoreHeaderStyles,
 	TextFormat,
 } from './score-reader';
+
+/** One `<credit-image>` placed in the score header, in header-local coordinates. */
+export type HeaderImage = {
+	image: CanvasImageSource;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	/** Document-layout top-left x in page coordinates, when `default-x` is authored. */
+	docX?: number | null;
+	/** Document-layout top y in page coordinates (from page top), when `default-y` is authored. */
+	docTop?: number | null;
+};
 
 /* One line of the header: its text, size and weight, the x its `align` side hangs from, and
  * its baseline below the header's top. */
@@ -46,6 +61,7 @@ export class HeaderPlan {
 		private readonly header: ScoreHeader,
 		private readonly styles: ScoreHeaderStyles | null = null,
 		private readonly documentLayout = false,
+		private readonly loadedImages: LoadedImages = LoadedImages.EMPTY,
 	) {}
 
 	/* The plan for a render, or null when there is nothing to print: the header is off, the
@@ -54,12 +70,14 @@ export class HeaderPlan {
 		config: Config,
 		header: ScoreHeader | null,
 		styles: ScoreHeaderStyles | null = null,
+		images: LoadedImages = LoadedImages.EMPTY,
 	): HeaderPlan | null {
 		return config.showHeader && config.layout.type !== 'panoramic' && header
 			? new HeaderPlan(
 					header,
 					styles,
 					config.layout.documentLayout !== 'ignore',
+					images,
 				)
 			: null;
 	}
@@ -120,18 +138,106 @@ export class HeaderPlan {
 		return this.stack(width).lines;
 	}
 
+	images(width: number): HeaderImage[] {
+		return this.stack(width).images;
+	}
+
 	/* A credit line's width, estimated at 0.6 of its font size per character: the planner has
 	 * no canvas to measure with. */
 	private creditWidth(text: string): number {
 		return text.length * HEADER_CREDIT_SIZE * 0.6;
 	}
 
-	private stack(width: number): { lines: HeaderLine[]; height: number } {
+	private resolveImages(): ResolvedCreditImage[] {
+		const pageHeight = this.styles?.pageHeight;
+		const resolved: ResolvedCreditImage[] = [];
+		for (const spec of this.header.images ?? []) {
+			const loaded = this.loadedImages.get(spec.source);
+			if (!loaded || !(loaded.width > 0 && loaded.height > 0)) {
+				continue;
+			}
+			let w: number;
+			let h: number;
+			if (spec.width !== null && spec.height !== null) {
+				w = spec.width;
+				h = spec.height;
+			} else if (spec.width !== null) {
+				w = spec.width;
+				h = (spec.width * loaded.height) / loaded.width;
+			} else if (spec.height !== null) {
+				h = spec.height;
+				w = (spec.height * loaded.width) / loaded.height;
+			} else {
+				w = loaded.width;
+				h = loaded.height;
+			}
+			if (!(w > 0 && h > 0 && Number.isFinite(w) && Number.isFinite(h))) {
+				continue;
+			}
+			const alignOffset = { left: 0, center: 0.5, right: 1 }[
+				spec.halign ?? 'left'
+			];
+			const docX =
+				spec.defaultX !== undefined ? spec.defaultX - alignOffset * w : null;
+			let docTop: number | null = null;
+			if (spec.defaultY !== undefined && pageHeight !== undefined) {
+				const docY = pageHeight - spec.defaultY;
+				if (spec.valign === 'top') {
+					docTop = docY;
+				} else if (spec.valign === 'middle') {
+					docTop = docY - h / 2;
+				} else {
+					docTop = docY - h;
+				}
+			}
+			resolved.push({
+				spec,
+				image: loaded.image,
+				w,
+				h,
+				docX,
+				docTop,
+			});
+		}
+		return resolved;
+	}
+
+	private stack(width: number): {
+		lines: HeaderLine[];
+		images: HeaderImage[];
+		height: number;
+	} {
 		const lines: HeaderLine[] = [];
+		const images: HeaderImage[] = [];
 		const cs = this.styles;
+		const resolvedImages = this.resolveImages();
+		const centerImages = resolvedImages.filter(
+			(item) => item.spec.side === 'center',
+		);
+		const leftImages = resolvedImages.filter(
+			(item) => item.spec.side === 'left',
+		);
+		const rightImages = resolvedImages.filter(
+			(item) => item.spec.side === 'right',
+		);
 		// The baseline sits one font size below the line's top; the descenders and the gap to
 		// the next line take DESCENT of it again.
 		let y = 0;
+		for (const item of centerImages) {
+			if (y > 0) {
+				y += IMAGE_GAP;
+			}
+			images.push({
+				image: item.image,
+				x: (width - item.w) / 2,
+				y,
+				w: item.w,
+				h: item.h,
+				...(item.docX !== null ? { docX: item.docX } : {}),
+				...(item.docTop !== null ? { docTop: item.docTop } : {}),
+			});
+			y += item.h;
+		}
 		const centered = [
 			...(this.header.title
 				? [
@@ -150,6 +256,16 @@ export class HeaderPlan {
 				defaultBold: false,
 			})),
 		];
+		if (
+			centerImages.length > 0 &&
+			(centered.length > 0 ||
+				this.header.symbols.length > 0 ||
+				leftImages.length > 0 ||
+				rightImages.length > 0)
+		) {
+			y += IMAGE_GAP;
+		}
+		const titleTop = y;
 		for (const { text, size: baseSize, style, defaultBold } of centered) {
 			const size = style?.fontSize ?? baseSize;
 			const bold = style?.explicitBold ?? defaultBold;
@@ -183,8 +299,51 @@ export class HeaderPlan {
 			});
 			y += HEADER_SYMBOL_SIZE * DESCENT;
 		}
+		const titleBottom = y;
+		const placeSideImages = (
+			list: ResolvedCreditImage[],
+			xOf: (w: number) => number,
+		): number => {
+			if (list.length === 0) {
+				return titleTop;
+			}
+			const totalH =
+				list.reduce((sum, item) => sum + item.h, 0) +
+				IMAGE_GAP * (list.length - 1);
+			const titleH = titleBottom - titleTop;
+			const valign = list[0]?.spec.valign ?? 'top';
+			let curY = titleTop;
+			if (titleH > totalH && valign === 'middle') {
+				curY = titleTop + (titleH - totalH) / 2;
+			} else if (titleH > totalH && valign === 'bottom') {
+				curY = titleBottom - totalH;
+			}
+			for (let i = 0; i < list.length; i++) {
+				const item = list[i] as ResolvedCreditImage;
+				if (i > 0) {
+					curY += IMAGE_GAP;
+				}
+				images.push({
+					image: item.image,
+					x: xOf(item.w),
+					y: curY,
+					w: item.w,
+					h: item.h,
+					...(item.docX !== null ? { docX: item.docX } : {}),
+					...(item.docTop !== null ? { docTop: item.docTop } : {}),
+				});
+				curY += item.h;
+			}
+			return curY;
+		};
+		const leftImgBottom = placeSideImages(leftImages, () => PAGE_MARGIN_X);
+		const rightImgBottom = placeSideImages(
+			rightImages,
+			(w) => width - PAGE_MARGIN_X - w,
+		);
+		y = Math.max(titleBottom, leftImgBottom, rightImgBottom);
 		const rows = Math.max(this.header.left.length, this.header.right.length);
-		if (rows > 0 && centered.length > 0) {
+		if (rows > 0 && y > 0) {
 			y += SIDE_GAP;
 		}
 		for (let row = 0; row < rows; row++) {
@@ -254,11 +413,17 @@ export class HeaderPlan {
 			const docLines = lines.filter(
 				(line): line is HeaderLine & { docY: number } => line.docY != null,
 			);
-			if (docLines.length > 0) {
-				// Anchor document-positioned credit lines relative to the highest credit's top
+			const docImages = images.filter(
+				(img): img is HeaderImage & { docTop: number } => img.docTop != null,
+			);
+			if (docLines.length > 0 || docImages.length > 0) {
+				// Anchor document-positioned credit elements relative to the highest credit's top
 				// so the header block preserves authored vertical spacing while staying above
 				// the first system inside the cropped canvas.
-				const docTop = Math.min(...docLines.map((l) => l.docY - l.size));
+				const docTop = Math.min(
+					...docLines.map((l) => l.docY - l.size),
+					...docImages.map((img) => img.docTop),
+				);
 				const lastBottomByAlign = new Map<HeaderLine['align'], number>();
 				let height = 0;
 				for (const line of lines) {
@@ -274,10 +439,16 @@ export class HeaderPlan {
 					lastBottomByAlign.set(line.align, bottom);
 					height = Math.max(height, bottom);
 				}
-				return { lines, height };
+				for (const img of images) {
+					if (img.docTop != null) {
+						img.y = img.docTop - docTop;
+					}
+					height = Math.max(height, img.y + img.h);
+				}
+				return { lines, images, height };
 			}
 		}
-		return { lines, height: y };
+		return { lines, images, height: y };
 	}
 
 	private enclosurePad(style: CreditStyle | null, size: number): number {
@@ -285,6 +456,15 @@ export class HeaderPlan {
 		return enclosure && enclosure !== 'none' ? headerEnclosurePadding(size) : 0;
 	}
 }
+
+type ResolvedCreditImage = {
+	spec: CreditImage;
+	image: CanvasImageSource;
+	w: number;
+	h: number;
+	docX: number | null;
+	docTop: number | null;
+};
 
 /* Padding between a header or footer line's text and its enclosure, scaled to the font size. */
 export function headerEnclosurePadding(size: number): number {
@@ -297,3 +477,6 @@ const DESCENT = HEADER_LINE_DESCENT;
 
 /* Extra room between the centered lines and the side columns under them. */
 const SIDE_GAP = 6;
+
+/* Vertical gap between stacked header credit images or between a centered image and the title. */
+const IMAGE_GAP = 6;

@@ -52,6 +52,9 @@ export const vexmlShip = target({
 			// and runs the library's own tests, as `bin/mono test` does.
 			test: 'bin/vex fix --check && bin/mono test @stringsync/vexml @vexml/vex',
 			pins: { [MDOM]: upstream(MDOM).version },
+			// The mirror has its own lint, format and type rules, which its CI runs
+			// as `bin/vex fix --check`, so the release runs them before the push.
+			check: 'bin/vex fix --check',
 			// A bare `bun test` refuses to run, since renders diff against Docker
 			// baselines, so the mirror runs its own `bin/vex test`, which renders in
 			// Docker from the mirror's Dockerfile.

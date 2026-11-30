@@ -34,7 +34,9 @@ export interface RawEngraving {
 }
 
 // Serialized into the browser: keep it self-contained.
-export function collectEngraving(context: VexmlContext): RawEngraving {
+export async function collectEngraving(
+	context: VexmlContext,
+): Promise<RawEngraving> {
 	const elements = context.score.getElements();
 	const box = (r: Box) => ({ x: r.x, y: r.y, w: r.w, h: r.h });
 	const result: RawEngraving = {
@@ -45,7 +47,7 @@ export function collectEngraving(context: VexmlContext): RawEngraving {
 		})),
 		staves: [],
 		notes: [],
-		masks: context.inkMasks({ separateNoteDots: true }).map((m) => ({
+		masks: (await context.inkMasks({ separateNoteDots: true })).map((m) => ({
 			kind: m.kind,
 			x: m.x,
 			y: m.y,

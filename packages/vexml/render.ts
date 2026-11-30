@@ -8,6 +8,7 @@ import {
 import { BrowserIdleScheduler } from './browser-idle-scheduler';
 import { type Config, type ConfigInput, resolveConfig } from './config';
 import { DefaultFontLoader } from './default-font-loader';
+import { DefaultImageLoader } from './default-image-loader';
 import { DefaultScoreParser } from './default-score-parser';
 import { DynamicGlyphs } from './dynamic-glyphs';
 import { ElementFactory } from './element-factory';
@@ -137,5 +138,6 @@ function renderer(
 		elements,
 		sequences,
 		new BrowserIdleScheduler(),
+		new DefaultImageLoader(),
 	);
 }

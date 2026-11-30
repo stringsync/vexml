@@ -6,6 +6,7 @@ import type { ElementFactory } from './element-factory.js';
 import type { ElementIndex } from './element-index.js';
 import type { ElementPlacer } from './element-placer.js';
 import type { IdleScheduler } from './idle-scheduler.js';
+import type { LoadedImages } from './image-loader.js';
 import type { LayoutPlan } from './layout-plan.js';
 import type { PaintProbe } from './paint-probe.js';
 import type { ProvisionalGeometry } from './provisional-geometry.js';
@@ -37,6 +38,7 @@ export interface ProgressiveEngravingDeps {
     probe: PaintProbe;
     scheduler: IdleScheduler;
     sink: ProgressiveSink;
+    images?: LoadedImages;
 }
 export declare class ProgressiveEngraving implements Drawing {
     private readonly deps;

@@ -32,6 +32,7 @@ import {
 } from './document-layout';
 import type { DynamicGlyphs } from './dynamic-glyphs';
 import { fontScaleOf } from './font-scale';
+import type { ImageSourceRef } from './image-loader';
 import {
 	inferMeasureAccidentals,
 	scoreInfersAccidentals,
@@ -2256,7 +2257,7 @@ export class ScoreReader {
 	 * the staff unless the direction says otherwise.
 	 * ponytail: <principal-voice> draws its start sign (the Hauptstimme/Nebenstimme glyph
 	 * or plain opening hook) and its stop hook anchored to the end of the phrase, with no
-	 * line between them; <image> is not drawn, the canvas context loads no images.
+	 * line between them.
 	 */
 	symbolsOf(measure: Measure): {
 		glyph: string;
@@ -2324,6 +2325,95 @@ export class ScoreReader {
 							},
 						];
 					}),
+			);
+		});
+	}
+
+	/** Every `<image>` direction and page-one `<credit-image>` source in `score`, so the
+	 * image loader can decode them before layout and engraving. */
+	imageSourcesOf(score: Score): ImageSourceRef[] {
+		const sources: ImageSourceRef[] = [];
+		for (const credit of score.childrenNamed?.('credit') ?? []) {
+			if ((credit.getAttribute('page') ?? '1') !== '1') {
+				continue;
+			}
+			for (const child of credit.childrenNamed('credit-image')) {
+				if (!isPrinted(child)) {
+					continue;
+				}
+				const source = child.getAttribute('source')?.trim() ?? '';
+				if (!source) {
+					continue;
+				}
+				sources.push({
+					source,
+					type: child.getAttribute('type')?.trim() || null,
+				});
+			}
+		}
+		for (const part of score.parts) {
+			for (const measure of part.measures) {
+				for (const image of this.imagesOf(measure)) {
+					sources.push({ source: image.source, type: image.type });
+				}
+			}
+		}
+		return sources;
+	}
+
+	/** A measure's `<image>` directions, in document order, with dimensions in tenths (= px),
+	 * alignment, staff/note anchoring, and optional document position. */
+	imagesOf(measure: Measure): DirectionImage[] {
+		return measure.directions.flatMap((d) => {
+			if (!isPrinted(d)) {
+				return [];
+			}
+			const voice = this.directionVoiceOf(d, measure.part);
+			const shifted = this.offsetAnchorOf(d, measure);
+			const beat = shifted.beat;
+			const hasOffset = shifted.offset !== 0 && beat !== null;
+			const lead = hasOffset ? (shifted.lead ?? d.nextNote) : d.nextNote;
+			const subBeat = hasOffset ? shifted.subBeat : undefined;
+			return d.childrenNamed('direction-type').flatMap((type) =>
+				type.childrenNamed('image').flatMap((child) => {
+					if (!isPrinted(child)) {
+						return [];
+					}
+					const source = child.getAttribute('source')?.trim() ?? '';
+					if (!source) {
+						return [];
+					}
+					const rawWidth = this.tenthsOf(child, 'width');
+					const rawHeight = this.tenthsOf(child, 'height');
+					const rawHalign = child.getAttribute('halign');
+					const rawValign = child.getAttribute('valign');
+					return [
+						{
+							source,
+							type: child.getAttribute('type')?.trim() || null,
+							width: rawWidth !== null && rawWidth > 0 ? rawWidth : null,
+							height: rawHeight !== null && rawHeight > 0 ? rawHeight : null,
+							staffNumber: d.staff,
+							lead,
+							...(subBeat ? { subBeat } : {}),
+							placement: d.placement ?? null,
+							position: this.positionOf(child, d),
+							halign:
+								rawHalign === 'left' ||
+								rawHalign === 'center' ||
+								rawHalign === 'right'
+									? rawHalign
+									: null,
+							valign:
+								rawValign === 'top' ||
+								rawValign === 'middle' ||
+								rawValign === 'bottom'
+									? rawValign
+									: null,
+							...(voice ? { voice } : {}),
+						},
+					];
+				}),
 			);
 		});
 	}
@@ -3963,8 +4053,8 @@ export class ScoreReader {
 
 	/*
 	 * The heading printed above the first system: a centered title and subtitles, the
-	 * lyricist's lines at the left and the composer's at the right. Null when the score names
-	 * none of them.
+	 * lyricist's lines at the left, the composer's at the right, and any page-one
+	 * `<credit-image>` graphics. Null when the score names none of them.
 	 *
 	 * The page-one `<credit>`s win when there are any: they are what the editor printed,
 	 * opus numbers and arranger lines included, while `<work>` and `<identification>` are
@@ -3974,10 +4064,6 @@ export class ScoreReader {
 	 * bare number by its text, and anything in the page's lower half by its default-y. The topmost centered line is the
 	 * title, the rest of the centered lines its subtitles. mdom has no getters for credits,
 	 * so they are read off the elements.
-	 *
-	 * ponytail: credits print at fixed sizes in the text font, not at their default-x/
-	 * default-y or font-size, and `<credit-image>` is dropped (the canvas context loads no
-	 * images).
 	 */
 	headerOf(score: Score): ScoreHeader | null {
 		const { header } = this.readHeader(score);
@@ -4004,6 +4090,7 @@ export class ScoreReader {
 			header.left.length === 0 &&
 			header.right.length === 0 &&
 			header.symbols.length === 0 &&
+			(header.images?.length ?? 0) === 0 &&
 			header.footer.length === 0;
 		return empty
 			? { header: null, styles: null }
@@ -4065,7 +4152,52 @@ export class ScoreReader {
 					.filter((el) => isPrinted(el))
 					.map((symbol) => smuflGlyph(symbol.text?.trim() ?? '') || undefined)
 					.filter((glyph): glyph is string => glyph !== undefined);
-				const rawFirstY = first?.getAttribute('default-y') ?? null;
+				const images: CreditImage[] = credit
+					.childrenNamed('credit-image')
+					.filter((el) => isPrinted(el))
+					.flatMap((el) => {
+						const source = el.getAttribute('source')?.trim() ?? '';
+						if (!source) {
+							return [];
+						}
+						const rawWidth = this.tenthsOf(el, 'width');
+						const rawHeight = this.tenthsOf(el, 'height');
+						const rawHalign = el.getAttribute('halign');
+						const rawValign = el.getAttribute('valign');
+						const rawDefX = this.tenthsOf(el, 'default-x');
+						const rawDefY = this.tenthsOf(el, 'default-y');
+						const rawRelX = this.tenthsOf(el, 'relative-x') ?? 0;
+						const rawRelY = this.tenthsOf(el, 'relative-y') ?? 0;
+						const defaultX = rawDefX !== null ? rawDefX + rawRelX : undefined;
+						const defaultY = rawDefY !== null ? rawDefY + rawRelY : undefined;
+						return [
+							{
+								source,
+								type: el.getAttribute('type')?.trim() || null,
+								width: rawWidth !== null && rawWidth > 0 ? rawWidth : null,
+								height: rawHeight !== null && rawHeight > 0 ? rawHeight : null,
+								side: this.creditSide(el, pageWidth),
+								halign:
+									rawHalign === 'left' ||
+									rawHalign === 'center' ||
+									rawHalign === 'right'
+										? rawHalign
+										: null,
+								valign:
+									rawValign === 'top' ||
+									rawValign === 'middle' ||
+									rawValign === 'bottom'
+										? rawValign
+										: null,
+								...(defaultX !== undefined ? { defaultX } : {}),
+								...(defaultY !== undefined ? { defaultY } : {}),
+							},
+						];
+					});
+				const rawFirstY =
+					first?.getAttribute('default-y') ??
+					credit.childrenNamed('credit-image')[0]?.getAttribute('default-y') ??
+					null;
 				const y = rawFirstY !== null ? Number(rawFirstY) : Number.NaN;
 				const docY = Number.isFinite(y) ? y : null;
 				// Track the `<credit-words>` element that starts each output line so sibling
@@ -4106,6 +4238,7 @@ export class ScoreReader {
 					lines: styledLines.map((item) => item.text),
 					lineStyles: styledLines.map((item) => item.style),
 					symbols,
+					images,
 					side: this.creditSide(first, pageWidth),
 					y: docY,
 				};
@@ -4116,7 +4249,9 @@ export class ScoreReader {
 		const placed = credits.filter(
 			(credit) =>
 				credit.type !== 'rights' &&
-				(credit.lines.length > 0 || credit.symbols.length > 0) &&
+				(credit.lines.length > 0 ||
+					credit.symbols.length > 0 ||
+					credit.images.length > 0) &&
 				(CREDIT_ROLES.has(credit.type ?? '') ||
 					!(
 						credit.y !== null &&
@@ -4137,6 +4272,7 @@ export class ScoreReader {
 			symbols: [],
 			footer,
 		};
+		const creditImages: CreditImage[] = [];
 		let titleStyle: CreditStyle | null = null;
 		const subtitleStyles: (CreditStyle | null)[] = [];
 		const leftStyles: (CreditStyle | null)[] = [];
@@ -4144,6 +4280,7 @@ export class ScoreReader {
 		const centered: { text: string; style: CreditStyle | null }[] = [];
 		for (const credit of placed) {
 			header.symbols.push(...credit.symbols);
+			creditImages.push(...credit.images);
 			const role = CREDIT_ROLES.get(credit.type ?? '') ?? null;
 			if (credit.type !== null && !role) {
 				continue;
@@ -4194,12 +4331,17 @@ export class ScoreReader {
 		}
 		header.subtitles.unshift(...centered.map((item) => item.text));
 		subtitleStyles.unshift(...centered.map((item) => item.style));
+		if (creditImages.length > 0) {
+			header.images = creditImages;
+		}
 		const hasStyle =
 			titleStyle !== null ||
 			subtitleStyles.some((s) => s !== null) ||
 			leftStyles.some((s) => s !== null) ||
 			rightStyles.some((s) => s !== null) ||
-			footerStyles.some((s) => s !== null);
+			footerStyles.some((s) => s !== null) ||
+			(Number.isFinite(pageHeight) &&
+				(header.images?.some((img) => img.defaultY !== undefined) ?? false));
 		const styles: ScoreHeaderStyles | null = hasStyle
 			? {
 					title: titleStyle,
@@ -5593,6 +5735,25 @@ function isEnclosureShape(value: string | null): value is EnclosureShape {
 	return (ENCLOSURE_SHAPES as readonly (string | null)[]).includes(value);
 }
 
+export type DirectionImage = {
+	/** Trimmed MusicXML `source` attribute (data URI or `.mxl` archive-relative path). */
+	source: string;
+	/** Optional MusicXML `type` attribute (MIME type). */
+	type: string | null;
+	/** Explicit width in tenths (= px), or null when omitted or non-positive. */
+	width: number | null;
+	/** Explicit height in tenths (= px), or null when omitted or non-positive. */
+	height: number | null;
+	staffNumber: string;
+	lead: Note | null;
+	subBeat?: SubBeatAnchor;
+	placement: Placement | null;
+	position: DocumentPosition | null;
+	halign: 'left' | 'center' | 'right' | null;
+	valign: 'top' | 'middle' | 'bottom' | null;
+	voice?: PaintVoice;
+};
+
 /*
  * What a <percussion>, <accordion-registration> or <scordatura> direction draws: a SMuFL
  * glyph, plain text, or the accordion's register circle with a dot for each rank it sounds
@@ -6071,6 +6232,28 @@ export type ScoreHeaderStyles = {
 	pageHeight?: number;
 };
 
+/** One `<credit-image>` read from a page-one `<credit>`. */
+export type CreditImage = {
+	/** Trimmed MusicXML `source` attribute (data URI or `.mxl` archive-relative path). */
+	source: string;
+	/** Optional MusicXML `type` attribute (MIME type). */
+	type: string | null;
+	/** Explicit width in tenths (= px), or null when omitted or non-positive. */
+	width: number | null;
+	/** Explicit height in tenths (= px), or null when omitted or non-positive. */
+	height: number | null;
+	/** Side in the fixed header layout: from `halign`, else `default-x` third, else `'left'`. */
+	side: 'left' | 'center' | 'right';
+	/** Explicit `halign` attribute, or null when omitted. */
+	halign: 'left' | 'center' | 'right' | null;
+	/** Explicit `valign` attribute, or null when omitted. */
+	valign: 'top' | 'middle' | 'bottom' | null;
+	/** Optional `default-x` (+ `relative-x`) in tenths (= px). */
+	defaultX?: number;
+	/** Optional `default-y` (+ `relative-y`) in tenths (= px). */
+	defaultY?: number;
+};
+
 /** The heading above the first system (see ScoreReader.headerOf). */
 export type ScoreHeader = {
 	title: string | null;
@@ -6082,6 +6265,8 @@ export type ScoreHeader = {
 	right: string[];
 	/** SMuFL glyphs from `<credit-symbol>`, centered in a row under the subtitles. */
 	symbols: string[];
+	/** Graphics from page-one `<credit-image>` elements. */
+	images?: CreditImage[];
 	/** The copyright lines, centered at the foot of the score. */
 	footer: string[];
 };

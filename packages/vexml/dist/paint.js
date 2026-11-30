@@ -3,7 +3,7 @@ import {
   SnapshotMismatchError2,
   ScoreBox,
   TiledSurface
-} from "./index-rrdcmpbw.js";
+} from "./index-rs8j7ck0.js";
 import {
   Rect2,
   TILE_BUDGET,
@@ -12,22 +12,25 @@ import {
   SNAPSHOT_VERSION2,
   SNAPSHOT_FORMAT,
   PaintDecoder
-} from "./index-dv24drjm.js";
+} from "./index-cwnhbs7e.js";
 
 // painted-score.ts
 class PaintedScore {
   box;
   surface;
+  onDispose;
   disposed = false;
-  constructor(box, surface) {
+  constructor(box, surface, onDispose = () => {}) {
     this.box = box;
     this.surface = surface;
+    this.onDispose = onDispose;
   }
   dispose() {
     if (this.disposed) {
       return;
     }
     this.disposed = true;
+    this.onDispose();
     if (!this.box.isPainted) {
       return;
     }
@@ -67,7 +70,9 @@ class SnapshotPainter {
       budget: TILE_BUDGET,
       ink
     });
-    const ops = new PaintDecoder(snapshot.paint, snapshot.outlines).decode(engraving.ops);
+    const mark = () => box.mark(ScoreBox.paintKey(SnapshotFingerprint.of(snapshot), dpr, ink));
+    const { images, cleanup, pending } = this.prepareImages(snapshot.paint.images ?? [], box, surface, mark);
+    const ops = new PaintDecoder(snapshot.paint, snapshot.outlines, images).decode(engraving.ops);
     surface.load(ops, width, height, {
       x: Math.round(origin[0] * dpr) / dpr,
       y: -Math.round(-origin[1] * dpr) / dpr
@@ -75,8 +80,55 @@ class SnapshotPainter {
     const shown = box.renderedSize();
     surface.fit(shown.width, shown.height);
     surface.show(this.view(box, width, height));
-    box.mark(ScoreBox.paintKey(SnapshotFingerprint.of(snapshot), dpr, ink));
-    return new PaintedScore(box, surface);
+    if (pending === 0) {
+      mark();
+    }
+    return new PaintedScore(box, surface, cleanup);
+  }
+  prepareImages(uris, box, surface, mark) {
+    if (uris.length === 0 || typeof Image === "undefined") {
+      return { images: [], cleanup: () => {}, pending: 0 };
+    }
+    let disposed = false;
+    let remaining = 0;
+    const active = [];
+    const images = uris.map((uri) => {
+      if (!/^data:/i.test(uri.trim())) {
+        return null;
+      }
+      const img = new Image;
+      active.push(img);
+      remaining++;
+      const settle = (loaded) => {
+        img.onload = null;
+        img.onerror = null;
+        if (disposed || !box.isPainted) {
+          return;
+        }
+        remaining--;
+        if (loaded) {
+          surface.repaint();
+        }
+        if (remaining === 0) {
+          mark();
+        }
+      };
+      img.onload = () => settle(true);
+      img.onerror = () => settle(false);
+      img.src = uri.trim();
+      return img;
+    });
+    return {
+      images,
+      pending: remaining,
+      cleanup: () => {
+        disposed = true;
+        for (const img of active) {
+          img.onload = null;
+          img.onerror = null;
+        }
+      }
+    };
   }
   check(snapshot) {
     if (snapshot?.format !== SNAPSHOT_FORMAT) {

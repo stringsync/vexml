@@ -3,6 +3,7 @@ import { Appearance } from './appearance.js';
 import type { Config } from './config.js';
 import type { PageSize } from './document-layout.js';
 import type { Gaps } from './gaps.js';
+import { LoadedImages } from './image-loader.js';
 import type { LayoutPlan } from './layout-plan.js';
 import type { ScoreReader } from './score-reader.js';
 import type { SignatureTranslator } from './signature-translator.js';
@@ -34,14 +35,14 @@ export declare class LayoutPlanner {
      * staves stack within a system, and how tall/wide the page starts. Depends only on
      * the music and the options, never on the live container: the finished result is
      * scaled to fit its container. */
-    plan(score: Score, config: Config): ScoreLayout;
+    plan(score: Score, config: Config, images?: LoadedImages): ScoreLayout;
     /**
      * Begin the layout `plan` makes, to place a system at a time (see LayoutPlan): the systems
      * the first screen of a progressive render needs before the rest of the score is measured.
      * The plan comes complete where it rests on the whole score: a panoramic line, an
      * `overflow: 'widen'` page, and a layout following the document's own.
      */
-    begin(score: Score, config: Config): LayoutPlan;
+    begin(score: Score, config: Config, images?: LoadedImages): LayoutPlan;
 }
 /** What the document says sits above one system, in px (see LayoutPlanner.documentSystems). */
 export type DocumentSystem = {

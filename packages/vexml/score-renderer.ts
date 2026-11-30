@@ -11,7 +11,9 @@ import { FontSamples } from './font-samples';
 import { GlyphCollector } from './glyph-collector';
 import type { Host } from './host';
 import type { IdleScheduler } from './idle-scheduler';
+import type { ImageLoader, LoadedImages } from './image-loader';
 import { type LiveRender, LiveRenders } from './live-renders';
+import { NoopImageLoader } from './noop-image-loader';
 import { Page } from './page';
 import type { PagePainter } from './page-painter';
 import type { PaintProbe } from './paint-probe';
@@ -69,6 +71,7 @@ export class ScoreRenderer {
 		private readonly sequenceFactory: SequenceFactory,
 		// Runs a progressive render's slices (see Config.progressive).
 		private readonly scheduler: IdleScheduler,
+		private readonly imageLoader: ImageLoader = new NoopImageLoader(),
 	) {}
 
 	async render(
@@ -83,7 +86,11 @@ export class ScoreRenderer {
 			// A snapshot that carries its text's outlines draws nothing in a font, its notes'
 			// color stamps included, so its Score needn't wait on one: the fonts finish loading
 			// for whatever a caller draws later. A failed load leaves them on their fallbacks.
-			const read = new SnapshotReader(this.config).read(input);
+			const embeddedImages = input.paint.images;
+			const decodedImages = embeddedImages?.length
+				? await this.imageLoader.loadDataUris(embeddedImages)
+				: [];
+			const read = new SnapshotReader(this.config).read(input, decodedImages);
 			if (input.outlines) {
 				fonts.catch(() => {});
 			} else {
@@ -102,10 +109,10 @@ export class ScoreRenderer {
 		const collector = new GlyphCollector(this.stage.probe);
 		const first = await this.engrave(input, collector);
 		if (!(await this.fontLoader.ensure(collector.samples()))) {
-			return first();
+			return first.finish();
 		}
 		this.stage.probe.forget();
-		return (await this.engrave(input, this.stage.probe))();
+		return (await this.engrave(input, this.stage.probe, first.images)).finish();
 	}
 
 	/* Render an editor-owned document that stays live (see renderLive): engraved whole, never
@@ -119,13 +126,23 @@ export class ScoreRenderer {
 	): Promise<Score> {
 		this.engraver.check();
 		await this.fontLoader.load(this.stage.container, this.config.fonts);
+		const images = await this.imageLoader.load(
+			this.engraver.imageSourcesOf(document.score),
+			document.archive,
+		);
 		// One set of decorations for every render: they draw on the stage, which every render
 		// shares, and are cleared at each swap.
 		const decorations = new DefaultDecorations(this.stage);
 		// As render(): a split face that had to load for a glyph the first engraving measured
 		// means engraving again with it resident. The document is the caller's, so no reparse.
 		const collector = new GlyphCollector(this.stage.probe);
-		let first = this.liveRender(engravers(), document, collector, decorations);
+		let first = this.liveRender(
+			engravers(),
+			document,
+			collector,
+			decorations,
+			images,
+		);
 		if (await this.fontLoader.ensure(collector.samples())) {
 			this.stage.probe.forget();
 			first = this.liveRender(
@@ -133,6 +150,7 @@ export class ScoreRenderer {
 				document,
 				this.stage.probe,
 				decorations,
+				images,
 			);
 		}
 		this.show(first.engraving, first.fold);
@@ -141,7 +159,13 @@ export class ScoreRenderer {
 				history: document.history,
 				stage: this.stage,
 				engrave: () =>
-					this.liveRender(engravers(), document, this.stage.probe, decorations),
+					this.liveRender(
+						engravers(),
+						document,
+						this.stage.probe,
+						decorations,
+						images,
+					),
 				clearDecorations: () => decorations.clear(),
 			},
 			first,
@@ -162,8 +186,15 @@ export class ScoreRenderer {
 		document: MDocument,
 		probe: PaintProbe,
 		decorations: DefaultDecorations,
+		images: LoadedImages,
 	): LiveRender {
-		const engraved = engraver.engrave(document, probe, this.stage, decorations);
+		const engraved = engraver.engrave(
+			document,
+			probe,
+			this.stage,
+			decorations,
+			images,
+		);
 		return {
 			elements: engraved.elements,
 			sequence: engraved.sequence,
@@ -184,8 +215,15 @@ export class ScoreRenderer {
 	private async engrave(
 		input: string | Blob | MDocument,
 		probe: PaintProbe,
-	): Promise<() => Score> {
+		preloadedImages?: LoadedImages,
+	): Promise<{ finish: () => Score; images: LoadedImages }> {
 		const document = await this.parser.parse(input);
+		const images =
+			preloadedImages ??
+			(await this.imageLoader.load(
+				this.engraver.imageSourcesOf(document.score),
+				document.archive,
+			));
 		// The stage is the Viewport (score<->client transform) the elements map through, and the
 		// decorations draw on overlay layers the stage hands them.
 		const decorations = new DefaultDecorations(this.stage);
@@ -200,22 +238,26 @@ export class ScoreRenderer {
 						decorations,
 						this.scheduler,
 						this.stage,
+						images,
 					)
 				: null;
 		if (progressive) {
-			return () => {
-				progressive.drawFirstScreen(this.stage);
-				const score = this.score(
-					progressive.elements,
-					decorations,
-					progressive.sequence,
-					progressive.gaps,
-					[],
-					new ProgressiveRecording(progressive),
-					progressive,
-				);
-				progressive.start();
-				return score;
+			return {
+				images,
+				finish: () => {
+					progressive.drawFirstScreen(this.stage);
+					const score = this.score(
+						progressive.elements,
+						decorations,
+						progressive.sequence,
+						progressive.gaps,
+						[],
+						new ProgressiveRecording(progressive),
+						progressive,
+					);
+					progressive.start();
+					return score;
+				},
 			};
 		}
 		const engraved = this.engraver.engrave(
@@ -223,19 +265,23 @@ export class ScoreRenderer {
 			probe,
 			this.stage,
 			decorations,
+			images,
 		);
-		return () => {
-			this.show(engraved.drawn.engraving, engraved.drawn.fold);
-			return this.score(
-				engraved.elements,
-				decorations,
-				engraved.sequence,
-				engraved.gaps,
-				engraved.drawn.pages,
-				engraved.recording,
-				undefined,
-				engraved.drawn.pageNumbers,
-			);
+		return {
+			images,
+			finish: () => {
+				this.show(engraved.drawn.engraving, engraved.drawn.fold);
+				return this.score(
+					engraved.elements,
+					decorations,
+					engraved.sequence,
+					engraved.gaps,
+					engraved.drawn.pages,
+					engraved.recording,
+					undefined,
+					engraved.drawn.pageNumbers,
+				);
+			},
 		};
 	}
 

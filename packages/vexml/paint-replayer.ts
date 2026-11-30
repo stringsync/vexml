@@ -128,6 +128,13 @@ export class PaintReplayer {
 				ctx.strokeText(call.text, call.x, call.y, call.maxWidth);
 				break;
 			case 'drawImage':
+				if (
+					typeof HTMLImageElement !== 'undefined' &&
+					call.image instanceof HTMLImageElement &&
+					(!call.image.complete || call.image.naturalWidth === 0)
+				) {
+					break;
+				}
 				(
 					ctx.drawImage as (image: CanvasImageSource, ...args: number[]) => void
 				)(call.image, ...call.args);

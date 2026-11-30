@@ -36,6 +36,18 @@ describe('snapshot', () => {
 		expect(image).toMatchScreenshot('score_amazing_grace.png');
 	});
 
+	it.concurrent('replays direction_images.png', async () => {
+		const { image, result } = await replay('direction_images.musicxml');
+		expect(result.replayed).toEqual(result.full);
+		expect(image).toMatchScreenshot('direction_images.png');
+	});
+
+	it.concurrent('replays direction_images_mxl.png', async () => {
+		const { image, result } = await replay('direction_images_mxl.mxl');
+		expect(result.replayed).toEqual(result.full);
+		expect(image).toMatchScreenshot('direction_images_mxl.png');
+	});
+
 	it.concurrent('replays a sticky fold', async () => {
 		const { image, result } = await replay(
 			'score_amazing_grace.musicxml',

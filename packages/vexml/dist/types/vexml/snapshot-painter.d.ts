@@ -5,6 +5,7 @@ export declare class SnapshotPainter {
     private readonly config;
     constructor(config: ConfigInput);
     paint(snapshot: ScoreSnapshot, container: HTMLDivElement): PaintedScore;
+    private prepareImages;
     private check;
     private view;
 }

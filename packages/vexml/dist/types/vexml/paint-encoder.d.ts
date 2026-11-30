@@ -1,8 +1,11 @@
 import type { Affine } from './affine.js';
 import type { PaintCall, PaintOp, PathKind, PathSegment } from './paint-op.js';
 export declare class PaintEncoder {
+    private readonly imageDataUri;
     private readonly strings;
     private readonly stringIndex;
+    private readonly images;
+    private readonly imageIndex;
     private readonly matrices;
     private readonly matrixIndex;
     private readonly matrixByValue;
@@ -18,6 +21,7 @@ export declare class PaintEncoder {
     private readonly states;
     private readonly stateIndex;
     private readonly stateByValue;
+    constructor(imageDataUri?: (image: CanvasImageSource) => string | null);
     encode(ops: readonly PaintOp[]): PaintStream;
     tables(): EncodedPaint;
     private call;
@@ -29,9 +33,11 @@ export declare class PaintEncoder {
     private clipsOf;
     private dash;
     private string;
+    private image;
 }
 export interface EncodedPaint {
     strings: string[];
+    images?: string[];
     matrices: number[];
     props: Array<Record<string, string | number | boolean>>;
     clips: Array<Array<[PaintStream, number, number, number[] | null]>>;
@@ -39,7 +45,7 @@ export interface EncodedPaint {
     states: number[];
 }
 export type PaintStream = Array<number | string | boolean | null | number[]>;
-export declare const PAINT_CALLS: readonly ['fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'fillText', 'strokeText'];
+export declare const PAINT_CALLS: readonly ['fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'fillText', 'strokeText', 'drawImage'];
 export declare const PATH_KINDS: readonly PathKind[];
 export declare const FILL_RULES: readonly [undefined, 'nonzero', 'evenodd'];
 export declare const PATH_ARGS: Partial<Record<PathKind, number>>;

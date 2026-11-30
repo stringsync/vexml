@@ -1,6 +1,7 @@
 import type { Rect } from '../core/geometry/index.js';
 import type { ElementModel } from './element-model.js';
 import type { Fold } from './fold.js';
+import { LoadedImages } from './image-loader.js';
 import type { Note } from './note.js';
 import type { PaintProbe } from './paint-probe.js';
 import type { GapInfo } from './score.js';
@@ -18,6 +19,7 @@ export interface ScoreRecordingParts {
     notes: readonly Note[];
     sequence: Sequence;
     gaps: readonly GapInfo[];
+    images?: LoadedImages;
 }
 export declare class ScoreRecording implements SnapshotSource {
     private readonly parts;

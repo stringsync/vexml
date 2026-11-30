@@ -59,6 +59,7 @@ import {
 	type FiguredBassTask,
 	type HarmonyTask,
 	type HarpPedalTask,
+	type ImageTask,
 	type PictogramTask,
 	type SubBeatTarget,
 	type SymbolTask,
@@ -86,6 +87,7 @@ import {
 	HeaderPlan,
 	headerEnclosurePadding,
 } from './header-plan';
+import { LoadedImages } from './image-loader';
 import { Ink } from './ink';
 import { drawLabelSpans } from './label-spans';
 import type { DocumentSystem, MeasureBox, ScoreLayout } from './layout-planner';
@@ -97,6 +99,7 @@ import { NonArpeggioBracket } from './non-arpeggio-bracket';
 import type { PaintContext, PaintContextMark } from './paint-context';
 import type { PaintList, PaintListMark } from './paint-list';
 import type { PaintVoice } from './paint-op';
+import { RecordingCanvasContext } from './recording-canvas-context';
 import { RepeatWingDrawer } from './repeat-wing-drawer';
 import {
 	barlineColorOf,
@@ -153,6 +156,8 @@ export class DrawPass {
 	private readonly parts: Part[];
 	// Document measure index -> the gap spec rendered there (empty when config has none).
 	private readonly gaps: ReadonlyMap<number, Gap>;
+	// Decoded <image> directions prepared before layout.
+	private readonly images: LoadedImages;
 	// The multirest bars to draw over this column's staves, once those staves are on the canvas.
 	private columnMultiRests: Array<{
 		stave: Stave;
@@ -334,6 +339,7 @@ export class DrawPass {
 	private symbolTasks: SymbolTask[] = [];
 	// <figured-bass> stacks, queued like the other note-anchored annotations.
 	private pictogramTasks: PictogramTask[] = [];
+	private imageTasks: ImageTask[] = [];
 	private figuredBassTasks: FiguredBassTask[] = [];
 	private staveByStaffKey = new Map<string, Stave>();
 	private harpPedalTasks: HarpPedalTask[] = [];
@@ -452,6 +458,7 @@ export class DrawPass {
 			config.layout.documentLayout !== 'ignore';
 		this.parts = this.score.parts;
 		this.gaps = configuredGaps.byMeasureIndex();
+		this.images = opts.images ?? LoadedImages.EMPTY;
 		this.partGroups = this.reader.partGroups(this.score);
 		this.groupTimeSpans = this.reader.groupTimeSpans(this.score);
 		this.systemDividers = this.reader.systemDividersOf(this.score);
@@ -459,6 +466,7 @@ export class DrawPass {
 			config,
 			this.reader.headerOf(this.score),
 			this.reader.headerStylesOf(this.score),
+			this.images,
 		);
 		this.enclosureWidth = layout.appearance.lineWidth('enclosure') ?? undefined;
 		this.headerWidth = width;
@@ -1052,6 +1060,7 @@ export class DrawPass {
 		this.dynamicsTasks = [];
 		this.symbolTasks = [];
 		this.pictogramTasks = [];
+		this.imageTasks = [];
 		this.figuredBassTasks = [];
 		this.staveByStaffKey = new Map();
 		this.harpPedalTasks = [];
@@ -1482,6 +1491,34 @@ export class DrawPass {
 				}
 			}
 
+			// Direction <image> elements: loaded before layout from data: URIs or .mxl archive entries.
+			for (const img of this.reader.imagesOf(measure)) {
+				const loaded = this.images.get(img.source);
+				if (!loaded) {
+					continue;
+				}
+				const target =
+					this.pendingStaves[staves.indexOf(img.staffNumber)] ?? topStave;
+				if (target) {
+					const anchor = img.lead
+						? (this.byLead.get(img.lead) ?? this.byTabLead.get(img.lead))
+						: undefined;
+					this.imageTasks.push({
+						stave: target.stave,
+						image: loaded,
+						width: img.width,
+						height: img.height,
+						anchor: anchor ?? target.staveNotes[0],
+						subBeat: this.subBeatTarget(img.subBeat),
+						placement: img.placement,
+						position: img.position,
+						halign: img.halign,
+						valign: img.valign,
+						...(img.voice ? { voice: img.voice } : {}),
+					});
+				}
+			}
+
 			// <figured-bass> stacks: route each stack to its bound note's staff (or an explicit
 			// <staff> child when present), falling back to the part's bottom-most stave.
 			for (const [staffNumber, stave] of staveByNumber) {
@@ -1745,6 +1782,7 @@ export class DrawPass {
 			dynamics: this.dynamicsTasks,
 			symbols: this.symbolTasks,
 			pictograms: this.pictogramTasks,
+			images: this.imageTasks,
 			figuredBasses: this.figuredBassTasks,
 			staveByStaffKey: this.staveByStaffKey,
 			harpPedals: this.harpPedalTasks,
@@ -2839,6 +2877,27 @@ export class DrawPass {
 			);
 			drawnTop = Math.min(drawnTop, bounds.top);
 		}
+		for (const img of this.header.images(this.headerWidth)) {
+			const x = this.documentLayout && img.docX != null ? img.docX : img.x;
+			const y =
+				usePageCoords && img.docTop != null
+					? pageOriginY + Math.max(0, img.docTop)
+					: top + img.y;
+			this.context.openGroup('vexml-credit-image');
+			try {
+				RecordingCanvasContext.drawImage(
+					this.context,
+					img.image,
+					x,
+					y,
+					img.w,
+					img.h,
+				);
+			} finally {
+				this.context.closeGroup();
+			}
+			drawnTop = Math.min(drawnTop, y);
+		}
 		this.context.restore();
 		const headerTop = drawnTop === Infinity ? top : drawnTop;
 		this.headerTop = headerTop;
@@ -2994,6 +3053,8 @@ export interface DrawPassOptions {
 	ottavaBands?: Map<number, HairpinBand[]>;
 	/* Per system, the lift in px each trill sign needs so its wavy line clears spanned grace notes. */
 	trillLifts?: Map<number, Map<Note, number>>;
+	/* Decoded images for <image> directions, loaded before layout. */
+	images?: LoadedImages;
 }
 
 /* How far a system's ink reaches up and down, in the pass's scratch space. */

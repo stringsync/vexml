@@ -11,7 +11,7 @@ import type { TempoSegment } from './tempo-map';
 
 /** The snapshot version this vexml renders: a cached snapshot with any other `version` is stale,
  * and `render` throws SnapshotMismatchError on it. */
-export const SNAPSHOT_VERSION = 9;
+export const SNAPSHOT_VERSION = 10;
 
 /** Marks a ScoreSnapshot among render's other inputs. */
 export const SNAPSHOT_FORMAT = 'vexml-score-snapshot';

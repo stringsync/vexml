@@ -69,6 +69,7 @@ import { FERMATA_GLYPHS, NORMAL_FERMATA_GLYPHS } from './fermata-glyphs';
 import { FontFamilies } from './font-families';
 import { FormattedText } from './formatted-text';
 import type { GeometryCollector, NoteGlyph } from './geometry-collector';
+import type { LoadedImage } from './image-loader';
 import type { MarkingKind } from './marking';
 import {
 	MetronomeGlyph,
@@ -625,6 +626,18 @@ export class DirectionPlacer {
 				() => this.drawPictogram(pictogram),
 			);
 			if (pictogram.placement !== 'below') {
+				this.reporter.growPageTop(placed.y);
+				this.spill.growDecorationTop(column.systemIndex, placed.y);
+			}
+		}
+		for (const image of column.images ?? []) {
+			const placement = this.sideOf(image.placement ?? 'above', image.position);
+			const placed = RecordingCanvasContext.withVoice(
+				this.context,
+				image.voice ?? null,
+				() => this.drawImage(image, placement),
+			);
+			if (placed.w > 0 && placed.h > 0 && placement !== 'below') {
 				this.reporter.growPageTop(placed.y);
 				this.spill.growDecorationTop(column.systemIndex, placed.y);
 			}
@@ -3195,6 +3208,97 @@ export class DirectionPlacer {
 	}
 
 	/*
+	 * A MusicXML direction `<image>`, sized from its `width`/`height` attributes (in tenths = px,
+	 * scaling proportionally when only one is given, or using natural pixel dimensions when neither
+	 * is), placed on its placement side with halign/valign and resolved clear of notes and marks.
+	 */
+	private drawImage(task: ImageTask, placement: Placement): Rect {
+		const { width: naturalW, height: naturalH } = task.image;
+		if (!(naturalW > 0 && naturalH > 0)) {
+			return new Rect(0, 0, 0, 0);
+		}
+		let w: number;
+		let h: number;
+		if (task.width !== null && task.height !== null) {
+			w = task.width;
+			h = task.height;
+		} else if (task.width !== null) {
+			w = task.width;
+			h = (task.width * naturalH) / naturalW;
+		} else if (task.height !== null) {
+			h = task.height;
+			w = (task.height * naturalW) / naturalH;
+		} else {
+			w = naturalW;
+			h = naturalH;
+		}
+		if (!(w > 0 && h > 0 && Number.isFinite(w) && Number.isFinite(h))) {
+			return new Rect(0, 0, 0, 0);
+		}
+		const { stave, anchor, subBeat } = task;
+		const below = placement === 'below';
+		const halign = task.halign ?? 'left';
+		const interpolated = this.interpolateAnchorX(
+			stave,
+			anchor,
+			subBeat,
+			halign === 'center',
+		);
+		let anchorX =
+			interpolated ?? anchor?.getAbsoluteX() ?? stave.getNoteStartX();
+		if (
+			interpolated === undefined &&
+			halign === 'center' &&
+			anchor instanceof StaveNote
+		) {
+			anchorX = (anchor.getNoteHeadBeginX() + anchor.getNoteHeadEndX()) / 2;
+		}
+		const doc = this.followed(task.position);
+		const baseY = below
+			? stave.getBottomLineY() + WORDS_Y_OFFSET
+			: stave.getYForLine(0) - WORDS_Y_OFFSET;
+		const top = below ? baseY : baseY - h;
+		const baseline = this.baselineOf(stave, below ? top : top + h, doc);
+		let imageTop = below ? baseline : baseline - h;
+		if (doc?.y != null && task.valign) {
+			if (task.valign === 'top') {
+				imageTop = baseline;
+			} else if (task.valign === 'middle') {
+				imageTop = baseline - h / 2;
+			} else {
+				imageTop = baseline - h;
+			}
+		}
+		const natural = new Rect(
+			this.xOf(stave, anchorX, doc) - alignOffsetOf(halign, w),
+			imageTop,
+			w,
+			h,
+		);
+		const placed = this.placeBeside(stave, natural, doc?.x == null, {
+			below,
+			kinds: WORDS_CLEAR_KINDS,
+			keepsGap: true,
+			pinned: this.pins(doc),
+			pinnedX: this.pins(doc) && doc?.x != null,
+		});
+		this.context.openGroup('vexml-image');
+		try {
+			RecordingCanvasContext.drawImage(
+				this.context,
+				task.image.image,
+				placed.x,
+				placed.y,
+				placed.w,
+				placed.h,
+			);
+			return placed;
+		} finally {
+			this.context.closeGroup();
+		}
+	}
+
+	/*
 	 * Resolve a beside-stave mark's natural box clear of what is already placed, the half of
 	 * drawWords that does not care what the box holds: lifted (or, below, dropped) clear of
 	 * `kinds` in the stave's band, kept inside the page, reported to the crop and registered
@@ -3831,6 +3935,22 @@ export type FiguredBassExtendEndTarget = {
 	beforeLead?: boolean;
 };
 
+/** A queued `<image>` direction with its decoded image, optional MusicXML dimensions in tenths
+ * (= px), alignment, and optional document position. */
+export type ImageTask = {
+	stave: Stave;
+	image: LoadedImage;
+	width: number | null;
+	height: number | null;
+	anchor: StaveNote | TabNote | undefined;
+	subBeat?: SubBeatTarget;
+	placement: Placement | null;
+	position: DocumentPosition | null;
+	halign: 'left' | 'center' | 'right' | null;
+	valign: 'top' | 'middle' | 'bottom' | null;
+	voice?: PaintVoice;
+};
+
 /** A queued <figured-bass> stack. `figures` is the whole stack, top row first; it draws as
  * one row per figure under (or over) its bound stave. */
 export type FiguredBassTask = {
@@ -3895,6 +4015,7 @@ export interface DirectionColumn {
 	dynamics: readonly DynamicsTask[];
 	symbols: readonly SymbolTask[];
 	pictograms: readonly PictogramTask[];
+	images?: readonly ImageTask[];
 	figuredBasses: readonly FiguredBassTask[];
 	/** Each visible stave in this column keyed by `<partIndex>:<staffNumber>`, so open
 	 * figured-bass extenders track their stave across empty bars and system breaks. */

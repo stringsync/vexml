@@ -59,6 +59,7 @@ import { ExtendedTimeSignature } from './extended-time-signature';
 import { FontFamilies } from './font-families';
 import type { Gaps } from './gaps';
 import { HeaderPlan } from './header-plan';
+import { LoadedImages } from './image-loader';
 import { measureLabelSpansWidth } from './label-spans';
 import type { LayoutPlan } from './layout-plan';
 import { type LayoutRules, LazyLayoutPlan } from './lazy-layout-plan';
@@ -668,8 +669,12 @@ export class LayoutPlanner {
 	 * staves stack within a system, and how tall/wide the page starts. Depends only on
 	 * the music and the options, never on the live container: the finished result is
 	 * scaled to fit its container. */
-	plan(score: Score, config: Config): ScoreLayout {
-		return this.begin(score, config).complete();
+	plan(
+		score: Score,
+		config: Config,
+		images: LoadedImages = LoadedImages.EMPTY,
+	): ScoreLayout {
+		return this.begin(score, config, images).complete();
 	}
 
 	/**
@@ -678,7 +683,11 @@ export class LayoutPlanner {
 	 * The plan comes complete where it rests on the whole score: a panoramic line, an
 	 * `overflow: 'widen'` page, and a layout following the document's own.
 	 */
-	begin(score: Score, config: Config): LayoutPlan {
+	begin(
+		score: Score,
+		config: Config,
+		images: LoadedImages = LoadedImages.EMPTY,
+	): LayoutPlan {
 		const parts = score.parts;
 		// documentLayout: the page, system and staff layout the document asks for. Null when
 		// ignored, which leaves every number below exactly as vexml's own.
@@ -746,6 +755,7 @@ export class LayoutPlanner {
 			config,
 			this.reader.headerOf(score),
 			this.reader.headerStylesOf(score),
+			images,
 		);
 		const y =
 			(hasTopTempo ? PAGE_MARGIN_TOP_WITH_TEMPO : PAGE_MARGIN_TOP) +
