@@ -1,6 +1,20 @@
 {
 	"name": "@stringsync/vexml",
-	"version": "2.0.1",
+	"version": "2.0.2",
+	"description": "Render MusicXML sheet music and guitar tablature in the browser",
+	"keywords": [
+		"musicxml",
+		"sheet-music",
+		"vexflow",
+		"music-notation",
+		"tablature",
+		"guitar-tab",
+		"engraving"
+	],
+	"homepage": "https://vexml.dev",
+	"bugs": {
+		"url": "https://github.com/stringsync/vexml/issues"
+	},
 	"type": "module",
 	"license": "MIT",
 	"repository": {
@@ -8,7 +22,9 @@
 		"url": "git+https://github.com/stringsync/vexml.git",
 		"directory": "packages/vexml"
 	},
-	"sideEffects": false,
+	"sideEffects": [
+		"./css/*.css"
+	],
 	"main": "./index.ts",
 	"module": "./index.ts",
 	"types": "./index.ts",
@@ -26,9 +42,11 @@
 	],
 	"dependencies": {
 		"@stringsync/mdom": "^0.9.0",
-		"@types/fontkit": "2.0.9",
 		"core": "workspace:*",
 		"fontkit": "2.0.4",
 		"vexflow": "5.11.0"
+	},
+	"devDependencies": {
+		"@types/fontkit": "2.0.9"
 	}
 }

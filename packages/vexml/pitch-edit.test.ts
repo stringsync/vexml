@@ -16,7 +16,6 @@ describe('PitchEdit', () => {
 		voice = document.score.addPart().addMeasure().getOrCreateVoice('1');
 	});
 
-	// vet-ignore simple-test-setup: this score is bespoke (dotted sharp note, slur, accidental child); the C4 quarter the other tests share would shift its beat expectations.
 	it('restores exact XML, pitch and accidental identity through repeated undo/redo', () => {
 		const note = voice.addNote({
 			step: 'C',

@@ -13,7 +13,6 @@
 const MAX_FIFTHS = 14;
 
 /* vexflow's spec for a theoretical <fifths>, or null for a traditional one (or past ±14). */
-// vet-ignore noop-objects-over-null: a traditional key has no theoretical spec; absence is the answer
 export function theoreticalKeySpec(fifths: number | null): string | null {
 	if (fifths === null || !Number.isInteger(fifths)) {
 		return null;

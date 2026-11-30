@@ -1,9 +1,5 @@
 # Complete-score audit
 
-The follow-up [renderer profiling report](PROFILING.md) separates warm render timings
-from CPU-sampled mount work and PNG capture, checks source/model content, and records
-the limits of comparing these engines' output. Its opt-in inputs stay outside the tests.
-
 An optional corpus for rendering, timing, and visual lint reconnaissance. These files are
 not integration fixtures and are not registered in the default test suite or merge gate.
 The dev site's example picker lists them under **Complete score:** and imports their XML
@@ -26,33 +22,6 @@ in its own process with a 180-second termination timeout. Runs are sequential. F
 recorded and the next cell proceeds; exit zero from the overall survey does not mean every
 cell succeeded. Check the cell JSON and any `*-failure.json`. Reuse an empty output directory
 for an independent survey.
-
-## Exclusive execution and telemetry
-
-Measurement runs in `run.ts`, `profile.ts`, `cold-first-paint.ts`, and `bin/vex perf`
-automatically wrap their benchmark subprocess in `splates exclusive --json` when Spinning
-Plates is available (nested calls inside an already-active exclusive lease skip re-acquiring).
-With the governor active and `exclusiveBenchmarks` enabled, the host drains other work before
-measuring; when `exclusiveBenchmarks` is off, `splates exclusive` runs immediately as normal
-work and still records host telemetry. Outside Spinning Plates, or when `--direct` is passed,
-each command falls back to direct execution and marks the run `inconclusive` (`no-telemetry`).
-
-Saved `results.json` files (and per-cell JSONs from `run.ts`, plus `--output` on `bin/vex perf`
-and `bin/vex perf-compare`) persist `{ verdict, trustworthy, governor, results }`, recording
-host load summaries, contamination reasons, and whether the run is `clean` or `inconclusive`.
-Treat any `inconclusive` verdict as no evidence; never report a contaminated measurement as a
-confirmed performance regression.
-
-For controlled baseline-versus-candidate regression checks, run alternating pairs inside one
-exclusive lease (at least 3 pairs, comparing only clean pairs):
-
-```sh
-./bin/vex perf-compare \
-  --baseline "bun packages/benchmarks/profile.ts run --revision <base-sha> --score debussy-mandoline --renderer vexml --output /tmp/base" \
-  --candidate "bun packages/benchmarks/profile.ts run --revision <head-sha> --score debussy-mandoline --renderer vexml --output /tmp/head" \
-  --pairs 3 \
-  --output /tmp/compare.json
-```
 
 Browser captures now reject an image or expanded viewport above 33,554,432 device pixels
 before resizing or encoding a PNG (128 MiB of raw RGBA per surface). The complete quartet
@@ -77,13 +46,6 @@ are packed into at most 1024 × 1024 pixel atlases, with separate clipped tiles 
 font decoding. Oversized owners are tiled without dropping their masks. Collisions compare
 compressed runs instead of retaining a bitmap per owner. The screenshot itself still has
 the 33,554,432-pixel limit above; unsupported scores have no lint verdict.
-
-To compare all masks and collision findings on the five historical three-measure samples
-against the pre-tiling SVG implementation (requires git revision `ad132953`):
-
-```sh
-bun packages/benchmarks/compare-masks.ts
-```
 
 `--measures` uses existing `vex slice` printed-label semantics. In particular, labels repeat
 across the quartet's movements. A request for 77-79 selects multiple occurrences; 380-382
@@ -120,7 +82,7 @@ Voice and piano count as two parts even though they draw on three staves.
 
 Host: Apple M4 Max, macOS 26.6.2 arm64, Bun 1.4.4. These are native-host observations,
 not reproducible Docker screenshot baselines. Engine versions and all finding boxes are
-recorded in `results.json`; source commit: `60e28c171e81f370aae5f1b0626570de97438e2b`.
+recorded in `results.json`.
 
 | Complete score | vexml render + PNG | OSMD | alphaTab | Full-score lint observation |
 | --- | ---: | ---: | ---: | --- |
@@ -243,21 +205,3 @@ Median of 3 samples, headless Chromium, 2026-11-04 (ms):
 `render` grows with score size; `progressive` grows far more slowly, and `paint` barely does,
 but a snapshot is two to three times the MusicXML (uncompressed), so over a real network it
 would need compression. Panoramic and paged layouts ignore `progressive`.
-
-## Follow-up lane
-
-Lane 11, **Complete-score rendering quality**, contains tasks 141-148:
-
-- Standalone repeat/navigation boundary policy for `vex slice`.
-- Unambiguous selection of repeated measure labels.
-- Preservation of inherited spanning notation at cuts.
-- Piano rest/chord separation, using a minimal Clara Schumann regression.
-- Dynamics/hairpin clearance, using minimal Clara Schumann and Debussy regressions.
-- Investigation and regression coverage for suspected beam/staff lint false positives.
-- Diagnosis of blank very-tall SVG captures.
-- Bounded SVG mask capture for complete-score collision lint.
-
-Tasks include source locations, reproduction details, acceptance criteria, and dependencies.
-The rendering tasks must reduce source passages to focused fixtures in the main suite;
-the complete scores and performance measurements remain optional. No rendering fixes were
-made during this audit.

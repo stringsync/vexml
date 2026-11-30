@@ -1,4 +1,3 @@
-// vet-ignore-file compact-files: came in at this size from the upstream repository; splitting it is a refactor of its own
 import type { DocumentLayoutMode, SystemOverflow } from '@stringsync/vexml';
 import completeScores from '@vexml/benchmarks/manifest.json';
 import { cn } from 'cn';

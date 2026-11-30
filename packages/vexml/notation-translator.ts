@@ -1,4 +1,3 @@
-// vet-ignore-file compact-files: came in at this size from the upstream repository; splitting it is a refactor of its own
 import {
 	type Chord,
 	type Lyric,
@@ -1893,7 +1892,6 @@ export interface NotationTranslatorOptions {
  */
 function applyMarkColor<T extends Modifier>(
 	modifier: T,
-	// vet-ignore noop-objects-over-null: an absent optional element is XML data, passed straight in from child(), not a missing collaborator.
 	element: MElement | null | undefined,
 ): T {
 	const color =

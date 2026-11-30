@@ -62,7 +62,6 @@ export interface RenderStage
 export class ScoreRenderer {
 	constructor(
 		private readonly config: Config,
-		// vet-ignore classes-over-function-exports: RenderStage is already the interface Stage implements; score-renderer.test.ts injects its FakeStage through it.
 		private readonly stage: RenderStage,
 		private readonly fontLoader: FontLoader,
 		private readonly parser: ScoreParser,

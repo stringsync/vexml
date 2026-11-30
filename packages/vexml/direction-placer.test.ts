@@ -492,7 +492,6 @@ describe('DirectionPlacer', () => {
 		expect(texts[0]?.x).toBe(200);
 	});
 
-	// vet-ignore simple-test-setup: each case builds its placer from the mode under test and stubs a text measurement canvas that no sibling uses
 	it.each([
 		['follow', 'top', 43],
 		['strict', 'top', 43],
@@ -928,7 +927,6 @@ describe('DirectionPlacer', () => {
 		expect(pageBottoms).toEqual([80 + DIRECTION_LINE_HOOK]);
 	});
 
-	// vet-ignore simple-test-setup: the placer, anchor stave and blocking note are specific to this below-stave scenario
 	it('drops a below-stave bracket clear of words pushed onto its row', () => {
 		const { placer, segments, resolver, drops, pageBottoms } = makePlacer();
 		const anchorStave = stave();

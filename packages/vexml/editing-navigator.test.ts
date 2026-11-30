@@ -17,7 +17,6 @@ describe('EditingNavigator', () => {
 		document = MDocument.empty();
 	});
 
-	// vet-ignore simple-test-setup: the score is written note by note before EditingSession exists, because a session takes over the document's history and later direct edits throw
 	it('crosses into the next system first voice and reverses into the previous system last note', () => {
 		const part = document.score.addPart();
 		const first = part.addMeasure();
@@ -51,7 +50,6 @@ describe('EditingNavigator', () => {
 		expect(editor.getFocus()).toBe(nextBottom);
 	});
 
-	// vet-ignore simple-test-setup: the score is written note by note before EditingSession exists, because a session takes over the document's history and later direct edits throw
 	it('ignores voices absent from the current system and uses the new system layout', () => {
 		const part = document.score.addPart();
 		const first = part.addMeasure();
@@ -103,7 +101,6 @@ describe('EditingNavigator', () => {
 		expect(editor.getFocus()).toBe(target);
 	});
 
-	// vet-ignore simple-test-setup: the score is written note by note before EditingSession exists, because a session takes over the document's history and later direct edits throw
 	it('jumps measures in the active voice, skips empty measures, and lands on chord leads', () => {
 		const part = document.score.addPart();
 		const first = part.addMeasure();
@@ -144,7 +141,6 @@ describe('EditingNavigator', () => {
 		expect(navigation.move({ unit: 'voice', direction: 1 })).toBe(false);
 	});
 
-	// vet-ignore simple-test-setup: the score is written note by note before EditingSession exists, because a session takes over the document's history and later direct edits throw
 	it('switches to a nearby onset, remembers the voice after clearing, and clamps', () => {
 		const measure = document.score.addPart().addMeasure();
 		const first = measure
@@ -170,7 +166,6 @@ describe('EditingNavigator', () => {
 		expect(editor.getFocus()).toBe(closest);
 	});
 
-	// vet-ignore simple-test-setup: the score is written note by note before EditingSession exists, because a session takes over the document's history and later direct edits throw
 	it('uses the nearest populated measure when switching voice explicitly', () => {
 		const part = document.score.addPart();
 		const closest = part
@@ -213,7 +208,6 @@ describe('EditingNavigator', () => {
 		expect(editor.getSelection()).toEqual([first]);
 	});
 
-	// vet-ignore simple-test-setup: the score is written note by note before EditingSession exists, because a session takes over the document's history and later direct edits throw
 	it.each([false, true])(
 		'visits every middle-voice chord tone in both directions (layout=%s)',
 		(withLayout) => {
@@ -271,7 +265,6 @@ describe('EditingNavigator', () => {
 		},
 	);
 
-	// vet-ignore simple-test-setup: the score is written note by note before EditingSession exists, because a session takes over the document's history and later direct edits throw
 	it('enters the correct edge of a chord when crossing a system boundary', () => {
 		const part = document.score.addPart();
 		const first = part.addMeasure();
@@ -344,7 +337,6 @@ describe('EditingNavigator', () => {
 		expect(editor.getFocus()).toBe(chord.lead);
 	});
 
-	// vet-ignore simple-test-setup: the score is written note by note before EditingSession exists, because a session takes over the document's history and later direct edits throw
 	it('steps and extends a measure focus over empty bars, changing part only without extending', () => {
 		const upper = document.score.addPart();
 		const start = upper.addMeasure();

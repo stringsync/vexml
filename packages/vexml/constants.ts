@@ -122,7 +122,6 @@ export const BASE_VOICE_WIDTH = 80;
  * note (RESOLUTION / 4). A quarter note gets exactly one `noteSpacing` of width. */
 export const QUARTER_NOTE_TICKS = 4096;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** Extra note width per doubling of duration, as a fraction of `noteSpacing`. */
 export const LOG_SPACING_RATIO =
 	// Logarithmic spacing curve shape: extra note width per *doubling* of duration, as a
@@ -236,7 +235,6 @@ export const TAB_GRACE_SCALE = 0.8;
 /** Padding added to a tab grace group's width (vexflow's groupSpacingTab is 0). */
 export const TAB_GRACE_SPACING = 14;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** How high a tab hammer-on/pull-off arc sits above its fret digits. */
 export const TAB_CURVE_Y_SHIFT =
 	// Shape of a tab hammer-on/pull-off arc (see TabCurve): how far the ends are lifted off
@@ -257,7 +255,6 @@ export const TAB_CURVE_RISE =
 	// the string line above it and to reserve the band it occupies as a collision obstacle.
 	TAB_CURVE_Y_SHIFT + 0.75 * TAB_CURVE_CP_Y;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** How wide a tab arc must be to reach full height. */
 export const TAB_CURVE_FULL_WIDTH =
 	// The span (px, notehead edge to notehead edge) at which a tab arc gets its full height.
@@ -319,7 +316,6 @@ export const SQUARE_BRACKET_THICKNESS = 1.5;
  * exceeds the default left page margin. */
 export const CONNECTOR_LEFT_PADDING = 4;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** How far a bracket's bar and curl glyphs reach left of the (already shifted) stave x.
  * Reserve it so a system-start measure box grows to contain the bracket instead of
  * clipping it. */
@@ -333,7 +329,6 @@ export const CONNECTOR_VERTICAL_OVERHANG =
 	// top and drops the bottom ~6px, plus glyph height). Reserved for the measure box.
 	10;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** How far a brace reaches left of the stave x (px). */
 export const BRACE_LEFT_OVERHANG =
 	// How far a brace (grand staff connector) reaches left of the stave x: vexflow draws it
@@ -436,7 +431,6 @@ export const NAVIGATION_FONT_SIZE = 24;
 /** Barline fermata glyph size: the notation font's own size, so it matches a note's fermata. */
 export const BARLINE_FERMATA_FONT_SIZE = 30;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** Height (px) of a barline fermata's ink. */
 export const BARLINE_FERMATA_INK_HEIGHT =
 	// The height of a fermata's ink at BARLINE_FERMATA_FONT_SIZE: SMuFL draws one about a
@@ -677,7 +671,6 @@ export const SLUR_SHOULDER =
 	// top.
 	0.16;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** The tallest a slur's arch may grow, whatever its width. */
 export const SLUR_MAX_CP_Y =
 	// Ceiling on a slur's control-point rise, whatever its width: the bow stands at most 0.75
@@ -702,7 +695,6 @@ export const SLUR_END_ZONE =
 	// them means doming the whole arc far past what the rest of the span needs.
 	0.15;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** The most a slur may lift off its notes to clear obstacles, as a fraction of its width. */
 export const SLUR_MAX_ASPECT =
 	// Ceiling on how far past its base lift a slur will stand off its chord to clear things,
@@ -776,7 +768,6 @@ export const GRACE_GROUP_SPACING_STAVE =
 	// Private to vexflow, so mirrored here.
 	4;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** Half-size (CSS px) of the boxes that pick a note or fret under a pointer. */
 export const NOTEHEAD_HALF_H =
 	// Half-heights/half-widths (CSS px) for the note/fret hit-index boxes. A notehead's x-span
@@ -786,7 +777,6 @@ export const NOTEHEAD_HALF_H =
 export const FRET_HALF_W = 6;
 export const FRET_HALF_H = 7;
 
-// vet-ignore doc-comments-address-users: the doc says only what a caller sees, how long a scroll takes; the tweening note is already in the initializer
 /** How long every smooth scroll takes, regardless of distance. */
 export const SCROLL_DURATION_MS =
 	// vexml tweens the scroll box itself because native smooth scroll's duration is UA-defined
@@ -801,7 +791,6 @@ export const MAX_SCROLL_SPEED_PX_PER_MS =
 	// cut than as a blur.
 	3;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** How often (ms) a smooth scroll advances. */
 export const SCROLL_FRAME_MS =
 	// Interval between smooth-scroll tween steps (~60fps).
@@ -896,7 +885,6 @@ export const DIRECTION_LINE_TEXT_LINE =
 	// them.
 	2;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** Line above the stave an ottava bracket starts on. */
 export const OTTAVA_TEXT_LINE =
 	// Where an ottava bracket (<octave-shift>) starts out, matching TextBracket's own default
@@ -935,7 +923,6 @@ export const MULTI_REST_COUNT_RATIO =
  * VOLTA_STAVE_GAP and the bracket has to be lifted off its default height. */
 export const VOLTA_NOTE_CLEARANCE = 12;
 
-// vet-ignore doc-comments-address-users: the doc says what a caller sees; the maintainer notes are in the initializer
 /** Height (px) of a volta bracket's box for lifting annotations clear of it. */
 export const VOLTA_LABEL_DROP =
 	// vexflow draws the "1." label hanging below the bracket line, so the box has to reach

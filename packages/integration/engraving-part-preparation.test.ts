@@ -10,7 +10,6 @@ describe('Behind Bars part preparation layout (p. 558)', () => {
 		);
 	});
 
-	// vet-ignore simple-test-setup: engraving rule test title leads with rule id for vex rules settle
 	it.concurrent('part-system-spacing (p. 558): keeps below-stave markings on system 1 clear of high ledger lines and tempo text on system 2', async () => {
 		const e = await engrave('part-system-spacing', 'part-system-spacing');
 		const sys1Bot = must(e.lines(0, 0, 1).at(-1), 'system 1 bottom');

@@ -1,9 +1,6 @@
 ---
 name: vexml
 description: Render MusicXML sheet music in the browser with @stringsync/vexml. Use when installing vexml, rendering a .musicxml or .mxl file into a DOM element, sizing or scaling a score, choosing a layout or overflow mode, printing pages to PNG, customizing fonts and colors, driving a playback cursor or playhead, timing a score with readTimeline, inserting gap measures for media sync, drawing on canvas layers, markers or a loupe over the score, listening to pointer events on notes, editing notes with EditingSession, or caching and server-rendering snapshots.
-paths:
-  - "vexml/**"
-  - "sound2score/**"
 ---
 
 # vexml

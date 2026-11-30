@@ -24,7 +24,6 @@ export class HeadCurve extends CrispCurve {
 	constructor(
 		opts: CurveOptions & {
 			from: StaveNote | undefined;
-			// vet-ignore noop-objects-over-null: a curve end can lack a note; absence is score data, and the other end decides the stave
 			to: StaveNote | undefined;
 			fromY: number;
 			toY: number;

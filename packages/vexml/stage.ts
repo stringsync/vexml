@@ -1,4 +1,3 @@
-// vet-ignore-file compact-files: came in at this size from the upstream repository; splitting it is a refactor of its own
 import { Disposer } from 'core/disposable';
 import { Dispatcher } from 'core/events';
 import { Rect } from 'core/geometry';

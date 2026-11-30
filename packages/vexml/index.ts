@@ -1,5 +1,5 @@
 /* Re-exported so a caller can name what sync()/follow()/observe*() hand back, and the
- * boxes every element reports, without depending on webappwiz directly. */
+ * boxes every element reports, without depending on core directly. */
 export type { Resource } from 'core/disposable';
 export { Rect } from 'core/geometry';
 export { Barline } from './barline';

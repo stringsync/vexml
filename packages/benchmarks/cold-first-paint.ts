@@ -94,7 +94,6 @@ async function coldFirstPaint(log: Logger, opts: Options): Promise<void> {
 		for (const entry of selected) {
 			const musicXML = await fs.read(resolve(import.meta.dir, entry.file));
 			// The snapshot a deployment would have stored ahead of time: made warm, once.
-			// vet-ignore classes-over-function-exports: VexmlRenderer is the shared renderer adapter, as in profile.ts, not this command's action.
 			// profile, not eval: eval screenshots, which a long score's size refuses.
 			const { evidence: snapshot } = await new VexmlRenderer({
 				musicXML,

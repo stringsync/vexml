@@ -25,7 +25,6 @@ import type { SnapshotSource } from './snapshot-source';
 export interface ScoreRecordingParts {
 	config: SnapshotConfig;
 	engraving: Engraving | null;
-	// vet-ignore noop-objects-over-null: a score without a fold has none; absence is a fact of the score recorded as data
 	fold: Fold | null;
 	pages: readonly Rect[];
 	elements: ElementModel;

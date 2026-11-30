@@ -124,7 +124,6 @@ app
 				for (const range of profileRanges(entry.id, opts.ranges)) {
 					let musicXML = source;
 					if (range !== 'all') {
-						// vet-ignore classes-over-function-exports: MeasureSlicer is the shared stateful slicer used by CLI actions and library tests, not this profiling command's action.
 						musicXML = new MeasureSlicer(range, 'standalone', 'position').slice(
 							source,
 						);

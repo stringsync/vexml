@@ -36,7 +36,6 @@ export class PaintDecoder {
 
 	constructor(
 		private readonly tables: EncodedPaint,
-		// vet-ignore noop-objects-over-null: recordings made before outlines existed carry none; absence is recorded data the decoder falls back from
 		outlines: SnapshotOutlines | null = null,
 		private readonly images: readonly (CanvasImageSource | null)[] = [],
 	) {

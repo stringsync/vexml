@@ -27,43 +27,18 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .cache
 *.tsbuildinfo
 
-# a release under way; the last part to land deletes it (wiz dev ship)
-/RELEASE
-/RELEASE.*
-
 # IntelliJ based IDEs
 .idea
 
 # Finder (MacOS) folder config
 .DS_Store
 
-# agent scratch notes (splates worktrees)
-ARBOR.md
-SPLATES.md
-
-# snapshots and screenshots an agent's browser leaves behind
-.playwright-mcp
-.arbor-shots
-.splates-shots
-
-# the splates server page, compiled by splates/packages/web/build.ts
-splates/packages/server/web-build
-
-node_modules
 packages/site/dist
 .zed
 packages/integration/__diffs__/
 packages/integration/__marks__/*
 !packages/integration/__marks__/engraving_*.marks.json
 !packages/integration/__marks__/engraving_*.geometry.json
-.DS_Store
-.playwright-mcp
-
-# a release under way; the last artifact to land deletes it
-RELEASE
-
-# generated review output
-.wiz/reviews/
 
 # Browser verification artifacts
 packages/integration/__artifacts__/
@@ -73,6 +48,3 @@ packages/benchmarks/output/
 
 # vex scratch output
 .vex/
-
-# Jev response cache
-.cache/

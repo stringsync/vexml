@@ -37,7 +37,6 @@ export class SignatureTranslator {
 	 * suffix for minor ('Am', 'G#m'); the bare minor tonic ('G#') is rejected as a bad key spec.
 	 * A theoretical key past ±7 has no tonic spec, so it goes by its count ('flats_8').
 	 */
-	// vet-ignore noop-objects-over-null: a key with no <fifths> draws no traditional signature; absence is score data
 	vexflowKeySpec(key: Key | null): string | null {
 		if (key?.rootNote) {
 			return key.mode === 'minor' ? `${key.rootNote}m` : key.rootNote;
@@ -50,7 +49,6 @@ export class SignatureTranslator {
 	 * "beats/beat-type". null when there's nothing drawable. Compare signatures with
 	 * timeSignatureKey, not this: a symbol hides the meter it stands for.
 	 */
-	// vet-ignore noop-objects-over-null: a measure can lack a time signature; absence is score data
 	timeSignatureSpec(time: Time | null): string | null {
 		if (time?.symbol === 'common') {
 			return 'C';
@@ -78,7 +76,6 @@ export class SignatureTranslator {
 	 * stands for, so C over 2/2 then C over 4/4 is a change drawn again, as is 3/4 then
 	 * 3/8 under symbol="single-number". null when nothing is drawable.
 	 */
-	// vet-ignore noop-objects-over-null: a measure can lack a time signature; absence is score data
 	timeSignatureKey(time: Time | null): string | null {
 		const spec = this.timeSignatureSpec(time);
 		if (spec === null || !time?.symbol) {
@@ -92,7 +89,6 @@ export class SignatureTranslator {
 	 * (symbol="note"/"dotted-note"), several beats/beat-type pairs and an <interchangeable> second meter. Null for a plain
 	 * signature, which timeSignatureSpec hands to vexflow as before.
 	 */
-	// vet-ignore noop-objects-over-null: a measure can lack a time signature; absence is score data
 	extendedTimeSpec(time: Time | null): ExtendedTimeSpec | null {
 		if (!time?.beats || !time.beatType) {
 			return null;
@@ -155,7 +151,6 @@ export class SignatureTranslator {
 	 * (`cautionary`); a mid-system change between two keys that both carry accidentals prints
 	 * the new key alone (contemporary practice).
 	 */
-	// vet-ignore noop-objects-over-null: a measure can lack a key signature; absence is score data
 	keyCancel(
 		key: Key | null,
 		prevKey: Key | null,
@@ -291,7 +286,6 @@ export class SignatureTranslator {
 	 * change after the system opening, full for the opening itself. size="cue" and "grace-cue"
 	 * draw small, "full" at full size even mid-system, and "large" a fifth larger than full.
 	 */
-	// vet-ignore noop-objects-over-null: a measure can lack a clef; absence is score data
 	clefSize(clef: Clef | null, change: boolean): ClefSize {
 		switch (clef?.getAttribute('size')) {
 			case 'cue':
@@ -312,7 +306,6 @@ export class SignatureTranslator {
 	 * (C/3 and C/5 are both 'alto'), so comparing signatures across measures spots a clef
 	 * change that is actually visible instead of redrawing an identical glyph.
 	 */
-	// vet-ignore noop-objects-over-null: a measure can lack a clef; absence is score data
 	vexflowClefSpec(clef: Clef | null): string | null {
 		return clef
 			? `${this.drawnClefName(clef)}|${this.vexflowClefAnnotation(clef.octaveChange) ?? ''}`
@@ -324,7 +317,6 @@ export class SignatureTranslator {
 	 * <sign>none</sign> clef shows nothing, so it is never a change, and the clef after one is
 	 * always a change even when `none` translates to the same vexflow clef.
 	 */
-	// vet-ignore noop-objects-over-null: a measure can lack a clef; absence is score data
 	isClefChange(clef: Clef, prev: Clef | null): boolean {
 		if (clef.sign === 'none') {
 			return false;

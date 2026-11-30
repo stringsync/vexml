@@ -14,7 +14,6 @@ const FIXTURES = readdirSync(path.resolve(import.meta.dir, '__data__')).filter(
 );
 
 describe('readTimeline', () => {
-	// vet-ignore simple-test-setup: the point is every fixture, 184 and growing; one case each, written out, would drift from the corpus
 	for (const file of FIXTURES) {
 		it.concurrent(`times ${file} as the render does`, async () => {
 			const xml = await testing.fixture(file);

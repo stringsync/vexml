@@ -506,7 +506,6 @@ describe('EditingController', () => {
 		]);
 	});
 
-	// vet-ignore simple-test-setup: the controller options (view, selection colors) are the input this test checks, so they stay beside its assertions rather than in a beforeEach other tests do not share
 	it('colors selected notes, with a region and cursor-only halo and outline', () => {
 		const { host, decorations, score } = f.create(0, {
 			view: undefined,

@@ -18,7 +18,7 @@ Building with a coding agent? Add the vexml skill, then ask your agent for what 
 npx skills add stringsync/vexml@vexml
 ```
 
-The skill is the full guide, also readable at [`skills/vexml/SKILL.md`](skills/vexml/SKILL.md).
+The skill is the full guide, also readable at [`skills/vexml/SKILL.md`](https://github.com/stringsync/vexml/blob/master/skills/vexml/SKILL.md).
 
 ## Features
 
@@ -32,10 +32,11 @@ The skill is the full guide, also readable at [`skills/vexml/SKILL.md`](skills/v
 - [Layouts and printing](#layouts-and-printing)
 - [Canvas layers](#canvas-layers)
 - [Snapshots](#snapshots)
+- [Progressive rendering](#progressive-rendering)
 
 ### Notation and tablature
 
-<img src=".github/readme/notation.png" width="600" alt="Two measures of Amazing Grace with lyrics, chord diagrams, guitar notation and tab">
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/notation.png" width="600" alt="Two measures of Amazing Grace with lyrics, chord diagrams, guitar notation and tab">
 
 Standard notation, guitar tab, lyrics, chord symbols and diagrams, repeats and voltas. The
 score scales to fit its container.
@@ -53,7 +54,7 @@ await render(document, element);
 
 ### Playback cursor
 
-<img src=".github/readme/playback.gif" alt="A playback bar sweeping two measures while sounding notes turn red">
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/playback.gif" alt="A playback bar sweeping two measures while sounding notes turn red">
 
 A cursor walks the timeline with repeats and voltas unrolled, reporting which notes start,
 sustain and stop, so you can drive audio or light up notes.
@@ -67,7 +68,7 @@ cursor.seekMs(audio.currentTime * 1000);
 
 ### Pointer events
 
-<img src=".github/readme/events.gif" alt="A halo following the pointer from note to note">
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/events.gif" alt="A halo following the pointer from note to note">
 
 Every note, measure and fret is hit-testable. Events report what's under the pointer, and
 notes can be colored or haloed.
@@ -82,20 +83,24 @@ score.events.on('click', (e) => {
 
 ### Editing
 
-<img src=".github/readme/editing.gif" alt="A selection stepping through notes, extending, then the selected notes moving up to G">
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/editing.gif" alt="A selection stepping through notes, extending, then the selected notes moving up to G">
 
 `EditingSession` adds keyboard and pointer selection with undo and redo over an editable
 document.
 
 ```ts
+import { EditingSession, renderLive } from '@stringsync/vexml';
+
+const score = await renderLive(document, element);
 const editor = new EditingSession(document);
 score.createEditingController(editor);
+editor.move('next');
 editor.setPitch({ step: 'G', octave: 5 });
 ```
 
 ### Sticky clef and key
 
-<img src=".github/readme/sticky.png" width="450" alt="A single-line score scrolled sideways with its clefs and key pinned at the left edge">
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/sticky.png" width="450" alt="A single-line score scrolled sideways with its clefs and key pinned at the left edge">
 
 A single scrolling line keeps its clefs and key signatures pinned at the left edge,
 switching when a change scrolls under them.
@@ -109,7 +114,7 @@ await render(musicXML, element, {
 
 ### Fonts and colors
 
-<img src=".github/readme/style.png" width="600" alt="A score engraved in Petaluma with light ink on a dark background">
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/style.png" width="600" alt="A score engraved in Petaluma with light ink on a dark background">
 
 Swap the music font (Bravura by default) and the text font, and recolor notation, text and
 background for any theme.
@@ -133,7 +138,7 @@ and a rare glyph fetches the whole face (`@stringsync/vexml/fonts/bravura.woff2`
 
 ### Gap measures
 
-<img src=".github/readme/gaps.png" width="600" alt="A labeled Intro gap before the first measure">
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/gaps.png" width="600" alt="A labeled Intro gap before the first measure">
 
 Insert empty, labeled measures that last a fixed time, to line the score up with a video or
 recording that pauses between passages.
@@ -190,18 +195,20 @@ await score.whenComplete();
 
 ## Development
 
-Pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for how they land.
+Pull requests are welcome; see [CONTRIBUTING.md](https://github.com/stringsync/vexml/blob/master/CONTRIBUTING.md) for how they land.
 
 Needs [bun](https://bun.sh) and [docker](https://docs.docker.com/desktop/). The library is
-[`packages/vexml`](packages/vexml); the rest of the repo builds, tests and demos it.
+[`packages/vexml`](https://github.com/stringsync/vexml/tree/master/packages/vexml); the rest of the repo builds, tests and demos it.
 
 ```sh
 ./bin/vex dev                              # run the playground
+./bin/vex test                             # run the test suite
+./bin/vex fix                              # format, lint, typecheck, and vet
 ./bin/vex render --input song.musicxml     # render a MusicXML file to a PNG
 ```
 
 `./bin/vex readme` re-records this README's images and GIFs (it needs ImageMagick).
 
-The optional [complete-score audit](packages/benchmarks/README.md) records
+The optional [complete-score audit](https://github.com/stringsync/vexml/blob/master/packages/benchmarks/README.md) records
 render timings and visual lint findings without adding to the main test suite.
 Its scores are available in the playground's example picker under **Complete score**.

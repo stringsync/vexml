@@ -31,7 +31,12 @@ export async function bundle(entrypoint: string): Promise<string> {
 			`bundle: failed to build ${entrypoint}`,
 		);
 	}
-	return artifact.text();
+	// Bun's browser IIFE bundler rewrites jszip's Browserify `require` probes to
+	// `__require` without emitting `var __require` when a workspace package uses a
+	// `sideEffects` array instead of `false`. Declare it inside an outer IIFE so
+	// classic-script injection doesn't throw ReferenceError before registering globals.
+	const text = await artifact.text();
+	return `(() => {\nvar __require;\n${text}\n})();\n`;
 }
 
 // A classic script cannot mention import.meta at all (a SyntaxError for the whole

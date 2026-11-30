@@ -85,7 +85,6 @@ describe('Behind Bars band score layout (pp. 541–547)', () => {
 		);
 	});
 
-	// vet-ignore simple-test-setup: engraving rule test title leads with rule id for vex rules settle
 	it.concurrent('brass-band-percussion-barring (pp. 546–547): brackets and bars timpani and percussion staves together separate from brass', async () => {
 		const e = await engrave(
 			'brass-band-percussion',

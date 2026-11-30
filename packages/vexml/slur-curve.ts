@@ -41,11 +41,8 @@ export type SlurCurve = {
 
 /* The ends one curve of a slur is drawn between, and the shape solved for it. */
 export type SlurCurveEnds = {
-	// vet-ignore noop-objects-over-null: a tie end can lack a note; absence is score data, and a stand-in VexFlow note would curve to nothing
 	from: StaveNote | undefined;
-	// vet-ignore noop-objects-over-null: a tie end can lack a note; absence is score data, and a stand-in VexFlow note would curve to nothing
 	to: StaveNote | undefined;
-	// vet-ignore noop-objects-over-null: absent means the stave's own edge; a stand-in X would move the end
 	openX: number | undefined;
 	shape: SlurShape;
 };

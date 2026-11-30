@@ -189,7 +189,6 @@ app
 			const source = await fs.read(resolve(base, entry.file));
 			let musicXML = source;
 			if (opts.measures) {
-				// vet-ignore classes-over-function-exports: a one-shot script step whose class carries the options it was given upstream
 				musicXML = new MeasureSlicer(opts.measures).slice(source);
 			}
 			const warmup = await fs.read(
@@ -218,7 +217,6 @@ app
 			const measures = new MeasureMap(located.measures);
 			report.stage = 'lint';
 			timer.start();
-			// vet-ignore classes-over-function-exports: a one-shot script step whose class carries the options it was given upstream
 			const lint = new RenderLint(
 				InkMap.fromPng(located.png),
 				located.masks,

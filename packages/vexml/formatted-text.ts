@@ -322,7 +322,6 @@ export type FormattedTextStyle = {
 	/** MusicXML `@dir` text directionality (`ltr`, `rtl`, `lro`, `rlo`). */
 	dir?: 'ltr' | 'rtl' | 'lro' | 'rlo';
 	/** The shape drawn around the text. Absent means none. */
-	// vet-ignore noop-objects-over-null: an absent value is part of this public shape, and a Noop stand-in would change what callers and tests see
 	enclosure?: EnclosureShape;
 	/** Air between the text and its enclosure. */
 	padding?: number;

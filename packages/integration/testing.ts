@@ -22,7 +22,6 @@ const DATA_DIR = path.resolve(import.meta.dir, './__data__');
 
 // Each image render() made, by its very buffer, with where its notation landed: the
 // screenshot matcher writes it beside a diff, so a review can name what a mark covers.
-// vet-ignore tests-own-their-state: the matcher is handed only the image, so its layout rides beside it by identity
 const layouts = new WeakMap<Image, ScoreLayout>();
 
 /** The layout of an image render() made, or undefined for any other image. */

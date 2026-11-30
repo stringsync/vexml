@@ -357,7 +357,6 @@ class FifoOutput implements Disposable {
 		}
 	}
 
-	// vet-ignore resources-are-disposable: ends the stream at end of file; dispose() releases the fd
 	private end(): void {
 		if (!this.closed) {
 			this.closed = true;

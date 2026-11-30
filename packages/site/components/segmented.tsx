@@ -15,8 +15,6 @@ export interface SegmentedOption<T extends string> {
 	hint?: string;
 }
 
-// vet-ignore objects-over-callbacks: these are the props of the Segmented component, and
-// onChange is how React passes its event.
 export interface SegmentedProps<T extends string> {
 	value: T;
 	onChange: (value: T) => void;

@@ -199,7 +199,6 @@ describe('GeometryCollector', () => {
 		expect(collector.notes()).toHaveLength(1);
 	});
 
-	// vet-ignore simple-test-setup: the tab note and stave are fakes only this test uses, so no sibling shares them
 	it('captures tab frets only for notes carrying string+fret, y from the string line', () => {
 		const tabNote = {
 			getAbsoluteX: () => 40,

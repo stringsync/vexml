@@ -1,9 +1,8 @@
 [test]
 # Preloaded so matcher's afterAll cleanup scopes to the whole run, not one file.
 # Bun reads bunfig.toml from the folder it runs in: this one holds for runs from
-# vexml/ (vex test runs there in Docker), packages/integration/bunfig.toml for runs
-# from that package. The mono root's bunfig.toml names no preload, since one for
-# vexml would run before every other project's tests too.
+# the repository root (where `bin/vex test` runs in Docker), and
+# packages/integration/bunfig.toml holds for runs from that package.
 preload = [
 	"./packages/integration/setup.ts",
 	"./packages/vexml/blank-text-canvas-preload.ts",

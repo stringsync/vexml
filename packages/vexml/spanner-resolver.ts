@@ -1,4 +1,3 @@
-// vet-ignore-file compact-files: came in at this size from the upstream repository; splitting it is a refactor of its own
 import type { Chord, Note } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import {

@@ -20,7 +20,7 @@ import {
 
 // Every renderer is inert config: render()/eval() borrow what they need (a pooled tab, a
 // Docker run) and give it back before resolving, so there is nothing per-renderer to
-// dispose. The class object is this package's webappwiz/disposable AsyncResource.
+// dispose. The class object is this package's core/disposable AsyncResource.
 
 /**
  * The package's one entry: a factory per engine. Call the factory for the engine you want

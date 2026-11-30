@@ -22,9 +22,7 @@ export type SlurCandidate = {
 	slur: SlurConnector;
 	isGrace: boolean;
 	span: StaveNote[];
-	// vet-ignore noop-objects-over-null: a note's stave may be absent before layout
 	fromStave: Stave | undefined;
-	// vet-ignore noop-objects-over-null: a note's stave may be absent before layout
 	toStave: Stave | undefined;
 	crossStave: boolean;
 	bulgeUp: boolean;
@@ -38,9 +36,7 @@ export type SlurCandidate = {
 export type PlacedArc = {
 	rowY: number;
 	bulgeUp: boolean;
-	// vet-ignore noop-objects-over-null: a system-break half-curve has only one note end; absence is score data
 	from: StaveNote | undefined;
-	// vet-ignore noop-objects-over-null: a system-break half-curve has only one note end; absence is score data
 	to: StaveNote | undefined;
 	xL: number;
 	xR: number;

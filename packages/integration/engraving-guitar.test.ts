@@ -311,7 +311,6 @@ describe('Behind Bars classical guitar', () => {
 		});
 	});
 
-	// vet-ignore simple-test-setup: engraving rule test titles lead with the Behind Bars rule id
 	it.concurrent('guitar-single-note-tremolo-fingering (p. 380): places right-hand fingering clearly above single-note tremolos', async () => {
 		const e = await engrave(
 			'guitar-techniques',

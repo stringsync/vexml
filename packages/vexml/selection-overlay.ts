@@ -31,8 +31,6 @@ export class SelectionOverlay implements EditingView {
 	private readonly color = new ColorStyle();
 	constructor(
 		private readonly layer: Layer,
-		// vet-ignore named-options-last: SelectionOverlay is published, and callers pass focusLayer
-		// third; moving it into opts would break `new SelectionOverlay(layer, opts, focusLayer)`.
 		private readonly opts: SelectionOverlayOptions = {},
 		private readonly focusLayer: Layer = layer,
 	) {}

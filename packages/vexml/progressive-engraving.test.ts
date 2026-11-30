@@ -116,7 +116,6 @@ describe('ProgressiveEngraving', () => {
 		expect(scheduler.pending).toBe(0);
 	});
 
-	// vet-ignore simple-test-setup: the pause steps are shared with one other test, and a beforeEach would run them for all.
 	it('pauses a system part way through, showing none of it until a cursor moved past finishes it', async () => {
 		const whole = await wholeLong();
 		const { score, stage, scheduler } = await render(LONG, {

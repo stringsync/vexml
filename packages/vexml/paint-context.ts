@@ -1,4 +1,3 @@
-// vet-ignore-file compact-files: came in at this size from the upstream repository; splitting it is a refactor of its own
 import { Rect } from 'core/geometry';
 import { Affine } from './affine';
 import { Ink } from './ink';
@@ -221,7 +220,6 @@ export class PaintContext {
 		}
 	}
 
-	// vet-ignore named-options-last: mirrors the CanvasRenderingContext2D signature.
 	arc(
 		x: number,
 		y: number,
@@ -252,7 +250,6 @@ export class PaintContext {
 		}
 	}
 
-	// vet-ignore named-options-last: the signature is CanvasRenderingContext2D.ellipse's, which callers drive this context through
 	ellipse(
 		x: number,
 		y: number,
@@ -285,7 +282,6 @@ export class PaintContext {
 		}
 	}
 
-	// vet-ignore named-options-last: mirrors the CanvasRenderingContext2D signature.
 	roundRect(
 		x: number,
 		y: number,
@@ -313,7 +309,6 @@ export class PaintContext {
 		}
 	}
 
-	// vet-ignore noop-objects-over-null: mirrors CanvasRenderingContext2D.stroke, whose path is optional by the platform's own convention
 	stroke(path?: Path2D): void {
 		if (isPath2D(path)) {
 			this.emit(null, { kind: 'stroke', path2d: path }, null);
@@ -346,7 +341,6 @@ export class PaintContext {
 		this.state = this.state.withClip(clip);
 	}
 
-	// vet-ignore named-options-last: the overloads are CanvasRenderingContext2D.isPointInPath's, which callers drive this context through
 	isPointInPath(
 		a: Path2D | number,
 		b: number,

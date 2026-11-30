@@ -1,4 +1,3 @@
-// vet-ignore-file compact-files: came in at this size from the upstream repository; splitting it is a refactor of its own
 import {
 	type Barline,
 	type BeamRun,
@@ -6705,10 +6704,7 @@ export interface SystemDividersPlan {
  * Normalize a MusicXML `@color` attribute (`#RRGGBB` or `#AARRGGBB`, alpha first) to a CSS
  * color string, or null when absent. Preserves paint-time Ink roles when callers fall back on null.
  */
-export function colorOf(
-	// vet-ignore noop-objects-over-null: an absent optional child is XML data, passed straight in from child(), not a missing collaborator.
-	element: MElement | null | undefined,
-): string | null {
+export function colorOf(element: MElement | null | undefined): string | null {
 	const raw = element?.getAttribute('color')?.trim();
 	if (!raw) {
 		return null;
@@ -6722,16 +6718,12 @@ export function colorOf(
 }
 
 /** True unless `element` explicitly sets `print-object="no"`. */
-export function isPrinted(
-	// vet-ignore noop-objects-over-null: an absent optional child is XML data, passed straight in from child(), not a missing collaborator.
-	element: MElement | null | undefined,
-): boolean {
+export function isPrinted(element: MElement | null | undefined): boolean {
 	return element?.getAttribute('print-object') !== 'no';
 }
 
 /** Color of a `<barline>` or its `<bar-style>` child, CSS-normalized, or null. */
 export function barlineColorOf(
-	// vet-ignore noop-objects-over-null: an absent optional child is XML data, passed straight in from child(), not a missing collaborator.
 	barline: Barline | null | undefined,
 ): string | null {
 	return colorOf(barline?.child('bar-style')) ?? colorOf(barline);

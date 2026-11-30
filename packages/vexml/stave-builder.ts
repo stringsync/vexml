@@ -115,7 +115,6 @@ export class StaveBuilder {
 	 * `measure`, the measure before it; null when `next` changes no key or cancels elsewhere.
 	 */
 	private endCancelOf(
-		// vet-ignore noop-objects-over-null: an absent value is part of this public shape, and a Noop stand-in would change what callers and tests see
 		next: Measure | undefined,
 		measure: Measure,
 		staffNumber: string,
@@ -139,7 +138,6 @@ export class StaveBuilder {
 	 * key at the end of the system above it; null when `next` changes no printed key.
 	 */
 	private cautionaryKeyOf(
-		// vet-ignore noop-objects-over-null: an absent value is part of this public shape, and a Noop stand-in would change what callers and tests see
 		next: Measure | undefined,
 		measure: Measure,
 		staffNumber: string,
@@ -165,7 +163,6 @@ export class StaveBuilder {
 	 * no printed time signature.
 	 */
 	private cautionaryTimeOf(
-		// vet-ignore noop-objects-over-null: an absent value is part of this internal lookup
 		next: Measure | undefined,
 		measure: Measure,
 		staffNumber: string,
@@ -193,9 +190,7 @@ export class StaveBuilder {
 	 * or null when the clef is unchanged or hidden (`print-object="no"`).
 	 */
 	private clefChangeAt(
-		// vet-ignore noop-objects-over-null: an absent value is part of this internal lookup
 		next: Measure | undefined,
-		// vet-ignore noop-objects-over-null: an absent value is part of this internal lookup
 		prev: Measure | undefined,
 		staffNumber: string,
 	): Clef | null {

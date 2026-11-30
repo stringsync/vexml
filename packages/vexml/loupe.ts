@@ -43,8 +43,6 @@ export interface LoupeHost {
  * and a paper that isn't a string or null, so a bad value fails where it was passed. */
 export function resolveLoupeOptions(
 	base: Required<LoupeOptions>,
-	// vet-ignore named-options-last: `patch` is the data being merged, not settings for the
-	// merge; it is the same type as `base`, and naming it opts would misname what it is.
 	patch: LoupeOptions,
 ): Required<LoupeOptions> {
 	// Only known keys, and an explicit undefined keeps the current value rather than erasing it.

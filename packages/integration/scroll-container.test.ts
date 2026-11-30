@@ -224,7 +224,6 @@ async function run(
 	return (await shoot(config, w, h, extra)).result;
 }
 
-// vet-ignore named-options-last: config, w and h are the case's identity, read positionally at every call site; the optional extras already trail as a named object.
 async function shoot(
 	config: ConfigInput,
 	w: number,

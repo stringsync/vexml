@@ -50,7 +50,6 @@ describe('TileGrid', () => {
 		expect(grid.isEmpty(0)).toBe(true);
 	});
 
-	// vet-ignore simple-test-setup: covered/outside/partial are this test's own ops, each placed to exercise one clear; no other test shares them.
 	it('keeps a partial clear and the ops it does not cover', () => {
 		const covered = fill(10, 10, 10, 10);
 		const outside = fill(30, 30, 10, 10);

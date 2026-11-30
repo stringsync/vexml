@@ -18,7 +18,6 @@ export class ReactiveExternalStore<
 {
 	private state: State;
 
-	// vet-ignore objects-over-callbacks: a selector is the React idiom, and an interface around one pure projection adds nothing
 	constructor(
 		private source: Source,
 		private select: (source: Source) => State,

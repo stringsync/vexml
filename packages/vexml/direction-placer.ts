@@ -1,4 +1,3 @@
-// vet-ignore-file compact-files: came in at this size from the upstream repository; splitting it is a refactor of its own
 import type {
 	Direction,
 	Harmony,
@@ -196,7 +195,6 @@ export class DirectionPlacer {
 	private lastWordGlyph: NoteGlyph | null = null;
 	private lastWordInk: Rect | null = null;
 
-	// vet-ignore named-options-last: the six collaborators are required dependencies, kept positional; the optional settings already trail as one named opts object.
 	constructor(
 		private readonly context: RenderContext,
 		private readonly reader: ScoreReader,
@@ -3973,9 +3971,7 @@ export type FiguredBassTask = {
  * sits on a hidden staff. */
 export type DirectionLineTask = {
 	span: DirectionLineSpan;
-	// vet-ignore noop-objects-over-null: a spanner end can lack a note; absence is score data, and a stand-in VexFlow note would anchor a wedge to nothing
 	start: StaveNote | undefined;
-	// vet-ignore noop-objects-over-null: a spanner end can lack a note; absence is score data, and a stand-in VexFlow note would anchor a wedge to nothing
 	stop: StaveNote | undefined;
 	/** Stave hosting this segment when split across a system break. */
 	stave?: Stave;
@@ -3997,7 +3993,6 @@ export interface DirectionColumn {
 	isSystemStart: boolean;
 	/** The system's top stave at this column, where measure-level marks print; undefined
 	 * until a stave exists. */
-	// vet-ignore noop-objects-over-null: a part can lack a stave in a system; absence is layout data, not a missing collaborator
 	topStave: Stave | undefined;
 	/** The first part's measure: a rehearsal or navigation mark belongs to the measure
 	 * rather than to one part (every part carries the same one), so it's read from the

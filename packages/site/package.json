@@ -10,7 +10,6 @@
 		"@stringsync/mdom": "^0.9.0",
 		"@stringsync/vexml": "workspace:*",
 		"@vexml/benchmarks": "workspace:*",
-		"@vexml/vex": "workspace:*",
 		"class-variance-authority": "catalog:",
 		"cmdk": "catalog:",
 		"cn": "^0.2.5",

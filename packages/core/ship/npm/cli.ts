@@ -9,7 +9,6 @@
 import { join } from "node:path";
 import { NodeFs } from "core/system";
 import { build } from "./build";
-import { writeMirror } from "./mirror";
 
 const [command, ...args] = process.argv.slice(2);
 const root = process.cwd();
@@ -17,6 +16,7 @@ const root = process.cwd();
 if (command === "locate" && args[0]) {
 	console.log(JSON.stringify(await locate(root, args[0])));
 } else if (command === "mirror" && args.length >= 3) {
+	const { writeMirror } = await import("./mirror");
 	const flagged = (name: string) => {
 		const at = args.indexOf(name);
 		return at < 0 ? undefined : JSON.parse(args[at + 1] as string);
