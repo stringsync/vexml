@@ -31,6 +31,7 @@ import type { Instrument } from './instrument';
 import type { LoupeSettings } from './loupe-settings';
 import { PlayheadFollow } from './playhead-follow';
 import { SiteEditingBindings } from './site-editing-bindings';
+import { SiteVoices } from './site-voices';
 
 type ScoreTouchAction = 'none' | 'pan-y pinch-zoom' | 'auto';
 
@@ -120,9 +121,8 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 	private seekFrame: Frame | null = null;
 	// The notes currently sounding, so a change can tell what newly started and what stopped.
 	private readonly lit = new Set<Note>();
-	// The voice each sounding note owns, keyed by Note (not pitch) so a re-struck pitch, which a
-	// transition reports in both `stopped` and `started`, releases the old voice and attacks fresh.
-	private readonly voices = new Map<Note, Resource>();
+	// Sounding voices and pedal controllers for the current rendered score.
+	private voices: SiteVoices;
 	private hovered: Element | null = null;
 	// The note whose halo is lit, so the next move can turn it back off.
 	private halo: Note | null = null;
@@ -137,6 +137,11 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 		private readonly viewTouchAction: ScoreTouchAction,
 	) {
 		this.durationMs = score.getDurationMs();
+		this.voices = new SiteVoices(
+			instrument,
+			this.timer,
+			score.getSequence().getPedalEvents(),
+		);
 		this.disposer.use(this.dispatcher);
 		this.disposer.use(this.loop);
 		this.disposer.adopt(score, (s) => s.dispose());
@@ -182,15 +187,25 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 			this.bar = e.position.rect;
 			this.placeDragAids();
 			this.paint(this.mode === 'view' || this.playing ? e.highlighted : []);
-			// Release stopped notes, then attack started ones (only while playing, so seeking and
-			// scrubbing stay silent). Stop before start so a re-strike re-attacks cleanly.
-			for (const n of e.stopped) {
-				this.voices.get(n)?.dispose();
-				this.voices.delete(n);
-			}
+			// Advance pedal releases, release stopped notes, transfer ties, advance pedal depresses,
+			// then attack started ones (only while playing, so seeking and scrubbing stay silent).
 			if (this.playing) {
+				const stepStartMs =
+					this.score.getSequence().getStep(e.index)?.startMs ?? e.timeMs;
+				const boundaryMs =
+					e.stopped.length > 0 || e.started.length > 0 ? stepStartMs : e.timeMs;
+				this.voices.advancePedalsBeforeRelease(e.timeMs, boundaryMs);
+				for (const n of e.stopped) {
+					this.voices.release(n);
+				}
+				this.voices.sustain(e.active, e.sustained);
+				this.voices.advancePedalsAfterRelease(e.timeMs);
 				for (const n of e.started) {
-					this.attack(n);
+					this.attack(n, e.index);
+				}
+			} else {
+				for (const n of e.stopped) {
+					this.voices.release(n);
 				}
 			}
 			this.follower.update(this.seeking && this.followSeek);
@@ -198,14 +213,16 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 		});
 
 		// The live score swapped in its document's next render: the notes held here are the old
-		// render's, so release their voices and forget them (their colors are already off). The
+		// render's, so release their voices and rebuild pedal tracking for the new render. The
 		// cursor's change on the new render follows and lights what sounds there.
 		this.watch(this.score.events, 'render', () => {
 			this.durationMs = score.getDurationMs();
-			for (const voice of this.voices.values()) {
-				voice.dispose();
-			}
-			this.voices.clear();
+			this.voices.releaseAll();
+			this.voices = new SiteVoices(
+				this.instrument,
+				this.timer,
+				this.score.getSequence().getPedalEvents(),
+			);
 			this.lit.clear();
 			this.halo = null;
 			this.hovered = null;
@@ -597,10 +614,12 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 		this.updateMode();
 		this.follower.update(true);
 		// The note under the cursor fired its `started` event while paused (during load or a seek),
-		// so the loop, which moves within that note's duration, never sees it start. Attack the
-		// already-sounding notes here so the first (or resumed) note actually sounds.
+		// so the loop, which moves within that note's duration, never sees it start. Sync active
+		// pedals and attack the already-sounding notes here so resumed playback sounds accurately.
+		const index = this.cursor.getIndex();
+		this.voices.syncPedalsAt(this.cursor.getTimeMs());
 		for (const n of this.cursor.getActiveElements()) {
-			this.attack(n);
+			this.attack(n, index);
 		}
 		this.loop.start();
 		this.dispatcher.dispatch('changed');
@@ -619,12 +638,8 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 		}
 		this.playing = false;
 		this.updateMode();
-		// Cut the sounding voices: pause, end and teardown all land here.
-		for (const voice of this.voices.values()) {
-			voice.dispose();
-		}
-		this.voices.clear();
-		this.instrument.current()?.stopAll();
+		// Cut the sounding voices and reset pedal/pitch controllers: pause, end and teardown land here.
+		this.voices.releaseAll();
 		this.dispatcher.dispatch('changed');
 	}
 
@@ -748,15 +763,40 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 		}
 	}
 
-	// Attack one sounding note, registering its voice. No-op if already voiced, so a re-attack of a
-	// still-sounding note is skipped.
-	private attack(n: Note): void {
-		const instrument = this.instrument.current();
-		const pitch = n.getPitch();
-		if (!instrument || !pitch || this.voices.has(n)) {
-			return;
+	// Attack one sounding note with its nominal score span and tie-forward flag.
+	private attack(n: Note, stepIndex: number): void {
+		const { spanMs, tiedForward } = this.noteSpan(n, stepIndex);
+		this.voices.attack(n, { spanMs, tiedForward });
+	}
+
+	// Nominal score-time span of `note` starting at `stepIndex`, and whether it ties forward into
+	// a continuation note in the following step.
+	private noteSpan(
+		note: Note,
+		stepIndex: number,
+	): { spanMs: number; tiedForward: boolean } {
+		const sequence = this.score.getSequence();
+		const steps = sequence.getSteps();
+		const startStep = steps[stepIndex];
+		if (!startStep) {
+			return { spanMs: 0, tiedForward: false };
 		}
-		this.voices.set(n, instrument.play(pitch));
+		let endIndex = stepIndex;
+		while (
+			endIndex + 1 < steps.length &&
+			steps[endIndex + 1]?.active.includes(note)
+		) {
+			endIndex++;
+		}
+		const lastStep = steps[endIndex];
+		const spanMs = lastStep
+			? Math.max(0, lastStep.endMs - startStep.startMs)
+			: 0;
+		const nextIndex = endIndex + 1;
+		const tiedForward =
+			nextIndex < steps.length &&
+			!sequence.classify(endIndex, nextIndex).stopped.includes(note);
+		return { spanMs, tiedForward };
 	}
 
 	// A fret marker stands in for its note, so a TabPosition target lights that note's halo rather

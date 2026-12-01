@@ -1309,6 +1309,17 @@ export class DrawPass {
 
 			// Dynamics markings, bound to their staff and lead note exactly like words:
 			// they differ only in the face they're typed in and in defaulting below the staff.
+			// A tab staff paired with a notation staff in the same part repeats nothing the
+			// notation staff already says: GuitarPro exports each dynamic on both staves, and
+			// the notation staff's mark speaks for the pair.
+			const dynamics = this.reader.dynamicsOf(measure);
+			const isTabStaff = (staffNumber: string) =>
+				this.pendingStaves[staves.indexOf(staffNumber)]?.isTab === true;
+			const notationDynamics = new Set(
+				dynamics
+					.filter(({ staffNumber }) => !isTabStaff(staffNumber))
+					.map(({ text }) => text),
+			);
 			for (const {
 				text,
 				glyph,
@@ -1322,9 +1333,16 @@ export class DrawPass {
 				format,
 				position,
 				voice,
-			} of this.reader.dynamicsOf(measure)) {
+			} of dynamics) {
 				const qualified =
 					direction !== undefined && qualifiedDirections.has(direction);
+				if (
+					!qualified &&
+					isTabStaff(staffNumber) &&
+					notationDynamics.has(text)
+				) {
+					continue;
+				}
 				const side = this.directionPlacer.sideOf(placement, position);
 				if (
 					this.directionPlacer.suppressesDynamic(

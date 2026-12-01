@@ -19,7 +19,7 @@
 		"react": "catalog:",
 		"react-dom": "catalog:",
 		"shadcn": "catalog:",
-		"smplr": "catalog:",
+		"spessasynth_lib": "^4.4.11",
 		"tw-animate-css": "catalog:"
 	},
 	"devDependencies": {

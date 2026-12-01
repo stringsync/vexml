@@ -3,7 +3,7 @@ import { Dispatcher, type Eventful } from 'core/events';
 import { INSTRUMENT_KEY } from './constants';
 import type { Instrument } from './instrument';
 import { INSTRUMENTS, OPENING_INSTRUMENT } from './instruments';
-import { SmplrInstrument } from './smplr-instrument';
+import { MidiInstrument } from './midi-instrument';
 
 type InstrumentControllerEvents = { changed: undefined };
 
@@ -26,7 +26,7 @@ export class InstrumentController
 
 	constructor(private readonly storage: Storage) {
 		this.name = openingName(storage.getItem(INSTRUMENT_KEY));
-		this.instrument = new SmplrInstrument(this.name);
+		this.instrument = new MidiInstrument(this.name);
 	}
 
 	/* The instrument to play through. Never null, so a caller does not have to check. */
@@ -35,18 +35,18 @@ export class InstrumentController
 	}
 
 	/*
-	 * Warm the samples so the first play does not wait on them. Safe before any user gesture: the
-	 * context stays suspended (Chrome logs that it "was not allowed to start", which is harmless)
-	 * but still downloads and decodes, and the play click's own load() starts it.
+	 * Warm the SoundFont3 bank so the first play does not wait on it. Safe before any user gesture:
+	 * the context stays suspended (Chrome logs that it "was not allowed to start", which is
+	 * harmless) while the AudioWorklet and SoundFont3 finish loading, and the play click's own
+	 * load() resumes it.
 	 */
 	preload(): void {
 		this.instrument.load().catch(() => {});
 	}
 
 	/*
-	 * Rebuilds the instrument and disposes the one it replaces, or its AudioContext leaks (a
-	 * page gets only a few dozen). The replacement inherits the current mute state so muting
-	 * survives a swap; muting alone must not rebuild, because that re-downloads samples.
+	 * Switches the active General MIDI program in place without rebuilding the AudioContext or
+	 * re-downloading the SoundFont3 bank, so instrument swaps are instant and preserve mute state.
 	 */
 	setName(name: string): void {
 		if (name === this.name) {
@@ -54,10 +54,7 @@ export class InstrumentController
 		}
 		this.name = name;
 		this.storage.setItem(INSTRUMENT_KEY, name);
-		this.instrument.dispose();
-		this.instrument = new SmplrInstrument(name);
-		this.instrument.setMuted(this.muted);
-		this.preload();
+		this.instrument.setInstrument(name);
 		this.dispatcher.dispatch('changed');
 	}
 
@@ -98,6 +95,8 @@ function openingName(stored: string | null): string {
 export const SILENT: Instrument = {
 	play: () => disposables.noop(),
 	pluck: () => {},
+	setPedal: () => {},
+	setInstrument: () => {},
 	stopAll: () => {},
 	load: () => Promise.resolve(),
 	isLoaded: () => true,
