@@ -1,8 +1,8 @@
-import { writeFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { dimensions, type Renderer, renderers } from '@vexml/renderer';
 import type { Logger } from 'core/log';
 import type { Fs } from 'core/system';
+import { SystemWallClock, type WallClock } from 'core/time';
 
 export interface RenderOptions {
 	input: string;
@@ -14,6 +14,8 @@ export interface RenderOptions {
 	cwd: string;
 	log: Logger;
 	fs: Fs;
+	/** Defaults to `SystemWallClock`. */
+	clock?: WallClock;
 }
 
 // MusicXML in, PNG out, through whichever engine the flag picks. vexml is the
@@ -44,20 +46,22 @@ export async function render(opts: RenderOptions) {
 		renderer = renderers.vexml({ musicXML, config });
 	}
 
-	const output = at(opts.output ?? `${name} ${timestamp()}.png`);
+	const output = at(
+		opts.output ??
+			`${name} ${timestamp(opts.clock ?? new SystemWallClock())}.png`,
+	);
 	let png: Buffer;
 	try {
 		png = await renderer.render();
-		// Fs is text-only, so the PNG goes out through node:fs.
-		writeFileSync(output, png);
+		await opts.fs.writeBytes(output, png);
 	} finally {
 		await renderers.disposeAsync();
 	}
 	opts.log.info(`wrote ${output} (${dimensions(png)})`);
 }
 
-function timestamp(): string {
-	const d = new Date();
+function timestamp(clock: WallClock): string {
+	const d = new Date(clock.now());
 	const p = (n: number) => String(n).padStart(2, '0');
 	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
 }

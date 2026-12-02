@@ -7,7 +7,7 @@ import { PaintReplayer } from './paint-replayer';
 import type { PaintSink } from './paint-sink';
 import { TileBudget } from './tile-budget';
 import { type GridOrigin, TileGrid } from './tile-grid';
-import { VoiceFilter, type VoiceFocus } from './voice-focus';
+import { VoiceFilter, type VoiceFocus } from './voice-filter';
 
 export interface TiledSurfaceOptions {
 	// Device px per CSS px the tiles are painted at.

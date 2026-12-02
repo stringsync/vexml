@@ -38,7 +38,7 @@ import {
 	scaleClefGlyph,
 	setClefGlyph,
 } from './signature-translator';
-import { scaleTimeSignature, staveRatio } from './staff-scaled-signatures';
+import { scaleTimeSignature, staveRatio } from './staff-key-signature';
 import type { StavePlan } from './stave-plan';
 
 /* The staff-size percent a cue staff draws at when it states none. */

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
-import { stemDirection } from './engraving-model';
+import type { Engraving } from './engraving';
+import { stemDirection } from './engraving';
 import { draw, engrave, must, quarters } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import { onStave } from './engraving-spanners';
 import { column } from './engraving-tie-arcs';
+import type { Ink } from './ink';
 
 describe('Behind Bars articulation marks', () => {
 	it.concurrent('draws staccato dots on single and double-stemmed notes and under slurs', async () => {

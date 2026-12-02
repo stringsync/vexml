@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
+import { bandHeight, type Engraving } from './engraving';
 import { formatSpaces } from './engraving-marks';
-import { bandHeight, type Engraving } from './engraving-model';
 import { draw, engrave, must, quarters } from './engraving-render';
+import type { Ink } from './ink';
 
 // Behind Bars, pp. 28–31: octave signs (ENGRAVING.md). octave.musicxml, treble, 4/4:
 // - M1: 8va over accented C6 D6 E6 F6. M2: 8va over C6 and a dotted-half D6.

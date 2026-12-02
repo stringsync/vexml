@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { NodeFs } from 'core/system';
-import { CoverageReader, TABLE_PATH } from './coverage';
+import { CoverageReader, TABLE_PATH } from './coverage-reader';
 
 const ROOT = `${import.meta.dir}/../..`;
 

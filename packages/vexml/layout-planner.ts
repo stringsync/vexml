@@ -13,7 +13,7 @@ import {
 	finalBarlineInset,
 	repeatEndPadding,
 	thinDoubleInset,
-} from './barline-width';
+} from './barline-widths';
 import { CancellingKeySignature } from './cancelling-key-signature';
 import { tuckChordAccidentals } from './chord-accidental-overlap';
 import type { Config, Gap, PanoramicLayout, StandardLayout } from './config';
@@ -58,10 +58,10 @@ import { ExtendedTimeSignature } from './extended-time-signature';
 import { FontFamilies } from './font-families';
 import type { Gaps } from './gaps';
 import { HeaderPlan } from './header-plan';
-import { LoadedImages } from './image-loader';
 import { measureLabelSpansWidth } from './label-spans';
 import type { LayoutPlan } from './layout-plan';
 import { type LayoutRules, LazyLayoutPlan } from './lazy-layout-plan';
+import { LoadedImages } from './loaded-images';
 import { MidKeyNote, type MidKeySpec } from './mid-key-note';
 import { MidTimeNote, type MidTimeSpec } from './mid-time-note';
 import type { ScoreReader, StaffVoice } from './score-reader';

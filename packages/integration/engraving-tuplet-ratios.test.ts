@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box } from './engraving-ink';
 import { draw, engrave, must } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import { bottomEdge, rightEdge } from './engraving-spanners';
+import type { Box } from './ink';
 
 function unionBox(boxes: Box[]): Box {
 	const x = Math.min(...boxes.map((b) => b.x));

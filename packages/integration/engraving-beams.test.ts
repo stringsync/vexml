@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { bandHeight, beamGroups, floatingBands, outerEdge } from './engraving';
 import { formatSpaces } from './engraving-marks';
-import {
-	bandHeight,
-	beamGroups,
-	floatingBands,
-	outerEdge,
-} from './engraving-model';
 import { draw, engrave, must, quarters } from './engraving-render';
 
 // Behind Bars, pp. 17–19 and 24–25: beam placement and direction (ENGRAVING.md); the

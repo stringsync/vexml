@@ -5,7 +5,7 @@ import type { LoupeHost } from './loupe';
 import type { MarkerHost } from './marker';
 import type { Scroller } from './scroller';
 import type { Viewport } from './viewport';
-import type { VoiceFocus } from './voice-focus';
+import type { VoiceFocus } from './voice-filter';
 
 /* What the host raises. `resize` fires whenever the container, the base canvas, or a caller's
  * scrollContainer changes size, and carries the scrolling element's visible (client) box: see Stage

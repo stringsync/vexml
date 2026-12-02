@@ -139,4 +139,4 @@ export {
 } from './timeline';
 export type { Toggle } from './toggle';
 export { Voice } from './voice';
-export { DEFAULT_VOICE_DIM_OPACITY, type VoiceFocus } from './voice-focus';
+export { DEFAULT_VOICE_DIM_OPACITY, type VoiceFocus } from './voice-filter';

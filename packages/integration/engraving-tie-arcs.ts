@@ -3,10 +3,11 @@
  * element, so each `tie` ink mask is one arc: these read its direction, apex, ends and taper
  * off the mask's pixels.
  */
-import type { Box, Ink } from './engraving-ink';
+
+import type { EngravedNote, Engraving } from './engraving';
 import { formatSpaces } from './engraving-marks';
-import type { EngravedNote, Engraving } from './engraving-model';
 import { quarters } from './engraving-render';
+import type { Box, Ink } from './ink';
 
 export type Curve = 'up' | 'down';
 

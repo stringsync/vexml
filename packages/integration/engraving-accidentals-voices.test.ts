@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box } from './engraving-ink';
-import type { EngravedNote, Engraving } from './engraving-model';
+import type { EngravedNote, Engraving } from './engraving';
 import { draw, engrave, must, quarters } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
+import type { Box } from './ink';
 
 describe('Behind Bars accidentals: octaves, adjacent notes, down-stems and double-stemmed voices', () => {
 	it.concurrent('draws octave-offset, adjacent, down-stem and double-stemmed accidentals', async () => {

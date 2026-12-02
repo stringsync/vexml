@@ -1,6 +1,11 @@
 import { dirname, join, relative } from "node:path";
 import type { Fs } from "core/system";
-import { type Exports, type Member, PackageFiles, SOURCE } from "./workspace";
+import {
+	type Exports,
+	type Member,
+	PackageFiles,
+	SOURCE,
+} from "./package-files";
 
 /** What `emitDeclarations` compiles, and where the bundled packages sit. */
 export interface DeclarationsOptions {

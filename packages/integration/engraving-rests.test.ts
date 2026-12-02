@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import type { EngravedNote, Engraving } from './engraving';
 import { formatSpaces } from './engraving-marks';
-import type { EngravedNote, Engraving } from './engraving-model';
 import { draw, engrave, must, quarters } from './engraving-render';
 
 // Behind Bars, pp. 34–37: rests (ENGRAVING.md). rests.musicxml, treble:

@@ -1,3 +1,4 @@
+import { Duration, SystemTimer } from 'core/time';
 import { useEffect, useReducer, useState } from 'react';
 import { EVENTS_PATH, type PerfEvent } from '../../vex/perf-events';
 import { EMPTY, fold } from './run';
@@ -33,8 +34,11 @@ export function useElapsed(at: number, heardAt: number, running: boolean) {
 		if (!running) {
 			return;
 		}
-		const id = window.setInterval(() => setNow(performance.now()), 100);
-		return () => window.clearInterval(id);
+		const interval = new SystemTimer().setInterval(
+			() => setNow(performance.now()),
+			Duration.ms(100),
+		);
+		return () => interval.dispose();
 	}, [running]);
 
 	return running ? at + Math.max(0, now - heardAt) : at;

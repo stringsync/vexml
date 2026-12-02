@@ -4,8 +4,8 @@ import type { AddressInfo } from 'node:net';
 import { FakeClock } from 'core/time/testing';
 import { EVENTS_PATH, imagePath, retryPath } from './perf-events';
 import { perfMiddleware } from './perf-middleware';
-import type { RetryQueue } from './perf-retrier';
 import { PerfRun } from './perf-run';
+import type { RetryQueue } from './retrier';
 
 const PNG = Buffer.from('not really a png');
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { DefaultScoreParser } from './default-score-parser';
 import { ExtendedTimeSignature } from './extended-time-signature';
 import { SignatureTranslator } from './signature-translator';
-import { scaleTimeSignature, staveRatio } from './staff-scaled-signatures';
+import { scaleTimeSignature, staveRatio } from './staff-key-signature';
 import { StaveFactory } from './stave-factory';
 import { StavePlan } from './stave-plan';
 

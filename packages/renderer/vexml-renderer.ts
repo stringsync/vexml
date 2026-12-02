@@ -13,7 +13,7 @@ import type { paint } from '@stringsync/vexml/paint';
 import { BrowserRenderer } from './browser-renderer';
 import { bundle } from './bundle';
 import type { InkMask } from './ink-mask';
-import type { TabPool } from './pool';
+import type { TabPool } from './tab-pool';
 import { tabPools } from './tab-pools';
 
 /** What vexml exposes to eval fns: the live Score, the container it rendered into,

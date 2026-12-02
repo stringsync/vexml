@@ -8,7 +8,7 @@ import { PaintContext } from './paint-context';
 import { PaintList } from './paint-list';
 import { PaintReplayer } from './paint-replayer';
 import { renderedScore } from './render-harness';
-import { DEFAULT_VOICE_DIM_OPACITY, VoiceFilter } from './voice-focus';
+import { DEFAULT_VOICE_DIM_OPACITY, VoiceFilter } from './voice-filter';
 
 describe('VoiceFilter', () => {
 	const p1v1 = { partId: 'P1', staff: 1, voiceId: '1' };

@@ -9,6 +9,7 @@ import {
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { PNG } from 'pngjs';
+import { Engraving, stemLength } from './engraving';
 import type { RawEngraving } from './engraving-collect';
 import {
 	EngravingMarks,
@@ -16,7 +17,6 @@ import {
 	renderMarkedImage,
 } from './engraving-marks';
 import { applyPassFlags, writeEngravingMarks } from './engraving-matcher';
-import { Engraving, stemLength } from './engraving-model';
 
 describe('engraving marks', () => {
 	it('formats quarter stave-spaces with vulgar fractions', () => {

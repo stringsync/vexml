@@ -1,7 +1,7 @@
 import type { Image } from '@vexml/renderer';
+import { Engraving } from './engraving';
 import { collectEngraving } from './engraving-collect';
 import { writeGeometry } from './engraving-geometry';
-import { Engraving } from './engraving-model';
 import { testing } from './setup';
 
 /** Renders one of the engraving fixtures and reads its geometry. */
@@ -49,7 +49,7 @@ function renderFixture(file: string): Promise<CachedFixture> {
 			collectEngraving,
 		);
 		const base = new Engraving(result, { image });
-		writeGeometry(file, base);
+		await writeGeometry(file, base);
 		return { base, image };
 	})();
 	pending.catch(() => {

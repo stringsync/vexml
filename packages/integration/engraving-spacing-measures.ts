@@ -1,8 +1,8 @@
 import { PNG } from 'pngjs';
-import type { Box } from './engraving-ink';
+import type { Engraving } from './engraving';
 import { formatSpaces } from './engraving-marks';
-import type { Engraving } from './engraving-model';
 import { must, quarters } from './engraving-render';
+import type { Box } from './ink';
 
 export function distance(
 	e: Engraving,

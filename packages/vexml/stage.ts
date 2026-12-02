@@ -21,10 +21,11 @@ import { ScoreBox } from './score-box';
 import type { Engraving } from './score-drawer';
 import { ScrollController } from './scroll-controller';
 import type { ScrollHost } from './scroll-host';
+import type { GridOrigin } from './tile-grid';
 import { TiledLayer } from './tiled-layer';
 import { TiledSurface, type TiledSurfaceOptions } from './tiled-surface';
 import type { Viewport } from './viewport';
-import type { VoiceFocus } from './voice-focus';
+import type { VoiceFocus } from './voice-filter';
 
 /* The caller's container options from config. A set height/width cap turns the container into a
  * scroll box on that axis; null leaves the axis to size to its content. backgroundColor paints the
@@ -483,6 +484,9 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 
 	// The engraving shown, as extendEngraving tells whether a longer one still fits its tiles.
 	private shown: Pick<Engraving, 'width' | 'height' | 'origin'> | null = null;
+	// Residual from snapping the engraving's crop origin to whole device pixels; applied to
+	// content/background layers so score-space overlays land on the exact same pixel grid.
+	private originShift: GridOrigin = { x: 0, y: 0 };
 
 	engrave(engraving: Engraving): void {
 		const { ops, width, height, origin, scale, fingerprint } = engraving;
@@ -507,10 +511,12 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		}
 		// The pixels shift by whole device pixels so an engraving lands on the same pixel grid at
 		// any crop. The crop is a shift up, rounded as its positive size.
-		this.engraving.load(ops, width, height, {
+		const snapped = {
 			x: Math.round(origin.x * dpr) / dpr,
 			y: -Math.round(-origin.y * dpr) / dpr,
-		});
+		};
+		this.originShift = { x: snapped.x - origin.x, y: snapped.y - origin.y };
+		this.engraving.load(ops, width, height, snapped);
 		this.growLayers();
 		this.fitEngraving();
 		this.updateView();
@@ -840,7 +846,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	private sizeBitmap(layer: ManagedLayer | TiledLayer): void {
 		if (layer instanceof TiledLayer) {
 			const { width, height } = this.intrinsicSize();
-			layer.surface.resize(width, height);
+			layer.surface.resize(width, height, this.originShift);
 		} else {
 			layer.resize(
 				this.scrollElement.clientWidth,
@@ -861,13 +867,12 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	}
 
 	// Position and stretch a layer's on-screen box over the base canvas. A content layer covers the
-	// base's *rendered* box (base.offset*, which reflect whatever CSS scaling the caller applied), so
+	// base's *rendered* box (unrounded, reflecting whatever CSS scaling the caller applied), so
 	// a score-resolution bitmap lines up 1:1 with the engraving at any size. A viewport layer is
 	// anchored at the base's offset but spans the container's visible box; over a caller's scroller it
 	// covers that scroller's visible (padding) box instead, mapped into the container's coordinates.
 	private placeLayer(layer: ManagedLayer | TiledLayer): void {
-		const left = this.base.offsetLeft;
-		const top = this.base.offsetTop;
+		const { left, top } = this.basePosition();
 		if (layer.kind !== 'viewport') {
 			const { width, height } = this.renderedSize();
 			layer.place(left, top, width, height);
@@ -897,11 +902,35 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	private markerFrame(): MarkerFrame {
 		const { width, height } = this.intrinsicSize();
 		const shown = this.renderedSize();
+		const { left, top } = this.basePosition();
 		return {
-			left: this.base.offsetLeft,
-			top: this.base.offsetTop,
+			left,
+			top,
 			sx: width > 0 ? shown.width / width : 1,
 			sy: height > 0 ? shown.height / height : 1,
+		};
+	}
+
+	// The base's unrounded offset within the container's padding box (the containing block for
+	// absolutely positioned layers and markers): offsetLeft/offsetTop round to integer CSS px,
+	// shifting overlays by up to 0.5 CSS px (1.5 physical px at 3x DPR) under fractional layouts.
+	private basePosition(): { left: number; top: number } {
+		const base = this.base.getBoundingClientRect();
+		const container = this.container.getBoundingClientRect();
+		if (base.width === 0 && base.height === 0) {
+			return { left: this.base.offsetLeft, top: this.base.offsetTop };
+		}
+		return {
+			left:
+				base.left -
+				container.left -
+				this.container.clientLeft +
+				this.container.scrollLeft,
+			top:
+				base.top -
+				container.top -
+				this.container.clientTop +
+				this.container.scrollTop,
 		};
 	}
 

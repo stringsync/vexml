@@ -10,7 +10,7 @@ import {
 	barRects,
 	drawBarConnector,
 	drawsFinalBarline,
-} from './barline-width';
+} from './barline-widths';
 import {
 	BRACKET_X_SHIFT,
 	CONNECTOR_VERTICAL_OVERHANG,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box, Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
+import type { Box, Ink } from './ink';
 
 // Behind Bars, pp. 287-300: percussion two-player layouts, rolls, rim shots, timpani, drums, cymbals.
 // - percussion-two-players.musicxml: 1-line stave with two voices above/below line (M1 and M2) and shared

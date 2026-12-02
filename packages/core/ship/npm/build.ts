@@ -18,7 +18,7 @@ import {
 	type Member,
 	PackageFiles,
 	SOURCE,
-} from "./workspace";
+} from "./package-files";
 
 /** What a package is built from, and the system it builds with. */
 export interface BuildOptions {

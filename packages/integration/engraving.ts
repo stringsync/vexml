@@ -1,11 +1,11 @@
 import type { RawEngraving, RawNote, RawStave } from './engraving-collect';
-import { type Box, Ink } from './engraving-ink';
 import {
 	type EngravingMark,
 	EngravingMarks,
 	formatSpaces,
 	type MarkPoint,
 } from './engraving-marks';
+import { type Box, Ink } from './ink';
 
 export interface NoteFilter {
 	voice?: string;

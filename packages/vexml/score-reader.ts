@@ -31,11 +31,11 @@ import {
 } from './document-layout';
 import type { DynamicGlyphs } from './dynamic-glyphs';
 import { fontScaleOf } from './font-scale';
-import type { ImageSourceRef } from './image-loader';
 import {
 	inferMeasureAccidentals,
 	scoreInfersAccidentals,
 } from './inferred-accidentals';
+import type { ImageSourceRef } from './loaded-images';
 import type { ModulationNote, TempoModulation } from './metronome-glyph';
 import type { PaintVoice } from './paint-op';
 import {

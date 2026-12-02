@@ -25,7 +25,7 @@ import type { PedalMark, ScoreReader, WedgeMark } from './score-reader';
 import type { SingleSlide } from './single-slide';
 import { SlideBuilder, type SlideOptions } from './slide-builder';
 import { SlurBuilder, type SlurOptions } from './slur-builder';
-import type { SlurCurve } from './slur-curve';
+import type { SlurCurve } from './slur-curve-factory';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
 import type { TabCurve } from './tab-curve';
 import type { TabSlideLine } from './tab-slide-line';

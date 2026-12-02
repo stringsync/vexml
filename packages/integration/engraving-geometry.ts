@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
+import { type Fs, NodeFs } from 'core/system';
+import type { Engraving } from './engraving';
 import type { RawEngraving } from './engraving-collect';
 import { MARKS_DIR } from './engraving-matcher';
-import type { Engraving } from './engraving-model';
 
 export interface GeometryMeasure {
 	index: number;
@@ -117,32 +117,36 @@ export function formatGeometry(geometry: EngravingGeometry): string {
  * skipped when the existing file on disk already parses to the same geometry.
  * Returns true if the file was written, false if it was left untouched.
  */
-export function writeGeometry(
+export async function writeGeometry(
 	file: string,
 	engraving: Engraving,
 	dir = MARKS_DIR,
 	update = process.env.UPDATE_SCREENSHOTS === '1',
-): boolean {
+	fs: Fs = new NodeFs(),
+): Promise<boolean> {
 	const filePath = path.join(dir, `engraving_${file}.geometry.json`);
-	const exists = existsSync(filePath);
+	const exists = await fs.exists(filePath);
 	if (exists && !update) {
 		return false;
 	}
 	const geometry = buildGeometry(file, engraving);
 	if (exists) {
-		const existing = readExistingGeometry(filePath);
+		const existing = await readExistingGeometry(fs, filePath);
 		if (existing !== null && Bun.deepEquals(existing, geometry)) {
 			return false;
 		}
 	}
-	mkdirSync(dir, { recursive: true });
-	writeFileSync(filePath, formatGeometry(geometry));
+	await fs.mkdir(dir);
+	await fs.write(filePath, formatGeometry(geometry));
 	return true;
 }
 
-function readExistingGeometry(filePath: string): unknown | null {
+async function readExistingGeometry(
+	fs: Fs,
+	filePath: string,
+): Promise<unknown | null> {
 	try {
-		return JSON.parse(readFileSync(filePath, 'utf8'));
+		return JSON.parse(await fs.read(filePath));
 	} catch {
 		return null;
 	}

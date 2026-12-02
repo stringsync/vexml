@@ -5,7 +5,7 @@ import {
 	stemLength,
 	stemTip,
 	stemX,
-} from './engraving-model';
+} from './engraving';
 import { draw, engrave, must, quarters } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import { apexY } from './engraving-tie-arcs';

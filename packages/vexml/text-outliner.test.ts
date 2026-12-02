@@ -77,6 +77,26 @@ describe('TextOutliner', () => {
 
 		expect(outliner.outline(snapshotOf(list)).outlines?.texts).toEqual([]);
 	});
+
+	it('matches unnormalized pt font strings against canvas-normalized px outline keys', () => {
+		ctx.font = '40px Bravura, "IBM Plex Sans", sans-serif';
+		ctx.fillText(CLEF, 10, 20);
+		ctx.font = 'bold 14.9893px Bravura, sans-serif';
+		ctx.fillText(CLEF, 50, 20);
+
+		const snapshot = outliner.outline(snapshotOf(list));
+		const decoder = new PaintDecoder(snapshot.paint, snapshot.outlines);
+
+		expect(
+			decoder.outline("30pt 'Bravura','IBM Plex Sans',sans-serif", CLEF),
+		).toBeDefined();
+		expect(
+			decoder.outline("bold 11.242pt 'Bravura',sans-serif", CLEF),
+		).toBeDefined();
+		expect(
+			decoder.outline("20pt 'Bravura','IBM Plex Sans',sans-serif", CLEF),
+		).toBeUndefined();
+	});
 });
 
 function snapshotOf(list: PaintList): ScoreSnapshot {

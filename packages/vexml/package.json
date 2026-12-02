@@ -1,6 +1,6 @@
 {
 	"name": "@stringsync/vexml",
-	"version": "2.0.3",
+	"version": "2.0.4",
 	"description": "Render MusicXML sheet music and guitar tablature in the browser",
 	"keywords": [
 		"musicxml",
@@ -32,6 +32,7 @@
 		".": "./index.ts",
 		"./headless": "./headless.ts",
 		"./paint": "./paint.ts",
+		"./playback": "./playback.ts",
 		"./css": "./css/vexml.css",
 		"./fonts/bravura.woff2": "./assets/fonts/Bravura.woff2",
 		"./fonts/bravura-common.woff2": "./assets/fonts/BravuraCommon.woff2"
@@ -41,7 +42,7 @@
 		"css/**"
 	],
 	"dependencies": {
-		"@stringsync/mdom": "^0.9.0",
+		"@stringsync/mdom": "^0.9.1",
 		"core": "workspace:*",
 		"fontkit": "2.0.4",
 		"vexflow": "5.11.0"

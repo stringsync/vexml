@@ -5,6 +5,7 @@ import {
 	renderLive,
 } from '@stringsync/vexml';
 import { Disposer, type Resource } from 'core/disposable';
+import { messageOf } from 'core/error';
 import { Dispatcher, type Eventful } from 'core/events';
 import { SystemClock } from 'core/time';
 import {
@@ -241,7 +242,7 @@ export class SiteModel implements Eventful<SiteModelEvents>, Resource {
 			if (at !== this.generation) {
 				return;
 			}
-			this.error = e instanceof Error ? e.message : String(e);
+			this.error = messageOf(e);
 			this.config.reportRenderMs(null);
 		} finally {
 			this.guard.end(at);

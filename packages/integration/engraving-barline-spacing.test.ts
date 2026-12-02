@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box } from './engraving-ink';
 import { draw, engrave, must } from './engraving-render';
 import {
 	accidentalEdge,
@@ -15,6 +14,7 @@ import {
 	strokes,
 	symbol,
 } from './engraving-spacing-measures';
+import type { Box } from './ink';
 
 // The most a solid stroke's lightest column may average, out of 255.
 const SOLID = 40;

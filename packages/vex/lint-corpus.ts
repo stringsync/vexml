@@ -1,16 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-	existsSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { InkMask } from '@vexml/renderer';
 import { Rect } from 'core/geometry';
+import { type Fs, NodeFs } from 'core/system';
 import { PNG } from 'pngjs';
 import { InkMap } from './ink-map';
 import { FINDING_KINDS, type FindingKind, RenderLint } from './render-lint';
@@ -26,10 +20,13 @@ import { StaffDetector } from './staff-detector';
  * when that finding's box overlaps the defect's.
  */
 export class LintCorpus {
-	constructor(private readonly paths: CorpusPaths) {}
+	constructor(
+		private readonly paths: CorpusPaths,
+		private readonly fs: Fs = new NodeFs(),
+	) {}
 
-	score(): CorpusScore {
-		const defects = this.defects();
+	async score(): Promise<CorpusScore> {
+		const defects = await this.defects();
 		const kinds = new Map<DefectKind, KindScore>(
 			[...FINDING_KINDS, 'collision' as const].map((kind) => [
 				kind,
@@ -68,9 +65,9 @@ export class LintCorpus {
 			}
 		}
 
-		const known = this.json<KnownFalsePositives>('clean.json');
+		const known = await this.json<KnownFalsePositives>('clean.json');
 		const surprises: Surprise[] = [];
-		const clean = this.clean();
+		const clean = await this.clean();
 		for (const { screenshot, png, masks } of clean) {
 			const counts: Partial<Record<FindingKind, number>> = {};
 			for (const finding of new RenderLint(InkMap.fromPng(png), masks).lint()
@@ -98,97 +95,126 @@ export class LintCorpus {
 	}
 
 	/** Every defect with the render that has it. */
-	defects(): Array<{
-		id: string;
-		kind: DefectKind;
-		box: Box;
-		png: Buffer;
-		masks?: InkMask[];
-		missed?: boolean;
-	}> {
-		const history = this.json<DefectLabel[]>('defects.json').map((label) => ({
-			id: label.id,
-			missed: label.missed,
-			masks: this.masks(
-				join(this.paths.corpus, 'defects', `${label.id}.before.png`),
-			),
-			kind: label.kind,
-			box: label.box,
-			png: readFileSync(
-				join(this.paths.corpus, 'defects', `${label.id}.before.png`),
-			),
-		}));
-		const synthetic = this.json<SyntheticSpec[]>('synthetic.json').map(
-			(spec) => ({
+	async defects(): Promise<
+		Array<{
+			id: string;
+			kind: DefectKind;
+			box: Box;
+			png: Buffer;
+			masks?: InkMask[];
+			missed?: boolean;
+		}>
+	> {
+		const labels = await this.json<DefectLabel[]>('defects.json');
+		const history = await Promise.all(
+			labels.map(async (label) => {
+				const png = join(
+					this.paths.corpus,
+					'defects',
+					`${label.id}.before.png`,
+				);
+				return {
+					id: label.id,
+					missed: label.missed,
+					masks: await this.masks(png),
+					kind: label.kind,
+					box: label.box,
+					png: await this.bytes(png),
+				};
+			}),
+		);
+		const specs = await this.json<SyntheticSpec[]>('synthetic.json');
+		const synthetic = await Promise.all(
+			specs.map(async (spec) => ({
 				id: `${stemOf(spec.screenshot)} ${describeEdit(spec.edit)}`,
 				missed: spec.missed,
 				...applyEdit(
-					readFileSync(join(this.paths.screenshots, spec.screenshot)),
+					await this.bytes(join(this.paths.screenshots, spec.screenshot)),
 					spec.edit,
 				),
-			}),
+			})),
 		);
 		return [...history, ...synthetic];
 	}
 
 	/** Every render known to be right: each fixture's baseline and each defect's fix. */
-	clean(): Array<{ screenshot: string; png: Buffer; masks?: InkMask[] }> {
-		const baselines = readdirSync(this.paths.fixtures)
+	async clean(): Promise<
+		Array<{ screenshot: string; png: Buffer; masks?: InkMask[] }>
+	> {
+		const baselines: Array<{ screenshot: string; png: Buffer }> = [];
+		const pngs = (await this.fs.readdir(this.paths.fixtures))
 			.filter((file) => file.endsWith('.musicxml'))
 			.map((file) => `${stemOf(file)}.png`)
-			.filter((png) => existsSync(join(this.paths.screenshots, png)))
-			.sort()
-			.map((screenshot) => ({
-				screenshot,
-				png: readFileSync(join(this.paths.screenshots, screenshot)),
-			}));
-		const fixed = this.json<DefectLabel[]>('defects.json').map((label) => {
-			const screenshot = `${label.id}.after.png`;
-			return {
-				screenshot,
-				masks: this.masks(join(this.paths.corpus, 'defects', screenshot)),
-				png: readFileSync(join(this.paths.corpus, 'defects', screenshot)),
-			};
-		});
+			.sort();
+		for (const screenshot of pngs) {
+			const path = join(this.paths.screenshots, screenshot);
+			if (await this.fs.exists(path)) {
+				baselines.push({ screenshot, png: await this.bytes(path) });
+			}
+		}
+		const fixed = await Promise.all(
+			(await this.json<DefectLabel[]>('defects.json')).map(async (label) => {
+				const screenshot = `${label.id}.after.png`;
+				const path = join(this.paths.corpus, 'defects', screenshot);
+				return {
+					screenshot,
+					masks: await this.masks(path),
+					png: await this.bytes(path),
+				};
+			}),
+		);
 		const dir = join(this.paths.corpus, 'clean-masks');
-		const captured = existsSync(dir)
-			? readdirSync(dir)
-					.filter((file) => file.endsWith('.json.gz'))
-					.sort()
-					.map((file) => {
-						const { png, masks } = JSON.parse(
-							gunzipSync(readFileSync(join(dir, file))).toString(),
-						) as { png: string; masks: InkMask[] };
-						return {
-							screenshot: file.replace(/\.musicxml\.json\.gz$/, '.ink.png'),
-							png: Buffer.from(png, 'base64'),
-							masks,
-						};
-					})
-			: [];
+		const captured: Array<{
+			screenshot: string;
+			png: Buffer;
+			masks: InkMask[];
+		}> = [];
+		if (await this.fs.exists(dir)) {
+			const files = (await this.fs.readdir(dir))
+				.filter((file) => file.endsWith('.json.gz'))
+				.sort();
+			for (const file of files) {
+				const { png, masks } = JSON.parse(
+					gunzipSync(await this.bytes(join(dir, file))).toString(),
+				) as { png: string; masks: InkMask[] };
+				captured.push({
+					screenshot: file.replace(/\.musicxml\.json\.gz$/, '.ink.png'),
+					png: Buffer.from(png, 'base64'),
+					masks,
+				});
+			}
+		}
 		return [...baselines, ...fixed, ...captured];
 	}
 
-	private masks(png: string): InkMask[] | undefined {
+	private async bytes(path: string): Promise<Buffer> {
+		return Buffer.from(await this.fs.readBytes(path));
+	}
+
+	private async masks(png: string): Promise<InkMask[] | undefined> {
 		const path = `${png}.masks.json.gz`;
-		if (!existsSync(path)) {
+		if (!(await this.fs.exists(path))) {
 			return undefined;
 		}
-		const capture = JSON.parse(gunzipSync(readFileSync(path)).toString()) as {
+		const capture = JSON.parse(
+			gunzipSync(await this.bytes(path)).toString(),
+		) as {
 			pngHash: string;
 			masks: InkMask[];
 		};
 		if (
 			capture.pngHash !==
-			createHash('sha256').update(readFileSync(png)).digest('hex')
+			createHash('sha256')
+				.update(await this.bytes(png))
+				.digest('hex')
 		) {
 			throw new Error(`stale ink masks for ${png}; rebuild the corpus capture`);
 		}
 		return capture.masks;
 	}
 
-	private json<T>(file: string): T {
-		return JSON.parse(readFileSync(join(this.paths.corpus, file), 'utf8')) as T;
+	private async json<T>(file: string): Promise<T> {
+		return JSON.parse(await this.fs.read(join(this.paths.corpus, file))) as T;
 	}
 }
 
@@ -348,6 +374,8 @@ export interface AddDefectOptions {
 	commit: string;
 	screenshot: string;
 	kind: DefectKind;
+	/** Defaults to `NodeFs`. */
+	fs?: Fs;
 }
 
 /**
@@ -355,7 +383,8 @@ export interface AddDefectOptions {
  * after, and the pixels the commit changed as where the defect is. Both sides must be the
  * same size, or the change can't be placed.
  */
-export function addDefect(opts: AddDefectOptions): DefectLabel {
+export async function addDefect(opts: AddDefectOptions): Promise<DefectLabel> {
+	const fs = opts.fs ?? new NodeFs();
 	const git = (...args: string[]) =>
 		execFileSync('git', args, { maxBuffer: 1 << 28 });
 	const commit = git('rev-parse', '--short', opts.commit).toString().trim();
@@ -383,20 +412,26 @@ export function addDefect(opts: AddDefectOptions): DefectLabel {
 		box,
 	};
 	for (const side of ['before', 'after']) {
-		rmSync(
+		await fs.rm(
 			join(opts.corpus, 'defects', `${label.id}.${side}.png.masks.json.gz`),
 			{ force: true },
 		);
 	}
-	writeFileSync(join(opts.corpus, 'defects', `${label.id}.before.png`), before);
-	writeFileSync(join(opts.corpus, 'defects', `${label.id}.after.png`), after);
+	await fs.writeBytes(
+		join(opts.corpus, 'defects', `${label.id}.before.png`),
+		before,
+	);
+	await fs.writeBytes(
+		join(opts.corpus, 'defects', `${label.id}.after.png`),
+		after,
+	);
 	const file = join(opts.corpus, 'defects.json');
-	const labels = (
-		JSON.parse(readFileSync(file, 'utf8')) as DefectLabel[]
-	).filter((other) => other.id !== label.id);
+	const labels = (JSON.parse(await fs.read(file)) as DefectLabel[]).filter(
+		(other) => other.id !== label.id,
+	);
 	labels.push(label);
 	labels.sort((a, b) => a.id.localeCompare(b.id));
-	writeFileSync(file, `${JSON.stringify(labels, null, '\t')}\n`);
+	await fs.write(file, `${JSON.stringify(labels, null, '\t')}\n`);
 	return label;
 }
 

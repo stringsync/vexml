@@ -19,7 +19,7 @@ import {
 	finalBarlineInset,
 	repeatEndInset,
 	thinDoubleInset,
-} from './barline-width';
+} from './barline-widths';
 import type { CollisionResolver } from './collision-resolver';
 import type { Gap, MeasureNumbering } from './config';
 import {
@@ -37,7 +37,7 @@ import { MeasureNumberPlan } from './measure-number-plan';
 import type { MeasureStyleMark, PartGroup, ScoreReader } from './score-reader';
 import type { KeyCancel, SignatureTranslator } from './signature-translator';
 import type { SpillTracker } from './spill-tracker';
-import { scaleTimeSignature, staveRatio } from './staff-scaled-signatures';
+import { scaleTimeSignature, staveRatio } from './staff-key-signature';
 import { StaveFactory } from './stave-factory';
 import type { StavePlan } from './stave-plan';
 

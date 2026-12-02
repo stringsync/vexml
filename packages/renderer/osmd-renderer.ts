@@ -1,8 +1,9 @@
 import * as path from 'node:path';
+import { NodeFs } from 'core/system';
 import { BrowserRenderer } from './browser-renderer';
 import { bundle } from './bundle';
 import type { InkMask } from './ink-mask';
-import type { TabPool } from './pool';
+import type { TabPool } from './tab-pool';
 import { tabPools } from './tab-pools';
 import { DEFAULT_WIDTH, MARGIN, PADDING } from './vexml-renderer';
 
@@ -49,16 +50,17 @@ export class OsmdRenderer extends BrowserRenderer<OsmdContext> {
 	}
 }
 
+const fs = new NodeFs();
 let script: Promise<string[]> | null = null;
 function scripts(): Promise<string[]> {
 	// OSMD's UMD build hangs the library off the window; osmd-page.ts reaches it there.
 	script ??= Promise.all([
-		Bun.file(
+		fs.read(
 			Bun.resolveSync(
 				'opensheetmusicdisplay/build/opensheetmusicdisplay.min.js',
 				import.meta.dir,
 			),
-		).text(),
+		),
 		bundle(path.resolve(import.meta.dir, 'osmd-page.ts')),
 	]);
 	return script;

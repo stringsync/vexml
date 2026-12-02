@@ -1,15 +1,7 @@
 import { resolve } from 'node:path';
 import { renderers } from '@vexml/renderer';
-import { bundle, FILE_ORIGIN } from '@vexml/renderer/bundle';
+import { bundle, FILE_ORIGIN, readServedFile } from '@vexml/renderer/bundle';
 import { VexmlRenderer } from '@vexml/renderer/vexml-renderer';
-import {
-	buildDirectTelemetry,
-	EXCLUSIVE_ACTIVE_ENV,
-	formatExclusiveReport,
-	isInsideExclusive,
-	runExclusive,
-	writeReportWithTelemetry,
-} from '@vexml/vex/perf-exclusive';
 import { cli } from 'core/cmd';
 import type { Logger } from 'core/log';
 import { NodeFs, NodePs } from 'core/system';
@@ -39,41 +31,11 @@ type Options = {
 	score: string;
 	path: string;
 	output: string;
-	direct: boolean;
-	dev: string;
 };
 
 async function coldFirstPaint(log: Logger, opts: Options): Promise<void> {
 	const outputDir = resolve(opts.output);
 	const resultsPath = resolve(outputDir, 'results.json');
-	if (!opts.direct && !(await isInsideExclusive(ps))) {
-		const innerArgv = [
-			...ps.self,
-			'run',
-			'--samples',
-			String(opts.samples),
-			'--score',
-			opts.score,
-			'--path',
-			opts.path,
-			'--output',
-			outputDir,
-			'--direct',
-		];
-		const outcome = await runExclusive(innerArgv, {
-			label: `vexml cold-first-paint (${opts.score}/${opts.path})`,
-			dev: opts.dev || undefined,
-			ps,
-			log,
-		});
-		await writeReportWithTelemetry(resultsPath, outcome.telemetry, fs);
-		log.info(`\n${formatExclusiveReport(outcome.telemetry)}`);
-		if (outcome.exitCode !== 0) {
-			ps.exit(outcome.exitCode);
-		}
-		return;
-	}
-	const started = Date.now();
 	await fs.mkdir(outputDir);
 	const entries: { id: string; file: string }[] = JSON.parse(
 		await fs.read(resolve(import.meta.dir, 'manifest.json')),
@@ -129,14 +91,15 @@ async function coldFirstPaint(log: Logger, opts: Options): Promise<void> {
 						try {
 							const page = await context.newPage();
 							await page.route(`${FILE_ORIGIN}/**`, async (route) => {
-								const file = Bun.file(
+								const { status, contentType, body } = await readServedFile(
+									fs,
 									decodeURIComponent(new URL(route.request().url()).pathname),
 								);
 								await route.fulfill({
-									status: (await file.exists()) ? 200 : 404,
+									status,
 									headers: { 'access-control-allow-origin': '*' },
-									contentType: file.type,
-									body: Buffer.from(await file.arrayBuffer()),
+									contentType,
+									body,
 								});
 							});
 							// The text face comes from Google Fonts when online; refused, as in
@@ -175,11 +138,6 @@ async function coldFirstPaint(log: Logger, opts: Options): Promise<void> {
 		await browser.close();
 		await renderers.disposeAsync();
 	}
-	if (opts.direct && ps.env(EXCLUSIVE_ACTIVE_ENV) !== '1') {
-		const telemetry = buildDirectTelemetry(Date.now() - started, 0);
-		await writeReportWithTelemetry(resultsPath, telemetry, fs);
-		log.info(`\n${formatExclusiveReport(telemetry)}`);
-	}
 }
 
 app
@@ -188,8 +146,6 @@ app
 	.option('score', z.string(), { default: 'all' })
 	.option('path', z.enum(['all', ...paths]), { default: 'all' })
 	.option('output', z.string(), { default: '/tmp/vexml-cold-first-paint' })
-	.option('direct', z.boolean(), { default: false })
-	.option('dev', z.string(), { default: '' })
 	.action((opts, { log }) => coldFirstPaint(log, opts));
 
 await app.run({ ps });

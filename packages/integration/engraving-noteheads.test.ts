@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import type { EngravedNote } from './engraving';
 import { formatSpaces } from './engraving-marks';
-import type { EngravedNote } from './engraving-model';
 import { draw, engrave, quarters } from './engraving-render';
 
 // Behind Bars, pp. 9–13: noteheads (ENGRAVING.md). noteheads.musicxml, treble, 4/4:

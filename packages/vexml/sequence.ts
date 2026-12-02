@@ -1,8 +1,8 @@
 import type { Note as MNote } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import { BAR_WIDTH } from './constants';
-import type { MeasurePedalMark } from './direction-expression';
 import type { Note } from './note';
+import type { MeasurePedalMark } from './part-directions';
 import type { PedalEvent, PedalKind } from './playback-expression';
 import type { TempoMap, TempoSegment } from './tempo-map';
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box, Ink } from './engraving-ink';
 import { draw, engrave, must } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import { bottomEdge } from './engraving-spanners';
+import type { Box, Ink } from './ink';
 
 // Behind Bars, pp. 424–430: strings scordatura, technical symbol stacking, and ensembles.
 // strings-ensembles.musicxml (treble, 4/4):

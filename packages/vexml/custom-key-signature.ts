@@ -1,5 +1,5 @@
 import { Stave } from 'vexflow/core';
-import { type KeyPitch, StaffKeySignature } from './staff-scaled-signatures';
+import { type KeyPitch, StaffKeySignature } from './staff-key-signature';
 
 /* One accidental a custom key draws: its glyph type and line, and the pitch it marks. */
 export interface CustomKeyAccidental extends KeyPitch {

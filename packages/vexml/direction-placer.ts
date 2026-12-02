@@ -20,7 +20,7 @@ import {
 } from 'vexflow/core';
 import { AccordionRegistrationGlyph } from './accordion-registration-glyph';
 import { Appearance } from './appearance';
-import { openingRepeatLeftOffset } from './barline-width';
+import { openingRepeatLeftOffset } from './barline-widths';
 import { ChordDiagramGlyph, type ChordFrame } from './chord-diagram-glyph';
 import { type CollisionKind, CollisionResolver } from './collision-resolver';
 import {
@@ -68,7 +68,7 @@ import { FERMATA_GLYPHS, NORMAL_FERMATA_GLYPHS } from './fermata-glyphs';
 import { FontFamilies } from './font-families';
 import { FormattedText } from './formatted-text';
 import type { GeometryCollector, NoteGlyph } from './geometry-collector';
-import type { LoadedImage } from './image-loader';
+import type { LoadedImage } from './loaded-images';
 import type { MarkingKind } from './marking';
 import {
 	MetronomeGlyph,

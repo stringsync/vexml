@@ -41,7 +41,7 @@ import type { Sequence } from './sequence';
 import type { SnapshotSource } from './snapshot-source';
 import type { System } from './system';
 import { TabPosition } from './tab-position';
-import type { VoiceFocus } from './voice-focus';
+import type { VoiceFocus } from './voice-filter';
 
 /** A rendered gap measure's sync metadata: see `Config.gaps` and `Score.getGaps`. */
 export interface GapInfo {

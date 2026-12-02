@@ -3,10 +3,10 @@ import type { Logger } from 'core/log';
 import type { Fs } from 'core/system';
 import type { Clock } from 'core/time';
 import { perf } from './perf';
-import { RendererBench } from './perf-bench';
-import { Retrier } from './perf-retrier';
 import { PerfRun } from './perf-run';
 import { servePerfUi } from './perf-ui';
+import { RendererBench } from './renderer-bench';
+import { Retrier } from './retrier';
 import { WarmBench } from './warm-bench';
 
 /** Executes `vex perf` directly across vexml, osmd, and alphatab. */

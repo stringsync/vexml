@@ -7,7 +7,7 @@ import { FakeScroller } from './fake-scroller';
 import type { Host, HostEventMap } from './host';
 import type { Layer, LayerKind } from './layer';
 import type { LoupeOptions } from './loupe';
-import type { VoiceFocus } from './voice-focus';
+import type { VoiceFocus } from './voice-filter';
 
 /* Fake fulfilling the Host seam (preferred over mocks); records the layers it made, the listeners
  * it was given and the relayouts/disposal it was told about. Client coords are score coords

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
 import {
@@ -14,6 +13,7 @@ import {
 	touches,
 	verticalGap,
 } from './engraving-tie-arcs';
+import type { Ink } from './ink';
 
 describe('Behind Bars ties: voices, unisons, moving chords and open ties', () => {
 	it.concurrent('draws double-stemmed, overlapping, unison, moving-chord and open ties', async () => {

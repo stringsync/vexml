@@ -1,8 +1,8 @@
 import * as path from 'node:path';
 import { createServer, type Plugin } from 'vite';
 import { perfMiddleware } from './perf-middleware';
-import type { RetryQueue } from './perf-retrier';
 import type { PerfRun } from './perf-run';
+import type { RetryQueue } from './retrier';
 
 const SITE_DIR = path.resolve(import.meta.dir, '../site');
 

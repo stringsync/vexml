@@ -26,9 +26,11 @@ the rest unread.
 | [`core/creds`](./creds) | API keys and tokens, read from the environment, a `.env` file or the operating system's secret store, as the caller lists |
 | [`core/dictate`](./dictate) | Dictation: the browser's mic as PCM16, streamed to a server that transcribes it live |
 | [`core/disposable`](./disposable) | Resources that must be released, and stacks that release them in reverse order |
+| [`core/error`](./error) | The message of a caught `unknown`, as one helper instead of a pasted `instanceof Error` check |
 | [`core/events`](./events) | Typed event dispatch, with a read-only view to hand to whoever listens |
 | [`core/geometry`](./geometry) | The 2D value types a web app keeps rewriting: `Rect`, `Position` and a `QuadTree` |
 | [`core/id`](./id) | A source of identifiers behind an interface, so tests can make them predictable |
+| [`core/jev`](./jev) | TypeSafe Jev (System One) client with `Retry-After`, 5xx jittered backoff, abort, and a test fake |
 | [`core/log`](./log) | Logging behind a `Logger` interface, with decorators and an in-memory double |
 | [`core/md`](./md) | A markdown document as a data source: frontmatter fields, sections and code blocks |
 | [`core/rig`](./rig) | A project's dev servers declared as plain objects, and `serve`, which answers the splates Rigs protocol (`describe` and `start`) from its CLI |
@@ -54,7 +56,7 @@ main entry point, so importing a task queue on a server does not reach for
 anywhere starts reaching one that does not.
 
 The fakes live beside what they replace, under `/testing`:
-`core/dictate/testing`, `core/time/testing`,
+`core/dictate/testing`, `core/jev/testing`, `core/time/testing`,
 `core/system/testing`, `core/worker/testing`.
 
 ## Optional peers

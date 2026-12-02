@@ -1,9 +1,10 @@
 import * as path from 'node:path';
+import { NodeFs } from 'core/system';
 import { AlphatabAttribution } from './alphatab-attribution';
 import { BrowserRenderer } from './browser-renderer';
 import { bundle } from './bundle';
 import type { InkMask } from './ink-mask';
-import type { TabPool } from './pool';
+import type { TabPool } from './tab-pool';
 import { tabPools } from './tab-pools';
 import { DEFAULT_WIDTH, MARGIN, PADDING } from './vexml-renderer';
 
@@ -68,13 +69,14 @@ function dist(...segments: string[]): string {
 	);
 }
 
+const fs = new NodeFs();
 let script: Promise<string[]> | null = null;
 function scripts(): Promise<string[]> {
 	// alphaTab's UMD build hangs the library off the window; alphatab-page.ts reaches
 	// it there.
 	script ??= Promise.all([
-		Bun.file(dist('alphaTab.js'))
-			.text()
+		fs
+			.read(dist('alphaTab.js'))
 			.then((source) => AlphatabAttribution.instrument(source)),
 		bundle(path.resolve(import.meta.dir, 'alphatab-page.ts')),
 	]);
@@ -85,8 +87,8 @@ function scripts(): Promise<string[]> {
 // crosses with the mount as a data URL rather than standing up a server for one file.
 let font: Promise<string> | null = null;
 function fontBase64(): Promise<string> {
-	font ??= Bun.file(dist('font', 'Bravura.woff2'))
-		.bytes()
+	font ??= fs
+		.readBytes(dist('font', 'Bravura.woff2'))
 		.then((bytes) => bytes.toBase64());
 	return font;
 }

@@ -619,9 +619,9 @@ describe('SpannerResolver', () => {
 	it('stacks simultaneous pedals vertically with damper above sostenuto regardless of build order', () => {
 		let damperLine = -1;
 		let sostenutoLine = -1;
-		const makePedal = (onLine: (n: number) => void) => ({
+		const makePedal = (record: (n: number) => void) => ({
 			setLine(n: number) {
-				onLine(n);
+				record(n);
 			},
 			setContext() {
 				return this;

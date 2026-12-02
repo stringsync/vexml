@@ -9,6 +9,7 @@ import {
 	type ScoreLayout,
 	type VexmlContext,
 } from '@vexml/renderer';
+import { type Fs, NodeFs } from 'core/system';
 
 export interface EvalOptions<A = undefined> {
 	/** fn's second argument. */
@@ -35,6 +36,8 @@ export function layoutOf(image: Image): ScoreLayout | undefined {
  * test states only what it is about. Use the shared `testing` instance from setup.ts.
  */
 export class Testing {
+	constructor(private readonly fs: Fs = new NodeFs()) {}
+
 	/* render/eval mirror the Renderer/EvalRenderer verbs. setup.ts constructs the run's
 	 * one shared instance (`testing`); importing a module never constructs anything. */
 
@@ -77,7 +80,7 @@ export class Testing {
 
 	/** A corpus fixture's text, for the rare eval fn that needs one as its arg. */
 	fixture(file: string): Promise<string> {
-		return Bun.file(path.join(DATA_DIR, file)).text();
+		return this.fs.read(path.join(DATA_DIR, file));
 	}
 
 	private async vexml(
@@ -85,16 +88,16 @@ export class Testing {
 		config: ConfigInput,
 		cpuThrottle?: number,
 	): Promise<EvalRenderer<VexmlContext>> {
-		const fixture = Bun.file(path.join(DATA_DIR, file));
+		const fixturePath = path.join(DATA_DIR, file);
 		const withFonts = this.withDefaultFonts(config);
 		return file.endsWith('.mxl')
 			? renderers.vexml({
-					mxl: await fixture.bytes(),
+					mxl: await this.fs.readBytes(fixturePath),
 					config: withFonts,
 					cpuThrottle,
 				})
 			: renderers.vexml({
-					musicXML: await fixture.text(),
+					musicXML: await this.fs.read(fixturePath),
 					config: withFonts,
 					cpuThrottle,
 				});

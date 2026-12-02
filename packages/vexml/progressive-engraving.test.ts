@@ -10,7 +10,7 @@ import {
 	straySystemsOf,
 	textOpsOf,
 	wholeLong,
-} from './progressive-engraving-harness';
+} from './progressive-fake-stage';
 
 describe('ProgressiveEngraving', () => {
 	it('resolves render() with the first screen drawn and the rest pending', async () => {

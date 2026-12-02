@@ -1,5 +1,5 @@
 import type { KeySignature } from 'vexflow/core';
-import { type KeyPitch, StaffKeySignature } from './staff-scaled-signatures';
+import { type KeyPitch, StaffKeySignature } from './staff-key-signature';
 import { theoreticalKey } from './theoretical-key';
 
 const STEPS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];

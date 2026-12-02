@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box, Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import { bottomEdge, onStave } from './engraving-spanners';
+import type { Box, Ink } from './ink';
 
 describe('Behind Bars strings playing techniques (pp. 391–406)', () => {
 	it.concurrent('draws string designations, open strings, fingering, thumb position, multiple stops and bowing marks', async () => {

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box, Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must, quarters } from './engraving-render';
 import { barX, centre, markBox } from './engraving-spacing-measures';
 import {
@@ -18,6 +17,7 @@ import {
 	touches,
 	verticalGap,
 } from './engraving-tie-arcs';
+import type { Box, Ink } from './ink';
 
 describe('Behind Bars ties', () => {
 	it.concurrent('draws ties on single notes, chords and over a system break', async () => {

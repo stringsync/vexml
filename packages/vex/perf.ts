@@ -1,8 +1,8 @@
 import type { Image } from '@vexml/renderer';
 import type { Logger } from 'core/log';
 import type { Fs } from 'core/system';
-import { type Bench, DATA_DIR } from './perf-bench';
 import { type Cell, ENGINES, type Engine } from './perf-events';
+import { type Bench, DATA_DIR } from './renderer-bench';
 
 /** A fixture's cells, positionally matched to the engine columns. */
 export interface Row {

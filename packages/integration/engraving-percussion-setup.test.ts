@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
+import type { Ink } from './ink';
 
 // Behind Bars, pp. 269–286: percussion setup, tuned percussion, and indefinite-pitch line notation.
 // - percussion-tuned.musicxml: treble clef with 8va (M1) and 15ma (M2 mid-system, M3 new system).

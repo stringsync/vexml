@@ -12,7 +12,7 @@ import {
 	TickContext,
 	TimeSignature,
 } from 'vexflow/core';
-import { openingRepeatLeftOffset } from './barline-width';
+import { openingRepeatLeftOffset } from './barline-widths';
 import { CollisionResolver } from './collision-resolver';
 import {
 	DIRECTION_LINE_HOOK,

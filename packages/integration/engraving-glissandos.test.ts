@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
+import type { Ink } from './ink';
 
 // Behind Bars, pp. 140–143: glissando lines (ENGRAVING.md). glissandos.musicxml, treble, 4/4:
 // - M1: C4 to G4. M2: A5 to D5. M3: C4 to G♯4, the line meets an accidental.

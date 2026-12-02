@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box, Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { centre, distance, markBox } from './engraving-spacing-measures';
+import type { Box, Ink } from './ink';
 
 describe('Behind Bars duration dots', () => {
 	it.concurrent('draws dots on single notes, chords and simultaneous voices', async () => {

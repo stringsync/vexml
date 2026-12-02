@@ -1,4 +1,3 @@
-import { writeFileSync } from 'node:fs';
 import { basename, extname, isAbsolute, resolve } from 'node:path';
 import { renderers } from '@vexml/renderer';
 import type { Logger } from 'core/log';
@@ -109,8 +108,7 @@ export async function writeLintOutputs<R extends LocatedReport>(
 		}
 
 		const marked = resolve(run.outDir, `${run.stem} ${engine} lint.png`);
-		// Fs is text-only, so the PNG goes out through node:fs.
-		writeFileSync(marked, markFindings(png, report.findings));
+		await opts.fs.writeBytes(marked, markFindings(png, report.findings));
 
 		opts.log.info(
 			`${engine.padEnd(9)} ${String(report.score).padStart(3)}/100  ${report.findings.length} ${report.findings.length === 1 ? 'finding' : 'findings'}  ${marked}`,
@@ -156,7 +154,7 @@ export async function lintCorpus(opts: LintCorpusOptions) {
 				`unknown kind '${opts.kind}'; expected one of ${kinds.join(', ')}`,
 			);
 		}
-		const label = addDefect({
+		const label = await addDefect({
 			corpus: CORPUS.corpus,
 			commit,
 			screenshot,
@@ -168,7 +166,7 @@ export async function lintCorpus(opts: LintCorpusOptions) {
 		);
 		return;
 	}
-	const score = new LintCorpus(CORPUS).score();
+	const score = await new LintCorpus(CORPUS).score();
 	for (const line of formatScore(score)) {
 		opts.log.info(line);
 	}

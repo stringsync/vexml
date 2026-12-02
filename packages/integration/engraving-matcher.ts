@@ -2,13 +2,13 @@ import { expect } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { PNG } from 'pngjs';
+import { Engraving, type EngravingCheck } from './engraving';
 import {
 	type EngravingMark,
 	type EngravingMarksFile,
 	formatSpaces,
 	renderMarkedImage,
 } from './engraving-marks';
-import { Engraving, type EngravingCheck } from './engraving-model';
 
 const ROOT = path.resolve(import.meta.dir, '../..');
 

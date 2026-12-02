@@ -1,8 +1,9 @@
-import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { type IdProvider, UuidProvider } from 'core/id';
+import { type Fs, NodeFs } from 'core/system';
 import { type Browser, chromium, type Page } from 'playwright';
-import { bundle, FILE_ORIGIN } from './bundle';
+import { bundle, FILE_ORIGIN, readServedFile } from './bundle';
 
 /** The few measures each README example engraves, as MusicXML. */
 export interface ReadmeSources {
@@ -53,11 +54,13 @@ export class ReadmeMedia {
 	constructor(
 		private readonly out: string,
 		private readonly sources: ReadmeSources,
+		private readonly fs: Fs = new NodeFs(),
+		private readonly ids: IdProvider = new UuidProvider(),
 	) {}
 
 	/** Record every example into `out`, returning the paths written. */
 	async record(): Promise<string[]> {
-		fs.mkdirSync(this.out, { recursive: true });
+		await this.fs.mkdir(this.out);
 		try {
 			await this.notation();
 			await this.playback();
@@ -286,13 +289,14 @@ export class ReadmeMedia {
 		});
 		// vexml's Bravura and the Petaluma woff2, by the path bundle() points import.meta.url at.
 		await page.route(`${FILE_ORIGIN}/**`, async (route) => {
-			const file = Bun.file(
+			const { contentType, body } = await readServedFile(
+				this.fs,
 				decodeURIComponent(new URL(route.request().url()).pathname),
 			);
 			await route.fulfill({
 				headers: { 'access-control-allow-origin': '*' },
-				contentType: file.type,
-				body: Buffer.from(await file.arrayBuffer()),
+				contentType,
+				body,
 			});
 		});
 		await page.setContent(PAGE_HTML);
@@ -334,10 +338,11 @@ export class ReadmeMedia {
 		fps: number,
 	): Promise<void> {
 		await page.close();
-		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'readme-gif-'));
+		const dir = path.join(os.tmpdir(), `readme-gif-${this.ids.next()}`);
+		await this.fs.mkdir(dir);
 		try {
 			for (const [i, f] of frames.entries()) {
-				fs.writeFileSync(
+				await this.fs.writeBytes(
 					path.join(dir, `${String(i).padStart(4, '0')}.png`),
 					f,
 				);
@@ -375,7 +380,7 @@ export class ReadmeMedia {
 			]);
 			this.written.push(target);
 		} finally {
-			fs.rmSync(dir, { recursive: true });
+			await this.fs.rm(dir, { recursive: true });
 		}
 	}
 }

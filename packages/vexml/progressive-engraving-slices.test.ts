@@ -10,7 +10,7 @@ import {
 	TIE_ACROSS_BREAK,
 	textOpsOf,
 	wholeLong,
-} from './progressive-engraving-harness';
+} from './progressive-fake-stage';
 
 // Enough measures to leave a slice pending in standard layout.
 const CONTROL_SCORE = 'harmony.musicxml';

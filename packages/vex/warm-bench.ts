@@ -1,5 +1,5 @@
-import type { Bench, Measurement } from './perf-bench';
 import type { Engine } from './perf-events';
+import type { Bench, Measurement } from './renderer-bench';
 
 /**
  * A bench whose first measure through each engine is a real one, not the engine's start-up.

@@ -11,7 +11,7 @@ import {
 } from './constants';
 import type { CurveConnectors } from './curve-connectors';
 import { SlurBow } from './slur-bow';
-import { type SlurCurve, SlurCurveFactory } from './slur-curve';
+import { type SlurCurve, SlurCurveFactory } from './slur-curve-factory';
 import { type SlurCandidate, SlurNesting } from './slur-nesting';
 import { SlurObstacles } from './slur-obstacles';
 import { SlurShape } from './slur-shape';
@@ -100,7 +100,7 @@ export class SlurBuilder {
 		let notesByRow:
 			| Map<number, Array<{ note: StaveNote; index: number }>>
 			| undefined;
-		const onRow = (stave: Stave) => {
+		const notesOnStave = (stave: Stave) => {
 			if (!notesByRow) {
 				const index = new Map<
 					number,
@@ -188,10 +188,10 @@ export class SlurBuilder {
 					const right = to.getAbsoluteX();
 					const sliced = new Set(span);
 					const candidates = crossStave
-						? [...onRow(fromStave), ...onRow(toStave)].sort(
+						? [...notesOnStave(fromStave), ...notesOnStave(toStave)].sort(
 								(a, b) => a.index - b.index,
 							)
-						: onRow(fromStave);
+						: notesOnStave(fromStave);
 					span = candidates
 						.filter(
 							({ note: n }) =>
@@ -220,7 +220,7 @@ export class SlurBuilder {
 				const restedOver =
 					sameRow &&
 					!isGrace &&
-					onRow(fromStave).some(
+					notesOnStave(fromStave).some(
 						({ note: n }) =>
 							n.isRest() &&
 							voiceOf.get(n) !== voiceOf.get(from) &&
@@ -253,7 +253,7 @@ export class SlurBuilder {
 						crossStave,
 						fromStave,
 						voiceOf,
-						onRow,
+						notesOnStave,
 					);
 				} else if (crossStave && fromStave && toStave) {
 					bulgeUp = crossStaffSlurBulgeUp(from, to, span, fromStave, toStave);
@@ -373,13 +373,13 @@ export class SlurBuilder {
 			if (c.wraps && toStave && fromStave) {
 				const rowEndX = Math.max(
 					fromStave.getTieEndX(),
-					...onRow(fromStave).map(
+					...notesOnStave(fromStave).map(
 						({ note }) => note.getStave()?.getTieEndX() ?? 0,
 					),
 				);
 				const rowStartX = Math.min(
 					toStave.getTieStartX(),
-					...onRow(toStave).map(
+					...notesOnStave(toStave).map(
 						({ note }) => note.getStave()?.getTieStartX() ?? Infinity,
 					),
 				);
@@ -613,14 +613,14 @@ export class SlurBuilder {
 		crossStave: boolean,
 		fromStave: Stave | undefined,
 		voiceOf: ReadonlyMap<StaveNote, string>,
-		onRow: (stave: Stave) => Array<{ note: StaveNote; index: number }>,
+		notesOnStave: (stave: Stave) => Array<{ note: StaveNote; index: number }>,
 	): boolean {
 		if (crossStave) {
 			return placement === 'above';
 		}
 		const sharedStave =
 			fromStave !== undefined &&
-			onRow(fromStave).some(
+			notesOnStave(fromStave).some(
 				({ note: n }) =>
 					n.getStave() === fromStave &&
 					voiceOf.get(n) !== undefined &&

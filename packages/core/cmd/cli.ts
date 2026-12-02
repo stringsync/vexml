@@ -1,3 +1,4 @@
+import { messageOf } from "core/error";
 import { ConsoleLogger, color } from "core/log";
 import { NodePs } from "core/system";
 import { Command } from "./command";
@@ -150,7 +151,7 @@ export class Cli<D extends Deps = Deps, C extends object = D>
 
 	// message only, no stack: a bad flag is a user error, not a crash
 	private fail(deps: D, error: unknown): void {
-		deps.log.error(`error: ${error instanceof Error ? error.message : error}`);
+		deps.log.error(`error: ${messageOf(error)}`);
 		deps.ps.exit(1);
 	}
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { stemDirection } from './engraving-model';
+import { stemDirection } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
 import { bottomEdge, rightEdge } from './engraving-spanners';

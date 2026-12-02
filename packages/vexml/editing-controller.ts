@@ -26,7 +26,7 @@ import { Marking } from './marking';
 import { Measure } from './measure';
 import type { Scroller, ScrollerOptions } from './scroller';
 import type { SelectionOverlayOptions } from './selection-overlay';
-import type { VoiceFocus } from './voice-focus';
+import type { VoiceFocus } from './voice-filter';
 
 export interface EditingControllerOptions {
 	bindings?: EditingBindings;

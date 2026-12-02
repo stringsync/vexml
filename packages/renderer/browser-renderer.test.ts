@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { BrowserRenderer } from './browser-renderer';
-import type { TabPool } from './pool';
 import type { Tab } from './tab';
+import type { TabPool } from './tab-pool';
 
 describe('BrowserRenderer', () => {
 	let calls: string[];

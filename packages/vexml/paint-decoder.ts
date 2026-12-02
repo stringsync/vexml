@@ -1,5 +1,6 @@
 import { Rect } from 'core/geometry';
 import { Affine } from './affine';
+import { CssFont } from './css-font';
 import { GlyphOutline } from './glyph-outline';
 import {
 	anchorOf,
@@ -31,8 +32,11 @@ export class PaintDecoder {
 	private readonly states: PaintState[] = [];
 	// Each state's matrix index, which its op's path segments start from.
 	private readonly stateMatrices: number[] = [];
-	// Each outlined text by font, then text.
+	// Each outlined text by exact font string, then text.
 	private readonly outlines = new Map<string, Map<string, TextOutline>>();
+	// Same outlines indexed by canonical parsed CSS font, so unnormalized element glyph fonts
+	// (e.g. `30pt 'Bravura'`) match canvas-normalized outline keys (e.g. `40px Bravura`).
+	private readonly outlinesByKey = new Map<string, Map<string, TextOutline>>();
 
 	constructor(
 		private readonly tables: EncodedPaint,
@@ -217,21 +221,34 @@ export class PaintDecoder {
 				});
 			}
 			const name = must(fonts[num(font)]);
+			const label = must(this.tables.strings[num(text)]);
+			const outline = new TextOutline(glyphsOf);
 			let byText = this.outlines.get(name);
 			if (!byText) {
 				byText = new Map();
 				this.outlines.set(name, byText);
 			}
-			byText.set(
-				must(this.tables.strings[num(text)]),
-				new TextOutline(glyphsOf),
-			);
+			byText.set(label, outline);
+			const key = fontKey(name);
+			if (key) {
+				let byKey = this.outlinesByKey.get(key);
+				if (!byKey) {
+					byKey = new Map();
+					this.outlinesByKey.set(key, byKey);
+				}
+				byKey.set(label, outline);
+			}
 		}
 	}
 
 	/* The outline of `text` in a canvas font, when the snapshot carries one. */
 	outline(font: string, text: string): TextOutline | undefined {
-		return this.outlines.get(font)?.get(text);
+		const exact = this.outlines.get(font)?.get(text);
+		if (exact) {
+			return exact;
+		}
+		const key = fontKey(font);
+		return key ? this.outlinesByKey.get(key)?.get(text) : undefined;
 	}
 
 	private outlineOf(state: PaintState, text: string): TextOutline | undefined {
@@ -256,4 +273,15 @@ function must<T>(value: T | undefined): T {
 		throw new Error('vexml: a snapshot names a paint table entry it lacks');
 	}
 	return value;
+}
+
+// Canonical key for matching unnormalized VexFlow font strings (`30pt 'Bravura',sans-serif`)
+// against canvas-normalized snapshot outline keys (`40px Bravura, sans-serif`). Size is rounded
+// to hundredths of a px because canvas backends truncate pt->px readback decimals.
+function fontKey(shorthand: string): string | null {
+	const parsed = CssFont.parse(shorthand);
+	if (!parsed) {
+		return null;
+	}
+	return `${parsed.style}|${parsed.weight}|${Math.round(parsed.sizePx * 100)}|${parsed.families.map((f) => f.toLowerCase()).join(',')}`;
 }

@@ -12,7 +12,7 @@ export class PaintedScore {
 	constructor(
 		private readonly box: ScoreBox,
 		private readonly surface: TiledSurface | null,
-		private readonly onDispose: () => void = () => {},
+		private readonly cleanup: () => void = () => {},
 	) {}
 
 	/** Remove what `paint` drew and put back the container's styles. Does nothing once a
@@ -22,7 +22,7 @@ export class PaintedScore {
 			return;
 		}
 		this.disposed = true;
-		this.onDispose();
+		this.cleanup();
 		if (!this.box.isPainted) {
 			return;
 		}

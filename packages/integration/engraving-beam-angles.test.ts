@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import { formatSpaces } from './engraving-marks';
 import {
 	type BeamGroup,
 	beamGroups,
 	beamRise,
 	floatingBands,
 	outerEdge,
-} from './engraving-model';
+} from './engraving';
+import { formatSpaces } from './engraving-marks';
 import { engrave, must, quarters } from './engraving-render';
 
 // Behind Bars, pp. 19–26: beam angles (ENGRAVING.md), on beams.musicxml (drawn in

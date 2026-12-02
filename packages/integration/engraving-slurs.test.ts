@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must, quarters } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
 import { onStave } from './engraving-spanners';
 import { apexY, column, columnMid, tapered } from './engraving-tie-arcs';
+import type { Ink } from './ink';
 
 describe('Behind Bars slurs', () => {
 	it.concurrent('draws slurs over level, rising, stemless and beamed notes', async () => {

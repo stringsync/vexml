@@ -1,6 +1,7 @@
 import { MusicXMLSerializer } from '@stringsync/mdom';
 import type { EditingSession, PitchInput } from '@stringsync/vexml';
 import { Disposer, type Resource } from 'core/disposable';
+import { messageOf } from 'core/error';
 import { Dispatcher, type Eventful } from 'core/events';
 
 /** Edit selected notes' pitch and staccato markings through the demo's form. */
@@ -79,7 +80,7 @@ export class NoteEditing implements Eventful<{ changed: undefined }>, Resource {
 			this.error = null;
 			this.editor.setPitch(pitch);
 		} catch (error) {
-			this.error = error instanceof Error ? error.message : String(error);
+			this.error = messageOf(error);
 		}
 		this.dispatcher.dispatch('changed');
 	}

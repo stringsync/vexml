@@ -11,13 +11,13 @@ import { FakeIdleScheduler } from './fake-idle-scheduler';
 import { FakeStage } from './fake-stage';
 import { GapInserter } from './gap-inserter';
 import { Gaps } from './gaps';
+import { LayoutPlanner } from './layout-planner';
 import {
 	type ImageLoader,
 	type ImageSourceRef,
 	type LoadedImage,
 	LoadedImages,
-} from './image-loader';
-import { LayoutPlanner } from './layout-planner';
+} from './loaded-images';
 import { NotationTranslator } from './notation-translator';
 import type { PaintOp } from './paint-op';
 import { RecordingFontLoader } from './recording-font-loader';

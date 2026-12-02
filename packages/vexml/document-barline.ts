@@ -10,7 +10,7 @@ import {
 	drawRepeat,
 	fillBars,
 	thinDoubleGap,
-} from './barline-width';
+} from './barline-widths';
 
 /*
  * A Barline drawn at BarlineWidths' widths instead of vexflow's hardcoded ones. A stave's

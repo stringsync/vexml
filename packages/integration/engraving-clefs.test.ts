@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
 import { formatSpaces } from './engraving-marks';
 import { draw, engrave, must, quarters } from './engraving-render';
+import type { Ink } from './ink';
 
 // Behind Bars, pp. 5–9: clefs (ENGRAVING.md). Each test is one ledger rule, named by its id
 // and print page. clefs.musicxml is a treble stave in 4/4, quarters throughout:

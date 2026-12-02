@@ -84,8 +84,11 @@ export class HeadlessFonts {
 			return new Uint8Array(source);
 		}
 		// Server-side only, so the browser build never meets node:fs.
-		const { readFile } = await import('node:fs/promises');
-		return new Uint8Array(await readFile(source));
+		const { fileURLToPath } = await import('node:url');
+		const { NodeFs } = await import('core/system');
+		return new NodeFs().readBytes(
+			typeof source === 'string' ? source : fileURLToPath(source),
+		);
 	}
 }
 

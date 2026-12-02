@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box } from './engraving-ink';
-import type { EngravedNote, Engraving } from './engraving-model';
+import type { EngravedNote, Engraving } from './engraving';
 import { draw, engrave, must, quarters } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
+import type { Box } from './ink';
 
 /*
  * A note's ink rect covers its head and its own accidental, so the rect's left edge is the

@@ -1,6 +1,6 @@
-import type { Box, Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { column } from './engraving-tie-arcs';
+import type { Box, Ink } from './ink';
 
 /** The kind's ink on a measure's own stave and the spaces just around it, left to right. */
 export function onStave(

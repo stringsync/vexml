@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { createServer } from 'node:net';
 import { FakeClock } from 'core/time/testing';
 import { EVENTS_PATH, retryPath } from './perf-events';
-import type { RetryQueue } from './perf-retrier';
 import { PerfRun } from './perf-run';
 import { type PerfUiServer, startPerfUi } from './perf-ui';
+import type { RetryQueue } from './retrier';
 
 describe('startPerfUi', () => {
 	let ui: PerfUiServer | undefined;

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 import { PNG } from 'pngjs';
-import { formatSpaces } from './engraving-marks';
 import {
 	type EngravedNote,
 	type Engraving,
 	stemDirection,
 	stemLength,
 	stemTip,
-} from './engraving-model';
+} from './engraving';
+import { formatSpaces } from './engraving-marks';
 import { draw, engrave, must, quarters } from './engraving-render';
 
 // Behind Bars, pp. 13–16: stems and tails (ENGRAVING.md).

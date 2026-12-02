@@ -7,8 +7,8 @@ const integration = join(import.meta.dir, '..', 'integration');
 describe('LintCorpus', () => {
 	// The lint's regression check: a defect it found where it is stays found, and a clean
 	// render gains no finding. Read the score table for how good it is.
-	it('finds every defect it has found and no new false positive', () => {
-		const score = new LintCorpus({
+	it('finds every defect it has found and no new false positive', async () => {
+		const score = await new LintCorpus({
 			corpus: join(integration, '__lint__'),
 			fixtures: join(integration, '__data__'),
 			screenshots: join(integration, '__screenshots__'),

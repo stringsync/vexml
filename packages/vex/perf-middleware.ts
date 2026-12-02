@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ENGINES, type Engine, EVENTS_PATH } from './perf-events';
-import type { RetryQueue } from './perf-retrier';
 import type { PerfRun } from './perf-run';
+import type { RetryQueue } from './retrier';
 
 const IMAGE_ROUTE = new RegExp(
 	`^/api/perf/image/([^/]+)/(${ENGINES.join('|')})\\.png$`,

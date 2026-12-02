@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box, Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import { bottomEdge, rightEdge } from './engraving-spanners';
+import type { Box, Ink } from './ink';
 
 interface TremoloGroup {
 	strokes: Ink[];

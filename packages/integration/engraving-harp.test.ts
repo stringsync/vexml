@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import { bottomEdge, onStave } from './engraving-spanners';
+import type { Ink } from './ink';
 
 // Behind Bars, pp. 349–370: harp notation (ENGRAVING.md).
 // - harp-grand.musicxml: 2-staff grand-staff harp part (M1 pedal diagram, M2 damp-all, M3 downbeat damp).

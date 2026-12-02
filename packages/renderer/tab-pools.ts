@@ -1,7 +1,7 @@
 import type { AsyncResource } from 'core/disposable';
 import type { Browser } from './browser';
 import { PlaywrightBrowser } from './playwright-browser';
-import { type PageSpec, TabPool } from './pool';
+import { type PageSpec, TabPool } from './tab-pool';
 
 /**
  * The browser tabs every renderer factory borrows from, one pool per engine page. Ask

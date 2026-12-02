@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'core/log';
 import type { Fs, Ps } from 'core/system';
+import { type Clock, SystemClock } from 'core/time';
 import { ensureDocker } from './docker';
 
 export interface TestOptions {
@@ -14,6 +15,8 @@ export interface TestOptions {
 	log: Logger;
 	fs: Fs;
 	ps: Ps;
+	/** Defaults to `SystemClock`. */
+	clock?: Clock;
 }
 
 export async function test(opts: TestOptions) {
@@ -163,7 +166,8 @@ async function ensureImage(
 	}
 
 	opts.log.info(`Building ${tag}...`);
-	const start = Date.now();
+	const clock = opts.clock ?? new SystemClock();
+	const start = clock.now();
 	// Captured, not inherited: a successful build says nothing worth the scroll,
 	// and a failed one prints everything it swallowed.
 	const { exitCode, stdout, stderr } = await opts.ps.spawnCapture([
@@ -181,7 +185,7 @@ async function ensureImage(
 		opts.log.error(stdout + stderr);
 		throw new Error('docker build failed');
 	}
-	opts.log.info(`Built in ${((Date.now() - start) / 1000).toFixed(1)}s`);
+	opts.log.info(`Built in ${(clock.now().subtract(start).secs).toFixed(1)}s`);
 	return tag;
 }
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box, Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
+import type { Box, Ink } from './ink';
 
 describe('Behind Bars key signatures: clefs, spacing, changes and per-stave keys', () => {
 	it.concurrent('draws key signatures across clefs, changes, system breaks and custom keys', async () => {

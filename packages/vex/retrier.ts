@@ -1,8 +1,8 @@
 import type { Logger } from 'core/log';
 import { format } from './perf';
-import type { Bench } from './perf-bench';
 import { ENGINES } from './perf-events';
 import type { PerfRun } from './perf-run';
+import type { Bench } from './renderer-bench';
 
 /** Where the page's retry button lands. */
 export interface RetryQueue {

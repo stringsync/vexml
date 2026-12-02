@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import { type Engraving, stemX } from './engraving-model';
+import { type Engraving, stemX } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
 import { onStave, rightEdge } from './engraving-spanners';
 import { column, columnMid } from './engraving-tie-arcs';
+import type { Ink } from './ink';
 
 describe('Behind Bars slurs over breaks, nested, on chords and on stems', () => {
 	it.concurrent('draws slurs over a system break, nested and on chords and stems', async () => {

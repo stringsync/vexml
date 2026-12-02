@@ -3,7 +3,7 @@ import {
 	type ImageLoader,
 	type ImageSourceRef,
 	LoadedImages,
-} from './image-loader';
+} from './loaded-images';
 
 /** Headless / DOM-less image loader that resolves no images, letting engraving and tests skip
  * `<image>` elements without touching browser globals. */

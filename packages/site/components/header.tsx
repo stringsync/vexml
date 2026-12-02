@@ -1,4 +1,5 @@
 import { cn } from 'cn';
+import { Duration, SystemTimer } from 'core/time';
 import {
 	CheckIcon,
 	CopyIcon,
@@ -27,8 +28,11 @@ export function Header({
 		if (!copied) {
 			return;
 		}
-		const id = window.setTimeout(() => setCopied(false), COPIED_MS);
-		return () => window.clearTimeout(id);
+		const timeout = new SystemTimer().setTimeout(
+			() => setCopied(false),
+			Duration.ms(COPIED_MS),
+		);
+		return () => timeout.dispose();
 	}, [copied]);
 
 	return (

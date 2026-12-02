@@ -1,4 +1,5 @@
 import { disposables, type Resource } from 'core/disposable';
+import { Duration, SystemTimer } from 'core/time';
 import type { IdleScheduler, IdleSlice } from './idle-scheduler';
 
 // A slice runs within this long of being asked for even when the thread never goes idle, so a
@@ -18,13 +19,12 @@ export class BrowserIdleScheduler implements IdleScheduler {
 			});
 			return disposables.callback(() => cancelIdleCallback(id));
 		}
-		const id = setTimeout(() => {
+		return new SystemTimer().setTimeout(() => {
 			const started = performance.now();
 			slice({
 				timeRemaining: () =>
 					Math.max(0, FALLBACK_SLICE_MS - (performance.now() - started)),
 			});
-		}, 0);
-		return disposables.callback(() => clearTimeout(id));
+		}, Duration.ms(0));
 	}
 }

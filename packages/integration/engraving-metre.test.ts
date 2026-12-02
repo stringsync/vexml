@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box, Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must, quarters } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
+import type { Box, Ink } from './ink';
 
 describe('Behind Bars metre and rhythmic grouping (pp. 149–163)', () => {
 	it.concurrent('draws time signatures and feathered beams', async () => {

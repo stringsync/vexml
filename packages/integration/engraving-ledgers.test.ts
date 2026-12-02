@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import {
-	bandHeight,
-	type EngravedNote,
-	type Engraving,
-} from './engraving-model';
+import { bandHeight, type EngravedNote, type Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 
 // Behind Bars, pp. 26–27: ledger lines (ENGRAVING.md). ledgers.musicxml, treble, 4/4:

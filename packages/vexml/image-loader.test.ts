@@ -6,7 +6,7 @@ import {
 	type DecodableImage,
 	DefaultImageLoader,
 } from './default-image-loader';
-import { LoadedImages } from './image-loader';
+import { LoadedImages } from './loaded-images';
 import { NoopImageLoader } from './noop-image-loader';
 
 describe('NoopImageLoader', () => {

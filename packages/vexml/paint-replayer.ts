@@ -2,7 +2,7 @@ import { Affine } from './affine';
 import { Ink } from './ink';
 import type { PaintOp, PathKind, PathSegment } from './paint-op';
 import { PAINT_PROPS, type PaintProp, type PaintState } from './paint-state';
-import { VoiceFilter } from './voice-focus';
+import { VoiceFilter } from './voice-filter';
 
 /* Where a replay's pixels go: device pixels per recorded CSS pixel, and, for a tile, the device
  * pixel its top-left corner sits at in the surface's virtual full-size bitmap. */

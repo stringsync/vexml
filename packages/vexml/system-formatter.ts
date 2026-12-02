@@ -71,7 +71,7 @@ import { RecordingCanvasContext } from './recording-canvas-context';
 import type { ScoreReader } from './score-reader';
 import type { SpannerBuilder } from './spanner-builder';
 import type { SpillTracker } from './spill-tracker';
-import { staveRatio } from './staff-scaled-signatures';
+import { staveRatio } from './staff-key-signature';
 import { StaveArticulation } from './stave-articulation';
 import { StaveOrnament } from './stave-ornament';
 import type { TabBend } from './tab-bend';

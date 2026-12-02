@@ -11,9 +11,9 @@ import type {
 	RawMeasure,
 	RawNote,
 } from './geometry-collector';
-import { LoadedImages } from './image-loader';
 import type { LayoutPlan } from './layout-plan';
 import type { ScoreLayout } from './layout-planner';
+import { LoadedImages } from './loaded-images';
 import type { PaintOp } from './paint-op';
 import type { PaintProbe } from './paint-probe';
 import type { ScoreReader } from './score-reader';

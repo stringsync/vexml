@@ -1,6 +1,7 @@
+import { type Fs, NodeFs } from 'core/system';
 import { chromium, type Browser as PlaywrightEngine } from 'playwright';
 import type { Browser, OpenOptions } from './browser';
-import { FILE_ORIGIN } from './bundle';
+import { FILE_ORIGIN, readServedFile } from './bundle';
 import { PlaywrightTab } from './playwright-tab';
 import type { Tab } from './tab';
 
@@ -8,6 +9,8 @@ import type { Tab } from './tab';
  * first open(). Nothing outside this package should import playwright. */
 export class PlaywrightBrowser implements Browser {
 	private engine: Promise<PlaywrightEngine> | null = null;
+
+	constructor(private readonly fs: Fs = new NodeFs()) {}
 
 	async open({ html, scripts = [], width, height }: OpenOptions): Promise<Tab> {
 		this.engine ??= chromium.launch();
@@ -17,13 +20,12 @@ export class PlaywrightBrowser implements Browser {
 		// since the page's setContent origin differs and fonts are fetched in cors mode.
 		await page.route(`${FILE_ORIGIN}/**`, async (route) => {
 			const path = decodeURIComponent(new URL(route.request().url()).pathname);
-			const file = Bun.file(path);
-			const found = await file.exists();
+			const { status, contentType, body } = await readServedFile(this.fs, path);
 			await route.fulfill({
-				status: found ? 200 : 404,
+				status,
 				headers: { 'access-control-allow-origin': '*' },
-				contentType: file.type,
-				body: found ? Buffer.from(await file.arrayBuffer()) : '',
+				contentType,
+				body,
 			});
 		});
 		// vexml's default text face comes from Google Fonts; refused, so renders use the

@@ -19,6 +19,12 @@
 			"preset": "recommended",
 			"style": {
 				"useBlockStatements": "error",
+				"useFilenamingConvention": {
+					"level": "error",
+					"options": {
+						"filenameCases": ["kebab-case"]
+					}
+				},
 				"useNamingConvention": "off",
 				"noRestrictedImports": {
 					"level": "error",

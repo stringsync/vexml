@@ -3,7 +3,7 @@ import { color } from 'core/log';
 import type { Fs } from 'core/system';
 import { SystemClock } from 'core/time';
 import { z } from 'zod';
-import { coverage } from './coverage';
+import { coverage } from './coverage-reader';
 import { dev } from './dev';
 import { fix } from './fix';
 import { lint, lintCorpus } from './lint';
@@ -86,42 +86,6 @@ vex
 		}
 		return lint({ ...opts, input: opts.input, cwd: invocationDir, log, fs });
 	});
-
-vex
-	.command('perf')
-	.option('corpus', z.string().optional(), {
-		default: undefined,
-		description:
-			'opt-in directory of MusicXML inputs, relative to the invocation directory',
-	})
-	.option('output', z.string().optional(), {
-		default: undefined,
-		description: 'write timing rows as JSON to this path',
-	})
-	.description(
-		'render every musicxml fixture through vexml, osmd, and alphatab once (after an untimed warm-up render per engine) and tabulate time and output size; pattern filters by filename',
-	)
-	.arg('pattern', z.string().optional(), {
-		default: undefined,
-		description: 'filter fixtures by filename',
-	})
-	.option('ui', bool, {
-		...flag,
-		description: 'also watch the run, and compare the outputs, in a browser',
-	})
-	.use(timing)
-	.action((opts, { log, fs, invocationDir }) =>
-		runPerfCommand({
-			corpus: opts.corpus,
-			pattern: opts.pattern,
-			output: opts.output,
-			ui: opts.ui,
-			invocationDir,
-			clock,
-			log,
-			fs,
-		}),
-	);
 
 /** Reports how long the command took once it is done. */
 export async function timing(ctx: VexDeps, next: Next<VexDeps>): Promise<void> {
@@ -286,4 +250,40 @@ export function registerSharedCommands(app: Cli<VexDeps>): void {
 			'sync the MusicXML coverage table with the schema and check its fixtures',
 		)
 		.action((_opts, { log, fs }) => coverage({ log, fs }));
+
+	app
+		.command('perf')
+		.option('corpus', z.string().optional(), {
+			default: undefined,
+			description:
+				'opt-in directory of MusicXML inputs, relative to the invocation directory',
+		})
+		.option('output', z.string().optional(), {
+			default: undefined,
+			description: 'write timing rows as JSON to this path',
+		})
+		.description(
+			'render every musicxml fixture through vexml, osmd, and alphatab once (after an untimed warm-up render per engine) and tabulate time and output size; pattern filters by filename',
+		)
+		.arg('pattern', z.string().optional(), {
+			default: undefined,
+			description: 'filter fixtures by filename',
+		})
+		.option('ui', bool, {
+			...flag,
+			description: 'also watch the run, and compare the outputs, in a browser',
+		})
+		.use(timing)
+		.action((opts, { log, fs, invocationDir }) =>
+			runPerfCommand({
+				corpus: opts.corpus,
+				pattern: opts.pattern,
+				output: opts.output,
+				ui: opts.ui,
+				invocationDir,
+				clock,
+				log,
+				fs,
+			}),
+		);
 }

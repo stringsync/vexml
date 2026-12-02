@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
-import type { Bench, Measurement } from './perf-bench';
 import type { Engine } from './perf-events';
+import type { Bench, Measurement } from './renderer-bench';
 import { WarmBench } from './warm-bench';
 
 /** Answers each measure with its call count as the time, and remembers what it was asked. */

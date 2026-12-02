@@ -1,7 +1,7 @@
 import type { Rect } from 'core/geometry';
 import type { ElementModel } from './element-model';
 import type { Fold } from './fold';
-import { LoadedImages } from './image-loader';
+import { LoadedImages } from './loaded-images';
 import type { Note } from './note';
 import { PaintContext } from './paint-context';
 import { PaintEncoder } from './paint-encoder';

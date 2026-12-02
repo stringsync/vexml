@@ -1,5 +1,5 @@
 import type { VexmlContext } from '@vexml/renderer';
-import type { Box, RawMask } from './engraving-ink';
+import type { Box, RawMask } from './ink';
 
 export interface RawNote {
 	part?: number;

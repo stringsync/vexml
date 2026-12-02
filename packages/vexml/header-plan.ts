@@ -8,7 +8,7 @@ import {
 	HEADER_TITLE_SIZE,
 	PAGE_MARGIN_X,
 } from './constants';
-import { LoadedImages } from './image-loader';
+import { LoadedImages } from './loaded-images';
 import type {
 	CreditImage,
 	CreditStyle,

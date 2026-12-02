@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must, quarters } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import {
@@ -11,6 +10,7 @@ import {
 	rightEdge,
 	stroke,
 } from './engraving-spanners';
+import type { Ink } from './ink';
 
 describe('Behind Bars dynamics and hairpins', () => {
 	it.concurrent('draws dynamics, hairpins and their qualifying words', async () => {

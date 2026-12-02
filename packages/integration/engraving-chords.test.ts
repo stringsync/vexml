@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box } from './engraving-ink';
-import type { EngravedNote, Engraving } from './engraving-model';
+import type { EngravedNote, Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
+import type { Box } from './ink';
 
 describe('Behind Bars chords', () => {
 	it.concurrent('draws single-stem chords, adjacent heads and altered unisons', async () => {

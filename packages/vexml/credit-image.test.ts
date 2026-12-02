@@ -13,13 +13,13 @@ import { FakeStage } from './fake-stage';
 import { GapInserter } from './gap-inserter';
 import { Gaps } from './gaps';
 import { HeaderPlan } from './header-plan';
+import { LayoutPlanner } from './layout-planner';
 import {
 	type ImageLoader,
 	type ImageSourceRef,
 	type LoadedImage,
 	LoadedImages,
-} from './image-loader';
-import { LayoutPlanner } from './layout-planner';
+} from './loaded-images';
 import { NotationTranslator } from './notation-translator';
 import { RecordingFontLoader } from './recording-font-loader';
 import { ScoreDrawer } from './score-drawer';

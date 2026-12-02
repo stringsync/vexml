@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { MemoryLogger } from 'core/log';
 import { FakeClock } from 'core/time/testing';
-import type { Bench, Measurement } from './perf-bench';
 import type { Engine, PerfEvent } from './perf-events';
-import { Retrier } from './perf-retrier';
 import { PerfRun } from './perf-run';
+import type { Bench, Measurement } from './renderer-bench';
+import { Retrier } from './retrier';
 
 /** Renders instantly, and remembers what it was asked to render. */
 class FakeBench implements Bench {

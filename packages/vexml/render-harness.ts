@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import type { MDocument } from '@stringsync/mdom';
+import { NodeFs } from 'core/system';
 import { BarlineTranslator } from './barline-translator';
 import { ChordTranslator } from './chord-translator';
 import { type Config, DEFAULT_CONFIG } from './config';
@@ -44,7 +45,7 @@ export async function renderedScore(
 	let resolved = input;
 	if (typeof input === 'string') {
 		document = await parser.parse(
-			await Bun.file(path.join(DATA_DIR, input)).text(),
+			await new NodeFs().read(path.join(DATA_DIR, input)),
 		);
 		resolved = document;
 	}

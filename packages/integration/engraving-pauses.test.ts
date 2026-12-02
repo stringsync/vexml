@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import { bottomEdge, rightEdge } from './engraving-spanners';
+import type { Ink } from './ink';
 
 describe('Behind Bars pauses, breath marks, caesuras, and fermatas', () => {
 	it.concurrent('draws breath marks, caesuras, and fermatas across single and double-stemmed staves', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { stemLength } from './engraving-model';
+import { stemLength } from './engraving';
 import { draw, engrave, quarters } from './engraving-render';
 
 // Behind Bars p. 14, stem-length (ENGRAVING.md): a stem is an octave long, 3½ stave-spaces

@@ -6,7 +6,7 @@ import {
 	type ExtendedTimeSpec,
 } from './extended-time-signature';
 import { RecordingCanvasContext } from './recording-canvas-context';
-import { scaleTimeSignature } from './staff-scaled-signatures';
+import { scaleTimeSignature } from './staff-key-signature';
 
 /* Right-side clearance (px) separating an inline time signature from the note that follows it. */
 const INLINE_TIME_CLEARANCE = 6;

@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
+import { type IdProvider, UuidProvider } from 'core/id';
+import { type Fs, NodeFs } from 'core/system';
 import { bundle } from './bundle';
 import type { InkMask } from './ink-mask';
 import type { Image, Renderer } from './renderer';
@@ -28,19 +29,29 @@ export interface MusescoreInput {
  * Unlike the browser renderers, it offers no eval.
  */
 export class MusescoreRenderer implements Renderer {
-	constructor(private readonly input: MusescoreInput) {}
+	constructor(
+		private readonly input: MusescoreInput,
+		private readonly fs: Fs = new NodeFs(),
+		private readonly ids: IdProvider = new UuidProvider(),
+	) {}
+
+	private async tempDir(prefix: string): Promise<string> {
+		const dir = path.join(tmpdir(), `${prefix}${this.ids.next()}`);
+		await this.fs.mkdir(dir);
+		return dir;
+	}
 
 	async capture(): Promise<{
 		image: Image;
 		masks: InkMask[];
 		measures: MeasureBox[];
 	}> {
-		const dir = await mkdtemp(path.join(tmpdir(), 'vexml-musescore-ink-'));
+		const dir = await this.tempDir('vexml-musescore-ink-');
 		try {
 			const input = path.join(dir, 'score.musicxml'),
 				output = path.join(dir, 'score.svg'),
 				positions = path.join(dir, 'score.mpos');
-			await Bun.write(input, this.input.musicXML);
+			await this.fs.write(input, this.input.musicXML);
 			const proc = Bun.spawn(
 				[
 					path.resolve(import.meta.dir, 'musescore/render.sh'),
@@ -53,13 +64,13 @@ export class MusescoreRenderer implements Renderer {
 			if ((await proc.exited) !== 0) {
 				throw new Error('MuseScore SVG export failed');
 			}
-			if (!(await Bun.file(output).exists())) {
+			if (!(await this.fs.exists(output))) {
 				throw new Error(
 					'MuseScore paginated the score; slice down to fewer measures',
 				);
 			}
-			const svg = await Bun.file(output).text();
-			const boxes = svgUnitBoxes(svg, await Bun.file(positions).text());
+			const svg = await this.fs.read(output);
+			const boxes = svgUnitBoxes(svg, await this.fs.read(positions));
 			const pool = tabPools.pool('musescore-svg', {
 				html: '<body style="margin:0;background:white"><div id="screenshot" style="display:inline-block;overflow:hidden;vertical-align:top"></div></body>',
 				scripts: async () => [
@@ -77,18 +88,18 @@ export class MusescoreRenderer implements Renderer {
 				return { image: await tab.screenshot('#screenshot'), masks, measures };
 			});
 		} finally {
-			await rm(dir, { recursive: true, force: true });
+			await this.fs.rm(dir, { recursive: true, force: true });
 		}
 	}
 
 	async render(): Promise<Image> {
 		// The one engine with no browser behind it: MuseScore runs in Docker (see
 		// musescore/) at arm's length and keeps no live handle, which is why there's no eval.
-		const dir = await mkdtemp(path.join(tmpdir(), 'vexml-musescore-'));
+		const dir = await this.tempDir('vexml-musescore-');
 		try {
 			const input = path.join(dir, 'score.musicxml');
 			const output = path.join(dir, 'score.png');
-			await Bun.write(input, this.input.musicXML);
+			await this.fs.write(input, this.input.musicXML);
 			const proc = Bun.spawn(
 				[path.resolve(import.meta.dir, 'musescore/render.sh'), input, output],
 				// stdout piped: render.sh narrates ("wrote ..."), which is its CLI past
@@ -99,8 +110,7 @@ export class MusescoreRenderer implements Renderer {
 			if ((await proc.exited) !== 0) {
 				throw new Error('musescore render failed');
 			}
-			const png = Bun.file(output);
-			if (!(await png.exists())) {
+			if (!(await this.fs.exists(output))) {
 				// render.sh leaves score-1.png, score-2.png, … when MuseScore paginates.
 				// ponytail: a single page is the designed use (a measure or two for a
 				// second opinion); stitch pages together if whole-score renders matter.
@@ -108,9 +118,9 @@ export class MusescoreRenderer implements Renderer {
 					'MuseScore paginated the score; `vex slice` down to fewer measures',
 				);
 			}
-			return Buffer.from(await png.bytes());
+			return Buffer.from(await this.fs.readBytes(output));
 		} finally {
-			await rm(dir, { recursive: true, force: true });
+			await this.fs.rm(dir, { recursive: true, force: true });
 		}
 	}
 }

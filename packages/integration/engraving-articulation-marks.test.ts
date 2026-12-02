@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import type { Ink } from './engraving-ink';
-import type { Engraving } from './engraving-model';
+import type { Engraving } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { centre, markBox } from './engraving-spacing-measures';
 import { bottomEdge, onStave, rightEdge } from './engraving-spanners';
 import { column } from './engraving-tie-arcs';
+import type { Ink } from './ink';
 
 describe('Behind Bars accents, tenuto lines and strong accents', () => {
 	it.concurrent('draws accents, strong accents and tenuto lines on notes, ledger lines and under slurs', async () => {

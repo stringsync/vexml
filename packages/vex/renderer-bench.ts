@@ -5,7 +5,9 @@ import {
 	type Renderer,
 	renderers,
 } from '@vexml/renderer';
+import { messageOf } from 'core/error';
 import type { Fs } from 'core/system';
+import { type Clock, SystemClock } from 'core/time';
 import type { Cell, Engine } from './perf-events';
 
 export const DATA_DIR = path.resolve(
@@ -38,6 +40,7 @@ export class RendererBench implements Bench {
 	constructor(
 		fs: Fs,
 		private readonly dataDir = DATA_DIR,
+		private readonly clock: Clock = new SystemClock(),
 	) {
 		this.#fs = fs;
 	}
@@ -49,7 +52,7 @@ export class RendererBench implements Bench {
 			);
 			this.#last = { fixture, musicXML };
 		}
-		return measure(build(engine, this.#last.musicXML));
+		return measure(build(engine, this.#last.musicXML), this.clock);
 	}
 
 	disposeAsync(): Promise<void> {
@@ -75,14 +78,14 @@ function build(engine: Engine, musicXML: string): Renderer {
 }
 
 /** Times render() alone: no file read, no PNG write, no process startup. */
-async function measure(renderer: Renderer): Promise<Measurement> {
-	const started = Date.now();
+async function measure(renderer: Renderer, clock: Clock): Promise<Measurement> {
+	const started = clock.now();
 	try {
 		const image = await renderer.render();
-		const ms = Date.now() - started;
+		const ms = clock.now().subtract(started).ms;
 		return { cell: { ms, size: dimensions(image) }, image };
 	} catch (e) {
 		// A fixture no engine but vexml can parse shouldn't cost the other 500 renders.
-		return { cell: { error: e instanceof Error ? e.message : String(e) } };
+		return { cell: { error: messageOf(e) } };
 	}
 }

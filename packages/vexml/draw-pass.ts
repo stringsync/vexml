@@ -26,7 +26,7 @@ import {
 	NO_DECORATION,
 	type VoltaDecoration,
 } from './barline-translator';
-import { BarlineWidths } from './barline-width';
+import { BarlineWidths } from './barline-widths';
 import { BeforeBarlineCancel } from './before-barline-cancel';
 import type { ChordTranslator } from './chord-translator';
 import { CollisionResolver } from './collision-resolver';
@@ -86,10 +86,10 @@ import {
 	HeaderPlan,
 	headerEnclosurePadding,
 } from './header-plan';
-import { LoadedImages } from './image-loader';
 import { Ink } from './ink';
 import { drawLabelSpans } from './label-spans';
 import type { DocumentSystem, MeasureBox, ScoreLayout } from './layout-planner';
+import { LoadedImages } from './loaded-images';
 import { LyricPlacer } from './lyric-placer';
 import { MeasureStyleDrawer } from './measure-style-drawer';
 import { MidKeyNote } from './mid-key-note';
@@ -115,7 +115,7 @@ import type { SignatureTranslator } from './signature-translator';
 import type { SpannerBuilder } from './spanner-builder';
 import { type HairpinBand, SpannerResolver } from './spanner-resolver';
 import { SpillTracker, type StaveSpill } from './spill-tracker';
-import { StaffKeySignature } from './staff-scaled-signatures';
+import { StaffKeySignature } from './staff-key-signature';
 import { StaveBuilder, type StaveColumn } from './stave-builder';
 import { StaveFactory } from './stave-factory';
 import type { StavePlan } from './stave-plan';

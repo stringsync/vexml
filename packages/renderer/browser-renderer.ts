@@ -1,6 +1,7 @@
+import { messageOf } from 'core/error';
 import { PlaywrightTab } from './playwright-tab';
-import type { TabPool } from './pool';
 import type { EvalRenderer, Image, RenderResult } from './renderer';
+import type { TabPool } from './tab-pool';
 
 /** Render and inspect a score in a browser, with optional mount-only and CPU-profiling diagnostics. */
 export abstract class BrowserRenderer<C> implements EvalRenderer<C> {
@@ -87,7 +88,7 @@ export abstract class BrowserRenderer<C> implements EvalRenderer<C> {
 					mount,
 					evidence,
 					capture: undefined,
-					captureError: error instanceof Error ? error.message : String(error),
+					captureError: messageOf(error),
 				};
 			}
 		});

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import type { Box } from './engraving-ink';
-import type { EngravedNote } from './engraving-model';
+import type { EngravedNote } from './engraving';
 import { draw, engrave, must } from './engraving-render';
 import { markBox } from './engraving-spacing-measures';
+import type { Box } from './ink';
 
 describe('Behind Bars microtones: arrowed and fixed quarter-tone accidentals', () => {
 	it.concurrent('draws arrowed and fixed quarter-tone accidentals', async () => {

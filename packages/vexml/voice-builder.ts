@@ -21,7 +21,7 @@ import type { PendingStave } from './system-formatter';
 import type { TabVoiceTranslator } from './tab-voice-translator';
 import { crossBarlineTupletLeads } from './tuplet-builder';
 import { VexmlStaveNote } from './vexml-stave-note';
-import { internPaintVoice, recordPaintVoice } from './voice-focus';
+import { internPaintVoice, recordPaintVoice } from './voice-filter';
 import type { VoiceTranslator } from './voice-translator';
 
 /* The measure context one call to VoiceBuilder.buildNotes lays its notes out in. Every one

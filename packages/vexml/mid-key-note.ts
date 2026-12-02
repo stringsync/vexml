@@ -7,7 +7,7 @@ import {
 	CustomKeySignature,
 } from './custom-key-signature';
 import { RecordingCanvasContext } from './recording-canvas-context';
-import type { StaffKeySignature } from './staff-scaled-signatures';
+import type { StaffKeySignature } from './staff-key-signature';
 
 /* Right-side clearance (px) separating an inline key signature from the note that follows it. */
 const INLINE_KEY_CLEARANCE = 6;

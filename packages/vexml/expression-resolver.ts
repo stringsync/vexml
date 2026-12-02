@@ -4,7 +4,7 @@ import type {
 	Part as MPart,
 } from '@stringsync/mdom';
 import { noteMidi, resolvePitchContour } from './bend-curve';
-import { type MeasurePedalMark, PartDirections } from './direction-expression';
+import { type MeasurePedalMark, PartDirections } from './part-directions';
 import {
 	type AttackStyle,
 	DEFAULT_GATE,
@@ -36,7 +36,7 @@ const WIDE_VIBRATO: VibratoSpec = Object.freeze({
 	delay: 0.15,
 });
 
-export type { MeasurePedalMark } from './direction-expression';
+export type { MeasurePedalMark } from './part-directions';
 
 /**
  * Resolves MusicXML notation across a score's parts into synth-agnostic

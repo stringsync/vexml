@@ -5,7 +5,7 @@ import {
 	type ImageSourceRef,
 	type LoadedImage,
 	LoadedImages,
-} from './image-loader';
+} from './loaded-images';
 
 const DATA_URI_SCHEME = /^data:/i;
 const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;

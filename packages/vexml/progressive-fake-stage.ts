@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import { NodeFs } from 'core/system';
 import { BarlineTranslator } from './barline-translator';
 import { ChordTranslator } from './chord-translator';
 import { type Config, DEFAULT_CONFIG, DEFAULT_STANDARD_LAYOUT } from './config';
@@ -29,6 +30,55 @@ import { SpillResolver } from './spill-resolver';
 import { StavePlan } from './stave-plan';
 import { TabVoiceTranslator } from './tab-voice-translator';
 import { VoiceTranslator } from './voice-translator';
+
+// A headless stage recording what it is shown: every engraving (whole or extended, the last one
+// current) and each extension's `from`. Its view shows the score down to `bottom` (400 score px
+// by default, a few systems of a long score).
+export class ProgressiveFakeStage extends FakeHost implements RenderStage {
+	readonly container = {} as HTMLDivElement;
+	readonly base = {} as HTMLElement;
+	readonly probe = new FakePaintProbe();
+	readonly folds: Fold[] = [];
+	readonly engravings: Engraving[] = [];
+	readonly extensions: Array<{ engraving: Engraving; from: number }> = [];
+	readonly pixelRatio = 1;
+
+	constructor(private readonly bottom: number) {
+		super();
+	}
+
+	engrave(engraving: Engraving): void {
+		this.engravings.push(engraving);
+	}
+
+	extendEngraving(engraving: Engraving, from: number): void {
+		this.engravings.push(engraving);
+		this.extensions.push({ engraving, from });
+	}
+
+	visibleBottom(): number {
+		return this.bottom;
+	}
+
+	/* How many systems the first screen showed: the extensions before render() resolved. */
+	shownSystems(): number {
+		return this.extensions.length;
+	}
+
+	setFold(fold: Fold): void {
+		this.folds.push(fold);
+	}
+
+	clearFold(): void {
+		this.folds.length = 0;
+	}
+
+	paperColor(): string {
+		return '#ffffff';
+	}
+
+	paintEngraving(): void {}
+}
 
 export const DATA_DIR = path.resolve(
 	import.meta.dir,
@@ -137,7 +187,7 @@ const fixtureTexts = new Map<string, Promise<string>>();
 function readFixture(name: string): Promise<string> {
 	let text = fixtureTexts.get(name);
 	if (!text) {
-		text = Bun.file(path.join(DATA_DIR, name)).text();
+		text = new NodeFs().read(path.join(DATA_DIR, name));
 		fixtureTexts.set(name, text);
 	}
 	return text;
@@ -204,53 +254,4 @@ export async function render(
 			: await readFixture(fixture),
 	);
 	return { score, stage, scheduler };
-}
-
-// A headless stage recording what it is shown: every engraving (whole or extended, the last one
-// current) and each extension's `from`. Its view shows the score down to `bottom` (400 score px
-// by default, a few systems of a long score).
-export class ProgressiveFakeStage extends FakeHost implements RenderStage {
-	readonly container = {} as HTMLDivElement;
-	readonly base = {} as HTMLElement;
-	readonly probe = new FakePaintProbe();
-	readonly folds: Fold[] = [];
-	readonly engravings: Engraving[] = [];
-	readonly extensions: Array<{ engraving: Engraving; from: number }> = [];
-	readonly pixelRatio = 1;
-
-	constructor(private readonly bottom: number) {
-		super();
-	}
-
-	engrave(engraving: Engraving): void {
-		this.engravings.push(engraving);
-	}
-
-	extendEngraving(engraving: Engraving, from: number): void {
-		this.engravings.push(engraving);
-		this.extensions.push({ engraving, from });
-	}
-
-	visibleBottom(): number {
-		return this.bottom;
-	}
-
-	/* How many systems the first screen showed: the extensions before render() resolved. */
-	shownSystems(): number {
-		return this.extensions.length;
-	}
-
-	setFold(fold: Fold): void {
-		this.folds.push(fold);
-	}
-
-	clearFold(): void {
-		this.folds.length = 0;
-	}
-
-	paperColor(): string {
-		return '#ffffff';
-	}
-
-	paintEngraving(): void {}
 }

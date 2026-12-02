@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { render } from './progressive-engraving-harness';
+import { render } from './progressive-fake-stage';
 import type { Stave } from './stave';
 
 describe('Stave', () => {
