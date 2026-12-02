@@ -1,4 +1,5 @@
 import { Disposer, type Resource } from 'core/disposable';
+import { hasPitchModulation } from './midi-math';
 import type {
 	AttackStyle,
 	NoteExpression,
@@ -154,16 +155,20 @@ export class VoiceScheduler {
 
 	/**
 	 * Transfers voices from tied-out notes onto their tied continuations so a
-	 * tie chain releases cleanly when its final note stops.
+	 * tie chain releases cleanly when its final note stops, and hands off any
+	 * continuation pitch curve or vibrato (such as a tied bend hold or release)
+	 * to the sustaining voice without re-striking it.
 	 */
 	sustain(
 		active: readonly PlayableNote[],
 		sustained: readonly PlayableNote[],
+		timing: SustainTiming = {},
 	): void {
 		if (sustained.length === 0 || this.voices.size === 0) {
 			return;
 		}
 		const activeSet = new Set(active);
+		const rate = Math.max(MIN_PLAYBACK_RATE, timing.rate ?? 1);
 		for (const nextNote of sustained) {
 			if (this.voices.has(nextNote)) {
 				continue;
@@ -181,6 +186,27 @@ export class VoiceScheduler {
 				) {
 					this.voices.delete(prevNote);
 					this.voices.set(nextNote, voice);
+					const rawSpanMs =
+						typeof timing.spanMs === 'number'
+							? timing.spanMs
+							: timing.spanMs?.get(nextNote);
+					const durationMs =
+						rawSpanMs !== undefined && rawSpanMs > 0
+							? rawSpanMs / rate
+							: DEFAULT_SOUNDING_MS;
+					const nextExpression = this.buildVoiceExpression(
+						part,
+						nextNote.getExpression(),
+						durationMs,
+					);
+					if (nextExpression.letRing) {
+						voice.letRing = true;
+					}
+					const nextModulated = hasPitchModulation(nextExpression);
+					if (nextModulated || voice.hadPitchModulation) {
+						voice.modulate(nextExpression);
+						voice.hadPitchModulation = nextModulated;
+					}
 					break;
 				}
 			}
@@ -291,14 +317,14 @@ export class VoiceScheduler {
 				: undefined;
 		const soundingMs = gateMs ?? remainingMs ?? DEFAULT_SOUNDING_MS;
 
-		const voiceExpression = this.buildVoiceExpression(
+		let currentExpression = this.buildVoiceExpression(
 			part,
 			expression,
 			soundingMs,
 		);
 
 		const pending = new Disposer();
-		let sounding: Resource | null = null;
+		let sounding: PlaybackVoice | null = null;
 		let hardwareDamper = false;
 		let disposed = false;
 
@@ -314,7 +340,7 @@ export class VoiceScheduler {
 			this.releaseHeldPitch(this.damperHeld, part, pitch);
 			this.releaseHeldPitch(this.letRingHeld, part, pitch);
 			hardwareDamper = target.setPedal !== undefined;
-			sounding = target.play(part, pitch, voiceExpression);
+			sounding = target.play(part, pitch, currentExpression);
 			if (gateMs !== undefined) {
 				pending.use(this.timer.setTimeout(() => this.release(note), gateMs));
 			}
@@ -324,8 +350,13 @@ export class VoiceScheduler {
 			part,
 			pitch,
 			letRing: expression.letRing,
+			hadPitchModulation: hasPitchModulation(currentExpression),
 			isSounding: () => sounding !== null,
 			usesHardwareDamper: () => hardwareDamper,
+			modulate: (nextExpression) => {
+				currentExpression = nextExpression;
+				sounding?.modulate?.(nextExpression);
+			},
 			detachSounding: () => {
 				const resource = sounding;
 				sounding = null;
@@ -594,6 +625,26 @@ export interface AttackTiming {
 	readonly tiedForward?: boolean;
 }
 
+/** Optional real-time timing context for tied continuation notes. */
+export interface SustainTiming {
+	/**
+	 * Nominal score-time span in ms (before playback rate scaling) for each tied
+	 * continuation note, or a single span shared by every sustained note.
+	 */
+	readonly spanMs?: number | ReadonlyMap<PlayableNote, number>;
+	/** Playback speed multiplier (e.g. 0.5 for half speed, 1 for normal). */
+	readonly rate?: number;
+}
+
+/**
+ * Sounding voice handle returned by `PlaybackTarget.play`. Disposing releases
+ * the voice; implementing optional `modulate` lets `VoiceScheduler.sustain`
+ * apply tied pitch-curve continuations and releases without re-striking.
+ */
+export interface PlaybackVoice extends Resource {
+	modulate?(expression: VoiceExpression): void;
+}
+
 /** Resolved expressive parameters forwarded to a playback target on note onset. */
 export interface VoiceExpression {
 	readonly velocity: number;
@@ -613,8 +664,8 @@ export interface PlaybackTimer {
 
 /** Instrument or ensemble target driven by `VoiceScheduler`. */
 export interface PlaybackTarget {
-	/** Strikes a part's pitch now; dispose the returned resource to release the voice. */
-	play(part: string, pitch: string, expression: VoiceExpression): Resource;
+	/** Strikes a part's pitch now; dispose the returned voice to release it. */
+	play(part: string, pitch: string, expression: VoiceExpression): PlaybackVoice;
 	/** Sounds a part's pitch for a fixed duration in ms, used for grace notes. */
 	pluck(
 		part: string,
@@ -645,9 +696,11 @@ export interface VoiceSchedulerOptions {
 interface ActiveVoice {
 	readonly part: string;
 	readonly pitch: string;
-	readonly letRing: boolean;
+	letRing: boolean;
+	hadPitchModulation: boolean;
 	isSounding(): boolean;
 	usesHardwareDamper(): boolean;
+	modulate(expression: VoiceExpression): void;
 	detachSounding(): Resource | null;
 	cancelTimers(): void;
 	dispose(): void;

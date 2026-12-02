@@ -381,11 +381,14 @@ export class SequenceFactory {
 		const rawNotes: RawNote[] = [];
 		// The notes the render would draw, not every note in the document: a tab stave prints
 		// no rest or tied-into fret and a multi-measure rest or measure repeat no notes, and
-		// the render's steps follow only what is drawn.
+		// the render's steps follow only what is drawn (except tied-into tab bend continuations,
+		// which carry active pitch curves for headless playback).
+		const expressions = new ExpressionResolver(parts);
 		const sounding = new SoundingNotes(
 			this.reader,
 			new StavePlan({ showTabs: true, showNotation: true }),
 			parts,
+			expressions,
 		);
 		for (const [measureIndex] of (parts[0]?.measures ?? []).entries()) {
 			for (const { mnote } of sounding.of(measureIndex)) {
@@ -403,7 +406,6 @@ export class SequenceFactory {
 				});
 			}
 		}
-		const expressions = new ExpressionResolver(parts);
 		const input = this.buildInput(
 			parts,
 			{ ...EMPTY_GEOMETRY, notes: rawNotes },

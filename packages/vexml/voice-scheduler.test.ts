@@ -281,8 +281,73 @@ describe('VoiceScheduler software-damper and speed-scaled playback', () => {
 		scheduler.attack(first, { spanMs: 500, tiedForward: true });
 		scheduler.sustain([second], [second]);
 		expect(target.soundingPitches()).toEqual(['D/4']);
+		expect(target.modulations).toEqual([]);
 
 		scheduler.release(second);
+		expect(target.soundingPitches()).toEqual([]);
+	});
+
+	test('modulates sustaining voices across tied bend, hold, release, and return to flat without re-striking', () => {
+		const target = new FakePlaybackTarget();
+		const timer = new FakePlaybackTimer();
+		const scheduler = new VoiceScheduler(target, timer);
+		const bendUp = new FakePlayableNote('G/4', 'P1', {
+			gate: 0.9,
+			pitchCurve: [
+				{ offset: 0, semitones: 0 },
+				{ offset: 0.25, semitones: 2 },
+				{ offset: 1, semitones: 2 },
+			],
+			techniques: ['bend'],
+		});
+		const bendHold = new FakePlayableNote('G/4', 'P1', {
+			gate: 0.9,
+			pitchCurve: [
+				{ offset: 0, semitones: 2 },
+				{ offset: 1, semitones: 2 },
+			],
+			techniques: ['bend'],
+		});
+		const bendRelease = new FakePlayableNote('G/4', 'P1', {
+			gate: 0.9,
+			pitchCurve: [
+				{ offset: 0, semitones: 2 },
+				{ offset: 0.15, semitones: 2 },
+				{ offset: 0.65, semitones: 0 },
+				{ offset: 1, semitones: 0 },
+			],
+			techniques: ['bend-release'],
+		});
+		const flatTail = new FakePlayableNote('G/4', 'P1', { gate: 0.9 });
+
+		scheduler.attack(bendUp, { spanMs: 500, rate: 0.5, tiedForward: true });
+		scheduler.sustain([bendHold], [bendHold], { spanMs: 500, rate: 0.5 });
+		scheduler.sustain([bendRelease], [bendRelease], {
+			spanMs: new Map([[bendRelease, 600]]),
+			rate: 0.5,
+		});
+		scheduler.sustain([flatTail], [flatTail], { spanMs: 400, rate: 0.5 });
+
+		expect(target.playCount).toBe(1);
+		expect(target.modulations).toHaveLength(3);
+		expect(target.modulations[0]?.expression.durationMs).toBe(1000);
+		expect(target.modulations[0]?.expression.pitchCurve).toEqual([
+			{ offset: 0, semitones: 2 },
+			{ offset: 1, semitones: 2 },
+		]);
+		expect(target.modulations[1]?.expression.durationMs).toBe(1200);
+		expect(target.modulations[1]?.expression.pitchCurve.at(-1)).toEqual({
+			offset: 1,
+			semitones: 0,
+		});
+		expect(target.modulations[1]?.expression.techniques).toContain(
+			'bend-release',
+		);
+		// Returning from a modulated voice to an unmodulated tail notifies the synth once to center pitch.
+		expect(target.modulations[2]?.expression.pitchCurve).toEqual([]);
+		expect(target.modulations[2]?.expression.durationMs).toBe(800);
+
+		scheduler.release(flatTail);
 		expect(target.soundingPitches()).toEqual([]);
 	});
 });

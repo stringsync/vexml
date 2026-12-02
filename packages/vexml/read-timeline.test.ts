@@ -581,6 +581,72 @@ describe('readTimeline', () => {
 			{ partId: 'P1', beat: 6, timeMs: 6000, pedal: 'damper', depth: 0 },
 		]);
 	});
+
+	it('keeps tied bend holds and releases on tab-only timelines even when tied frets are omitted', async () => {
+		const xml = `<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Guitar Tab</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>3</beats><beat-type>4</beat-type></time>
+        <clef><sign>TAB</sign><line>5</line></clef>
+        <staff-details><staff-lines>6</staff-lines></staff-details>
+      </attributes>
+      <sound tempo="60"/>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><tie type="start"/><type>quarter</type>
+        <notations>
+          <tied type="start"/>
+          <technical><string>3</string><fret>7</fret><bend><bend-alter>2</bend-alter></bend></technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><tie type="stop"/><tie type="start"/><type>quarter</type>
+        <notations><tied type="stop"/><tied type="start"/></notations>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><tie type="stop"/><type>quarter</type>
+        <notations>
+          <tied type="stop"/>
+          <technical><bend><bend-alter>-2</bend-alter><release/></bend></technical>
+        </notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+		const timeline = await readTimeline(xml);
+		const steps = timeline.getSteps();
+
+		expect(steps).toHaveLength(3);
+		expect(steps[0]?.started[0]?.pitch).toBe('D/4');
+		expect(steps[0]?.started[0]?.expression.pitchCurve.at(-1)).toEqual({
+			offset: 1,
+			semitones: 2,
+		});
+		expect(steps[1]?.started).toEqual([]);
+		expect(steps[1]?.sustained[0]?.expression.pitchCurve).toEqual([
+			{ offset: 0, semitones: 2 },
+			{ offset: 1, semitones: 2 },
+		]);
+		expect(steps[2]?.started).toEqual([]);
+		expect(steps[2]?.sustained[0]?.expression.pitchCurve[0]).toEqual({
+			offset: 0,
+			semitones: 2,
+		});
+		expect(steps[2]?.sustained[0]?.expression.pitchCurve.at(-1)).toEqual({
+			offset: 1,
+			semitones: 0,
+		});
+		expect(steps[2]?.sustained[0]?.expression.techniques).toContain(
+			'bend-release',
+		);
+	});
 });
 
 interface MeasureSpec {

@@ -5,10 +5,11 @@ import {
 	PILL_HALO_PAD_X,
 	PILL_HALO_PAD_Y,
 	SLUR_HALO_WIDTH,
+	WEDGE_HALO_WIDTH,
 } from './constants';
 import type { Decoratable, HaloShape } from './decoration';
 import { HaloStyle } from './halo-style';
-import type { MarkingCurve } from './marking';
+import type { MarkingCurve, MarkingWedge } from './marking';
 import { RecordingContext } from './recording-context';
 
 function targetWith(rect: Rect, shape?: HaloShape): Decoratable {
@@ -84,5 +85,30 @@ describe('HaloStyle', () => {
 		halo.draw(ctx.ctx, slur, '#155dfc');
 		halo.drawOutline(ctx.ctx, slur, '#155dfc');
 		expect(ctx.ops).toEqual(['stroke:bezier:#155dfc', 'stroke:bezier:#155dfc']);
+	});
+
+	it('draws a V-wedge stroke halo for hairpins with bounds enclosing both arms', () => {
+		const wedge: MarkingWedge = {
+			topStart: { x: 100, y: 80 },
+			topEnd: { x: 180, y: 74 },
+			bottomStart: { x: 100, y: 80 },
+			bottomEnd: { x: 180, y: 86 },
+		};
+		const hairpin = targetWith(new Rect(100, 74, 80, 12), {
+			kind: 'wedge',
+			wedge,
+		});
+		const bounds = halo.bounds(hairpin);
+		const pad = WEDGE_HALO_WIDTH / 2 + 1;
+		expect(bounds).toEqual(
+			new Rect(100 - pad, 74 - pad, 80 + 2 * pad, 12 + 2 * pad),
+		);
+
+		const ctx = new RecordingContext();
+		halo.draw(ctx.ctx, hairpin, 'rgba(255, 61, 158, 0.14)');
+		expect(ctx.ops).toEqual(['stroke:line:rgba(255, 61, 158, 0.14)']);
+		expect(ctx.lineWidth).toBe(WEDGE_HALO_WIDTH);
+		expect(ctx.lineCap).toBe('round');
+		expect(ctx.lineJoin).toBe('round');
 	});
 });

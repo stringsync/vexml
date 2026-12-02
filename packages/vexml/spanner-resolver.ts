@@ -30,7 +30,7 @@ import { DisplayTuplet } from './display-tuplet';
 import type { GeometryCollector } from './geometry-collector';
 import type { Hairpin } from './hairpin';
 import { Ink } from './ink';
-import { curveBounds } from './marking';
+import { curveBounds, wedgeBounds } from './marking';
 import { OttavaBracket } from './ottava-bracket';
 import type { PaintVoice } from './paint-op';
 import { RecordingCanvasContext } from './recording-canvas-context';
@@ -380,6 +380,111 @@ export class SpannerResolver {
 	}
 
 	/*
+	 * Whether any spanner crosses into or out of `system` (used when drawing `system` in
+	 * isolation for an incremental live edit). Catches both outgoing starts and incoming stops
+	 * whose partner sits on an earlier undrawn system.
+	 */
+	hasBoundarySpan(system: number): boolean {
+		if (this.reachesPast(system)) {
+			return true;
+		}
+		const enters = (from: Note | undefined, to: Note | undefined) =>
+			from !== undefined &&
+			to !== undefined &&
+			this.systemOfMeasure(from.measure.index) < system &&
+			this.systemOfMeasure(to.measure.index) >= system;
+		if (
+			this.octaveShiftSpans.some((span) =>
+				enters(span.notes[0], span.notes.at(-1)),
+			) ||
+			this.directionLineSpans.some((span) => enters(span.from, span.to))
+		) {
+			return true;
+		}
+		const own = this.systemStarts.get(system);
+		if (!own) {
+			return false;
+		}
+		const hasUnbalanced = (
+			marks: readonly { type: string; number: string }[],
+		) => {
+			const open = new Set<string>();
+			for (const mark of marks) {
+				if (mark.type === 'start') {
+					open.add(mark.number);
+				} else if (mark.type === 'stop') {
+					if (!open.delete(mark.number)) {
+						return true;
+					}
+				} else if (mark.type === 'continue' || mark.type === 'change') {
+					if (!open.has(mark.number)) {
+						return true;
+					}
+				}
+			}
+			return open.size > 0;
+		};
+		if (
+			hasUnbalanced(this.allWedges.slice(own.wedges)) ||
+			hasUnbalanced(this.allPedals.slice(own.pedals))
+		) {
+			return true;
+		}
+		const fromEarlier = (partner: { note: Note } | Note | null | undefined) => {
+			const note = partner && 'note' in partner ? partner.note : partner;
+			return (
+				note !== null &&
+				note !== undefined &&
+				this.systemOfMeasure(note.measure.index) < system
+			);
+		};
+		for (const list of [
+			this.allChords.slice(own.chords),
+			this.allTabChords.slice(own.tabChords),
+		]) {
+			for (const chord of list) {
+				for (const note of chord.notes) {
+					if (
+						note.ties.some(
+							(t) =>
+								(t.tieType === 'stop' || t.tieType === 'continue') &&
+								fromEarlier(t.partner),
+						) ||
+						note.slurs.some(
+							(s) =>
+								(s.slurType === 'stop' || s.slurType === 'continue') &&
+								fromEarlier(s.partner),
+						) ||
+						note.hammerOns.some(
+							(h) => h.hammerOnType === 'stop' && fromEarlier(h.partner),
+						) ||
+						note.pullOffs.some(
+							(p) => p.pullOffType === 'stop' && fromEarlier(p.partner),
+						) ||
+						note.slides.some(
+							(s) => s.slideType === 'stop' && fromEarlier(s.partner),
+						) ||
+						note.glissandos.some(
+							(g) => g.glissandoType === 'stop' && fromEarlier(g.partner),
+						) ||
+						note.wavyLines.some(
+							(w) =>
+								(w.wavyLineType === 'stop' || w.wavyLineType === 'continue') &&
+								fromEarlier(w.partner),
+						) ||
+						note.tuplets.some(
+							(t) => t.tupletType === 'stop' && fromEarlier(t.partner),
+						)
+					) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	/*
 	 * The oldest system `system`'s window has to reach back to: one holding a start whose
 	 * partner is drawn on `system` or later, or a hairpin or pedal still waiting for its stop.
 	 */
@@ -695,6 +800,7 @@ export class SpannerResolver {
 					: [];
 			}),
 			(stave) => this.lyricObstaclesOnRowOf(stave),
+			(stave) => this.staveRows.get(stave),
 		);
 		// Trill extension lines, resolved over the whole score like the other spanners so a
 		// trill can be held across a barline.
@@ -798,6 +904,27 @@ export class SpannerResolver {
 			// against the system above as overflow (an above-placed wedge on a system's top
 			// stave has nothing but the previous system over it).
 			const placement = this.staveRows.get(wedge.stave);
+			if (
+				this.geometry &&
+				placement?.part !== undefined &&
+				placement.staff !== undefined &&
+				placement.measureIndex !== undefined
+			) {
+				const painted = wedge.getPaintedWedge();
+				if (painted) {
+					this.geometry.addMarking({
+						kind: 'hairpin',
+						rect: wedgeBounds(painted),
+						part: placement.part,
+						staff: placement.staff,
+						measureIndex: placement.measureIndex,
+						source: wedge.source,
+						curve: null,
+						wedge: painted,
+						glyph: null,
+					});
+				}
+			}
 			if (placement) {
 				this.spill.recordStave(
 					placement.system,

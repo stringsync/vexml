@@ -1,3 +1,4 @@
+import type { MElement } from '@stringsync/mdom';
 import {
 	Annotation,
 	Element,
@@ -49,6 +50,8 @@ export type LyricAnnotationOptions = {
 	color?: string | null;
 	/** Per-run `<text>` / `<elision>` spans when children override color or font styling. */
 	spans?: readonly LyricSpan[];
+	/** Owning `<lyric>` element, for hit-target provenance. */
+	source?: MElement | null;
 };
 
 /*
@@ -76,6 +79,7 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 	readonly documentPosition: DocumentPosition | null;
 	readonly color: string | null;
 	readonly spans: readonly LyricSpan[];
+	readonly source: MElement | null;
 
 	private baselineY = 0;
 	private positionX = 0;
@@ -101,6 +105,7 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 		this.documentPosition = opts.documentPosition ?? null;
 		this.color = opts.color ?? null;
 		this.spans = opts.spans ?? [];
+		this.source = opts.source ?? null;
 		this.setVerticalJustification(
 			this.placement === 'above'
 				? Annotation.VerticalJustify.TOP

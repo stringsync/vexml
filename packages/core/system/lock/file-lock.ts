@@ -81,9 +81,12 @@ export class FileLock implements Lock {
 						this.steal("it has no holder metadata");
 						continue;
 					}
-				} else if (this.isStale(holder)) {
-					this.steal(`holder pid ${holder.pid} is gone or stale`);
-					continue;
+				} else {
+					unreadableSince = null;
+					if (this.isStale(holder)) {
+						this.steal(`holder pid ${holder.pid} is gone or stale`);
+						continue;
+					}
 				}
 				await sleep(Duration.ms(sleepMs));
 				sleepMs = Math.min(sleepMs * 2, this.pollMs);

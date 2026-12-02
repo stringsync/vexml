@@ -9,12 +9,13 @@ import type {
 import type { Rect } from 'core/geometry';
 import type { ChordFrame } from './chord-diagram-glyph';
 import type {
+	AccidentalGlyph,
 	BarlineLocation,
 	NoteGlyph,
 	RawKeyAccidental,
 	RawStave,
 } from './geometry-collector';
-import type { MarkingCurve, MarkingKind } from './marking';
+import type { MarkingCurve, MarkingKind, MarkingWedge } from './marking';
 import type { NoteFacts, NoteKey } from './note';
 
 /*
@@ -97,6 +98,7 @@ export interface NoteModel {
 	rect: Rect;
 	ink: Rect;
 	glyph: NoteGlyph | null;
+	accidental?: AccidentalGlyph;
 	/* Its measure: parts[part].measures[measure]. */
 	part: number;
 	measure: number;
@@ -128,6 +130,7 @@ export interface MarkingModel {
 	staff: number;
 	source: MElement | null;
 	curve: MarkingCurve | null;
+	wedge: MarkingWedge | null;
 	glyph: NoteGlyph | null;
 }
 

@@ -170,6 +170,7 @@ export class SnapshotReader {
 					...marking,
 					rect: rect(marking.rect),
 					source: null,
+					wedge: marking.wedge ?? null,
 					glyph: marking.glyph && outlined(marking.glyph),
 				})),
 				targets: elements.targets,

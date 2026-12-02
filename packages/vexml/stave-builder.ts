@@ -2,6 +2,7 @@ import type { Clef, Key, Measure, Part, Time } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import {
 	Barline,
+	Font,
 	MultiMeasureRest,
 	type RenderContext,
 	type Stave,
@@ -32,6 +33,7 @@ import { colorBarline } from './document-barline';
 import { EndingVolta } from './ending-volta';
 import { ExtendedTimeSignature } from './extended-time-signature';
 import type { Gaps } from './gaps';
+import type { NoteGlyph } from './geometry-collector';
 import { GroupTimeSignature } from './group-time-signature';
 import { MeasureNumberPlan } from './measure-number-plan';
 import type { MeasureStyleMark, PartGroup, ScoreReader } from './score-reader';
@@ -601,6 +603,8 @@ export class StaveBuilder {
 		const numberBeside = !numberOccluded && column.staveRow > 0;
 		const numberLabel =
 			measure.text || (measure.number === '0' ? '' : measure.number);
+		let measureNumberRect: Rect | null = null;
+		let measureNumberGlyph: NoteGlyph | null = null;
 		if (showNumber && numberLabel) {
 			const centered = !numberOccluded && !numberBeside;
 			const baseline = stave.getYForTopText(0) + (numberOccluded ? -14 : 3);
@@ -614,7 +618,18 @@ export class StaveBuilder {
 				? anchorX - this.context.measureText(numberLabel).width / 2
 				: anchorX;
 			this.context.fillText(numberLabel, drawX, baseline);
-			this.addMeasureNumberObstacle(numberLabel, anchorX, baseline, centered);
+			measureNumberRect = this.addMeasureNumberObstacle(
+				numberLabel,
+				anchorX,
+				baseline,
+				centered,
+			);
+			measureNumberGlyph = {
+				text: numberLabel,
+				font: Font.toCSSString(stave.fontInfo),
+				x: drawX,
+				y: baseline,
+			};
 			this.context.restore();
 		}
 
@@ -687,6 +702,8 @@ export class StaveBuilder {
 			multiRestCount: this.multiRests.get(m) ?? null,
 			multiRestSymbols: this.multiRestSymbols.has(m),
 			measureStyle: this.reader.measureStyleOf(measure, staffNumber),
+			measureNumberRect,
+			measureNumberGlyph,
 		};
 	}
 
@@ -702,7 +719,7 @@ export class StaveBuilder {
 		symbols: boolean,
 		hasRepeatEnd = false,
 		band?: number,
-	): void {
+	): Rect | null {
 		this.context.openGroup('vexml-multi-rest');
 		let rest: MultiMeasureRest;
 		try {
@@ -725,7 +742,20 @@ export class StaveBuilder {
 		} finally {
 			this.context.closeGroup();
 		}
-		this.addMultiRestNumeralObstacle(stave, rest, band);
+		const numeralRect = this.addMultiRestNumeralObstacle(stave, rest, band);
+		const { left, right } = rest.getXs();
+		if (!Number.isFinite(left) || !Number.isFinite(right) || right <= left) {
+			return numeralRect;
+		}
+		const barTop = stave.getYForLine(1);
+		const barBottom = stave.getYForLine(3);
+		const barRect = new Rect(
+			left,
+			barTop,
+			Math.max(1, right - left),
+			Math.max(1, barBottom - barTop),
+		);
+		return numeralRect ? barRect.union(numeralRect) : barRect;
 	}
 
 	/*
@@ -737,7 +767,7 @@ export class StaveBuilder {
 		stave: Stave,
 		rest: MultiMeasureRest,
 		band: number | undefined,
-	): void {
+	): Rect | null {
 		const { left, right } = rest.getXs();
 		const width = rest.getWidth();
 		const height = rest.getHeight();
@@ -747,17 +777,19 @@ export class StaveBuilder {
 			width <= 0 ||
 			height <= 0
 		) {
-			return;
+			return null;
 		}
 		const metrics = rest.getTextMetrics();
 		const ascent = metrics.actualBoundingBoxAscent || height;
 		const baseline = stave.getYForLine(-0.5) - height * 0.5;
 		const x = left + (right - left) * 0.5 - width * 0.5;
+		const rect = new Rect(x, baseline - ascent, width, height);
 		this.collisionResolver.add({
-			rect: new Rect(x, baseline - ascent, width, height),
+			rect,
 			kind: 'annotation',
 			band,
 		});
+		return rect;
 	}
 
 	/*
@@ -772,17 +804,19 @@ export class StaveBuilder {
 		x: number,
 		baseline: number,
 		centered: boolean,
-	): void {
+	): Rect {
 		const ink = this.context.measureText(label);
+		const rect = new Rect(
+			centered ? x - ink.width / 2 : x,
+			baseline + ink.y,
+			ink.width,
+			ink.height,
+		);
 		this.collisionResolver.add({
-			rect: new Rect(
-				centered ? x - ink.width / 2 : x,
-				baseline + ink.y,
-				ink.width,
-				ink.height,
-			),
+			rect,
 			kind: 'annotation',
 		});
+		return rect;
 	}
 }
 
@@ -804,6 +838,10 @@ export interface BuiltStave {
 	/** The sign the stave's <measure-style> draws in place of its notes (a measure repeat,
 	 * beat repeats, beat slashes), or null when the measure draws its own notes. */
 	measureStyle: MeasureStyleMark | null;
+	/** Box of the printed measure number on this stave, or null when unnumbered. */
+	measureNumberRect: Rect | null;
+	/** Drawn glyph of the printed measure number, or null when unnumbered. */
+	measureNumberGlyph: NoteGlyph | null;
 }
 
 export interface StaveBuilderOptions {

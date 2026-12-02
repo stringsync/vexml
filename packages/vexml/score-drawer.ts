@@ -3,6 +3,7 @@ import type { Rect } from 'core/geometry';
 import type { BarlineTranslator } from './barline-translator';
 import type { ChordTranslator } from './chord-translator';
 import type { Config } from './config';
+import type { PreviousSystemSeed } from './draw-pass';
 import type { Fold } from './fold';
 import type { Gaps } from './gaps';
 import type {
@@ -21,7 +22,11 @@ import type { SignatureTranslator } from './signature-translator';
 import type { SpannerBuilder } from './spanner-builder';
 import type { SpillResolver } from './spill-resolver';
 import type { StavePlan } from './stave-plan';
-import { SystemDraw } from './system-draw';
+import {
+	type CapturedScoreDraw,
+	type SingleSystemDrawResult,
+	SystemDraw,
+} from './system-draw';
 import type { TabVoiceTranslator } from './tab-voice-translator';
 import type { GridOrigin } from './tile-grid';
 import type { VoiceTranslator } from './voice-translator';
@@ -60,6 +65,19 @@ export interface DrawResult {
 	pages: Rect[];
 	/** Explicit `<print page-number="...">` label per page, when paged. */
 	pageNumbers?: (string | null)[];
+}
+
+/* Options for drawing a single system in isolation during an incremental live edit. */
+export interface DrawSingleSystemOptions {
+	readonly images?: LoadedImages;
+	readonly seed?: PreviousSystemSeed;
+	readonly initialElementId?: number;
+}
+
+/* Options for beginning a SystemDraw run. */
+export interface BeginDrawOptions {
+	readonly captureSystems?: boolean;
+	readonly initialElementId?: number;
 }
 
 /*
@@ -103,6 +121,40 @@ export class ScoreDrawer {
 		return run.result();
 	}
 
+	/* Draw the whole score while capturing per-system snapshots for incremental live edits. */
+	drawCaptured(
+		probe: PaintProbe,
+		score: Score,
+		layout: ScoreLayout,
+		images: LoadedImages = LoadedImages.EMPTY,
+	): { result: DrawResult; captured: CapturedScoreDraw } {
+		const run = this.begin(probe, score, new WholeLayoutPlan(layout), images, {
+			captureSystems: true,
+		});
+		while (!run.done()) {
+			run.drawNext();
+		}
+		return { result: run.result(), captured: run.captured() };
+	}
+
+	/* Draw a single dirty system in isolation, seeded with the preceding system's boundary. */
+	drawSingleSystem(
+		probe: PaintProbe,
+		score: Score,
+		layout: ScoreLayout,
+		system: number,
+		opts: DrawSingleSystemOptions = {},
+	): SingleSystemDrawResult {
+		const run = this.begin(
+			probe,
+			score,
+			new WholeLayoutPlan(layout),
+			opts.images ?? LoadedImages.EMPTY,
+			{ initialElementId: opts.initialElementId },
+		);
+		return run.drawSingleSystem(system, opts.seed);
+	}
+
 	/* Begin a draw to continue a system at a time (see SystemDraw), over a layout placed as the
 	 * systems are drawn or planned whole (see LayoutPlan). */
 	begin(
@@ -110,6 +162,7 @@ export class ScoreDrawer {
 		score: Score,
 		plan: LayoutPlan,
 		images: LoadedImages = LoadedImages.EMPTY,
+		opts: BeginDrawOptions = {},
 	): SystemDraw {
 		return new SystemDraw(
 			{
@@ -125,6 +178,8 @@ export class ScoreDrawer {
 				gaps: this.gaps,
 				spillResolver: this.spillResolver,
 				images,
+				captureSystems: opts.captureSystems,
+				initialElementId: opts.initialElementId,
 			},
 			probe,
 			score,

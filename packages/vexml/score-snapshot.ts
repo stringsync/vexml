@@ -1,7 +1,7 @@
 import type { ChordFrame } from './chord-diagram-glyph';
 import type { StaveModel } from './element-model';
 import type { NoteGlyph } from './geometry-collector';
-import type { MarkingCurve, MarkingKind } from './marking';
+import type { MarkingCurve, MarkingKind, MarkingWedge } from './marking';
 import type { EncodedPaint, PaintStream } from './paint-encoder';
 import type { PaintElement } from './paint-op';
 import type { NoteExpression, PedalKind } from './playback-expression';
@@ -11,7 +11,7 @@ import type { TempoSegment } from './tempo-map';
 
 /** The snapshot version this vexml renders: a cached snapshot with any other `version` is stale,
  * and `render` throws SnapshotMismatchError on it. */
-export const SNAPSHOT_VERSION = 10;
+export const SNAPSHOT_VERSION = 11;
 
 /** Marks a ScoreSnapshot among render's other inputs. */
 export const SNAPSHOT_FORMAT = 'vexml-score-snapshot';
@@ -122,6 +122,7 @@ export interface SnapshotElements {
 		measure: number;
 		staff: number;
 		curve: MarkingCurve | null;
+		wedge?: MarkingWedge | null;
 		glyph: NoteGlyph | null;
 	}>;
 	targets: number[];

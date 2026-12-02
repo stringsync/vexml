@@ -21,7 +21,7 @@ export class ColorStyle implements DecorationStyle {
 	}
 
 	bounds(target: Decoratable): Rect {
-		const r = target.rect;
+		const r = target.getColorBounds?.() ?? target.rect;
 		return new Rect(
 			r.x - COLOR_PAD,
 			r.y - COLOR_PAD,

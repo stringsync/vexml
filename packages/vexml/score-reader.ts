@@ -845,6 +845,29 @@ export class ScoreReader {
 		return { leads, hidden, symbols };
 	}
 
+	/** The `<multiple-rest>` element opening a consolidated rest in `measure`, or null. */
+	multiRestSourceOf(
+		measure: Measure | undefined,
+		staffNumber: string,
+	): MElement | null {
+		if (!measure) {
+			return null;
+		}
+		for (const attrs of measure.childrenNamed('attributes')) {
+			for (const style of attrs.childrenNamed('measure-style')) {
+				const number = style.getAttribute('number');
+				if (number && number !== staffNumber) {
+					continue;
+				}
+				const rest = style.child('multiple-rest');
+				if (rest) {
+					return rest;
+				}
+			}
+		}
+		return null;
+	}
+
 	/*
 	 * Whether a measure's <multiple-rest> asks for old-style rest symbols (use-symbols="yes")
 	 * instead of the thick bar. mdom keeps only the count, so the attribute is read off the raw
@@ -2819,6 +2842,7 @@ export class ScoreReader {
 					location: closesBar ? ('right' as const) : ('left' as const),
 					position: this.positionOf(sign),
 					color: colorOf(sign) ?? colorOf(d),
+					element: d,
 					...(midBar && shifted.lead ? { lead: shifted.lead } : {}),
 					...(midBar && shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
 				}));
@@ -2843,6 +2867,7 @@ export class ScoreReader {
 					location,
 					position: this.positionOf(sign),
 					color: colorOf(sign) ?? colorOf(barline),
+					element: sign,
 					...(location === 'middle' ? { source: barline } : {}),
 				}));
 			},
@@ -3119,6 +3144,7 @@ export class ScoreReader {
 					positioned: pos !== null && (pos.x !== null || pos.dx !== 0),
 					...(voice ? { voice } : {}),
 					color: colorOf(wedge) ?? colorOf(direction),
+					source: direction,
 				});
 			}
 		}
@@ -3283,6 +3309,7 @@ export class ScoreReader {
 				startEndLength: number | null;
 				voice?: PaintVoice;
 				color: string | null;
+				source?: MElement;
 			}
 		>();
 		const readEndLength = (element: MElement): number | null => {
@@ -3370,6 +3397,7 @@ export class ScoreReader {
 						startEndLength: spec.endLength,
 						...(voice ? { voice } : {}),
 						color: colorOf(mark) ?? colorOf(direction),
+						source: direction,
 					});
 				}
 			}
@@ -5822,6 +5850,7 @@ export type WedgeMark = {
 	positioned?: boolean;
 	voice?: PaintVoice;
 	color?: string | null;
+	source?: MElement;
 };
 
 /*
@@ -5861,6 +5890,7 @@ export type DirectionLineSpan = {
 	stopEndLength?: number | null;
 	voice?: PaintVoice;
 	color?: string | null;
+	source?: MElement;
 };
 
 /* A `line-type` attribute (<bracket>, <slur>, …) -> the canvas dash array to stroke it
@@ -6325,6 +6355,8 @@ export type NavigationMark = {
 	subBeat?: SubBeatAnchor;
 	position: DocumentPosition | null;
 	color?: string | null;
+	/** Owning mdom element (`<direction>` or `<barline>`'s `<segno>`/`<coda>`), for provenance. */
+	element?: MElement;
 };
 
 export type MeasureRepeat = {

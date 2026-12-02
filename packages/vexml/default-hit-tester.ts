@@ -56,6 +56,25 @@ export class DefaultHitTester implements HitTester {
 			.sort((a, b) => this.byPriority(a, b));
 	}
 
+	hitTestIntersecting(rect: Rect): Element[] {
+		// QuadTree.query uses strict positive-area overlap, so pad zero-width or zero-height
+		// drags (e.g. a flat horizontal drag) for the broad phase, then check closed-interval
+		// overlap in the narrow phase so elements on the drag line are kept without false hits.
+		const probe =
+			rect.w > 0 && rect.h > 0
+				? rect
+				: new Rect(
+						rect.w > 0 ? rect.x : rect.x - 0.5,
+						rect.h > 0 ? rect.y : rect.y - 0.5,
+						rect.w > 0 ? rect.w : 1,
+						rect.h > 0 ? rect.h : 1,
+					);
+		return this.tree
+			.query(probe)
+			.filter((t) => rectsOverlap(rect, t.rect))
+			.sort((a, b) => this.byPriority(a, b));
+	}
+
 	// Lower tier wins: 0 = notehead/fret, 1 = marking/barline/chord-diagram, 2 = measure/box.
 	private tierOf(target: Element): number {
 		if (target.type === 'note' || target.type === 'tab-position') {
@@ -77,4 +96,14 @@ export class DefaultHitTester implements HitTester {
 		}
 		return a.rect.w * a.rect.h - b.rect.w * b.rect.h;
 	}
+}
+
+/** Closed-interval overlap so zero-width or zero-height drag lines hit boxes they cross or touch. */
+function rectsOverlap(a: Rect, b: Rect): boolean {
+	return (
+		a.left <= b.right &&
+		b.left <= a.right &&
+		a.top <= b.bottom &&
+		b.top <= a.bottom
+	);
 }

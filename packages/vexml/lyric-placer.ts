@@ -179,7 +179,7 @@ export class LyricPlacer {
 		return this.lyricDrops.get(this.rowKey(system, row, 'below')) ?? 0;
 	}
 
-	/* The above-stave rise the previous pass reserved for this row, 0 when it reserved none. */
+	/** The above-stave rise the previous pass reserved for this row, 0 when it reserved none. */
 	carriedRise(system: number, row: number): number {
 		return this.lyricDrops.get(this.rowKey(system, row, 'above')) ?? 0;
 	}
@@ -397,12 +397,12 @@ export class LyricPlacer {
 		);
 	}
 
-	/* Every syllable this pass pinned: its stave and row, its x span, and its verse. */
+	/** Every syllable this pass pinned: its stave and row, its x span, and its verse. */
 	pinnedSyllables(): ReadonlyArray<PinnedSyllable> {
 		return this.pinned;
 	}
 
-	/* How far below the staff a row's below-stave verse ends up hanging. */
+	/** How far below the staff a row's below-stave verse ends up hanging. */
 	rowDrop(system: number, row: number): number {
 		const key = this.rowKey(system, row, 'below');
 		return Math.max(
@@ -411,7 +411,7 @@ export class LyricPlacer {
 		);
 	}
 
-	/* How far above the top staff line a row's above-stave verse ends up sitting. */
+	/** How far above the top staff line a row's above-stave verse ends up sitting. */
 	rowRise(system: number, row: number): number {
 		const key = this.rowKey(system, row, 'above');
 		return Math.max(
@@ -547,6 +547,56 @@ export class LyricPlacer {
 	/* Forget what was pinned since `mark`, as the redraw pins it afresh. */
 	rewind(mark: number): void {
 		this.pinned.length = mark;
+	}
+
+	/* Whether any melisma extender or hyphenated word remains open leaving `system`. */
+	hasOpenAfter(system: number): boolean {
+		const openMelismas = this.openMelismasAfter.get(system);
+		if (openMelismas && openMelismas.size > 0) {
+			return true;
+		}
+		const lastByKey = new Map<string, PinnedSyllable>();
+		for (const p of this.pinned) {
+			if (p.system !== system) {
+				continue;
+			}
+			const key = `${p.row}:${p.lyric.placement}:${p.verseIndex}`;
+			const prev = lastByKey.get(key);
+			if (!prev || p.left >= prev.left) {
+				lastByKey.set(key, p);
+			}
+		}
+		for (const last of lastByKey.values()) {
+			if (last.lyric.hyphenated) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/* Whether any syllable on `system` continues a hyphen or melisma from an earlier system. */
+	hasOpenEntering(system: number): boolean {
+		const firstByKey = new Map<string, PinnedSyllable>();
+		for (const p of this.pinned) {
+			if (p.system !== system) {
+				continue;
+			}
+			const key = `${p.row}:${p.lyric.placement}:${p.verseIndex}`;
+			const prev = firstByKey.get(key);
+			if (!prev || p.left < prev.left) {
+				firstByKey.set(key, p);
+			}
+		}
+		for (const first of firstByKey.values()) {
+			if (
+				first.lyric.continues ||
+				first.lyric.extendType === 'continue' ||
+				first.lyric.extendType === 'stop'
+			) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/* Forget what `system` observed, as its redraw observes it afresh. */

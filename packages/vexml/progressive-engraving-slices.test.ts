@@ -6,11 +6,11 @@ import {
 	LONG,
 	NARROW,
 	render,
-	stavesOf,
 	TIE_ACROSS_BREAK,
 	textOpsOf,
 	wholeLong,
 } from './progressive-fake-stage';
+import type { Score } from './score';
 
 // Enough measures to leave a slice pending in standard layout.
 const CONTROL_SCORE = 'harmony.musicxml';
@@ -138,3 +138,17 @@ describe('ProgressiveEngraving', () => {
 		expect(scheduler.pending).toBe(0);
 	});
 });
+
+function stavesOf(score: Score): string[] {
+	return score
+		.getParts()
+		.flatMap((part) => part.getMeasures())
+		.flatMap((measure) =>
+			measure
+				.getStaves()
+				.map(
+					(s) =>
+						`${measure.getIndex()}:${s.getNumber()}:${s.getLineYs()}:${JSON.stringify(s.getRect())}:${s.getNoteStartX()}`,
+				),
+		);
+}

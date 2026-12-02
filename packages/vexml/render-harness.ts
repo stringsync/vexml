@@ -4,6 +4,7 @@ import { NodeFs } from 'core/system';
 import { BarlineTranslator } from './barline-translator';
 import { ChordTranslator } from './chord-translator';
 import { type Config, DEFAULT_CONFIG } from './config';
+import type { Decorations } from './decoration';
 import { DefaultScoreParser } from './default-score-parser';
 import { DurationTranslator } from './duration-translator';
 import { DynamicGlyphs } from './dynamic-glyphs';
@@ -13,10 +14,16 @@ import { FakeStage } from './fake-stage';
 import { GapInserter } from './gap-inserter';
 import { Gaps } from './gaps';
 import { LayoutPlanner } from './layout-planner';
+import type { LoadedImages } from './loaded-images';
 import { NotationTranslator } from './notation-translator';
+import type { PaintProbe } from './paint-probe';
 import { RecordingFontLoader } from './recording-font-loader';
 import { ScoreDrawer } from './score-drawer';
-import { ScoreEngraver } from './score-engraver';
+import {
+	type LiveEngravedScore,
+	type LiveEngraveOptions,
+	ScoreEngraver,
+} from './score-engraver';
 import { ScoreReader } from './score-reader';
 import { ScoreRenderer } from './score-renderer';
 import type { ScoreSnapshot } from './score-snapshot';
@@ -26,6 +33,7 @@ import { SpannerBuilder } from './spanner-builder';
 import { SpillResolver } from './spill-resolver';
 import { StavePlan } from './stave-plan';
 import { TabVoiceTranslator } from './tab-voice-translator';
+import type { Viewport } from './viewport';
 import { VoiceTranslator } from './voice-translator';
 
 const DATA_DIR = path.resolve(import.meta.dir, '../integration/__data__');
@@ -54,20 +62,55 @@ export async function renderedScore(
 }
 
 /* Test-only: a document rendered live (renderLive) through the real engraving pipeline onto a
- * FakeStage, with no DOM; its `engravings` are what the stage was shown. */
+ * FakeStage, with no DOM; `engravings` are what the stage was shown and `drawnSystems` records
+ * which systems each engraving pass drew. */
 export async function liveRenderedScore(
 	document: MDocument,
 	overrides: Partial<Config> = {},
 ) {
-	const { renderer, stage } = harness(overrides, 400);
+	const drawnSystems: (readonly number[])[] = [];
+	const { renderer, stage } = harness(overrides, 400, drawnSystems);
 	const score = await renderer.renderLive(
 		document,
-		() => harness(overrides, 400).engraver,
+		() => harness(overrides, 400, drawnSystems).engraver,
 	);
-	return { score, stage };
+	return { score, stage, drawnSystems };
 }
 
-function harness(overrides: Partial<Config>, visibleBottom: number) {
+class RecordingScoreEngraver extends ScoreEngraver {
+	constructor(
+		private readonly drawnLog: (readonly number[])[],
+		...args: ConstructorParameters<typeof ScoreEngraver>
+	) {
+		super(...args);
+	}
+
+	override engraveLive(
+		document: MDocument,
+		probe: PaintProbe,
+		viewport: Viewport,
+		decorations: Decorations,
+		images?: LoadedImages,
+		opts?: LiveEngraveOptions,
+	): LiveEngravedScore {
+		const result = super.engraveLive(
+			document,
+			probe,
+			viewport,
+			decorations,
+			images,
+			opts,
+		);
+		this.drawnLog.push(result.drawnSystems);
+		return result;
+	}
+}
+
+function harness(
+	overrides: Partial<Config>,
+	visibleBottom: number,
+	drawnLog?: (readonly number[])[],
+) {
 	const config = { ...DEFAULT_CONFIG, ...overrides };
 	const stage = new FakeStage(visibleBottom);
 	const scheduler = new FakeIdleScheduler();
@@ -87,7 +130,7 @@ function harness(overrides: Partial<Config>, visibleBottom: number) {
 	const elements = new ElementFactory();
 	const sequences = new SequenceFactory(reader, gaps);
 	const parser = new DefaultScoreParser();
-	const engraver = new ScoreEngraver(
+	const engraverArgs: ConstructorParameters<typeof ScoreEngraver> = [
 		config,
 		new LayoutPlanner(translator, tab, signatures, staves, reader, gaps),
 		new ScoreDrawer(
@@ -108,7 +151,10 @@ function harness(overrides: Partial<Config>, visibleBottom: number) {
 		gaps,
 		reader,
 		staves,
-	);
+	];
+	const engraver = drawnLog
+		? new RecordingScoreEngraver(drawnLog, ...engraverArgs)
+		: new ScoreEngraver(...engraverArgs);
 	const renderer = new ScoreRenderer(
 		config,
 		stage,

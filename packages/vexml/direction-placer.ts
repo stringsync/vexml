@@ -798,21 +798,34 @@ export class DirectionPlacer {
 				this.spill.growHighestTop(column.systemIndex, diagram.top);
 				// Emit the placed box for the element index (the whole drawn extent, title
 				// included), still in scratch space, which the caller shifts with the crop.
+				const diagramRect = new Rect(
+					placed.x,
+					diagram.top,
+					placed.w,
+					placed.bottom - diagram.top,
+				);
 				this.geometry.addChordDiagram({
-					rect: new Rect(
-						placed.x,
-						diagram.top,
-						placed.w,
-						placed.bottom - diagram.top,
-					),
+					rect: diagramRect,
 					harmonySource: h.source,
 					measureIndex: column.measureIndex,
 					frame: h.frame,
 					title: h.text || null,
 				});
+				if ((h.frame.barres?.length ?? 0) > 0) {
+					const diagramStave = h.stave ?? h.staveNote.getStave();
+					if (diagramStave) {
+						this.recordMarking(
+							'barre',
+							diagramStave,
+							column.measureIndex,
+							diagramRect,
+							h.source,
+						);
+					}
+				}
 			} else {
 				const placement = this.sideOf(h.placement, h.position);
-				const top = this.drawHarmony(
+				const placed = this.drawHarmony(
 					h.staveNote,
 					h.symbol,
 					placement,
@@ -822,11 +835,23 @@ export class DirectionPlacer {
 					h.color,
 					h.format,
 				);
-				// A below-stave analysis grows the crop downward instead (drawHarmony
-				// reports the drop), like below words.
-				if (placement !== 'below') {
-					this.reporter.growPageTop(top);
-					this.spill.growDecorationTop(column.systemIndex, top);
+				if (placed) {
+					const harmonyStave = h.stave ?? h.staveNote.getStave();
+					if (harmonyStave) {
+						this.recordMarking(
+							'chord',
+							harmonyStave,
+							column.measureIndex,
+							placed,
+							h.source,
+						);
+					}
+					// A below-stave analysis grows the crop downward instead (drawHarmony
+					// reports the drop), like below words.
+					if (placement !== 'below') {
+						this.reporter.growPageTop(placed.y);
+						this.spill.growDecorationTop(column.systemIndex, placed.y);
+					}
 				}
 			}
 		}
@@ -917,6 +942,14 @@ export class DirectionPlacer {
 						position: nav.position,
 					},
 				);
+				this.recordMarking(
+					nav.kind,
+					topStave,
+					column.measureIndex,
+					this.lastWordInk ?? placed,
+					nav.element ?? nav.source ?? null,
+					this.lastWordGlyph,
+				);
 				this.reporter.growPageTop(placed.y);
 				this.spill.growDecorationTop(column.systemIndex, placed.y);
 			}
@@ -992,7 +1025,7 @@ export class DirectionPlacer {
 						this.interpolateAnchorX(topStave, anchor, target) ??
 						anchor.getAbsoluteX();
 				}
-				const top =
+				const placed =
 					group.length > 1
 						? this.drawCompoundRehearsal(topStave, group, { anchorX })
 						: this.drawRehearsal(topStave, first.text, {
@@ -1000,8 +1033,17 @@ export class DirectionPlacer {
 								position: first.position,
 								anchorX,
 							});
-				this.reporter.growPageTop(top);
-				this.spill.growDecorationTop(column.systemIndex, top);
+				if (placed) {
+					this.recordMarking(
+						'rehearsal',
+						topStave,
+						column.measureIndex,
+						placed,
+						first.direction ?? null,
+					);
+					this.reporter.growPageTop(placed.y);
+					this.spill.growDecorationTop(column.systemIndex, placed.y);
+				}
 			}
 		}
 	}
@@ -1115,7 +1157,7 @@ export class DirectionPlacer {
 		stave: Stave,
 		text: string,
 		opts: RehearsalOptions = {},
-	): number {
+	): Rect {
 		const { format, position } = opts;
 		this.context.openGroup('vexml-rehearsal');
 		try {
@@ -1188,7 +1230,7 @@ export class DirectionPlacer {
 			this.context.restore();
 			this.collisionResolver.add({ rect: placed, kind: 'annotation', band });
 			this.recordAboveMark(stave, placed);
-			return placed.y;
+			return placed;
 		} finally {
 			this.context.closeGroup();
 		}
@@ -1203,10 +1245,10 @@ export class DirectionPlacer {
 		stave: Stave,
 		runs: ReadonlyArray<{ text: string; format: TextFormat }>,
 		opts: CompoundRehearsalOptions = {},
-	): number {
+	): Rect | null {
 		const first = runs[0];
 		if (!first) {
-			return stave.getYForLine(0);
+			return null;
 		}
 		this.context.openGroup('vexml-rehearsal');
 		try {
@@ -1339,7 +1381,7 @@ export class DirectionPlacer {
 			this.context.restore();
 			this.collisionResolver.add({ rect: placed, kind: 'annotation', band });
 			this.recordAboveMark(stave, placed);
-			return placed.y;
+			return placed;
 		} finally {
 			this.context.closeGroup();
 		}
@@ -1784,12 +1826,12 @@ export class DirectionPlacer {
 		subBeat?: SubBeatTarget,
 		color?: string | null,
 		format?: TextFormat,
-	): number {
+	): Rect | null {
 		this.context.openGroup('vexml-harmony');
 		try {
 			const stave = targetStave ?? staveNote.getStave();
 			if (!stave) {
-				return Infinity;
+				return null;
 			}
 			const below = placement === 'below';
 			// The document's position, when followed: its default-y is the symbol's baseline.
@@ -1863,7 +1905,7 @@ export class DirectionPlacer {
 			if (!below) {
 				this.recordAboveMark(stave, placed);
 			}
-			return placed.y;
+			return placed;
 		} finally {
 			this.context.closeGroup();
 		}
@@ -3401,6 +3443,9 @@ export class DirectionPlacer {
 	drawDirectionLines(
 		lines: readonly DirectionLineTask[],
 		lyricObstacles?: (stave: Stave) => readonly Rect[],
+		ownerOf?: (
+			stave: Stave,
+		) => { part?: string; staff?: number; measureIndex?: number } | undefined,
 	): void {
 		for (const {
 			span,
@@ -3574,6 +3619,46 @@ export class DirectionPlacer {
 			);
 			this.reporter.growPageTop(y - maxExtent);
 			this.reporter.growPageBottom(y + maxExtent);
+			if (span.kind === 'bracket') {
+				const owner = ownerOf?.(stave);
+				if (
+					owner?.part !== undefined &&
+					owner.staff !== undefined &&
+					owner.measureIndex !== undefined
+				) {
+					const startHook = hookOf(span.startEnd, startLen);
+					const stopHook = hookOf(span.stopEnd, stopLen);
+					const topY = Math.min(
+						y - 2,
+						y + startHook,
+						y + stopHook,
+						span.startEnd === 'both' ? y - startLen : y,
+						span.stopEnd === 'both' ? y - stopLen : y,
+					);
+					const bottomY = Math.max(
+						y + 2,
+						y + startHook,
+						y + stopHook,
+						span.startEnd === 'both' ? y + startLen : y,
+						span.stopEnd === 'both' ? y + stopLen : y,
+					);
+					this.geometry.addMarking({
+						kind: 'barre',
+						rect: new Rect(
+							left,
+							topY,
+							Math.max(1, right - left),
+							Math.max(DIRECTION_LINE_HOOK, bottomY - topY),
+						),
+						part: owner.part,
+						staff: owner.staff,
+						measureIndex: owner.measureIndex,
+						source: span.source ?? null,
+						curve: null,
+						glyph: null,
+					});
+				}
+			}
 		}
 	}
 }

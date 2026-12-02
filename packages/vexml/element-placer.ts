@@ -140,6 +140,7 @@ export class ElementPlacer {
 					source: raw.source,
 					decorations: this.decorations,
 					curve: raw.curve ?? null,
+					wedge: raw.wedge ?? null,
 					glyph: raw.glyph ?? null,
 				});
 				this.markings.push(marking);

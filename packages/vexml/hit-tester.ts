@@ -9,6 +9,8 @@ export interface HitTester {
 	hitTest(point: { x: number; y: number }): Element | null;
 	/* Every element whose box covers the point, same priority order as hitTest (so [0] === hitTest). */
 	hitTestAll(point: { x: number; y: number }): Element[];
-	/* Every element whose box lies fully within the rect (marquee selection), same priority order. */
+	/* Every element whose box lies fully within the rect, same priority order. */
 	hitTestWithin(rect: Rect): Element[];
+	/* Every element whose box intersects or touches the rect (marquee selection), same priority order. */
+	hitTestIntersecting(rect: Rect): Element[];
 }

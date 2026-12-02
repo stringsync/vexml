@@ -1,8 +1,9 @@
 import type { Rect } from 'core/geometry';
-import type { MarkingCurve } from './marking';
+import type { MarkingCurve, MarkingWedge } from './marking';
 
 /* How HaloStyle draws a target's halo: crisp circle for noteheads and single-digit frets,
- * soft-rounded pill for rests, multi-digit frets and box markings, or stroked curve for slurs. */
+ * soft-rounded pill for rests, multi-digit frets and box markings, stroked curve for slurs,
+ * or V-wedge arm strokes for hairpins. */
 export type HaloShape =
 	| { readonly kind: 'circle'; readonly margin?: number }
 	| {
@@ -11,7 +12,8 @@ export type HaloShape =
 			readonly padY?: number;
 			readonly radius?: number;
 	  }
-	| { readonly kind: 'curve'; readonly curve: MarkingCurve };
+	| { readonly kind: 'curve'; readonly curve: MarkingCurve }
+	| { readonly kind: 'wedge'; readonly wedge: MarkingWedge };
 
 /* Something with a known box. `rect` is in score space; getBoundingClientRect() maps it to the
  * page through the live scroll/zoom transform (mirrors DOM Element.getBoundingClientRect). */
@@ -25,6 +27,7 @@ export interface Bounded {
  * glyph (Note), a fret number (TabPosition), a curve (slur Marking), or a plain box. */
 export interface Decoratable extends Bounded {
 	drawColor(ctx: CanvasRenderingContext2D, color: string): void;
+	getColorBounds?(): Rect;
 	getHaloShape?(): HaloShape;
 }
 

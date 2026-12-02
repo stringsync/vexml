@@ -4,8 +4,11 @@ import { isHighlightable } from './element';
 import {
 	curveBounds,
 	distanceToCubicCurve,
+	distanceToWedge,
 	Marking,
 	type MarkingCurve,
+	type MarkingWedge,
+	wedgeBounds,
 } from './marking';
 import { renderedScore } from './render-harness';
 
@@ -62,6 +65,7 @@ describe('Marking hit targets', () => {
 		const markings = elements.markings();
 
 		expect([...new Set(markings.map((m) => m.getKind()))].sort()).toEqual([
+			'bar-number',
 			'clef',
 			'dynamic',
 			'fermata',
@@ -280,7 +284,226 @@ describe('Marking hit targets', () => {
 		expect(bounds.y).toBeCloseTo(mid.y - 1, 1);
 		expect(bounds.bottom).toBeCloseTo(51, 1);
 	});
+
+	it('indexes and hit-tests hairpins, rehearsals, chords, lyrics, fingerings, segno/coda, bar numbers, multi-bar rests, and barres with snapshot parity', async () => {
+		const doc = parseDoc(`
+      <measure number="1">
+        <attributes>
+          <divisions>1</divisions>
+          <key><fifths>0</fifths></key>
+          <time><beats>4</beats><beat-type>4</beat-type></time>
+          <clef><sign>G</sign><line>2</line></clef>
+        </attributes>
+        <direction placement="above">
+          <direction-type><rehearsal enclosure="rectangle">A</rehearsal></direction-type>
+        </direction>
+        <direction placement="above">
+          <direction-type><segno/></direction-type>
+        </direction>
+        <harmony>
+          <root><root-step>G</root-step></root>
+          <kind>major</kind>
+        </harmony>
+        <direction placement="above">
+          <direction-type><bracket type="start" number="1" line-end="down" line-type="solid"/></direction-type>
+        </direction>
+        <direction placement="below">
+          <direction-type><wedge type="crescendo" number="1"/></direction-type>
+        </direction>
+        <note>
+          <pitch><step>C</step><octave>4</octave></pitch>
+          <duration>1</duration><voice>1</voice><type>quarter</type>
+          <notations><technical><fingering>1</fingering></technical></notations>
+          <lyric number="1"><syllabic>begin</syllabic><text>Hel</text></lyric>
+        </note>
+        <note>
+          <pitch><step>E</step><octave>4</octave></pitch>
+          <duration>1</duration><voice>1</voice><type>quarter</type>
+          <lyric number="1"><syllabic>end</syllabic><text>lo</text></lyric>
+        </note>
+        <direction placement="below">
+          <direction-type><wedge type="stop" number="1"/></direction-type>
+        </direction>
+        <direction placement="above">
+          <direction-type><bracket type="stop" number="1" line-end="down"/></direction-type>
+        </direction>
+        <harmony>
+          <root><root-step>F</root-step></root>
+          <kind>major</kind>
+          <frame>
+            <frame-strings>6</frame-strings>
+            <frame-frets>5</frame-frets>
+            <frame-note><string>6</string><fret>1</fret><barre type="start"/></frame-note>
+            <frame-note><string>1</string><fret>1</fret><barre type="stop"/></frame-note>
+          </frame>
+        </harmony>
+        <note>
+          <pitch><step>G</step><octave>4</octave></pitch>
+          <duration>2</duration><voice>1</voice><type>half</type>
+        </note>
+      </measure>
+      <measure number="2">
+        <direction placement="above">
+          <direction-type><coda/></direction-type>
+        </direction>
+        <attributes>
+          <measure-style><multiple-rest>2</multiple-rest></measure-style>
+        </attributes>
+        <note>
+          <rest measure="yes"/>
+          <duration>4</duration><voice>1</voice>
+        </note>
+      </measure>
+      <measure number="3">
+        <note>
+          <rest measure="yes"/>
+          <duration>4</duration><voice>1</voice>
+        </note>
+      </measure>
+    `);
+
+		const { score } = await renderedScore(doc, { measureNumbering: 'every' });
+		const elements = score.getElements();
+		const markings = elements.markings();
+
+		const expectedNewKinds = [
+			'bar-number',
+			'barre',
+			'chord',
+			'coda',
+			'fingering',
+			'hairpin',
+			'lyric',
+			'multi-bar-rest',
+			'rehearsal',
+			'segno',
+		] as const;
+
+		const indexedNewKinds = [
+			...new Set(
+				markings
+					.map((m) => m.getKind())
+					.filter((kind) =>
+						(expectedNewKinds as readonly string[]).includes(kind),
+					),
+			),
+		].sort();
+		expect(indexedNewKinds).toEqual([...expectedNewKinds]);
+
+		// Both horizontal staff bracket and barred chord-diagram frame index as 'barre'.
+		expect(markings.filter((m) => m.getKind() === 'barre')).toHaveLength(2);
+
+		// Every new marking is highlightable, has mdom provenance, has the right halo shape, and hit-tests.
+		const newMarkings = markings.filter((m) =>
+			(expectedNewKinds as readonly string[]).includes(m.getKind()),
+		);
+		expect(newMarkings.every((m) => isHighlightable(m))).toBe(true);
+		expect(newMarkings.every((m) => m.getSources().length > 0)).toBe(true);
+		expect(
+			newMarkings.map((marking) => {
+				const wedge = marking.getWedge();
+				const hitPoint = wedge ? wedgeArmMidpoint(wedge) : center(marking.rect);
+				return {
+					kind: marking.getKind(),
+					hasWedge: wedge !== null,
+					haloKind: marking.getHaloShape().kind,
+					hit: elements.allAt(hitPoint).includes(marking),
+				};
+			}),
+		).toEqual(
+			newMarkings.map((marking) => ({
+				kind: marking.getKind(),
+				hasWedge: marking.getKind() === 'hairpin',
+				haloKind: marking.getKind() === 'hairpin' ? 'wedge' : 'pill',
+				hit: true,
+			})),
+		);
+
+		// Notes remain directly hit-testable underneath markings.
+		const notes = elements.notes().filter((n) => !n.isRest());
+		expect(notes.map((n) => elements.at(center(n.rect)))).toEqual(notes);
+
+		// Snapshot round-trip preserves all markings and hairpin wedge geometry.
+		const snapshot = score.snapshot();
+		const replayed = await renderedScore(snapshot, {
+			measureNumbering: 'every',
+		});
+		const replayedMarkings = replayed.score.getElements().markings();
+		expect(replayedMarkings.map((m) => m.getKind())).toEqual(
+			markings.map((m) => m.getKind()),
+		);
+		const replayedHairpin = replayedMarkings.find(
+			(m) => m.getKind() === 'hairpin',
+		);
+		expect(replayedHairpin?.getWedge()).not.toBeNull();
+	});
+
+	it('uses V-wedge arm proximity for hairpins and computes wedge bounds and distance', async () => {
+		const wedge: MarkingWedge = {
+			topStart: { x: 100, y: 40 },
+			topEnd: { x: 20, y: 46 },
+			bottomStart: { x: 20, y: 46 },
+			bottomEnd: { x: 100, y: 52 },
+		};
+		expect(distanceToWedge(wedgeArmMidpoint(wedge), wedge)).toBeLessThan(0.5);
+		expect(distanceToWedge({ x: 60, y: 70 }, wedge)).toBeGreaterThan(15);
+		const bounds = wedgeBounds(wedge, 4);
+		expect(bounds.x).toBe(16);
+		expect(bounds.right).toBe(104);
+		expect(bounds.y).toBe(36);
+		expect(bounds.bottom).toBe(56);
+
+		const doc = parseDoc(`
+      <measure number="1">
+        <attributes>
+          <divisions>1</divisions>
+          <time><beats>4</beats><beat-type>4</beat-type></time>
+          <clef><sign>G</sign><line>2</line></clef>
+        </attributes>
+        <direction placement="below">
+          <direction-type><wedge type="crescendo" number="1" spread="40"/></direction-type>
+        </direction>
+        <note>
+          <pitch><step>C</step><octave>4</octave></pitch>
+          <duration>2</duration><voice>1</voice><type>half</type>
+        </note>
+        <note>
+          <pitch><step>E</step><octave>4</octave></pitch>
+          <duration>2</duration><voice>1</voice><type>half</type>
+        </note>
+        <direction placement="below">
+          <direction-type><wedge type="stop" number="1"/></direction-type>
+        </direction>
+      </measure>
+    `);
+		const { score } = await renderedScore(doc);
+		const elements = score.getElements();
+		const hairpin = elements.markings().find((m) => m.getKind() === 'hairpin');
+		expect(hairpin).toBeInstanceOf(Marking);
+		const painted = hairpin?.getWedge();
+		expect(painted).not.toBeNull();
+		if (!hairpin || !painted) {
+			return;
+		}
+		const armMid = wedgeArmMidpoint(painted);
+		expect(elements.at(armMid)).toBe(hairpin);
+
+		// Point far outside the wedge arms misses the hairpin.
+		const farBelow = {
+			x: armMid.x,
+			y: Math.max(painted.bottomStart.y, painted.bottomEnd.y) + 25,
+		};
+		expect(hairpin.containsPoint(farBelow)).toBe(false);
+		expect(elements.allAt(farBelow)).not.toContain(hairpin);
+	});
 });
+
+function wedgeArmMidpoint(wedge: MarkingWedge) {
+	return {
+		x: (wedge.topStart.x + wedge.topEnd.x) / 2,
+		y: (wedge.topStart.y + wedge.topEnd.y) / 2,
+	};
+}
 
 function parseDoc(body: string) {
 	const xml = `<?xml version="1.0" encoding="UTF-8"?>

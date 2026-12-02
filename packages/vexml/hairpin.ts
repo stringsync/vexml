@@ -1,3 +1,4 @@
+import type { MElement } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import type { RenderContext, Stave, StaveNote } from 'vexflow/core';
 import {
@@ -6,6 +7,7 @@ import {
 	HAIRPIN_NIENTE_RADIUS,
 	HAIRPIN_STAVE_GAP,
 } from './constants';
+import type { MarkingWedge } from './marking';
 import type { PaintVoice } from './paint-op';
 
 // MusicXML's default <wedge spread>, in tenths.
@@ -36,6 +38,7 @@ export type HairpinOptions = {
 	endX?: number;
 	voice?: PaintVoice;
 	color?: string | null;
+	source?: MElement | null;
 };
 
 /*
@@ -64,7 +67,9 @@ export class Hairpin {
 	private readonly startX: number | null;
 	private readonly endX: number | null;
 	readonly voice: PaintVoice | undefined;
+	readonly source: MElement | null;
 	private readonly color: string | null;
+	private paintedWedge: MarkingWedge | null = null;
 	constructor(
 		private readonly from: StaveNote,
 		private readonly to: StaveNote,
@@ -83,6 +88,7 @@ export class Hairpin {
 		this.startX = opts.startX ?? null;
 		this.endX = opts.endX ?? null;
 		this.voice = opts.voice;
+		this.source = opts.source ?? null;
 		this.color = opts.color ?? null;
 	}
 	/*
@@ -143,6 +149,9 @@ export class Hairpin {
 	}
 	get opens(): boolean {
 		return this.crescendo;
+	}
+	getPaintedWedge(): MarkingWedge | null {
+		return this.paintedWedge;
 	}
 	/* The wedge's left and right ends: a wrapped half runs to or from its stave's edge. */
 	private span(): [number, number] {
@@ -207,6 +216,16 @@ export class Hairpin {
 			this.openPoint
 				? mid + Math.sign(y - mid) * openHalf
 				: mid + (y - mid) * (run ? radius / run : 0);
+		const topArmEndY = armY(top);
+		const bottomArmEndY = armY(bottom);
+		this.paintedWedge = {
+			topStart: { x: mouthX, y: top },
+			topEnd: { x: circleX, y: topArmEndY },
+			bottomStart: { x: circleX, y: bottomArmEndY },
+			bottomEnd: { x: mouthX, y: bottom },
+			...(this.lineWidth !== null ? { thickness: this.lineWidth } : {}),
+			...(this.dash ? { dash: this.dash } : {}),
+		};
 		ctx.save();
 		if (this.color) {
 			ctx.setStrokeStyle(this.color);
@@ -220,9 +239,9 @@ export class Hairpin {
 		}
 		ctx.beginPath();
 		ctx.moveTo(mouthX, top);
-		ctx.lineTo(circleX, armY(top));
+		ctx.lineTo(circleX, topArmEndY);
 		if (radius || this.openPoint) {
-			ctx.moveTo(circleX, armY(bottom));
+			ctx.moveTo(circleX, bottomArmEndY);
 		}
 		ctx.lineTo(mouthX, bottom);
 		ctx.stroke();

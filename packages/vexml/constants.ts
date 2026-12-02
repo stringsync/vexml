@@ -833,8 +833,14 @@ export const FRET_HALO_RADIUS = 7;
 /** Stroke width (score px) for a slur's translucent curve halo band. */
 export const SLUR_HALO_WIDTH = 10;
 
+/** Stroke width (score px) for a hairpin's translucent V-wedge halo arms. */
+export const WEDGE_HALO_WIDTH = 10;
+
 /** Maximum Euclidean distance (score px) from a slur's centerline that registers a hit. */
 export const SLUR_HIT_TOLERANCE = 6;
+
+/** Maximum Euclidean distance (score px) from a hairpin's V-wedge arms that registers a hit. */
+export const WEDGE_HIT_TOLERANCE = 6;
 
 /** Default color of the built-in cursor bar. */
 export const CURSOR_COLOR = '#2563eb';

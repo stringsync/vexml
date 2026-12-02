@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 import { DEFAULT_STANDARD_LAYOUT } from './config';
+import { FakeCursorView } from './fake-cursor-view';
 import {
-	boxesOf,
-	cursorRectAt,
 	LONG,
 	LONG_TITLE,
 	render,
-	stepsOf,
-	straySystemsOf,
 	textOpsOf,
 	wholeLong,
 } from './progressive-fake-stage';
+import type { Score } from './score';
 
 describe('ProgressiveEngraving', () => {
 	it('resolves render() with the first screen drawn and the rest pending', async () => {
@@ -182,3 +180,61 @@ describe('ProgressiveEngraving', () => {
 		);
 	});
 });
+
+// What is wrong with the score's systems right now, as `system:measure` entries: a system not
+// at its index, a column listed by a system other than its own or out of measure order, or a
+// measure column no system lists. Empty when every column sits on exactly one system.
+function straySystemsOf(score: Score): string[] {
+	const systems = score.getSystems();
+	const strays = systems
+		.filter((system, i) => system.getIndex() !== i)
+		.map((system) => `${system.getIndex()}:index`);
+	const listed: number[] = [];
+	for (const system of systems) {
+		const boxes = system.getMeasureBoxes();
+		strays.push(
+			...boxes
+				.filter(
+					(box, i) =>
+						box.getSystem() !== system ||
+						(i > 0 && box.getIndex() < (boxes[i - 1]?.getIndex() ?? 0)),
+				)
+				.map((box) => `${system.getIndex()}:${box.getIndex()}`),
+		);
+		listed.push(...boxes.map((box) => box.getIndex()));
+	}
+	const all = score
+		.getElements()
+		.measureBoxes()
+		.map((box) => box.getIndex());
+	strays.push(
+		...all.filter((m) => !listed.includes(m)).map((m) => `none:${m}`),
+	);
+	return strays;
+}
+
+function boxesOf(score: Score): string[] {
+	return score
+		.getElements()
+		.measureBoxes()
+		.map((box) => `${box.getIndex()}:${JSON.stringify(box.rect)}`);
+}
+
+function stepsOf(score: Score): string[] {
+	return score
+		.getSequence()
+		.getSteps()
+		.map(
+			(s) => `${s.index}:${s.x}:${s.glideToX}:${JSON.stringify(s.systemRect)}`,
+		);
+}
+
+function cursorRectAt(score: Score, ms: number) {
+	const cursor = score.createCursor();
+	const view = new FakeCursorView();
+	cursor.sync(view);
+	cursor.seekMs(ms);
+	const rect = view.events.at(-1)?.position.rect;
+	cursor.dispose();
+	return rect;
+}

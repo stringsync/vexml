@@ -920,6 +920,7 @@ export class NotationTranslator {
 								italic,
 								explicitPlacement,
 								lowerVoiceBelow,
+								source,
 							}),
 							source,
 						),
@@ -1265,6 +1266,7 @@ export class NotationTranslator {
 						continues,
 						documentPosition: this.reader.positionOf(verse),
 						color: hasStyledSpans ? baseColor : (first?.color ?? baseColor),
+						source: verse,
 						...(hasStyledSpans ? { spans: effectiveSpans } : {}),
 					}),
 				);

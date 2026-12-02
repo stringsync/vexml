@@ -25,4 +25,8 @@ export class FakeHitTester implements HitTester {
 	hitTestWithin(_rect: Rect): Element[] {
 		return this.result ? [this.result] : [];
 	}
+
+	hitTestIntersecting(_rect: Rect): Element[] {
+		return this.result ? [this.result] : [];
+	}
 }

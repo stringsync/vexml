@@ -9,15 +9,27 @@ import {
 	PAGE_MARGIN_TOP,
 	PAGE_MARGIN_X,
 } from './constants';
-import { DrawPass, type DrawPassResult, type SystemMark } from './draw-pass';
+import {
+	DrawPass,
+	type DrawPassResult,
+	type PreviousSystemSeed,
+	type SystemExtent,
+	type SystemMark,
+} from './draw-pass';
 import { FontFamilies } from './font-families';
 import type { Gaps } from './gaps';
-import type { RawNote } from './geometry-collector';
+import type {
+	NoteGlyph,
+	RawChordDiagram,
+	RawMarking,
+	RawMeasure,
+	RawNote,
+} from './geometry-collector';
 import { Ink } from './ink';
 import type { LayoutPlan } from './layout-plan';
 import type { PageFrame, ScoreLayout } from './layout-planner';
 import { LoadedImages } from './loaded-images';
-import { translateCurve } from './marking';
+import { translateCurve, translateWedge } from './marking';
 import { PagePlanner } from './page-planner';
 import type { PageWalk } from './page-walk';
 import { PaintContext } from './paint-context';
@@ -50,6 +62,10 @@ export interface SystemDrawDeps {
 	gaps: Gaps;
 	spillResolver: SpillResolver;
 	images?: LoadedImages;
+	/* Record per-system snapshots as each system settles, for live incremental splicing. */
+	captureSystems?: boolean;
+	/* Starting PaintList element ID so spliced incremental draws do not collide with kept ops. */
+	initialElementId?: number;
 }
 
 /*
@@ -69,12 +85,14 @@ export interface SystemDrawDeps {
 export class SystemDraw {
 	private readonly layout: ScoreLayout;
 	private readonly drawing: DrawPass;
-	private readonly list = new PaintList();
+	private readonly list: PaintList;
 	private readonly topSlack = LEDGER_HEADROOM;
 	private readonly walk: PageWalk | null;
 	// Per system, how far right its page's margins put it (see PageFrame.evenShift).
 	private readonly shifts = new Map<number, number>();
 	private readonly topOverflow = new Map<number, number>();
+	private readonly grewBy = new Map<number, number>();
+	private readonly capturedSystems: SettledSystemSnapshot[] = [];
 	private readonly systemStaveOffsets: Map<number, number[]>;
 	// The document's own stave gaps per system, when the layout follows the document: each
 	// system's planned floor (see SpillResolver.revise).
@@ -151,6 +169,7 @@ export class SystemDraw {
 		// Recorded, not drawn: a canvas the size of a long score goes blank past the browser's
 		// per-side cap (and vexflow crops one at 32767px), so the ops are kept and the stage replays
 		// them into tiles. Recording needs no final height up front, which a canvas did.
+		this.list = new PaintList(deps.initialElementId ?? 0);
 		const paint = new PaintContext(this.list, probe, null);
 		// Groups go to the list too, so mask replays can separate elements.
 		const context = new RecordingCanvasContext(paint, this.list);
@@ -424,7 +443,99 @@ export class SystemDraw {
 		}
 		const ahead = this.drawnAhead ? this.marks.get(this.settled) : undefined;
 		this.settledOpCount = ahead ? ahead.list.ops : this.list.ops.length;
+		if (this.deps.captureSystems) {
+			this.capturedSystems.push(this.buildSnapshot(system, ahead));
+		}
 		return system;
+	}
+
+	/* Per-system snapshots captured by a completed full draw (requires captureSystems: true). */
+	captured(): CapturedScoreDraw {
+		const pass = this.finish();
+		const footerOps = this.list.ops.slice(this.settledOpCount);
+		return {
+			systems: this.capturedSystems,
+			headerOps: this.headerOps,
+			headerTop: this.drawing.headerTopOf(),
+			footerOps,
+			footerBottom: footerOps.length > 0 ? pass.pageBottom : null,
+			topSlack: this.topSlack,
+			nextElementId: this.list.elementCount,
+		};
+	}
+
+	/* Draw and settle a single system in isolation, seeded with the preceding system's boundary. */
+	drawSingleSystem(
+		system: number,
+		seed?: PreviousSystemSeed,
+	): SingleSystemDrawResult {
+		if (seed) {
+			this.drawing.seedPreviousSystem(seed);
+		}
+		this.draw(system);
+		let hasBoundarySpan = this.drawing.hasBoundarySpan(system);
+		if (!hasBoundarySpan) {
+			const seen = this.weigh(system);
+			if (seen.revision.needed) {
+				this.reserve(system, seen);
+				this.redraw(system, system);
+				hasBoundarySpan = this.drawing.hasBoundarySpan(system);
+			}
+		}
+		const snapshot = this.buildSnapshot(system, undefined);
+		if (system === 0) {
+			this.drawHeader();
+		}
+		return {
+			snapshot,
+			headerOps: system === 0 ? this.headerOps : null,
+			headerTop: system === 0 ? this.drawing.headerTopOf() : null,
+			nextElementId: this.list.elementCount,
+			hasBoundarySpan,
+		};
+	}
+
+	private buildSnapshot(
+		system: number,
+		ahead: SystemMark | undefined,
+	): SettledSystemSnapshot {
+		const startMark = this.marks.get(system);
+		const startOps = startMark?.list.ops ?? 0;
+		const endOps = ahead ? ahead.list.ops : this.list.ops.length;
+		const startGeom = startMark?.geometry ?? {
+			notes: 0,
+			measures: 0,
+			chordDiagrams: 0,
+			markings: 0,
+		};
+		const endGeom = ahead ? ahead.geometry : this.drawing.geometryMark();
+		const endDynamics = ahead ? ahead.dynamics : this.drawing.directionMark();
+		const slice = this.drawing.geometrySlice(startGeom, endGeom, system);
+		const meta = this.drawing.systemMeta(system);
+		return {
+			system,
+			measures: meta.measures,
+			topY: meta.topY,
+			bottomY: meta.bottomY,
+			staveLines: meta.staveLines,
+			staveEdges: meta.staveEdges,
+			inkTop: meta.inkTop,
+			topOverflow: this.topOverflow.get(system) ?? 0,
+			grewBy: this.grewBy.get(system) ?? 0,
+			pageTop: meta.pageTop,
+			pageBottom: meta.pageBottom,
+			ops: this.list.ops.slice(startOps, endOps),
+			rawNotes: slice.rawNotes,
+			rawMeasures: slice.rawMeasures,
+			rawChordDiagrams: slice.rawChordDiagrams,
+			rawMarkings: slice.rawMarkings,
+			reachesPast: this.drawing.reachesPast(system),
+			hasOpenLyricsAfter: meta.hasOpenLyricsAfter,
+			hasOpenLyricsEntering: meta.hasOpenLyricsEntering,
+			hasOpenFiguredBassAfter: endDynamics.figuredBassExtends.size > 0,
+			hasSystemDividers: meta.hasSystemDividers,
+			dynamicsAfter: endDynamics.dynamics,
+		};
 	}
 
 	private draw(system: number): void {
@@ -477,6 +588,7 @@ export class SystemDraw {
 			this.activeFloorHeight,
 			this.layout.floorHeight + revision.grewBy,
 		);
+		this.grewBy.set(system, revision.grewBy);
 		this.topOverflow.set(system, seen.overflow);
 		for (const [key, drop] of seen.lyricDrops) {
 			this.lyricDrops.set(key, drop);
@@ -572,17 +684,25 @@ export class SystemDraw {
 		const shiftOf = (system: number) => this.shifts.get(system) ?? 0;
 		const toScore = (r: Rect, system: number) =>
 			r.translate(dx + shiftOf(system), -cropTop);
-		const toScoreGlyph = (g: RawNote['glyph'], system: number) =>
-			g ? { ...g, x: g.x + dx + shiftOf(system), y: g.y - cropTop } : null;
+		const toScoreGlyph = (g: NoteGlyph, system: number) => ({
+			...g,
+			x: g.x + dx + shiftOf(system),
+			y: g.y - cropTop,
+		});
 		return {
 			bounds,
 			notes: pass.rawNotes.map((n) => {
 				const system = this.systemOfMeasure(n.measureIndex);
+				const accidental = n.accidental;
 				return {
 					...n,
 					rect: toScore(n.rect, system),
 					ink: toScore(n.ink, system),
-					glyph: toScoreGlyph(n.glyph, system),
+					glyph: n.glyph && toScoreGlyph(n.glyph, system),
+					accidental: accidental && {
+						glyph: toScoreGlyph(accidental.glyph, system),
+						rect: toScore(accidental.rect, system),
+					},
 				};
 			}),
 			measures: pass.rawMeasures.map((mm) => {
@@ -619,7 +739,8 @@ export class SystemDraw {
 					...mk,
 					rect: toScore(mk.rect, system),
 					curve: mk.curve ? translateCurve(mk.curve, dxOf, -cropTop) : null,
-					glyph: toScoreGlyph(mk.glyph ?? null, system),
+					wedge: mk.wedge ? translateWedge(mk.wedge, dxOf, -cropTop) : null,
+					glyph: mk.glyph ? toScoreGlyph(mk.glyph, system) : null,
 				};
 			}),
 		};
@@ -684,4 +805,55 @@ export class SystemDraw {
 			pageNumbers: [...pageNumbers],
 		};
 	}
+}
+
+/* One settled system's ops, scratch-space geometry, and boundary state for incremental splicing. */
+export interface SettledSystemSnapshot {
+	readonly system: number;
+	readonly measures: readonly number[];
+	readonly topY: number;
+	readonly bottomY: number;
+	readonly staveLines: SystemExtent | undefined;
+	readonly staveEdges:
+		| { readonly left: number; readonly right: number }
+		| undefined;
+	readonly inkTop: number | undefined;
+	readonly topOverflow: number;
+	readonly grewBy: number;
+	readonly pageTop: number;
+	readonly pageBottom: number;
+	readonly ops: readonly PaintOp[];
+	readonly rawNotes: readonly RawNote[];
+	readonly rawMeasures: readonly RawMeasure[];
+	readonly rawChordDiagrams: readonly RawChordDiagram[];
+	readonly rawMarkings: readonly RawMarking[];
+	readonly reachesPast: boolean;
+	readonly hasOpenLyricsAfter: boolean;
+	readonly hasOpenLyricsEntering: boolean;
+	readonly hasOpenFiguredBassAfter: boolean;
+	readonly hasSystemDividers: boolean;
+	readonly dynamicsAfter: ReadonlyMap<
+		string,
+		{ text: string; measure: number }
+	>;
+}
+
+/* Per-system draw output captured across a full standard draw, for subsequent live edits. */
+export interface CapturedScoreDraw {
+	readonly systems: readonly SettledSystemSnapshot[];
+	readonly headerOps: readonly PaintOp[];
+	readonly headerTop: number | null;
+	readonly footerOps: readonly PaintOp[];
+	readonly footerBottom: number | null;
+	readonly topSlack: number;
+	readonly nextElementId: number;
+}
+
+/* Output of drawing a single dirty system in isolation during an incremental live edit. */
+export interface SingleSystemDrawResult {
+	readonly snapshot: SettledSystemSnapshot;
+	readonly headerOps: readonly PaintOp[] | null;
+	readonly headerTop: number | null;
+	readonly nextElementId: number;
+	readonly hasBoundarySpan: boolean;
 }

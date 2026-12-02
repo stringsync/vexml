@@ -300,12 +300,30 @@ Timing queries on the score: `getDurationMs()`, `getDurationBeats()`,
 yourself), and `getTimeAt({ x, y })`, which maps a score-space point (e.g. a click's
 `e.point`) to `{ ms, beat, stepMs, stepIndex }`, or null on empty space.
 
-Each `Note` exposes `getExpression()` (`NoteExpression`: `velocity`, `gate`, `onsetDelayMs`,
+Each `Note` (and any `Playable` element) exposes `getExpression()` (`NoteExpression`: `velocity`, `gate`, `onsetDelayMs`,
 `attack`, `pitchCurve`, `pitchStepped`, `vibrato`, `letRing`, and `techniques`) covering bends,
 slides, glissandos, scoops/plops/doits/falloffs, hammer-ons, pull-offs, taps, vibrato, palm
 mutes, dead/ghost notes, harmonics, let-ring, standard articulations, dynamics/hairpins,
 arpeggios, and fermatas. The same expressions survive `Score.snapshot()` and appear on every
-`TimelineNote` from `readTimeline`.
+`TimelineNote` from `readTimeline`, including tied bend holds and releases on tab-only scores.
+
+### Shared playback scheduler and bend math (`@stringsync/vexml/playback`)
+
+Import from `@stringsync/vexml/playback` when driving audio or exporting MIDI, keeping parser, layout, and vexflow out of playback-only bundles:
+
+```ts
+import {
+  combinePitchCurves,
+  evalPitchCurve,
+  hasPitchModulation,
+  requiredBendRange,
+  samplePitchCurve,
+  VoiceScheduler,
+} from '@stringsync/vexml/playback';
+```
+
+- `VoiceScheduler` schedules attacks, releases, grace notes, arpeggio rolls, gate cutoffs, playback rate scaling, and damper/soft/sostenuto pedals against any `PlaybackTarget`. Return a `PlaybackVoice` with an optional `modulate(expression)` hook from `target.play(...)` and pass continuation timing to `scheduler.sustain(active, sustained, { spanMs, rate })` so tied bend holds and releases bend continuously without re-striking.
+- Pitch-bend helpers: `hasPitchModulation` checks whether a note needs pitch modulation, `requiredBendRange` computes the RPN 0,0 sensitivity in semitones across a part, `combinePitchCurves` stitches tied-note curves into one normalized curve for merged note spans, `samplePitchCurve` produces time-stamped automation samples with signed/unsigned 14-bit MIDI encodings, and `evalPitchCurve`, `evalVibrato`, `parsePitchToMidi`, `semitonesToPitchBend14`, and `semitonesToPitchWheel14` handle per-frame evaluation.
 
 ## Gap measures
 
@@ -466,8 +484,9 @@ const xml = new MusicXMLSerializer().serializeToString(document);
 Rules that keep an editor correct:
 
 - A `renderLive` score follows `document.history` itself: don't rerender on
-  `documentchange`. It keeps the last `LIVE_RENDER_CAPACITY` (8) step renders for undo
-  and redo, engraves whole (`progressive` is ignored), and keeps cursors (at their time)
+  `documentchange`. It keeps up to `LIVE_RENDER_CAPACITY` (64) step renders for undo
+  and redo within an op budget, re-engraves only affected systems on local edits that
+  preserve system breaks (`progressive` is ignored), and keeps cursors (at their time)
   and controllers (at the session's selection) across each swap. Elements read before a
   `render` event belong to the old render: let go of them in its listener (colors are
   already off), and the cursor's and controller's `change` events that follow it
@@ -485,6 +504,13 @@ Rules that keep an editor correct:
   `keyboard`, `pointer` or `follow` to `false` to disable one. `editing.execute(command)`
   lets buttons issue commands and `editing.setEnabled(false)` suspends input and visuals
   while keeping the session.
+- Enable vertical note and rest dragging with `verticalDrag: true` on `createEditingController`.
+  Subscribe to `editing.events.on('verticaldrag', listener)` for each snapped position and
+  `editing.events.on('verticaldragcommit', listener)` for a nonzero move on release. Both receive the
+  source mdom note and a signed `staffSteps` offset from the origin (positive moves up). Notes
+  include the written `pitch` step and octave. Rests include a 1-based `line` counted from the
+  bottom, with two staff steps per line. Use one history edit in the commit callback. The
+  controller leaves the edit, key signature and accidental handling to the host.
 - Without a controller, use `select(note)`, `selectNotes(notes)` or
   `selectElements(...)` and listen for `selectionchange` and `voicechange`.
 - Select structures with `selectMeasure(measure)` and
@@ -568,9 +594,10 @@ rendered with and ignores `config.gaps`.
 A snapshot score has no document: `getSources()` is empty and `createEditingController` throws.
 Everything else (playback, cursors, events, layers, pages, the sticky fold) works.
 
-Three entry points, each for a different place code runs; don't mix them up:
+Four entry points, each for a different place code runs; don't mix them up:
 
 - `@stringsync/vexml`: the browser app. `render`, the Score and everything else.
+- `@stringsync/vexml/playback`: shared `VoiceScheduler`, `NoteExpression` types/defaults, and MIDI pitch-bend/vibrato math (`evalPitchCurve`, `combinePitchCurves`, `samplePitchCurve`, `requiredBendRange`, `hasPitchModulation`). Free of mdom, vexflow, layout, and `core/time`.
 - `@stringsync/vexml/headless`: Bun or Node only, never the browser. `createSnapshot(input,
   canvas, { config, fonts, fontRegistry })` engraves a snapshot with no DOM. It reads font files
   from disk and uses fontkit (a dependency, imported only here). The caller installs a canvas

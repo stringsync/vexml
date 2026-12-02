@@ -29,15 +29,12 @@ export const LOUPE = {
 	gap: 8,
 };
 
-// A dark shade of the playhead pink makes editing focus distinct from playback.
-export const SELECTION_OUTLINE_COLOR = '#a80050';
-
 // Sounding notes use a lighter playhead pink; hover uses the cursor pink.
 export const ACTIVE_COLOR = '#ff70b8';
 // A note's fill while it's hovered (wins over ACTIVE_COLOR).
 export const HOVER_COLOR = CURSOR_COLOR;
-// The halo outline drawn around the hovered note.
-export const HALO_COLOR = CURSOR_COLOR;
+// The translucent halo drawn behind the hovered note, matching sound2score's 20% borderless fill.
+export const HALO_COLOR = 'rgba(255, 61, 158, 0.2)';
 
 // Debounce window for slider/typing-driven re-renders, and the render-time threshold below which we
 // skip the debounce entirely (renders fast enough to keep up with input).

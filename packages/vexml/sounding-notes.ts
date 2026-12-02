@@ -1,4 +1,5 @@
 import type { Chord, Note as MNote, Part } from '@stringsync/mdom';
+import type { ExpressionResolver } from './expression-resolver';
 import type { RawNote } from './geometry-collector';
 import type { ScoreReader } from './score-reader';
 import type { StavePlan } from './stave-plan';
@@ -31,6 +32,7 @@ export class SoundingNotes {
 		private readonly reader: ScoreReader,
 		private readonly staves: StavePlan,
 		private readonly parts: Part[],
+		private readonly expressions?: ExpressionResolver,
 	) {}
 
 	/* The notes the draw will collect in measure `m`. */
@@ -87,13 +89,20 @@ export class SoundingNotes {
 		const beats = chords.map((chord) => chord.measureBeat ?? 0);
 		const span = Math.max(1, ...beats) + 1;
 		const placeholders: Placeholder[] = [];
+		const hasTiedBend = (note: MNote): boolean =>
+			this.expressions !== undefined &&
+			this.expressions.of(note).pitchCurve.length > 0;
 		for (const [i, chord] of chords.entries()) {
 			// A tab stave reserves a rest's time with nothing drawn, and a wholly tied-into chord
 			// re-strikes no string, so it prints no fret either (see TabVoiceTranslator.tickables).
+			// When building a playback timeline (`expressions` supplied), keep tied-into tab chords
+			// that carry an active pitch curve so tied bend holds and releases still sound.
+			const tiedBendChord = chord.notes.some(hasTiedBend);
 			if (
 				isTab &&
 				(chord.lead.isRest ||
 					(!chord.lead.isGrace &&
+						!tiedBendChord &&
 						chord.notes.every((note) =>
 							this.reader.tiesOf(note).some((tie) => tie.tieType === 'stop'),
 						)))
@@ -106,9 +115,12 @@ export class SoundingNotes {
 				if (isTab) {
 					const { string, fret } = mnote;
 					if (string === null || fret === null) {
-						continue;
+						if (!hasTiedBend(mnote)) {
+							continue;
+						}
+					} else {
+						tab = { string, fret };
 					}
-					tab = { string, fret };
 				}
 				placeholders.push({
 					mnote,

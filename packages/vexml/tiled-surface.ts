@@ -75,6 +75,9 @@ export class TiledSurface implements PaintSink, Resource {
 	/* Paint the tiles at another density from now on: a surface shown scaled paints at the shown
 	 * resolution rather than resampling a full-size one. Drops what is painted, as resize does. */
 	rescale(scale: number): void {
+		if (scale === this.density) {
+			return;
+		}
 		for (const tile of [...this.tiles.keys()]) {
 			this.close(tile);
 		}
@@ -148,16 +151,42 @@ export class TiledSurface implements PaintSink, Resource {
 		this.refresh();
 	}
 
-	/* Replace everything with already recorded ops: the engraving, once its crop is known. */
+	/* Replace everything with already recorded ops: the engraving, once its crop is known. When
+	 * dimensions and origin hold steady (a live edit or cached undo), keep open tiles whose ops
+	 * are reference-identical and repaint only changed tiles in place. */
 	load(
 		ops: readonly PaintOp[],
 		width: number,
 		height: number,
 		origin: GridOrigin,
 	): void {
-		this.resize(width, height, origin);
+		const sameFrame =
+			this.tiles.size > 0 &&
+			this.adoptable.size === 0 &&
+			width === this.grid.width &&
+			height === this.grid.height &&
+			origin.x === this.grid.origin.x &&
+			origin.y === this.grid.origin.y;
+		if (!sameFrame) {
+			this.resize(width, height, origin);
+			for (const op of ops) {
+				this.grid.append(op);
+			}
+			this.refresh();
+			return;
+		}
+		const prevGrid = this.grid;
+		const nextGrid = new TileGrid(width, height, this.opts.tileSize, origin);
 		for (const op of ops) {
-			this.grid.append(op);
+			nextGrid.append(op);
+		}
+		this.grid = nextGrid;
+		for (const [index, tile] of [...this.tiles.entries()]) {
+			if (nextGrid.isEmpty(index)) {
+				this.close(index);
+			} else if (!prevGrid.sameOps(index, nextGrid)) {
+				this.repaintTile(index, tile);
+			}
 		}
 		this.refresh();
 	}

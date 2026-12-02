@@ -9,6 +9,7 @@ import type {
 import type { Rect } from 'core/geometry';
 import type { Decoratable, HaloShape } from './decoration';
 import type { NoteGlyph } from './geometry-collector';
+import type { NoteExpression } from './playback-expression';
 import type { Toggle } from './toggle';
 import type { Viewport } from './viewport';
 
@@ -36,6 +37,8 @@ export interface Playable {
 	getDurationBeats(): number;
 	/* Articulation marking names (staccato, accent, ...) from <notations><articulations>. */
 	getArticulations(): string[];
+	/* Synth-agnostic playback expression instructions (velocity, gate, pitch curve, attack, techniques). */
+	getExpression(): NoteExpression;
 	isGrace(): boolean;
 }
 

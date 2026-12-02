@@ -1,4 +1,4 @@
-import type { MDocument, Score } from '@stringsync/mdom';
+import type { MDocument, MHistoryChange, Score } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import { BarlineTranslator } from './barline-translator';
 import { ChordTranslator } from './chord-translator';
@@ -12,8 +12,14 @@ import { FontFamilies } from './font-families';
 import type { Gaps } from './gaps';
 import type { IdleScheduler } from './idle-scheduler';
 import { LayoutPlanner } from './layout-planner';
+import {
+	type LiveDrawOutcome,
+	LiveEngraver,
+	type LiveEngraveState,
+} from './live-engraver';
 import { type ImageSourceRef, LoadedImages } from './loaded-images';
 import { NotationTranslator } from './notation-translator';
+import type { PaintOp } from './paint-op';
 import type { PaintProbe } from './paint-probe';
 import { ProbeTextCanvas } from './probe-text-canvas';
 import {
@@ -46,6 +52,19 @@ export interface EngravedScore {
 	sequence: Sequence;
 	gaps: GapInfo[];
 	recording: ScoreRecording;
+}
+
+/* Engraved score plus reusable per-system state for incremental live rendering. */
+export interface LiveEngravedScore extends EngravedScore {
+	readonly state: LiveEngraveState | null;
+	readonly opChunks: readonly (readonly PaintOp[])[];
+	readonly drawnSystems: readonly number[];
+}
+
+/* Incremental state passed to ScoreEngraver.engraveLive on a history edit. */
+export interface LiveEngraveOptions {
+	readonly previous?: LiveEngraveState | null;
+	readonly change?: MHistoryChange;
 }
 
 /*
@@ -221,8 +240,73 @@ export class ScoreEngraver {
 						fold: null,
 						pages: [],
 					};
-		const { geometry } = drawn;
+		return this.assembleEngraved(
+			document,
+			drawn,
+			probe,
+			viewport,
+			decorations,
+			images,
+		);
+	}
 
+	/* Engrave `document` for a live score, reusing untouched systems from `previous` when
+	 * `change` is a local edit that preserves system breaks and cross-system boundaries. */
+	engraveLive(
+		document: MDocument,
+		probe: PaintProbe,
+		viewport: Viewport,
+		decorations: Decorations,
+		images: LoadedImages = LoadedImages.EMPTY,
+		opts: LiveEngraveOptions = {},
+	): LiveEngravedScore {
+		if (document.score.parts.length > 0) {
+			this.configuredGaps.resolve(document);
+		}
+		new ProbeTextCanvas(probe).install();
+		const live = new LiveEngraver(
+			this.config,
+			this.layoutPlanner,
+			this.scoreDrawer,
+			this.configuredGaps,
+			this.reader,
+			this.staves,
+		);
+		const outcome: LiveDrawOutcome =
+			opts.previous && opts.change
+				? live.engraveUpdate(
+						document.score,
+						probe,
+						opts.previous,
+						opts.change,
+						images,
+					)
+				: live.engraveFull(document.score, probe, images);
+		return {
+			...this.assembleEngraved(
+				document,
+				outcome.drawn,
+				probe,
+				viewport,
+				decorations,
+				images,
+			),
+			state: outcome.state,
+			opChunks: outcome.opChunks,
+			drawnSystems: outcome.drawnSystems,
+		};
+	}
+
+	private assembleEngraved(
+		document: MDocument,
+		drawn: EngravedScore['drawn'],
+		probe: PaintProbe,
+		viewport: Viewport,
+		decorations: Decorations,
+		images: LoadedImages,
+	): EngravedScore {
+		const parts = document.score.parts;
+		const { geometry } = drawn;
 		// The viewport is the score<->client transform the elements map through, and the
 		// decorations are what their color/halo toggles delegate to. Both feed the factory, which
 		// links the elements and indexes them.

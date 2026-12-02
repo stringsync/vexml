@@ -672,8 +672,9 @@ export class LayoutPlanner {
 		score: Score,
 		config: Config,
 		images: LoadedImages = LoadedImages.EMPTY,
+		measureCache?: LayoutMeasureCache,
 	): ScoreLayout {
-		return this.begin(score, config, images).complete();
+		return this.begin(score, config, images, measureCache).complete();
 	}
 
 	/**
@@ -686,6 +687,7 @@ export class LayoutPlanner {
 		score: Score,
 		config: Config,
 		images: LoadedImages = LoadedImages.EMPTY,
+		measureCache?: LayoutMeasureCache,
 	): LayoutPlan {
 		const parts = score.parts;
 		// documentLayout: the page, system and staff layout the document asks for. Null when
@@ -1072,16 +1074,24 @@ export class LayoutPlanner {
 				return area;
 			};
 		};
-		const measuredAreaOf = memoized((m) =>
-			withMultiRestIdeal(
-				m,
-				this.measureNoteArea(staveSpecsOf(m), {
-					floor: floorOf(m),
-					noteSpacing,
-					softmaxFactor,
-				}),
-			),
-		);
+		const measuredAreaOf = memoized((m) => {
+			const cached =
+				measureCache && !measureCache.dirty?.has(m)
+					? measureCache.reuse?.get(m)
+					: undefined;
+			const area =
+				cached ??
+				withMultiRestIdeal(
+					m,
+					this.measureNoteArea(staveSpecsOf(m), {
+						floor: floorOf(m),
+						noteSpacing,
+						softmaxFactor,
+					}),
+				);
+			measureCache?.collected.set(m, area);
+			return area;
+		});
 		// The same, estimated from the beats alone (see estimateNoteArea), for the forecast of
 		// the measures the plan has not reached.
 		const estimateOf = memoized((m) =>
@@ -1745,6 +1755,13 @@ export type NoteArea = {
 	ideal: number;
 	fixed?: boolean;
 };
+
+/** Per-measure NoteArea cache so live edits re-measure only edited measures. */
+export interface LayoutMeasureCache {
+	readonly reuse?: ReadonlyMap<number, NoteArea>;
+	readonly dirty?: ReadonlySet<number>;
+	readonly collected: Map<number, NoteArea>;
+}
 
 /** One stave's inputs to the note-area measurement: the voices to size plus the
  * clef/meter/tab context that shapes their tickables. */

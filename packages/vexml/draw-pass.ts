@@ -193,6 +193,14 @@ export class DrawPass {
 	// top stave into that gap) is covered by topOverflow, measured on a prior pass.
 	private pageBottom = 0;
 	private pageTop = Infinity;
+	// Per-system page bounds and starting y, captured as each system settles for incremental splicing.
+	private systemPageTop = Infinity;
+	private systemPageBottom = 0;
+	private readonly systemPageBounds = new Map<
+		number,
+		{ top: number; bottom: number }
+	>();
+	private readonly systemTopYs = new Map<number, number>();
 	// Hit-index geometry collected this pass, in scratch space; the caller shifts it into
 	// final score space once cropTop is known. Only the final pass's arrays are kept.
 	private readonly geometry = new GeometryCollector();
@@ -607,10 +615,10 @@ export class DrawPass {
 				dropLyricsBelow: (system, stave, rect) =>
 					this.dropLyricsBelow(system, stave, rect),
 				growPageTop: (top) => {
-					this.pageTop = Math.min(this.pageTop, top);
+					this.growPageTop(top);
 				},
 				growPageBottom: (bottom) => {
-					this.pageBottom = Math.max(this.pageBottom, bottom);
+					this.growPageBottom(bottom);
 				},
 			},
 			{
@@ -669,10 +677,10 @@ export class DrawPass {
 					this.reportVerseSpill(system, 0);
 				},
 				growPageTop: (top) => {
-					this.pageTop = Math.min(this.pageTop, top);
+					this.growPageTop(top);
 				},
 				growPageBottom: (bottom) => {
-					this.pageBottom = Math.max(this.pageBottom, bottom);
+					this.growPageBottom(bottom);
 				},
 			},
 			octaveShiftSpans,
@@ -874,6 +882,8 @@ export class DrawPass {
 			this.spannerResolver.forgetSystem(system);
 			this.spill.forgetSystem(system);
 			this.systemBottoms.delete(system);
+			this.systemTopYs.delete(system);
+			this.systemPageBounds.delete(system);
 			this.staveLines.delete(system);
 			this.staveEdges.delete(system);
 			this.observedVoltaLifts.delete(system);
@@ -918,6 +928,119 @@ export class DrawPass {
 	/* Whether a later system's spanners draw onto `system` (see SpannerResolver.reachesPast). */
 	reachesPast(system: number): boolean {
 		return this.spannerResolver.reachesPast(system);
+	}
+
+	/* Whether any spanner crosses into or out of `system` (for isolated incremental redraws). */
+	hasBoundarySpan(system: number): boolean {
+		return this.spannerResolver.hasBoundarySpan(system);
+	}
+
+	/* Seed the preceding system's settled boundary before drawing a single system > 0 in isolation. */
+	seedPreviousSystem(seed: PreviousSystemSeed): void {
+		this.currentSystem = seed.system;
+		this.systemContentBottom = seed.bottomY;
+		this.systemBottoms.set(seed.system, seed.bottomY);
+		if (seed.staveLines) {
+			this.staveLines.set(seed.system, seed.staveLines);
+		}
+		if (seed.staveEdges) {
+			this.staveEdges.set(seed.system, seed.staveEdges);
+		}
+		this.directionPlacer.rewind({
+			dynamics: seed.dynamicsAfter,
+			figuredBassExtends: new Map(),
+		});
+	}
+
+	geometryMark(): GeometryMark {
+		return this.geometry.mark();
+	}
+
+	/* Geometry collected between `start` and `end`, with `system`'s decoration ceiling applied. */
+	geometrySlice(
+		start: GeometryMark,
+		end: GeometryMark,
+		system: number,
+	): {
+		rawNotes: RawNote[];
+		rawMeasures: RawMeasure[];
+		rawChordDiagrams: RawChordDiagram[];
+		rawMarkings: RawMarking[];
+	} {
+		return {
+			rawNotes: this.geometry.notes().slice(start.notes, end.notes),
+			rawMeasures: this.decorateSystemMeasures(
+				this.geometry.measures().slice(start.measures, end.measures),
+				system,
+			),
+			rawChordDiagrams: this.geometry
+				.chordDiagrams()
+				.slice(start.chordDiagrams, end.chordDiagrams),
+			rawMarkings: this.geometry.markings().slice(start.markings, end.markings),
+		};
+	}
+
+	directionMark(): ReturnType<DirectionPlacer['mark']> {
+		return this.directionPlacer.mark();
+	}
+
+	headerTopOf(): number | null {
+		return this.headerTop;
+	}
+
+	/* Per-system settled metadata needed to splice or shift this system on later live edits. */
+	systemMeta(system: number): SystemSnapshotMeta {
+		const measures = this.measuresOf(system);
+		const firstMeasure = measures[0];
+		const dividers =
+			system > 0 && firstMeasure !== undefined
+				? this.systemDividers.forMeasure(firstMeasure)
+				: { left: false, right: false };
+		const bounds = this.systemPageBounds.get(system);
+		return {
+			measures,
+			topY: this.systemTopYs.get(system) ?? this.systemTopY,
+			bottomY: this.systemBottoms.get(system) ?? this.systemContentBottom,
+			staveLines: this.staveLines.get(system),
+			staveEdges: this.staveEdges.get(system),
+			inkTop: this.spill.systemTops().get(system),
+			pageTop: bounds?.top ?? Infinity,
+			pageBottom: bounds?.bottom ?? 0,
+			hasOpenLyricsAfter: this.lyricPlacer.hasOpenAfter(system),
+			hasOpenLyricsEntering: this.lyricPlacer.hasOpenEntering(system),
+			hasSystemDividers: Boolean(dividers.left || dividers.right),
+		};
+	}
+
+	/* Grow a slice of raw measures up to `system`'s decoration ceiling, matching collected(). */
+	decorateSystemMeasures(
+		measures: readonly RawMeasure[],
+		system: number,
+	): RawMeasure[] {
+		const top = this.spill.decorationTopOf(system);
+		if (top === undefined) {
+			return [...measures];
+		}
+		return measures.map((measure) => {
+			const { rect } = measure;
+			if (top >= rect.y) {
+				return measure;
+			}
+			return {
+				...measure,
+				rect: new Rect(rect.x, top, rect.w, rect.bottom - top),
+			};
+		});
+	}
+
+	private growPageTop(top: number): void {
+		this.pageTop = Math.min(this.pageTop, top);
+		this.systemPageTop = Math.min(this.systemPageTop, top);
+	}
+
+	private growPageBottom(bottom: number): void {
+		this.pageBottom = Math.max(this.pageBottom, bottom);
+		this.systemPageBottom = Math.max(this.systemPageBottom, bottom);
 	}
 
 	/* What `system` measured while it was drawn (see SystemObservation). */
@@ -1646,13 +1769,34 @@ export class DrawPass {
 		// The consolidated multi-bar rests, over the staves that just landed; they paint
 		// onto staff lines, so the staves have to be on the canvas first.
 		for (const { stave, row, count, symbols } of this.columnMultiRests) {
-			this.staveBuilder.drawMultiRest(
+			const rect = this.staveBuilder.drawMultiRest(
 				stave,
 				count,
 				symbols,
 				this.decoration.repeatEnd || this.repeatBoth,
 				row,
 			);
+			const owner = this.columnStaveOwners.get(stave);
+			if (rect && owner) {
+				const part = this.parts.find(
+					(candidate) => candidate.id === owner.part,
+				);
+				const measure = part?.measures[m];
+				const source =
+					this.reader.multiRestSourceOf(measure, String(owner.staff)) ??
+					measure ??
+					null;
+				this.geometry.addMarking({
+					kind: 'multi-bar-rest',
+					rect,
+					part: owner.part,
+					staff: owner.staff,
+					measureIndex: m,
+					source,
+					curve: null,
+					glyph: null,
+				});
+			}
 		}
 		for (const { stave, mark } of this.columnMeasureStyles) {
 			this.measureStyleDrawer.draw(stave, mark);
@@ -1665,12 +1809,12 @@ export class DrawPass {
 			this.systemPending,
 			this.formatColumn(),
 		);
-		this.pageBottom = Math.max(this.pageBottom, noteExtent.bottom);
+		this.growPageBottom(noteExtent.bottom);
 		this.systemContentBottom = Math.max(
 			this.systemContentBottom,
 			noteExtent.bottom,
 		);
-		this.pageTop = Math.min(this.pageTop, noteExtent.top);
+		this.growPageTop(noteExtent.top);
 
 		this.collectGeometry(m, noteExtent.top);
 		if (this.edge) {
@@ -1716,8 +1860,8 @@ export class DrawPass {
 		);
 		for (const rect of wings) {
 			this.collisionResolver.add({ rect, kind: 'annotation' });
-			this.pageTop = Math.min(this.pageTop, rect.y);
-			this.pageBottom = Math.max(this.pageBottom, rect.y + rect.h);
+			this.growPageTop(rect.y);
+			this.growPageBottom(rect.y + rect.h);
 		}
 	}
 
@@ -1942,6 +2086,9 @@ export class DrawPass {
 			}
 		}
 		this.currentSystem = system;
+		this.systemTopYs.set(system, this.systemTopY);
+		this.systemPageTop = Infinity;
+		this.systemPageBottom = 0;
 		this.spannerResolver.beginSystem(system);
 		this.systemContentBottom = this.systemTopY;
 		this.spill.recordSystemTop(system, this.systemTopY);
@@ -1974,6 +2121,10 @@ export class DrawPass {
 		// syllables can sit higher than the line they join, and the gap sized to that would
 		// come up short once the line drops.
 		this.reportVerseSpill(system, this.systemLyricStart);
+		this.systemPageBounds.set(system, {
+			top: this.systemPageTop,
+			bottom: this.systemPageBottom,
+		});
 	}
 
 	/* Report the verses of `system` pinned since `from` as spill, at the drop/rise their row uses. */
@@ -2001,7 +2152,7 @@ export class DrawPass {
 			if (syllable.lyric.placement === 'above') {
 				this.spill.recordRise(system, syllable.row, syllable.stave, rect);
 				this.spill.growHighestTop(system, rect.y);
-				this.pageTop = Math.min(this.pageTop, rect.y);
+				this.growPageTop(rect.y);
 			} else {
 				this.spill.recordDrop(system, syllable.row, syllable.stave, rect);
 			}
@@ -2037,6 +2188,18 @@ export class DrawPass {
 			staff: Number(staffNumber),
 			row: this.staveRow,
 		});
+		if (built.measureNumberRect) {
+			this.geometry.addMarking({
+				kind: 'bar-number',
+				rect: built.measureNumberRect,
+				part: part.id,
+				staff: Number(staffNumber),
+				measureIndex: m,
+				source: measure,
+				curve: null,
+				glyph: built.measureNumberGlyph,
+			});
+		}
 		// A capo labels the part where it opens, or wherever a mid-score `<staff-details>`
 		// changes it.
 		const capo = built.isTab
@@ -2057,10 +2220,10 @@ export class DrawPass {
 		if (built.volta) {
 			this.columnVoltaBox = built.volta.box;
 			// The bracket is the highest ink in this column, so it grows the page crop.
-			this.pageTop = Math.min(this.pageTop, built.volta.top);
+			this.growPageTop(built.volta.top);
 		}
 		const staveBottom = stave.getBottomY();
-		this.pageBottom = Math.max(this.pageBottom, staveBottom);
+		this.growPageBottom(staveBottom);
 		this.systemContentBottom = Math.max(this.systemContentBottom, staveBottom);
 
 		// Build this staff's notes; they're formatted and drawn together with the
@@ -2745,7 +2908,7 @@ export class DrawPass {
 	 * system starts clear of it.
 	 */
 	private recordAnnotationDrop(stave: Stave, rect: Rect): void {
-		this.pageBottom = Math.max(this.pageBottom, rect.bottom);
+		this.growPageBottom(rect.bottom);
 		this.systemContentBottom = Math.max(this.systemContentBottom, rect.bottom);
 		const row = this.rowOf(stave);
 		if (row === undefined) {
@@ -3078,6 +3241,37 @@ export interface DrawPassOptions {
 export interface SystemExtent {
 	top: number;
 	bottom: number;
+}
+
+/* Settled boundary of system `s - 1` used to seed an isolated draw of system `s`. */
+export interface PreviousSystemSeed {
+	readonly system: number;
+	readonly bottomY: number;
+	readonly staveLines: SystemExtent | undefined;
+	readonly staveEdges:
+		| { readonly left: number; readonly right: number }
+		| undefined;
+	readonly dynamicsAfter: ReadonlyMap<
+		string,
+		{ text: string; measure: number }
+	>;
+}
+
+/* Per-system metadata captured as a system settles, for incremental live splicing. */
+export interface SystemSnapshotMeta {
+	readonly measures: readonly number[];
+	readonly topY: number;
+	readonly bottomY: number;
+	readonly staveLines: SystemExtent | undefined;
+	readonly staveEdges:
+		| { readonly left: number; readonly right: number }
+		| undefined;
+	readonly inkTop: number | undefined;
+	readonly pageTop: number;
+	readonly pageBottom: number;
+	readonly hasOpenLyricsAfter: boolean;
+	readonly hasOpenLyricsEntering: boolean;
+	readonly hasSystemDividers: boolean;
 }
 
 /* What one system's pass measured, as the settle loop weighs it (see ScoreDrawer.draw). */

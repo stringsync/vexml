@@ -23,7 +23,6 @@ import {
 	HALO_COLOR,
 	HOVER_COLOR,
 	KNOB_DIAMETER_PX,
-	SELECTION_OUTLINE_COLOR,
 } from './constants';
 import type { EditingVoices } from './editing-voices';
 import { formatPitch } from './format';
@@ -235,7 +234,7 @@ export class ScoreSession implements Eventful<ScoreSessionEvents>, Resource {
 		this.editing = score.createEditingController(this.editor, {
 			enabled: false,
 			bindings: new SiteEditingBindings(),
-			selection: { color: CURSOR_COLOR, focusColor: SELECTION_OUTLINE_COLOR },
+			selection: { color: CURSOR_COLOR },
 			allowDeselect: false,
 		});
 		this.watch(this.editor.events, 'voicechange', () =>

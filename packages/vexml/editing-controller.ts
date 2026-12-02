@@ -26,6 +26,11 @@ import { Marking } from './marking';
 import { Measure } from './measure';
 import type { Scroller, ScrollerOptions } from './scroller';
 import type { SelectionOverlayOptions } from './selection-overlay';
+import {
+	type VerticalDrag,
+	type VerticalDragPreview,
+	VerticalDragTarget,
+} from './vertical-drag-target';
 import type { VoiceFocus } from './voice-filter';
 
 export interface EditingControllerOptions {
@@ -34,6 +39,8 @@ export interface EditingControllerOptions {
 	enabled?: boolean;
 	keyboard?: boolean;
 	pointer?: boolean;
+	/** Enable vertical note and rest dragging. Subscribe to the drag events to audition and commit. */
+	verticalDrag?: boolean;
 	/** A plain click on the focused note clears selection when enabled. */
 	toggleOnClick?: boolean;
 	/** When false, dismissing selection retains focus and toggling cannot remove its final note. */
@@ -47,9 +54,11 @@ export interface EditingControllerOptions {
 	dimOpacity?: number;
 	/** Default overlay appearance, or false for no built-in view. */
 	selection?: SelectionOverlayOptions | false;
-	/** Desktop pointer hover halo over clickable notes, tab frets, and markings. Defaults to true;
-	 * pass false to disable or `{ color }` to customize. Touch pointers never hover. */
-	hover?: boolean | { readonly color?: string };
+	/** Desktop pointer hover feedback (pointer cursor, ink recolor, and shape-aware halo) over
+	 * clickable notes, tab frets, and markings. Defaults to true (inheriting `selection.color`
+	 * when set); pass false to disable or `{ color, haloColor }` to customize. Touch pointers
+	 * never hover. */
+	hover?: boolean | { readonly color?: string; readonly haloColor?: string };
 	/** A custom view, owned and disposed by the controller. */
 	view?: EditingView;
 }
@@ -65,14 +74,10 @@ export interface EditingControllerDeps {
 	setVoiceFocus?: (focus: VoiceFocus | null) => void;
 }
 
-export type EditingControllerEvents = {
-	change: EditingPresentation;
-	command: { command: EditingCommand; moved: boolean };
-	dispose: undefined;
-};
-
-/* Default hover halo color: soft translucent blue matching SelectionOverlay's accent. */
-const DEFAULT_HOVER_HALO = 'rgba(21, 93, 252, 0.14)';
+/* Default hover ink color matching SelectionOverlay's accent; halo derives a soft 14% fill. */
+const DEFAULT_HOVER_INK = '#155dfc';
+const DEFAULT_HOVER_HALO_ALPHA = 0.14;
+const DRAG_THRESHOLD = 4;
 
 /** One render's interaction and presentation. Disposing it never disposes the editing session. */
 export class EditingController
@@ -82,19 +87,27 @@ export class EditingController
 	readonly events = this.dispatcher.events;
 	private readonly disposer = new Disposer();
 	private readonly bindings: EditingBindings;
-	private readonly hoverColor: string | null;
+	private readonly hoverColors: {
+		readonly ink: string;
+		readonly halo: string;
+	} | null;
 	private disposed = false;
 	private enabled: boolean;
 	private dimInactiveVoices: boolean;
 	private ownsVoiceFocus = false;
 	private presentation: EditingPresentation;
 	private hovered: (Element & Highlightable) | null = null;
+	private lastHoverTarget: (Element & Highlightable) | null = null;
+	private savedCursor: string | null = null;
 	private drag: {
 		pointerId: number;
 		start: { x: number; y: number };
 		client: { x: number; y: number };
 		initial: readonly MNote[];
 		additive: boolean;
+		touch: boolean;
+		target: VerticalDragTarget | null;
+		vertical: { result: VerticalDrag; preview: VerticalDragPreview } | null;
 		rect: Rect | null;
 		notes: readonly MNote[];
 	} | null = null;
@@ -109,7 +122,7 @@ export class EditingController
 		this.enabled = opts.enabled ?? true;
 		this.dimInactiveVoices = opts.dimInactiveVoices ?? false;
 		this.bindings = opts.bindings ?? new DefaultEditingBindings();
-		this.hoverColor = resolveHoverColor(opts);
+		this.hoverColors = resolveHoverColors(opts);
 		this.presentation = this.resolve();
 		this.disposer.use(deps.view);
 		this.disposer.defer(
@@ -154,11 +167,20 @@ export class EditingController
 					deps.dom.removeEventListener(type, captureEnd),
 				);
 			}
+			if (opts.verticalDrag) {
+				// A vertical touchmove can claim a pressed glyph before the browser starts
+				// panning. Leave swipes from empty space and multi-touch gestures native.
+				const touchmove = (event: Event) => this.touchMove(event as TouchEvent);
+				deps.dom.addEventListener('touchmove', touchmove, { passive: false });
+				this.disposer.defer(() =>
+					deps.dom.removeEventListener('touchmove', touchmove),
+				);
+			}
 
 			this.disposer.defer(
 				deps.events.on('click', (event) => this.click(event)),
 			);
-			if (this.hoverColor !== null) {
+			if (this.hoverColors !== null) {
 				this.disposer.defer(
 					deps.events.on('hover', (event) => this.handleHover(event)),
 				);
@@ -209,6 +231,14 @@ export class EditingController
 			this.clearHover();
 		}
 		this.enabled = enabled;
+		if (
+			enabled &&
+			!this.drag &&
+			this.hoverColors !== null &&
+			this.lastHoverTarget
+		) {
+			this.applyHover(this.lastHoverTarget);
+		}
 		this.renderView();
 		this.syncVoiceFocus();
 	}
@@ -349,12 +379,14 @@ export class EditingController
 
 	/* Follow a live score onto another render of its document (Score calls this on a swap). The
 	 * session's selection and caret are document nodes, so they carry over; the presentation is
-	 * resolved again against the new elements, scrolling only if the focus moved. A marquee drag
-	 * still in flight is cancelled: its rectangle was hit-tested against the old render. */
+	 * resolved again against the new elements, scrolling only if the focus moved. An active drag
+	 * is cancelled because its geometry belongs to the old render. */
 	rebind(elements: ElementIndex): void {
 		if (this.disposed) {
 			return;
 		}
+		this.lastHoverTarget = null;
+		this.clearHover();
 		this.deps = { ...this.deps, elements };
 		this.releaseDrag();
 		this.refresh();
@@ -370,6 +402,7 @@ export class EditingController
 		if (this.disposed) {
 			return;
 		}
+		this.lastHoverTarget = null;
 		this.clearHover();
 		this.endDrag();
 		this.disposed = true;
@@ -386,18 +419,29 @@ export class EditingController
 			key.defaultPrevented ||
 			key.button !== 0 ||
 			key.isPrimary === false ||
-			key.pointerType === 'touch' ||
 			this.drag
 		) {
 			return;
 		}
 		this.suppressedClick = null;
+		const additive = key.ctrlKey || key.metaKey;
+		const touch = key.pointerType === 'touch';
+		const target =
+			this.opts.verticalDrag && !additive
+				? VerticalDragTarget.from(event.target)
+				: null;
+		if (touch && !target) {
+			return;
+		}
 		this.drag = {
 			pointerId: key.pointerId,
 			start: event.point,
 			client: { x: key.clientX, y: key.clientY },
 			initial: this.editor.getSelection(),
-			additive: key.ctrlKey || key.metaKey,
+			additive,
+			touch,
+			target,
+			vertical: null,
 			rect: null,
 			notes: [],
 		};
@@ -407,18 +451,56 @@ export class EditingController
 		key.preventDefault();
 	}
 
+	private touchMove(event: TouchEvent): void {
+		const drag = this.drag;
+		if (!drag?.touch) {
+			return;
+		}
+		const finger = event.touches[0];
+		if (event.touches.length !== 1 || !finger) {
+			this.endDrag();
+		} else if (
+			drag.vertical ||
+			Math.abs(finger.clientY - drag.client.y) >
+				Math.abs(finger.clientX - drag.client.x)
+		) {
+			event.preventDefault();
+		}
+	}
+
 	private pointerMove(event: PointerTargetEvent): void {
 		const drag = this.drag;
 		if (!drag || event.native.pointerId !== drag.pointerId) {
 			return;
 		}
+		const dx = event.native.clientX - drag.client.x;
+		const dy = event.native.clientY - drag.client.y;
+		if (!drag.rect && !drag.vertical && Math.hypot(dx, dy) < DRAG_THRESHOLD) {
+			return;
+		}
+		this.suppressedClick = drag.pointerId;
+		this.clearHover();
 		if (
-			!drag.rect &&
-			Math.hypot(
-				event.native.clientX - drag.client.x,
-				event.native.clientY - drag.client.y,
-			) < 4
+			drag.target &&
+			(drag.vertical || (!drag.rect && Math.abs(dy) > Math.abs(dx)))
 		) {
+			const result = drag.target.snap(drag.start.y - event.point.y);
+			const changed = result.staffSteps !== drag.vertical?.result.staffSteps;
+			if (!changed && !drag.touch) {
+				return;
+			}
+			drag.vertical = {
+				result,
+				preview: drag.target.preview(result, drag.touch ? event.point.y : null),
+			};
+			this.refresh();
+			if (changed && this.drag === drag) {
+				this.dispatcher.dispatch('verticaldrag', result);
+			}
+			return;
+		}
+		if (drag.touch) {
+			this.endDrag();
 			return;
 		}
 		drag.rect = new Rect(
@@ -427,19 +509,27 @@ export class EditingController
 			Math.abs(event.point.x - drag.start.x),
 			Math.abs(event.point.y - drag.start.y),
 		);
-		this.clearHover();
 		const hits = new Set(
 			this.deps.elements
-				.within(drag.rect)
+				.intersecting(drag.rect)
 				.flatMap((element) =>
 					element
 						.getSources()
 						.filter((source): source is MNote => source instanceof MNote),
 				),
 		);
+		const activeVoice = this.dimInactiveVoices
+			? this.editor.getActiveVoice()
+			: null;
 		const notes = this.editor.document.score.parts.flatMap((part) =>
 			part.measures.flatMap((measure) =>
-				measure.notes.filter((note) => hits.has(note)),
+				measure.notes.filter(
+					(note) =>
+						hits.has(note) &&
+						(!activeVoice ||
+							(note.part === activeVoice.part &&
+								note.voice === activeVoice.voice)),
+				),
 			),
 		);
 		drag.notes = [
@@ -448,7 +538,6 @@ export class EditingController
 		if (!drag.notes.length && this.opts.allowDeselect === false) {
 			drag.notes = drag.initial;
 		}
-		this.suppressedClick = drag.pointerId;
 		this.refresh();
 	}
 
@@ -463,6 +552,14 @@ export class EditingController
 
 	private commitDrag(): void {
 		const drag = this.drag;
+		const result = drag?.vertical?.result;
+		if (result) {
+			this.endDrag();
+			if (result.staffSteps !== 0) {
+				this.dispatcher.dispatch('verticaldragcommit', result);
+			}
+			return;
+		}
 		if (drag?.rect) {
 			this.editor.selectNotes(drag.notes);
 		}
@@ -601,26 +698,57 @@ export class EditingController
 	}
 
 	private handleHover(event: HoverEvent): void {
-		if (!this.enabled || this.drag || this.hoverColor === null) {
+		const next =
+			event.target && isHighlightable(event.target) ? event.target : null;
+		this.lastHoverTarget = next;
+		if (!this.enabled || this.drag || this.hoverColors === null) {
 			this.clearHover();
 			return;
 		}
-		const next =
-			event.target && isHighlightable(event.target) ? event.target : null;
 		if (next === this.hovered) {
 			return;
 		}
-		this.clearHover();
-		if (next) {
-			next.halo.on(this.hoverColor);
+		this.applyHover(next);
+	}
+
+	private applyHover(next: (Element & Highlightable) | null): void {
+		if (this.hovered) {
+			this.hovered.color.off();
+			this.hovered.halo.off();
+			this.hovered = null;
+		}
+		if (next && this.hoverColors !== null) {
+			next.color.on(this.hoverColors.ink);
+			next.halo.on(this.hoverColors.halo);
 			this.hovered = next;
+			const style = cursorStyleOf(this.deps.dom);
+			if (style) {
+				if (this.savedCursor === null) {
+					this.savedCursor = style.cursor;
+				}
+				style.cursor = 'pointer';
+			}
+		} else {
+			this.restoreCursor();
 		}
 	}
 
 	private clearHover(): void {
 		if (this.hovered) {
+			this.hovered.color.off();
 			this.hovered.halo.off();
 			this.hovered = null;
+		}
+		this.restoreCursor();
+	}
+
+	private restoreCursor(): void {
+		if (this.savedCursor !== null) {
+			const style = cursorStyleOf(this.deps.dom);
+			if (style) {
+				style.cursor = this.savedCursor;
+			}
+			this.savedCursor = null;
 		}
 	}
 
@@ -738,6 +866,9 @@ export class EditingController
 					})
 				: this.editor.getSelectedElements(this.deps.elements),
 			...(this.drag?.rect ? { marquee: this.drag.rect } : {}),
+			...(this.drag?.vertical
+				? { verticalDrag: this.drag.vertical.preview }
+				: {}),
 			focus,
 			caret,
 			measures: structural?.measures ?? [],
@@ -842,12 +973,71 @@ export class EditingController
 	}
 }
 
-function resolveHoverColor(opts: EditingControllerOptions): string | null {
+export type EditingControllerEvents = {
+	change: EditingPresentation;
+	command: { command: EditingCommand; moved: boolean };
+	/** A new snapped position, including a return to the origin. */
+	verticaldrag: VerticalDrag;
+	/** Emitted once on release for a nonzero move. The host owns document edits and undo. */
+	verticaldragcommit: VerticalDrag;
+	dispose: undefined;
+};
+
+function resolveHoverColors(
+	opts: EditingControllerOptions,
+): { readonly ink: string; readonly halo: string } | null {
 	if (opts.pointer === false || opts.hover === false) {
 		return null;
 	}
+	const accent =
+		(typeof opts.selection === 'object' ? opts.selection.color : undefined) ??
+		DEFAULT_HOVER_INK;
 	if (typeof opts.hover === 'object') {
-		return opts.hover.color ?? DEFAULT_HOVER_HALO;
+		const ink = opts.hover.color ?? accent;
+		return {
+			ink,
+			halo: opts.hover.haloColor ?? hoverHaloFromAccent(ink),
+		};
 	}
-	return DEFAULT_HOVER_HALO;
+	return {
+		ink: accent,
+		halo: hoverHaloFromAccent(accent),
+	};
+}
+
+function hoverHaloFromAccent(color: string): string {
+	const trimmed = color.trim();
+	const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(trimmed);
+	if (hex?.[1]) {
+		const digits = hex[1];
+		const full =
+			digits.length === 3
+				? `${digits[0]}${digits[0]}${digits[1]}${digits[1]}${digits[2]}${digits[2]}`
+				: digits;
+		const r = Number.parseInt(full.slice(0, 2), 16);
+		const g = Number.parseInt(full.slice(2, 4), 16);
+		const b = Number.parseInt(full.slice(4, 6), 16);
+		return `rgba(${r}, ${g}, ${b}, ${DEFAULT_HOVER_HALO_ALPHA})`;
+	}
+	const rgb =
+		/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*[\d.]+)?\s*\)$/i.exec(
+			trimmed,
+		);
+	if (rgb?.[1] && rgb[2] && rgb[3]) {
+		return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${DEFAULT_HOVER_HALO_ALPHA})`;
+	}
+	return `color-mix(in srgb, ${trimmed} ${Math.round(DEFAULT_HOVER_HALO_ALPHA * 100)}%, transparent)`;
+}
+
+function cursorStyleOf(dom: EventTarget): { cursor: string } | null {
+	if (
+		'style' in dom &&
+		typeof dom.style === 'object' &&
+		dom.style !== null &&
+		'cursor' in dom.style &&
+		typeof dom.style.cursor === 'string'
+	) {
+		return dom.style as { cursor: string };
+	}
+	return null;
 }

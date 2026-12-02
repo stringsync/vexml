@@ -5,17 +5,24 @@ import {
 	PILL_HALO_PAD_Y,
 	PILL_HALO_RADIUS,
 	SLUR_HALO_WIDTH,
+	WEDGE_HALO_WIDTH,
 } from './constants';
 import type { Decoratable, HaloShape } from './decoration';
 import type { DecorationStyle } from './decoration-style';
-import { curveBounds, type MarkingCurve } from './marking';
+import {
+	curveBounds,
+	type MarkingCurve,
+	type MarkingWedge,
+	wedgeBounds,
+} from './marking';
 
 /*
- * Shape-aware halo painted on a `background` layer behind the base canvas so it glows through
- * the score's transparent pixels:
+ * Shape-aware fill-only halo painted on a `background` layer behind the base canvas so it glows
+ * through the score's transparent pixels:
  * - Circle for noteheads and single-digit tab frets.
- * - Compact soft-rounded pill (Variant A) for rests, multi-digit tab frets, and box markings.
+ * - Compact soft-rounded pill for rests, multi-digit tab frets, and box markings.
  * - Smooth stroked Bezier curve halo for slurs.
+ * - V-wedge arm strokes for hairpins.
  */
 export class HaloStyle implements DecorationStyle {
 	readonly placement = 'background';
@@ -30,6 +37,11 @@ export class HaloStyle implements DecorationStyle {
 		ctx.save();
 		if (shape.kind === 'curve') {
 			this.strokeCurve(ctx, shape.curve, color, SLUR_HALO_WIDTH);
+			ctx.restore();
+			return;
+		}
+		if (shape.kind === 'wedge') {
+			this.strokeWedge(ctx, shape.wedge, color, WEDGE_HALO_WIDTH);
 			ctx.restore();
 			return;
 		}
@@ -61,6 +73,11 @@ export class HaloStyle implements DecorationStyle {
 		ctx.save();
 		if (shape.kind === 'curve') {
 			this.strokeCurve(ctx, shape.curve, color, 2);
+			ctx.restore();
+			return;
+		}
+		if (shape.kind === 'wedge') {
+			this.strokeWedge(ctx, shape.wedge, color, 2);
 			ctx.restore();
 			return;
 		}
@@ -100,6 +117,9 @@ export class HaloStyle implements DecorationStyle {
 		if (shape.kind === 'curve') {
 			return curveBounds(shape.curve, SLUR_HALO_WIDTH / 2 + 1);
 		}
+		if (shape.kind === 'wedge') {
+			return wedgeBounds(shape.wedge, WEDGE_HALO_WIDTH / 2 + 1);
+		}
 		const r = target.rect;
 		if (shape.kind === 'pill') {
 			const padX = shape.padX ?? PILL_HALO_PAD_X;
@@ -134,6 +154,24 @@ export class HaloStyle implements DecorationStyle {
 		ctx.beginPath();
 		ctx.moveTo(p0.x, p0.y);
 		ctx.bezierCurveTo(cp1.x, cp1.y, cp2.x, cp2.y, p1.x, p1.y);
+		ctx.stroke();
+	}
+
+	private strokeWedge(
+		ctx: CanvasRenderingContext2D,
+		wedge: MarkingWedge,
+		color: string,
+		width: number,
+	): void {
+		ctx.strokeStyle = color;
+		ctx.lineWidth = width;
+		ctx.lineCap = 'round';
+		ctx.lineJoin = 'round';
+		ctx.beginPath();
+		ctx.moveTo(wedge.topStart.x, wedge.topStart.y);
+		ctx.lineTo(wedge.topEnd.x, wedge.topEnd.y);
+		ctx.moveTo(wedge.bottomStart.x, wedge.bottomStart.y);
+		ctx.lineTo(wedge.bottomEnd.x, wedge.bottomEnd.y);
 		ctx.stroke();
 	}
 }

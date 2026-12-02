@@ -108,6 +108,22 @@ export class TileGrid {
 		return this.list(tile).length === 0;
 	}
 
+	/* Whether `tile` holds the exact same op references in the same order in both grids, so a
+	 * live edit or undo whose untouched systems share op references skips repainting clean tiles. */
+	sameOps(tile: number, other: TileGrid): boolean {
+		const a = this.lists[tile];
+		const b = other.lists[tile];
+		if (!a || !b || a.length !== b.length) {
+			return false;
+		}
+		for (let i = 0; i < a.length; i++) {
+			if (a[i]?.op !== b[i]?.op) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/* Every op that can touch a surface-space region, once each, in paint order. */
 	opsIn(region: Rect): PaintOp[] {
 		const seen = new Set<Filed>();

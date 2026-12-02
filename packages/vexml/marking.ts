@@ -5,6 +5,7 @@ import {
 	PILL_HALO_PAD_Y,
 	PILL_HALO_RADIUS,
 	SLUR_HIT_TOLERANCE,
+	WEDGE_HIT_TOLERANCE,
 } from './constants';
 import type { Decorations, HaloShape } from './decoration';
 import { Element, type Highlightable } from './element';
@@ -13,56 +14,12 @@ import type { Measure } from './measure';
 import { Toggle } from './toggle';
 import type { Viewport } from './viewport';
 
-/** The Milestone 1 non-note marking kinds indexed for hit testing, highlighting, and editing. */
-export type MarkingKind =
-	| 'dynamic'
-	| 'tempo'
-	| 'clef'
-	| 'key-signature'
-	| 'time-signature'
-	| 'fermata'
-	| 'slur'
-	| 'text';
-
-export interface MarkingPoint {
-	readonly x: number;
-	readonly y: number;
-}
-
-/** A slur's painted cubic Bezier centerline in score space, used for curve hit testing and halos. */
-export interface MarkingCurve {
-	readonly p0: MarkingPoint;
-	readonly cp1: MarkingPoint;
-	readonly cp2: MarkingPoint;
-	readonly p1: MarkingPoint;
-	/** Midpoint stroke/lens thickness in score px. */
-	readonly thickness: number;
-	/** Dash pattern when `<slur line-type="dashed|dotted">`; null for a solid slur. */
-	readonly dash: readonly number[] | null;
-}
-
-export interface MarkingOptions {
-	readonly kind: MarkingKind;
-	readonly measure: Measure;
-	/** 1-based staff number within its part. */
-	readonly staff: number;
-	/** Underlying mdom element (`Direction`, `Clef`, `Key`, `Time`, `Slur`, `<fermata>`), or null for snapshots. */
-	readonly source: MElement | null;
-	readonly decorations: Decorations;
-	/** Painted Bezier centerline for slurs; null for box markings. */
-	readonly curve?: MarkingCurve | null;
-	/** Single-glyph stamp for recoloring text/dynamic/fermata markings; null for multi-glyph markings. */
-	readonly glyph?: NoteGlyph | null;
-}
-
-/* Number of linear segments used to approximate a cubic Bezier for proximity hit testing. */
-const CURVE_SAMPLES = 16;
-
 /*
  * A hit-testable, highlightable non-note score marking: dynamics, tempos, clefs, key signatures,
- * time signatures, fermatas, slurs, and text directions. Box markings use a compact rounded-pill
- * halo; slurs use curve-proximity hit testing (so their bounding box never swallows clicks on
- * notes underneath) and a stroked curve halo.
+ * time signatures, fermatas, slurs, hairpins, text directions, rehearsals, chord symbols, lyrics,
+ * fingerings, segno/coda, bar numbers, multi-bar rests, and barres. Box markings use a compact
+ * rounded-pill halo; slurs and hairpins use geometry-proximity hit testing (so their bounding box
+ * never swallows clicks on notes underneath) and stroked curve/V-wedge halos.
  */
 export class Marking extends Element implements Highlightable {
 	readonly type = 'marking';
@@ -73,6 +30,7 @@ export class Marking extends Element implements Highlightable {
 	private readonly staff: number;
 	private readonly source: MElement | null;
 	private readonly curve: MarkingCurve | null;
+	private readonly wedge: MarkingWedge | null;
 	private readonly glyph: NoteGlyph | null;
 
 	constructor(rect: Rect, viewport: Viewport, opts: MarkingOptions) {
@@ -82,6 +40,7 @@ export class Marking extends Element implements Highlightable {
 		this.staff = opts.staff;
 		this.source = opts.source;
 		this.curve = opts.curve ?? null;
+		this.wedge = opts.wedge ?? null;
 		this.glyph = opts.glyph ?? null;
 		this.color = new Toggle(this, opts.decorations.color);
 		this.halo = new Toggle(this, opts.decorations.halo);
@@ -99,14 +58,19 @@ export class Marking extends Element implements Highlightable {
 		return this.staff;
 	}
 
-	/** The painted cubic Bezier centerline for a slur marking; null for box markings. */
+	/** The painted cubic Bezier centerline for a slur marking; null for other markings. */
 	getCurve(): MarkingCurve | null {
 		return this.curve;
 	}
 
-	/** Whether drawColor can re-stamp the marking's exact ink (a slur curve or captured glyph). */
+	/** The painted V-wedge arms for a hairpin marking; null for other markings. */
+	getWedge(): MarkingWedge | null {
+		return this.wedge;
+	}
+
+	/** Whether drawColor can re-stamp the marking's exact ink (a slur curve, hairpin wedge, or captured glyph). */
 	hasInkStamp(): boolean {
-		return this.curve !== null || this.glyph !== null;
+		return this.curve !== null || this.wedge !== null || this.glyph !== null;
 	}
 
 	getSources(): readonly MElement[] {
@@ -114,19 +78,31 @@ export class Marking extends Element implements Highlightable {
 	}
 
 	override containsPoint(point: { x: number; y: number }): boolean {
-		if (!this.curve) {
-			return true;
+		if (this.curve) {
+			return distanceToCubicCurve(point, this.curve) <= SLUR_HIT_TOLERANCE;
 		}
-		return distanceToCubicCurve(point, this.curve) <= SLUR_HIT_TOLERANCE;
+		if (this.wedge) {
+			return distanceToWedge(point, this.wedge) <= WEDGE_HIT_TOLERANCE;
+		}
+		return true;
 	}
 
 	override hitRect(): Rect {
-		return this.curve ? curveBounds(this.curve, SLUR_HIT_TOLERANCE) : this.rect;
+		if (this.curve) {
+			return curveBounds(this.curve, SLUR_HIT_TOLERANCE);
+		}
+		if (this.wedge) {
+			return wedgeBounds(this.wedge, WEDGE_HIT_TOLERANCE);
+		}
+		return this.rect;
 	}
 
 	override getHaloShape(): HaloShape {
 		if (this.curve) {
 			return { kind: 'curve', curve: this.curve };
+		}
+		if (this.wedge) {
+			return { kind: 'wedge', wedge: this.wedge };
 		}
 		return {
 			kind: 'pill',
@@ -154,6 +130,26 @@ export class Marking extends Element implements Highlightable {
 			ctx.restore();
 			return;
 		}
+		if (this.wedge) {
+			const { topStart, topEnd, bottomStart, bottomEnd, thickness, dash } =
+				this.wedge;
+			ctx.save();
+			ctx.strokeStyle = color;
+			ctx.lineWidth = Math.max(1.5, thickness ?? 1.5);
+			ctx.lineCap = 'round';
+			ctx.lineJoin = 'round';
+			if (dash) {
+				ctx.setLineDash([...dash]);
+			}
+			ctx.beginPath();
+			ctx.moveTo(topStart.x, topStart.y);
+			ctx.lineTo(topEnd.x, topEnd.y);
+			ctx.moveTo(bottomStart.x, bottomStart.y);
+			ctx.lineTo(bottomEnd.x, bottomEnd.y);
+			ctx.stroke();
+			ctx.restore();
+			return;
+		}
 		if (this.glyph) {
 			this.stampGlyph(ctx, this.glyph, color);
 			return;
@@ -172,6 +168,63 @@ export class Marking extends Element implements Highlightable {
 	}
 }
 
+/** Non-note score marking kinds indexed for hit testing, highlighting, and editing. */
+export type MarkingKind =
+	| 'dynamic'
+	| 'tempo'
+	| 'clef'
+	| 'key-signature'
+	| 'time-signature'
+	| 'fermata'
+	| 'slur'
+	| 'text'
+	| 'hairpin'
+	| 'rehearsal'
+	| 'chord'
+	| 'lyric'
+	| 'fingering'
+	| 'segno'
+	| 'coda'
+	| 'bar-number'
+	| 'multi-bar-rest'
+	| 'barre';
+
+export interface MarkingPoint {
+	readonly x: number;
+	readonly y: number;
+}
+
+/** A slur's painted cubic Bezier centerline in score space, used for curve hit testing and halos. */
+export interface MarkingCurve {
+	readonly p0: MarkingPoint;
+	readonly cp1: MarkingPoint;
+	readonly cp2: MarkingPoint;
+	readonly p1: MarkingPoint;
+	/** Midpoint stroke/lens thickness in score px. */
+	readonly thickness: number;
+	/** Dash pattern when `<slur line-type="dashed|dotted">`; null for a solid slur. */
+	readonly dash: readonly number[] | null;
+}
+
+export interface MarkingOptions {
+	readonly kind: MarkingKind;
+	readonly measure: Measure;
+	/** 1-based staff number within its part. */
+	readonly staff: number;
+	/** Underlying mdom element (`Direction`, `Clef`, `Key`, `Time`, `Slur`, `<fermata>`), or null for snapshots. */
+	readonly source: MElement | null;
+	readonly decorations: Decorations;
+	/** Painted Bezier centerline for slurs; null for other markings. */
+	readonly curve?: MarkingCurve | null;
+	/** Painted V-wedge arms for hairpins; null for other markings. */
+	readonly wedge?: MarkingWedge | null;
+	/** Single-glyph stamp for recoloring text/dynamic/fermata/lyric/fingering markings; null for multi-glyph markings. */
+	readonly glyph?: NoteGlyph | null;
+}
+
+/* Number of linear segments used to approximate a cubic Bezier for proximity hit testing. */
+const CURVE_SAMPLES = 16;
+
 /** Shift a curve's control points into score space. */
 export function translateCurve(
 	curve: MarkingCurve,
@@ -186,6 +239,74 @@ export function translateCurve(
 		thickness: curve.thickness,
 		dash: curve.dash,
 	};
+}
+
+/** A hairpin's two painted arm segments in score space, used for V-wedge hit testing and halos. */
+export interface MarkingWedge {
+	readonly topStart: MarkingPoint;
+	readonly topEnd: MarkingPoint;
+	readonly bottomStart: MarkingPoint;
+	readonly bottomEnd: MarkingPoint;
+	/** Stroke width in score px when overridden by document appearance. */
+	readonly thickness?: number;
+	/** Dash pattern when `<wedge line-type="dashed|dotted">`; null/undefined for solid. */
+	readonly dash?: readonly number[] | null;
+}
+
+/** Shift a wedge's arm endpoints into score space. */
+export function translateWedge(
+	wedge: MarkingWedge,
+	dx: number,
+	dy: number,
+): MarkingWedge {
+	return {
+		topStart: { x: wedge.topStart.x + dx, y: wedge.topStart.y + dy },
+		topEnd: { x: wedge.topEnd.x + dx, y: wedge.topEnd.y + dy },
+		bottomStart: { x: wedge.bottomStart.x + dx, y: wedge.bottomStart.y + dy },
+		bottomEnd: { x: wedge.bottomEnd.x + dx, y: wedge.bottomEnd.y + dy },
+		...(wedge.thickness !== undefined ? { thickness: wedge.thickness } : {}),
+		...(wedge.dash !== undefined ? { dash: wedge.dash } : {}),
+	};
+}
+
+/** Minimum Euclidean distance from `point` to either arm segment of a V-wedge. */
+export function distanceToWedge(
+	point: { x: number; y: number },
+	wedge: MarkingWedge,
+): number {
+	const topSq = pointToSegmentDistSq(point, wedge.topStart, wedge.topEnd);
+	const bottomSq = pointToSegmentDistSq(
+		point,
+		wedge.bottomStart,
+		wedge.bottomEnd,
+	);
+	return Math.sqrt(Math.min(topSq, bottomSq));
+}
+
+/** Tight bounding box of a V-wedge's two arms, padded by `pad` on every side. */
+export function wedgeBounds(wedge: MarkingWedge, pad = 0): Rect {
+	const xs = [
+		wedge.topStart.x,
+		wedge.topEnd.x,
+		wedge.bottomStart.x,
+		wedge.bottomEnd.x,
+	];
+	const ys = [
+		wedge.topStart.y,
+		wedge.topEnd.y,
+		wedge.bottomStart.y,
+		wedge.bottomEnd.y,
+	];
+	const minX = Math.min(...xs);
+	const maxX = Math.max(...xs);
+	const minY = Math.min(...ys);
+	const maxY = Math.max(...ys);
+	return new Rect(
+		minX - pad,
+		minY - pad,
+		Math.max(1, maxX - minX + 2 * pad),
+		Math.max(1, maxY - minY + 2 * pad),
+	);
 }
 
 /** Tight bounding box of a cubic Bezier curve, padded by `pad` on every side. */

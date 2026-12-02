@@ -1,12 +1,16 @@
 import { Rect } from 'core/geometry';
 import type { Barline } from './barline';
 import { ColorStyle } from './color-style';
+import { PILL_HALO_RADIUS } from './constants';
+import type { Decoratable } from './decoration';
 import type { EditingPresentation, EditingView } from './editing-view';
 import { HaloStyle } from './halo-style';
 import type { Layer } from './layer';
 import type { Measure } from './measure';
 import type { Note } from './note';
+import type { Part } from './part';
 import type { System } from './system';
+import { drawVerticalDrag } from './vertical-drag-overlay';
 
 export interface SelectionOverlayOptions {
 	/** Selected note color, also used translucently for the cursor halo and selection region. */
@@ -17,10 +21,15 @@ export interface SelectionOverlayOptions {
 	caretColor?: string;
 	/** Step-entry caret width in score pixels. Defaults to 2. */
 	caretWidth?: number;
+	/** Paper under the engraving, used when fading a dragged glyph at its origin. */
+	paperColor?: () => string;
 }
 
 /* How far a measure or barline's shading reaches past its staff lines. */
 const STRUCTURE_PAD = 4;
+const BAND_ALPHA = 0.1;
+const LONE_HALO_ALPHA = 0.12;
+const FOCUS_HALO_ALPHA = 0.2;
 
 /** Shared halo geometry on editing-owned layers, independent of hover and playback. */
 export class SelectionOverlay implements EditingView {
@@ -42,6 +51,7 @@ export class SelectionOverlay implements EditingView {
 			this.previousFocus.length === 0 &&
 			!this.previousCaret &&
 			!state.marquee &&
+			!state.verticalDrag &&
 			!state.focus &&
 			!state.caret &&
 			state.selected.length === 0 &&
@@ -80,16 +90,41 @@ export class SelectionOverlay implements EditingView {
 		ctx.save();
 		const color = this.opts.color ?? '#155dfc';
 		ctx.fillStyle = color;
-		ctx.globalAlpha = 0.1;
-		const regions = state.marquee
-			? [state.marquee]
-			: [
-					...this.regions(state.selected),
-					...this.measureRegions(state.measures),
-				];
-		for (const rect of regions) {
-			ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-			this.previous.push(rect);
+		ctx.globalAlpha = BAND_ALPHA;
+		const dragged = state.verticalDrag?.note;
+		if (state.marquee) {
+			ctx.fillRect(
+				state.marquee.x,
+				state.marquee.y,
+				state.marquee.w,
+				state.marquee.h,
+			);
+			this.previous.push(state.marquee);
+		} else {
+			const { bands, lone } = this.noteSelection(state.selected);
+			for (const rect of bands) {
+				this.fillRoundedRect(ctx, rect);
+				this.previous.push(rect);
+			}
+			for (const rect of this.measureRegions(state.measures)) {
+				ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+				this.previous.push(rect);
+			}
+			const focusElements = new Set<Decoratable>();
+			if (state.focus && state.focus !== dragged) {
+				focusElements.add(state.focus);
+				const tab = state.focus.getTabPosition();
+				if (tab) {
+					focusElements.add(tab);
+				}
+			}
+			for (const element of lone) {
+				if (element !== dragged && !focusElements.has(element)) {
+					ctx.globalAlpha = LONE_HALO_ALPHA;
+					this.halo.draw(ctx, element, color);
+					this.previous.push(this.halo.bounds(element));
+				}
+			}
 		}
 		const foreground = this.focusLayer.ctx;
 		foreground.save();
@@ -100,25 +135,18 @@ export class SelectionOverlay implements EditingView {
 		]);
 		for (const note of colored) {
 			for (const element of [note, note.getTabPosition()]) {
-				if (element) {
+				if (element && element !== dragged) {
 					this.color.draw(foreground, element, color);
 					this.previousFocus.push(this.color.bounds(element));
 				}
 			}
 		}
-		if (state.focus) {
+		if (state.focus && state.focus !== dragged) {
 			for (const element of [state.focus, state.focus.getTabPosition()]) {
 				if (element) {
-					ctx.globalAlpha = 0.24;
+					ctx.globalAlpha = FOCUS_HALO_ALPHA;
 					this.halo.draw(ctx, element, color);
 					this.previous.push(this.halo.bounds(element));
-					foreground.globalAlpha = 1;
-					this.halo.drawOutline(
-						foreground,
-						element,
-						this.opts.focusColor ?? color,
-					);
-					this.previousFocus.push(this.halo.bounds(element));
 				}
 			}
 		}
@@ -146,7 +174,7 @@ export class SelectionOverlay implements EditingView {
 			this.previousFocus.push(rect);
 		}
 		for (const marking of state.markings) {
-			ctx.globalAlpha = 0.24;
+			ctx.globalAlpha = 0.2;
 			this.halo.draw(ctx, marking, color);
 			this.previous.push(this.halo.bounds(marking));
 			foreground.globalAlpha = 1;
@@ -154,8 +182,16 @@ export class SelectionOverlay implements EditingView {
 				this.color.draw(foreground, marking, color);
 				this.previousFocus.push(this.color.bounds(marking));
 			}
-			this.halo.drawOutline(foreground, marking, this.opts.focusColor ?? color);
-			this.previousFocus.push(this.halo.bounds(marking));
+		}
+		if (state.verticalDrag) {
+			this.previousFocus.push(
+				drawVerticalDrag(
+					foreground,
+					state.verticalDrag,
+					color,
+					this.opts.paperColor?.() ?? '#fff',
+				),
+			);
 		}
 		foreground.restore();
 		ctx.globalAlpha = 1;
@@ -202,21 +238,150 @@ export class SelectionOverlay implements EditingView {
 		return [...systems.values()];
 	}
 
-	/** Separate enclosures per score line avoid shading the gap between wrapped systems. */
-	private regions(notes: readonly Note[]): Rect[] {
-		if (notes.length < 2) {
-			return [];
+	/**
+	 * Partition selected notes into per-voice contiguous runs on each system so multi-note runs
+	 * draw as merged rounded bands while lone non-contiguous notes get single halos without
+	 * shading across unselected notes in between.
+	 */
+	private noteSelection(notes: readonly Note[]): {
+		bands: Rect[];
+		lone: Decoratable[];
+	} {
+		if (notes.length === 0) {
+			return { bands: [], lone: [] };
 		}
-		const systems = new Map<System, Rect>();
+		if (notes.length === 1) {
+			const note = notes[0];
+			if (!note) {
+				return { bands: [], lone: [] };
+			}
+			const tab = note.getTabPosition();
+			return { bands: [], lone: tab ? [note, tab] : [note] };
+		}
+		const selected = new Set(notes);
+		const bySystem = new Map<System, Set<Note>>();
 		for (const note of notes) {
 			const system = note.getMeasure().getBox().getSystem();
-			for (const element of [note, note.getTabPosition()]) {
-				if (element) {
-					const rect = this.halo.bounds(element);
-					systems.set(system, systems.get(system)?.union(rect) ?? rect);
+			let bucket = bySystem.get(system);
+			if (!bucket) {
+				bucket = new Set<Note>();
+				bySystem.set(system, bucket);
+			}
+			bucket.add(note);
+		}
+		const visited = new Set<Note>();
+		const runs: Note[][] = [];
+		for (const [system, systemSelected] of bySystem) {
+			const streams = this.systemVoiceStreams(system);
+			for (const stream of streams) {
+				let run: Note[] = [];
+				const seenInStream = new Set<Note>();
+				for (const note of stream) {
+					if (seenInStream.has(note)) {
+						continue;
+					}
+					const slot = note.getChordSiblings({ includeSelf: true });
+					const selectedInSlot: Note[] = [];
+					for (const member of slot) {
+						seenInStream.add(member);
+						if (selected.has(member) && !visited.has(member)) {
+							selectedInSlot.push(member);
+							visited.add(member);
+						}
+					}
+					if (selectedInSlot.length > 0) {
+						run.push(...selectedInSlot);
+					} else if (run.length > 0) {
+						runs.push(run);
+						run = [];
+					}
+				}
+				if (run.length > 0) {
+					runs.push(run);
+				}
+			}
+			for (const note of systemSelected) {
+				if (!visited.has(note)) {
+					visited.add(note);
+					runs.push([note]);
 				}
 			}
 		}
-		return [...systems.values()];
+		const bands: Rect[] = [];
+		const lone: Decoratable[] = [];
+		for (const run of runs) {
+			const tabs = run
+				.map((note) => note.getTabPosition())
+				.filter((tab): tab is NonNullable<typeof tab> => tab !== null);
+			if (run.length >= 2) {
+				bands.push(this.unionBounds(run));
+			} else if (run[0]) {
+				lone.push(run[0]);
+			}
+			if (tabs.length >= 2) {
+				bands.push(this.unionBounds(tabs));
+			} else if (tabs[0]) {
+				lone.push(tabs[0]);
+			}
+		}
+		return { bands, lone };
+	}
+
+	/** Ordered note streams per `(part, stave, voiceId)` across a system's measure columns. */
+	private systemVoiceStreams(system: System): Note[][] {
+		const byPart = new Map<Part, Map<string, Note[]>>();
+		for (const box of system.getMeasureBoxes()) {
+			for (const measure of box.getMeasures()) {
+				const part = measure.getPart();
+				let partVoices = byPart.get(part);
+				if (!partVoices) {
+					partVoices = new Map<string, Note[]>();
+					byPart.set(part, partVoices);
+				}
+				for (const voice of measure.getVoices()) {
+					const key = `${voice.getStave()}:${voice.getId()}`;
+					let stream = partVoices.get(key);
+					if (!stream) {
+						stream = [];
+						partVoices.set(key, stream);
+					}
+					stream.push(...voice.getNotes());
+				}
+			}
+		}
+		const streams: Note[][] = [];
+		for (const partVoices of byPart.values()) {
+			for (const stream of partVoices.values()) {
+				streams.push(stream);
+			}
+		}
+		return streams;
+	}
+
+	private unionBounds(elements: readonly Decoratable[]): Rect {
+		let rect: Rect | undefined;
+		for (const element of elements) {
+			const bounds = this.halo.bounds(element);
+			rect = rect ? rect.union(bounds) : bounds;
+		}
+		return rect ?? new Rect(0, 0, 0, 0);
+	}
+
+	private fillRoundedRect(ctx: CanvasRenderingContext2D, rect: Rect): void {
+		const radius = Math.min(PILL_HALO_RADIUS, rect.w / 2, rect.h / 2);
+		ctx.beginPath();
+		if (typeof ctx.roundRect === 'function') {
+			ctx.roundRect(rect.x, rect.y, rect.w, rect.h, radius);
+		} else {
+			const right = rect.x + rect.w;
+			const bottom = rect.y + rect.h;
+			ctx.moveTo(rect.x + radius, rect.y);
+			ctx.arcTo(right, rect.y, right, bottom, radius);
+			ctx.arcTo(right, bottom, rect.x, bottom, radius);
+			ctx.arcTo(rect.x, bottom, rect.x, rect.y, radius);
+			ctx.arcTo(rect.x, rect.y, right, rect.y, radius);
+			ctx.closePath();
+		}
+		ctx.fill();
 	}
 }

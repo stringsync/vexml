@@ -1,4 +1,4 @@
-import type { MDocument } from '@stringsync/mdom';
+import type { MDocument, MHistoryChange } from '@stringsync/mdom';
 import type { Rect } from 'core/geometry';
 import type { Config } from './config';
 import { DefaultDecorations } from './default-decorations';
@@ -40,6 +40,7 @@ export interface RenderStage
 		PagePainter,
 		ProgressiveSink,
 		ProgressiveView {
+	paperColor(): string;
 	readonly container: HTMLDivElement;
 	readonly base: HTMLElement;
 	readonly probe: PaintProbe;
@@ -157,13 +158,14 @@ export class ScoreRenderer {
 			{
 				history: document.history,
 				stage: this.stage,
-				engrave: () =>
+				engrave: (change, previous) =>
 					this.liveRender(
 						engravers(),
 						document,
 						this.stage.probe,
 						decorations,
 						images,
+						{ change, previous },
 					),
 				clearDecorations: () => decorations.clear(),
 			},
@@ -186,13 +188,20 @@ export class ScoreRenderer {
 		probe: PaintProbe,
 		decorations: DefaultDecorations,
 		images: LoadedImages,
+		incremental?: { change: MHistoryChange; previous: LiveRender },
 	): LiveRender {
-		const engraved = engraver.engrave(
+		const engraved = engraver.engraveLive(
 			document,
 			probe,
 			this.stage,
 			decorations,
 			images,
+			incremental
+				? {
+						previous: incremental.previous.engraveState,
+						change: incremental.change,
+					}
+				: undefined,
 		);
 		return {
 			elements: engraved.elements,
@@ -206,6 +215,8 @@ export class ScoreRenderer {
 			snapshots: engraved.recording,
 			engraving: engraved.drawn.engraving,
 			fold: engraved.drawn.fold,
+			opChunks: engraved.opChunks,
+			engraveState: engraved.state,
 		};
 	}
 

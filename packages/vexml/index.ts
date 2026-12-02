@@ -88,6 +88,7 @@ export {
 	type MarkingKind,
 	type MarkingOptions,
 	type MarkingPoint,
+	type MarkingWedge,
 } from './marking';
 export { Measure } from './measure';
 export { MeasureBox } from './measure-box';
@@ -97,7 +98,10 @@ export { Part } from './part';
 export type { PitchInput } from './pitch-edit';
 export {
 	type AttackStyle,
+	DEFAULT_GATE,
 	DEFAULT_NOTE_EXPRESSION,
+	DEFAULT_VELOCITY,
+	isDefaultExpression,
 	type NoteExpression,
 	type PedalEvent,
 	type PedalKind,
@@ -122,7 +126,7 @@ export {
 	SelectionOverlay,
 	type SelectionOverlayOptions,
 } from './selection-overlay';
-export { Sequence, type Step } from './sequence';
+export { type CursorTransition, Sequence, type Step } from './sequence';
 export {
 	SnapshotMismatchError,
 	type SnapshotMismatchReason,
@@ -138,5 +142,6 @@ export {
 	type TimelineStep,
 } from './timeline';
 export type { Toggle } from './toggle';
+export type { VerticalDrag, VerticalDragPreview } from './vertical-drag-target';
 export { Voice } from './voice';
 export { DEFAULT_VOICE_DIM_OPACITY, type VoiceFocus } from './voice-filter';

@@ -56,4 +56,6 @@ export interface Host
 	setVoiceFocus(focus: VoiceFocus | null): void;
 	/* The current paint-time voice focus, or null when every voice paints at full ink. */
 	getVoiceFocus(): VoiceFocus | null;
+	/* Paper beneath the transparent score ink, if the host can resolve it. */
+	paperColor?(): string;
 }

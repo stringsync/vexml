@@ -151,6 +151,7 @@ export class ElementFactory {
 				rect: rn.rect,
 				ink: rn.ink,
 				glyph: rn.glyph,
+				accidental: rn.accidental,
 				part: at.part,
 				measure: at.measure,
 				chord: indexesOf(rn.chord),
@@ -215,6 +216,7 @@ export class ElementFactory {
 								staff: raw.staff,
 								source: raw.source,
 								curve: raw.curve ?? null,
+								wedge: raw.wedge ?? null,
 								glyph: raw.glyph ?? null,
 							},
 						]
@@ -252,7 +254,7 @@ export class ElementFactory {
 		for (const target of model.targets) {
 			const element = target < 0 ? tabList[~target] : notes[target];
 			if (element) {
-				tree.insert(element, element.rect);
+				tree.insert(element, element.hitRect());
 			}
 		}
 		for (const barline of barlines) {
@@ -429,6 +431,7 @@ export class ElementFactory {
 					notes: noteByKey,
 					tabs: tabByKey,
 					glyph: nm.glyph,
+					accidental: nm.accidental,
 				}),
 			);
 		}
@@ -477,6 +480,7 @@ export class ElementFactory {
 							source: raw.source,
 							decorations,
 							curve: raw.curve,
+							wedge: raw.wedge,
 							glyph: raw.glyph,
 						}),
 					]

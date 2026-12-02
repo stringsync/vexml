@@ -2,6 +2,8 @@ import type { MHistoryChange } from '@stringsync/mdom';
 import { Disposer } from 'core/disposable';
 import { Dispatcher, type Events } from 'core/events';
 import type { Fold } from './fold';
+import type { LiveEngraveState } from './live-engraver';
+import type { PaintOp } from './paint-op';
 import type { Engraving } from './score-drawer';
 import type { RenderChange, RenderSource, ScoreRender } from './score-render';
 
@@ -9,6 +11,11 @@ import type { RenderChange, RenderSource, ScoreRender } from './score-render';
 export interface LiveRender extends ScoreRender {
 	readonly engraving: Engraving | null;
 	readonly fold: Fold | null;
+	/* Distinct op chunks held by this render (per-system chunks when spliced incrementally, else
+	 * the whole engraving's ops), so the undo cache counts shared unchanged systems once. */
+	readonly opChunks?: readonly (readonly PaintOp[])[];
+	/* Reusable layout and per-system draw snapshots for incremental follow-up edits. */
+	readonly engraveState?: LiveEngraveState | null;
 }
 
 /* The history a live render follows: the step the document is at, and its changes. */
@@ -27,14 +34,18 @@ export interface LiveStage {
 export interface LiveRendersDeps {
 	history: LiveHistory;
 	stage: LiveStage;
-	/* Engrave the document as it stands now, synchronously. */
-	engrave: () => LiveRender;
+	/* Engrave the document as it stands now, synchronously. Receives the change and the currently
+	 * shown render so local edits can re-engrave only the affected systems. */
+	engrave: (change: MHistoryChange, previous: LiveRender) => LiveRender;
 	/* Forget every decoration before another render is shown: they name the old one's elements. */
 	clearDecorations: () => void;
 }
 
 /** How many renders a live score keeps for undo and redo, the shown one included. */
-export const LIVE_RENDER_CAPACITY = 8;
+export const LIVE_RENDER_CAPACITY = 64;
+
+/** Maximum distinct paint ops kept across cached live renders (shared chunks counted once). */
+export const LIVE_RENDER_OP_BUDGET = 500_000;
 
 /*
  * The renders of one editor-owned document, keyed by history step. MHistory puts back the very
@@ -43,8 +54,9 @@ export const LIVE_RENDER_CAPACITY = 8;
  * showing it costs a tile repaint, not a layout. A step not seen (a new edit) is engraved once.
  *
  * The swap runs inside the history notification, so the render matches the document as soon as
- * undo() or edit() returns. Least recently shown renders go past the capacity; one for a step
- * history discarded (redo cut by a new edit) is never asked for again and ages out the same way.
+ * undo() or edit() returns. Least recently shown renders go past the capacity or unique-op
+ * budget; one for a step history discarded (redo cut by a new edit) is never asked for again and
+ * ages out the same way.
  */
 export class LiveRenders implements RenderSource {
 	private readonly disposer = new Disposer();
@@ -60,12 +72,16 @@ export class LiveRenders implements RenderSource {
 		private readonly deps: LiveRendersDeps,
 		first: LiveRender,
 		private readonly capacity = LIVE_RENDER_CAPACITY,
+		private readonly opBudget = LIVE_RENDER_OP_BUDGET,
 	) {
 		if (!(capacity >= 1)) {
 			throw new RangeError('vexml: a live render keeps at least one render');
 		}
+		if (!(opBudget >= 1)) {
+			throw new RangeError('vexml: a live render op budget must be positive');
+		}
 		this.shown = first;
-		this.remember(deps.history.stepId, first);
+		this.remember(deps.history.stepId, first, true);
 		this.disposer.defer(
 			deps.history.events.on('change', (change) => this.follow(change)),
 		);
@@ -87,8 +103,8 @@ export class LiveRenders implements RenderSource {
 
 	private follow(change: MHistoryChange): void {
 		const kept = this.cache.get(change.stepId);
-		const render = kept ?? this.deps.engrave();
-		this.remember(change.stepId, render);
+		const render = kept ?? this.deps.engrave(change, this.shown);
+		this.remember(change.stepId, render, kept === undefined);
 		if (render === this.shown) {
 			return;
 		}
@@ -109,15 +125,47 @@ export class LiveRenders implements RenderSource {
 		});
 	}
 
-	private remember(stepId: number, render: LiveRender): void {
+	private remember(stepId: number, render: LiveRender, added: boolean): void {
 		this.cache.delete(stepId);
 		this.cache.set(stepId, render);
 		while (this.cache.size > this.capacity) {
-			const oldest = this.cache.keys().next().value;
-			if (oldest === undefined) {
+			if (!this.evictOldest()) {
 				return;
 			}
-			this.cache.delete(oldest);
 		}
+		if (!added) {
+			return;
+		}
+		while (this.cache.size > 1 && this.uniqueOpCount() > this.opBudget) {
+			if (!this.evictOldest()) {
+				return;
+			}
+		}
+	}
+
+	private evictOldest(): boolean {
+		const oldest = this.cache.keys().next().value;
+		if (oldest === undefined) {
+			return false;
+		}
+		this.cache.delete(oldest);
+		return true;
+	}
+
+	private uniqueOpCount(): number {
+		const seen = new Set<readonly PaintOp[]>();
+		let total = 0;
+		for (const render of this.cache.values()) {
+			const chunks =
+				render.opChunks ??
+				(render.engraving?.ops ? [render.engraving.ops] : []);
+			for (const chunk of chunks) {
+				if (!seen.has(chunk)) {
+					seen.add(chunk);
+					total += chunk.length;
+				}
+			}
+		}
+		return total;
 	}
 }

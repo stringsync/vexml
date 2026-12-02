@@ -88,6 +88,22 @@ describe('TileGrid', () => {
 		grid.append(second);
 		expect(grid.opsIn(new Rect(0, 0, 100, 100))).toEqual([first, second]);
 	});
+
+	it('recognizes tiles sharing exact op references across two grids', () => {
+		const unchanged = fill(60, 60, 10, 10);
+		const editedBefore = fill(10, 10, 10, 10);
+		const editedAfter = fill(10, 10, 12, 10);
+
+		grid.append(editedBefore);
+		grid.append(unchanged);
+
+		const next = new TileGrid(100, 100, 50);
+		next.append(editedAfter);
+		next.append(unchanged);
+
+		expect(grid.sameOps(0, next)).toBe(false);
+		expect(grid.sameOps(3, next)).toBe(true);
+	});
 });
 
 function fill(x: number, y: number, w: number, h: number): PaintOp {

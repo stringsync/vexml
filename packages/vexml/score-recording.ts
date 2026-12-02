@@ -189,6 +189,7 @@ export class ScoreRecording implements SnapshotSource {
 					measure: marking.measure,
 					staff: marking.staff,
 					curve: marking.curve && structuredClone(marking.curve),
+					wedge: marking.wedge && structuredClone(marking.wedge),
 					glyph: marking.glyph && { ...marking.glyph },
 				})),
 				targets: [...elements.targets],

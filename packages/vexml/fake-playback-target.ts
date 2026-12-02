@@ -1,5 +1,8 @@
-import type { Resource } from 'core/disposable';
-import type { PlaybackTarget, VoiceExpression } from './voice-scheduler';
+import type {
+	PlaybackTarget,
+	PlaybackVoice,
+	VoiceExpression,
+} from './voice-scheduler';
 
 export interface SoundingRecord {
 	readonly part: string;
@@ -18,15 +21,26 @@ export interface PluckedRecord {
 export class FakePlaybackTarget implements PlaybackTarget {
 	readonly sounding: SoundingRecord[] = [];
 	readonly plucked: PluckedRecord[] = [];
+	readonly modulations: SoundingRecord[] = [];
 	playCount = 0;
 	stopAllCount = 0;
 
-	play(part: string, pitch: string, expression: VoiceExpression): Resource {
+	play(
+		part: string,
+		pitch: string,
+		expression: VoiceExpression,
+	): PlaybackVoice {
 		this.playCount++;
 		const record: SoundingRecord = { part, pitch, expression };
 		this.sounding.push(record);
 		let disposed = false;
 		return {
+			modulate: (nextExpression) => {
+				if (disposed) {
+					return;
+				}
+				this.modulations.push({ part, pitch, expression: nextExpression });
+			},
 			dispose: () => {
 				if (disposed) {
 					return;

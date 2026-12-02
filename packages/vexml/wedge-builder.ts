@@ -95,6 +95,7 @@ export class WedgeBuilder {
 				spread: spreads.length > 0 ? Math.max(...spreads) : null,
 				voice: from.voice,
 				color: from.color ?? marker.color ?? null,
+				source: from.source ?? null,
 			};
 			// A half runs to the system's edge, not just its own measure's: the system's
 			// staves are every one at that height.

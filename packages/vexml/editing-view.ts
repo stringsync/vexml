@@ -3,10 +3,13 @@ import type { Barline } from './barline';
 import type { Marking } from './marking';
 import type { Measure } from './measure';
 import type { Note } from './note';
+import type { VerticalDragPreview } from './vertical-drag-target';
 
 export interface EditingPresentation {
 	/** Active drag rectangle in score coordinates; selection is a preview until release. */
 	readonly marquee?: Rect;
+	/** Engraved glyph and snapped position while a note or rest is dragged. */
+	readonly verticalDrag?: VerticalDragPreview;
 	readonly selected: readonly Note[];
 	readonly focus: Note | null;
 	/** Zero-width step-entry caret on its target staff, in score coordinates. */

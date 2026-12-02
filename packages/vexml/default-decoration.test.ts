@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { Rect } from 'core/geometry';
+import { Position, Rect } from 'core/geometry';
 import { ColorStyle } from './color-style';
 import { DefaultDecoration } from './default-decoration';
 import { FakeDecoratable, NOTEHEAD } from './fake-decoratable';
 import { FakeLayerHost } from './fake-layer-host';
 import { HaloStyle } from './halo-style';
+import { renderedScore } from './render-harness';
 
 describe('DefaultDecoration', () => {
 	it('the overlay layer is created lazily, on the first decoration', () => {
@@ -128,5 +129,45 @@ describe('DefaultDecoration', () => {
 		expect(background?.disposed).toBe(true);
 		expect(colors.has(target)).toBe(false);
 		expect(halos.has(target)).toBe(false);
+	});
+
+	it('ColorStyle paints and clears a note accidental alongside its notehead while HaloStyle stays on the notehead', async () => {
+		const { score } = await renderedScore('accidentals.musicxml');
+		const note = score.getElements().notes()[0];
+		if (!note) {
+			throw new Error('missing note');
+		}
+		const host = new FakeLayerHost();
+		const colors = new DefaultDecoration(host, new ColorStyle());
+		const halos = new DefaultDecoration(host, new HaloStyle());
+
+		colors.set(note, '#e11d48');
+		halos.set(note, 'rgba(225, 29, 72, 0.2)');
+
+		const content = host.layer('content')?.recording;
+		const background = host.layer('background')?.recording;
+		const textOps = content?.ops.filter((op) => op.startsWith('text:')) ?? [];
+		expect(textOps).toHaveLength(2);
+		expect(background?.arcs).toEqual([
+			{
+				x: note.rect.x + note.rect.w / 2,
+				y: note.rect.y + note.rect.h / 2,
+			},
+		]);
+
+		const accidentalPos = content?.textPositions[1];
+		if (!accidentalPos) {
+			throw new Error('missing accidental stamp');
+		}
+		expect(accidentalPos.x).toBeLessThan(note.rect.x);
+
+		colors.set(note, null);
+		expect(
+			content?.clears.some(({ x, y, w, h }) =>
+				new Rect(x, y, w, h).contains(
+					new Position(accidentalPos.x, accidentalPos.y),
+				),
+			),
+		).toBe(true);
 	});
 });

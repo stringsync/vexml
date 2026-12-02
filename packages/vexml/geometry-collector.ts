@@ -7,6 +7,7 @@ import type {
 } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import {
+	Accidental,
 	type Element,
 	GraceNote,
 	Modifier,
@@ -18,8 +19,15 @@ import {
 } from 'vexflow/core';
 import type { ChordFrame } from './chord-diagram-glyph';
 import { ChordParenthesis } from './chord-parenthesis';
-import { FRET_HALF_H, FRET_HALF_W, NOTEHEAD_HALF_H } from './constants';
-import type { MarkingCurve, MarkingKind } from './marking';
+import {
+	FINGERING_FONT_SIZE,
+	FRET_HALF_H,
+	FRET_HALF_W,
+	NOTEHEAD_HALF_H,
+} from './constants';
+import { FingeringAnnotation } from './fingering-annotation';
+import { LyricAnnotation } from './lyric-annotation';
+import type { MarkingCurve, MarkingKind, MarkingWedge } from './marking';
 import { StaveArticulation } from './stave-articulation';
 import type { TextOutline } from './text-outline';
 
@@ -52,6 +60,7 @@ export interface RawNote {
 	tab: { string: number; fret: number } | null;
 	/* The engraved glyph for recoloring: a notehead, or a tab fret; null for a rest. */
 	glyph: NoteGlyph | null;
+	accidental?: AccidentalGlyph;
 }
 
 /*
@@ -226,12 +235,43 @@ export class GeometryCollector {
 					measureIndex,
 					tab: null,
 					glyph,
+					accidental: glyph ? this.accidentalOf(note, i) : undefined,
 				});
 			});
 			if (owner) {
 				this.collectNoteFermatas(measureIndex, note, chord, owner);
+				this.collectNoteFingeringsAndLyrics(measureIndex, note, owner);
 			}
 		}
+	}
+
+	private accidentalOf(
+		note: StaveNote,
+		index: number,
+	): AccidentalGlyph | undefined {
+		const accidental = note
+			.getModifiers()
+			.find(
+				(mod) =>
+					mod instanceof Accidental &&
+					mod.getIndex() === index &&
+					mod.isRendered(),
+			);
+		if (!accidental) {
+			return undefined;
+		}
+		const x = accidental.getX();
+		const y = accidental.getY();
+		const box = accidental.getTextInk(x, y);
+		return {
+			glyph: {
+				text: accidental.getText(),
+				font: accidental.getFont(),
+				x: x + accidental.getXShift(),
+				y: y + accidental.getYShift(),
+			},
+			rect: new Rect(box.getX(), box.getY(), box.getW(), box.getH()),
+		};
 	}
 
 	private collectNoteFermatas(
@@ -264,6 +304,61 @@ export class GeometryCollector {
 				curve: null,
 				glyph: null,
 			});
+		}
+	}
+
+	private collectNoteFingeringsAndLyrics(
+		measureIndex: number,
+		note: StaveNote,
+		owner: { part: string; staff: number },
+	): void {
+		for (const mod of note.getModifiers()) {
+			if (!mod.isRendered()) {
+				continue;
+			}
+			if (mod instanceof FingeringAnnotation && mod.source !== null) {
+				const w = mod.getWidth();
+				const metrics = mod.getTextMetrics();
+				const ascent = metrics.actualBoundingBoxAscent || FINGERING_FONT_SIZE;
+				const descent = metrics.actualBoundingBoxDescent || 0;
+				const h = ascent + descent;
+				if (w > 0 && h > 0) {
+					const x = mod.getX() + mod.getXShift();
+					const y = mod.getY() + mod.getYShift();
+					this.rawMarkings.push({
+						kind: 'fingering',
+						rect: new Rect(x, y - ascent, w, h),
+						part: owner.part,
+						staff: owner.staff,
+						measureIndex,
+						source: mod.source,
+						curve: null,
+						glyph: { text: mod.getText(), font: mod.getFont(), x, y },
+					});
+				}
+				continue;
+			}
+			if (mod instanceof LyricAnnotation) {
+				const w = mod.getWidth();
+				const h = mod.textSize;
+				if (w > 0 && h > 0) {
+					const x = mod.getX() + mod.getXShift();
+					const y = mod.getY() + mod.getYShift();
+					this.rawMarkings.push({
+						kind: 'lyric',
+						rect: new Rect(x, y - h, w, h),
+						part: owner.part,
+						staff: owner.staff,
+						measureIndex,
+						source: mod.source,
+						curve: null,
+						glyph:
+							mod.spans.length === 0
+								? { text: mod.getText(), font: mod.getFont(), x, y }
+								: null,
+					});
+				}
+			}
 		}
 	}
 
@@ -526,5 +621,11 @@ export interface RawMarking {
 	measureIndex: number;
 	source: MElement | null;
 	curve?: MarkingCurve | null;
+	wedge?: MarkingWedge | null;
 	glyph?: NoteGlyph | null;
+}
+
+export interface AccidentalGlyph {
+	glyph: NoteGlyph;
+	rect: Rect;
 }

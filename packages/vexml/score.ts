@@ -263,7 +263,7 @@ export class Score implements Eventful<ScoreEventMap> {
 		this.host.setVoiceFocus(focus);
 	}
 
-	/* The active paint-time voice focus, or null when every voice paints at full ink. */
+	/** The active paint-time voice focus, or null when every voice paints at full ink. */
 	getVoiceFocus(): VoiceFocus | null {
 		return this.host.getVoiceFocus();
 	}
@@ -302,7 +302,10 @@ export class Score implements Eventful<ScoreEventMap> {
 				: new SelectionOverlay(
 						// Lazy: a viewer that never edits never pays for two score-sized canvases.
 						new LazyLayer(this.host, 'background'),
-						opts.selection,
+						{
+							paperColor: () => this.host.paperColor?.() ?? '#fff',
+							...opts.selection,
+						},
 						// Keep selected glyphs and the cursor outline above hover coloring.
 						new LazyLayer(this.host, 'content', 2),
 					));

@@ -1,5 +1,5 @@
 import type { Note as MNote } from '@stringsync/mdom';
-import type { Rect } from 'core/geometry';
+import { Position, type Rect } from 'core/geometry';
 import {
 	PILL_HALO_PAD_X,
 	PILL_HALO_PAD_Y,
@@ -7,7 +7,7 @@ import {
 } from './constants';
 import type { Decorations, HaloShape } from './decoration';
 import { Element, type Highlightable, type Playable } from './element';
-import type { NoteGlyph } from './geometry-collector';
+import type { AccidentalGlyph, NoteGlyph, RawNote } from './geometry-collector';
 import type { Measure } from './measure';
 import type { NoteExpression } from './playback-expression';
 import type { TabPosition } from './tab-position';
@@ -52,6 +52,7 @@ export interface NoteDeps {
 	tabs: TabLookup;
 	/* The engraved notehead glyph, for recoloring; null for a rest (no notehead). */
 	glyph: NoteGlyph | null;
+	accidental?: AccidentalGlyph;
 }
 
 /* A single musical note (one notehead). The unit of selection, playback, and editing. */
@@ -61,6 +62,7 @@ export class Note extends Element implements Highlightable, Playable {
 	readonly halo: Toggle;
 	private ink: Rect;
 	private glyph: NoteGlyph | null;
+	private accidental: AccidentalGlyph | undefined;
 
 	constructor(private readonly deps: NoteDeps) {
 		super(deps.rect, deps.viewport);
@@ -68,14 +70,16 @@ export class Note extends Element implements Highlightable, Playable {
 		this.halo = new Toggle(this, deps.decorations.halo);
 		this.ink = deps.ink;
 		this.glyph = deps.glyph;
+		this.accidental = deps.accidental;
 	}
 
 	/* Take the head, ink and glyph the draw gave this note, once its system is drawn (see
 	 * ElementPlacer). */
-	drawn(raw: { rect: Rect; ink: Rect; glyph: NoteGlyph | null }): void {
+	drawn(raw: Pick<RawNote, 'rect' | 'ink' | 'glyph' | 'accidental'>): void {
 		this.relocate(raw.rect);
 		this.ink = raw.ink;
 		this.glyph = raw.glyph;
+		this.accidental = raw.accidental;
 	}
 
 	/* Empty when the score was rendered from a snapshot, which holds no document. */
@@ -83,13 +87,47 @@ export class Note extends Element implements Highlightable, Playable {
 		return this.deps.source ? [this.deps.source] : [];
 	}
 
-	/* Replay vexflow's own notehead (same glyph text, font, baseline) in the chosen color, so the
-	 * actual head recolors and a hollow head stays hollow. No glyph means nothing was engraved (a rest, or a tie-stop tab string whose fret is omitted), so draw nothing rather than stamping
-	 * a phantom ellipse blip where there's no notehead. */
+	/* Broad-phase box covering the notehead and any accidental attached to it. */
+	override hitRect(): Rect {
+		return this.accidental ? this.rect.union(this.accidental.rect) : this.rect;
+	}
+
+	/* Accept points on the notehead or its accidental without claiming empty gaps between a
+	 * staggered chord accidental and its head. */
+	override containsPoint(point: { x: number; y: number }): boolean {
+		if (!this.accidental) {
+			return true;
+		}
+		const pos = new Position(point.x, point.y);
+		return this.rect.contains(pos) || this.accidental.rect.contains(pos);
+	}
+
+	/* Replay vexflow's own notehead and any accidental (same glyph text, font, baseline) in the
+	 * chosen color, so the actual head recolors and a hollow head stays hollow. No glyph means
+	 * nothing was engraved (a rest, or a tie-stop tab string whose fret is omitted), so draw
+	 * nothing rather than stamping a phantom ellipse blip where there's no notehead. */
 	override drawColor(ctx: CanvasRenderingContext2D, color: string): void {
+		this.drawHead(ctx, color);
+		if (this.accidental) {
+			this.stampGlyph(ctx, this.accidental.glyph, color);
+		}
+	}
+
+	/** The staff y used to engrave the notehead or rest, if the glyph has been drawn. */
+	getGlyphY(): number | null {
+		return this.glyph?.y ?? null;
+	}
+
+	/** Stamp just the head or rest, without any surrounding notation. */
+	drawHead(ctx: CanvasRenderingContext2D, color: string): void {
 		if (this.glyph) {
 			this.stampGlyph(ctx, this.glyph, color);
 		}
+	}
+
+	/* Bounds covering both the notehead and its accidental so ColorStyle clips and clears both. */
+	getColorBounds(): Rect {
+		return this.accidental ? this.rect.union(this.accidental.rect) : this.rect;
 	}
 
 	/* The sounding pitch as a vexflow key ("E/4"), or null for a rest. */

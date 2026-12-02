@@ -71,6 +71,22 @@ describe('ElementFactory', () => {
 		expect(within.map((t) => (t as Note).getPitch())).toEqual(['C/4', 'E/4']);
 	});
 
+	it('returns elements touched by partial overlap or a flat horizontal line', () => {
+		const { index } = build();
+		// Zero-height horizontal line across C/4 (50..58, 40..48, area 64) and Bb/3 tab fret
+		// (90..96, 40..46, area 36), missing E/4 (50..58, 50..58); smaller area sorts first.
+		const horizontal = index
+			.intersecting(new Rect(54, 44, 38, 0))
+			.filter((t) => t.type === 'note' || t.type === 'tab-position');
+		expect(horizontal.map((t) => t.type)).toEqual(['tab-position', 'note']);
+
+		// Partial box overlapping only the bottom edge of C/4 and top edge of E/4.
+		const partial = index
+			.intersecting(new Rect(52, 46, 4, 6))
+			.filter((t) => t.type === 'note');
+		expect(partial.map((t) => (t as Note).getPitch())).toEqual(['C/4', 'E/4']);
+	});
+
 	it('a chord stack resolves to the notehead under the point', () => {
 		const { index } = build();
 		expect((index.at({ x: 54, y: 44 }) as Note).getPitch()).toBe('C/4');
@@ -160,6 +176,17 @@ describe('ElementFactory', () => {
 		expect(diagram.getSources()).toEqual([harmony]);
 		// Its box covers (50, 10), but the pointer tree doesn't contain it: the measure wins.
 		expect(index.at({ x: 50, y: 10 })?.type).toBe('measure');
+	});
+
+	it('a note accidental hits its owning note while empty gap space falls through to the measure', () => {
+		const { index } = buildWithAccidental();
+		const noteC = index.at({ x: 54, y: 44 }) as Note;
+		expect(noteC.getPitch()).toBe('C/4');
+		// Point inside the staggered accidental box (x: 24..32, y: 34..54) hits the owning note.
+		expect(index.at({ x: 28, y: 44 })).toBe(noteC);
+		// Point in the empty gap between the staggered accidental (right=32) and notehead (left=50)
+		// falls through to the measure instead of falsely hitting the note.
+		expect(index.at({ x: 40, y: 44 })?.type).toBe('measure');
 	});
 });
 
@@ -296,5 +323,59 @@ function build() {
 		mmeasure,
 		mC,
 		harmony,
+	};
+}
+
+function buildWithAccidental() {
+	const mdoc = new MDOMParser().parseFromString(XML);
+	const parts = mdoc.score.parts;
+	const mmeasure = must(parts[0]?.measures[0], 'measure');
+	const chords = must(mmeasure.voices[0], 'voice').chords;
+	const mC = must(chords[0]?.notes[0], 'C');
+	const geometry: RawGeometry = {
+		bounds: new Rect(0, 0, 200, 100),
+		notes: [
+			{
+				mnote: mC,
+				rect: new Rect(50, 40, 8, 8),
+				ink: new Rect(24, 34, 34, 20),
+				chord: [mC],
+				measureIndex: 0,
+				tab: null,
+				glyph: null,
+				accidental: {
+					glyph: { text: '#', font: '30px Bravura', x: 24, y: 48 },
+					rect: new Rect(24, 34, 8, 20),
+				},
+			},
+		],
+		measures: [
+			{
+				rect: new Rect(0, 0, 200, 100),
+				index: 0,
+				number: '1',
+				systemIndex: 0,
+				staves: [
+					{
+						part: 'P1',
+						staff: 1,
+						lines: [40, 50, 60, 70, 80],
+						left: 0,
+						right: 200,
+						noteStartX: 20,
+						keyAccidentals: [],
+					},
+				],
+				barlines: [],
+			},
+		],
+		chordDiagrams: [],
+	};
+	return {
+		index: new ElementFactory().build(
+			new ElementFactory().model(geometry, parts),
+			new FakeViewport(),
+			new FakeDecorations(),
+		),
 	};
 }

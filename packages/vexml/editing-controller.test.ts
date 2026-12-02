@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { MDOMParser, MDocument } from '@stringsync/mdom';
 import { disposables } from 'core/disposable';
-import { Rect } from 'core/geometry';
+import { Position, Rect } from 'core/geometry';
+import { VexFlow } from 'vexflow/core';
 import { DefaultEditingBindings } from './default-editing-bindings';
 import type { EditingControllerOptions } from './editing-controller';
 import { EditingSession } from './editing-session';
@@ -17,12 +18,199 @@ import { renderedScore } from './render-harness';
 import { Score } from './score';
 import { Sequence } from './sequence';
 import { TempoMap } from './tempo-map';
+import type { VerticalDrag } from './vertical-drag-target';
+
+describe('EditingController selection overlay', () => {
+	it.each([
+		[0, VexFlow.Glyphs.accidentalSharp],
+		[1, VexFlow.Glyphs.accidentalFlat],
+		[2, VexFlow.Glyphs.accidentalNatural],
+		[4, VexFlow.Glyphs.accidentalDoubleSharp],
+		[5, VexFlow.Glyphs.accidentalDoubleFlat],
+	])(
+		'colors the accidental on note %i with its notehead and clears it when focus moves',
+		async (index, accidental) => {
+			const { score, stage, click } = await structural('accidentals.musicxml', {
+				view: undefined,
+				selection: { color: '#123456' },
+			});
+			const notes = score.getElements().notes();
+			const note = required(notes[index], 'note');
+			click(note.rect);
+
+			const layer = required(stage.created[1], 'focus layer').recording;
+			const stamps = layer.ops.filter((op) => op.startsWith('text:'));
+			expect(stamps.map((op) => op.split(':').slice(1, 3))).toEqual([
+				[VexFlow.Glyphs.noteheadBlack, '#123456'],
+				[accidental, '#123456'],
+			]);
+			expect(layer.ops.filter((op) => op.startsWith('stroke:'))).toEqual([]);
+			const haloLayer = required(stage.created[0], 'halo layer').recording;
+			expect(haloLayer.arcs).toEqual([
+				{
+					x: note.rect.x + note.rect.w / 2,
+					y: note.rect.y + note.rect.h / 2,
+				},
+			]);
+
+			const stamp = required(layer.textPositions[1], 'accidental stamp');
+			expect(stamp.x).toBeLessThan(note.rect.x);
+			const start = layer.ops.length;
+			click(required(notes[3], 'note without an accidental').rect);
+			expect(
+				layer.clears.some(({ x, y, w, h }) =>
+					new Rect(x, y, w, h).contains(new Position(stamp.x, stamp.y)),
+				),
+			).toBe(true);
+			expect(
+				layer.ops.slice(start).filter((op) => op.startsWith('text:')),
+			).toEqual(stamps.slice(0, 1));
+		},
+	);
+
+	it.each([
+		[0, VexFlow.Glyphs.accidentalSharp],
+		[1, VexFlow.Glyphs.accidentalFlat],
+		[2, VexFlow.Glyphs.accidentalNatural],
+		[4, VexFlow.Glyphs.accidentalDoubleSharp],
+		[5, VexFlow.Glyphs.accidentalDoubleFlat],
+	])(
+		'selects the owning note and highlights both glyphs when clicking the accidental on note %i',
+		async (index, accidental) => {
+			const { score, stage, editor } = await structural(
+				'accidentals.musicxml',
+				{
+					view: undefined,
+					selection: { color: '#123456' },
+				},
+			);
+			const notes = score.getElements().notes();
+			const note = required(notes[index], 'note');
+			const ink = note.getInkRect();
+			const accidentalX = (ink.x + note.rect.x) / 2;
+			const accidentalY = note.rect.y + note.rect.h / 2;
+			expect(accidentalX).toBeLessThan(note.rect.x);
+
+			stage.dom.dispatchEvent(new FakeClickEvent(accidentalX, accidentalY));
+
+			expect(editor.getSelection()).toEqual(note.getSources());
+			expect(editor.getSelectedMeasures()).toEqual([]);
+
+			const layer = required(stage.created[1], 'focus layer').recording;
+			const stamps = layer.ops.filter((op) => op.startsWith('text:'));
+			expect(stamps.map((op) => op.split(':').slice(1, 3))).toEqual([
+				[VexFlow.Glyphs.noteheadBlack, '#123456'],
+				[accidental, '#123456'],
+			]);
+			const haloLayer = required(stage.created[0], 'halo layer').recording;
+			expect(haloLayer.arcs).toEqual([
+				{
+					x: note.rect.x + note.rect.w / 2,
+					y: note.rect.y + note.rect.h / 2,
+				},
+			]);
+		},
+	);
+});
 
 describe('EditingController', () => {
 	let f: Fixture;
 
 	beforeEach(() => {
 		f = fixture();
+	});
+
+	it('reports only snapped note changes and commits once without touching selection or history', () => {
+		const progress: VerticalDrag[] = [];
+		const commits: VerticalDrag[] = [];
+		const { host, controller } = f.create(0, { verticalDrag: true });
+		controller.events.on('verticaldrag', (drag) => progress.push(drag));
+		controller.events.on('verticaldragcommit', (drag) => commits.push(drag));
+		f.editor.select(f.other);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 24, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 25, 34));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 35));
+		expect(controller.getPresentation().marquee).toBeUndefined();
+		expect(controller.getPresentation().verticalDrag?.y).toBe(30);
+		expect(progress).toEqual([
+			{
+				kind: 'note',
+				source: f.first,
+				staffSteps: 2,
+				pitch: { step: 'E', octave: 4 },
+			},
+		]);
+		expect(commits).toEqual([]);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 24, 34));
+		host.dom.dispatchEvent(new FakeClickEvent(24, 34));
+		expect(commits).toEqual(progress);
+		expect(controller.getPresentation().verticalDrag).toBeUndefined();
+		expect(f.editor.getSelection()).toEqual([f.other]);
+		expect(f.editor.history.canUndo).toBe(false);
+	});
+
+	it('snaps a touch rest drag by two staff steps per line and clamps it to the staff', async () => {
+		const commits: VerticalDrag[] = [];
+		const { stage, score, controller } = await structural('rest.musicxml', {
+			verticalDrag: true,
+		});
+		const note = required(
+			score
+				.getElements()
+				.notes()
+				.find(
+					(note) => note.getSources()[0]?.type === 'quarter' && note.isRest(),
+				),
+			'quarter rest',
+		);
+		const [top, next] = note.getMeasure().getStaves()[0]?.getLineYs() ?? [];
+		const space =
+			required(next, 'second staff line') - required(top, 'top staff line');
+		const x = note.rect.x + note.rect.w / 2;
+		const y = note.rect.y + note.rect.h / 2;
+		controller.events.on('verticaldragcommit', (drag) => commits.push(drag));
+		const touch = { pointerType: 'touch' };
+		stage.dom.dispatchEvent(new FakePointerEvent('pointerdown', x, y, touch));
+		stage.dom.dispatchEvent(
+			new FakePointerEvent('pointermove', x, y - space, touch),
+		);
+		expect(controller.getPresentation().verticalDrag?.label).toBe('Line 4');
+		stage.dom.dispatchEvent(
+			new FakePointerEvent('pointermove', x, y - 4 * space, touch),
+		);
+		expect(controller.getPresentation().verticalDrag?.label).toBe(
+			'Line 5 (top)',
+		);
+		expect(controller.getPresentation().marquee).toBeUndefined();
+		stage.dom.dispatchEvent(
+			new FakePointerEvent('pointerup', x, y - 4 * space, touch),
+		);
+		expect(commits).toEqual([
+			{
+				kind: 'rest',
+				source: required(note.getSources()[0], 'rest source'),
+				staffSteps: 4,
+				line: 5,
+			},
+		]);
+	});
+
+	it('keeps horizontal note drags as marquees and cancels vertical edits on Escape', () => {
+		const commits: VerticalDrag[] = [];
+		const { host, controller } = f.create(0, { verticalDrag: true });
+		controller.events.on('verticaldragcommit', (drag) => commits.push(drag));
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 24, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 60, 45));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 20));
+		expect(controller.getPresentation().marquee).toBeDefined();
+		host.dom.dispatchEvent(new FakeKeyEvent('Escape'));
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 24, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 20));
+		expect(controller.getPresentation().verticalDrag).toBeDefined();
+		host.dom.dispatchEvent(new FakeKeyEvent('Escape'));
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 24, 20));
+		expect(controller.getPresentation().verticalDrag).toBeUndefined();
+		expect(commits).toEqual([]);
 	});
 
 	it('previews a rectangle across voices, commits on release and consumes its click without scrolling', () => {
@@ -42,6 +230,47 @@ describe('EditingController', () => {
 		host.dom.dispatchEvent(new FakeClickEvent(10, 30));
 		expect(f.editor.getSelection()).toHaveLength(3);
 		expect(host.scroller.calls).toHaveLength(scrolls);
+	});
+
+	it('selects every notehead touched by a horizontal drag or partial marquee overlap', () => {
+		const { host, controller } = f.create();
+		// Flat horizontal drag (dy = 0) starting on note 1 center (24, 44) to note 3 center (84, 44).
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 24, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 84, 44));
+		expect(controller.getPresentation().selected).toHaveLength(3);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 84, 44));
+		expect(f.editor.getSelection()).toEqual([f.first, f.second, f.other]);
+
+		// Tight marquee that only clips the edges of notes 1 and 2 (x: 26..52, y: 42..46).
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 26, 42));
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 52, 46));
+		expect(f.editor.getSelection()).toEqual([f.first, f.second]);
+	});
+
+	it('scopes drag selection to the active voice when inactive voices are dimmed', () => {
+		const { host, controller } = f.create(0, { dimInactiveVoices: true });
+		f.editor.select(f.first);
+		expect(f.editor.getActiveVoice()?.voice).toBe('1');
+
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 24, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 84, 44));
+		expect(controller.getPresentation().selected).toHaveLength(2);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 84, 44));
+		expect(f.editor.getSelection()).toEqual([f.first, f.second]);
+		expect(f.editor.getActiveVoice()?.voice).toBe('1');
+
+		// Switching active voice to voice 2 scopes drag selection to voice 2.
+		f.editor.setActiveVoice({ part: f.other.part, voice: '2' });
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 10, 30));
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 100, 60));
+		expect(f.editor.getSelection()).toEqual([f.other]);
+		expect(f.editor.getActiveVoice()?.voice).toBe('2');
+
+		// Disabling dimming restores cross-voice drag selection.
+		controller.setDimInactiveVoices(false);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 10, 30));
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 100, 60));
+		expect(f.editor.getSelection()).toEqual([f.first, f.second, f.other]);
 	});
 
 	it.each([
@@ -525,18 +754,19 @@ describe('EditingController', () => {
 			],
 		);
 		expect(layer?.recording.ops.filter((op) => op.startsWith('fill:'))).toEqual(
-			['fill:arc:#ff3d9e', 'fill:arc:#ff3d9e'],
+			['fill:arc:#ff3d9e', 'fill:arc:#ff3d9e', 'fill:arc:#ff3d9e'],
 		);
-		expect(layer?.recording.fills).toHaveLength(1);
+		expect(layer?.recording.fills).toHaveLength(0);
+		expect(layer?.recording.roundRects).toHaveLength(0);
 		expect(
 			focus?.recording.ops.filter((op) => op.startsWith('stroke:')),
-		).toEqual(['stroke:arc:#a80050', 'stroke:arc:#a80050']);
+		).toEqual([]);
 		const note = score.getElements().noteLookup.get(f.first);
 		expect(note && decorations.color.has(note)).toBe(false);
 		expect(note && decorations.halo.has(note)).toBe(false);
 		f.editor.clearSelection();
 		expect(layer?.recording.clears.length).toBe(3);
-		expect(focus?.recording.clears.length).toBe(5);
+		expect(focus?.recording.clears.length).toBe(3);
 		score.dispose();
 		expect(layer?.disposed).toBe(true);
 		expect(focus?.disposed).toBe(true);
@@ -546,9 +776,9 @@ describe('EditingController', () => {
 		const { host } = f.create(0, { view: undefined });
 		f.editor.selectNotes([f.first, f.second]);
 		const layer = host.created[0];
-		const region = layer?.recording.fills[0];
+		const region = layer?.recording.roundRects[0];
 		f.editor.select(f.second);
-		expect(layer?.recording.fills).toHaveLength(1);
+		expect(layer?.recording.roundRects).toHaveLength(1);
 		expect(region && layer?.recording.clears).toContainEqual({
 			x: (region?.x ?? 0) - 1,
 			y: (region?.y ?? 0) - 1,
@@ -831,7 +1061,7 @@ describe('EditingController', () => {
 			y: 0.125 * (curve.p0.y + 3 * curve.cp1.y + 3 * curve.cp2.y + curve.p1.y),
 		};
 
-		// Desktop pointer hover turns on shape-aware halo by default for highlightable elements.
+		// Desktop pointer hover turns on shape-aware halo, ink recolor, and pointer cursor for highlightable markings.
 		s.stage.dom.dispatchEvent(
 			new FakePointerEvent(
 				'pointermove',
@@ -840,17 +1070,24 @@ describe('EditingController', () => {
 			),
 		);
 		expect(dynamic.halo.active).toBe(true);
+		expect(dynamic.color.active).toBe(true);
+		expect(s.stage.dom.style.cursor).toBe('pointer');
 
-		// Moving pointer onto the slur transfers hover halo cleanly.
+		// Moving pointer onto the slur transfers hover halo and ink color cleanly.
 		s.stage.dom.dispatchEvent(
 			new FakePointerEvent('pointermove', slurMid.x, slurMid.y),
 		);
 		expect(dynamic.halo.active).toBe(false);
+		expect(dynamic.color.active).toBe(false);
 		expect(slur.halo.active).toBe(true);
+		expect(slur.color.active).toBe(true);
+		expect(s.stage.dom.style.cursor).toBe('pointer');
 
-		// Leaving the score clears hover halo.
+		// Leaving the score clears hover halo, ink color, and restores the cursor.
 		s.stage.dom.dispatchEvent(new FakePointerEvent('pointerleave', 0, 0));
 		expect(slur.halo.active).toBe(false);
+		expect(slur.color.active).toBe(false);
+		expect(s.stage.dom.style.cursor).toBe('');
 
 		// Clicking the dynamic selects it in session and presentation.
 		s.click(dynamic.rect);
@@ -882,7 +1119,252 @@ describe('EditingController', () => {
 			),
 		);
 		expect(dynamic.halo.active).toBe(false);
+		expect(dynamic.color.active).toBe(false);
+		expect(s.stage.dom.style.cursor).toBe('');
 		quiet.dispose();
+	});
+
+	it('resolves hover and click to EditingMarking for hairpins and all remaining marking kinds without blocking notes', async () => {
+		const doc =
+			new MDOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Part 1</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <direction placement="above">
+        <direction-type><rehearsal enclosure="rectangle">A</rehearsal></direction-type>
+      </direction>
+      <direction placement="above">
+        <direction-type><segno/></direction-type>
+      </direction>
+      <harmony>
+        <root><root-step>G</root-step></root>
+        <kind>major</kind>
+      </harmony>
+      <direction placement="above">
+        <direction-type><bracket type="start" number="1" line-end="down" line-type="solid"/></direction-type>
+      </direction>
+      <direction placement="below">
+        <direction-type><wedge type="crescendo" number="1"/></direction-type>
+      </direction>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+        <notations><technical><fingering>1</fingering></technical></notations>
+        <lyric number="1"><syllabic>single</syllabic><text>La</text></lyric>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type>
+      </note>
+      <direction placement="below">
+        <direction-type><wedge type="stop" number="1"/></direction-type>
+      </direction>
+      <direction placement="above">
+        <direction-type><bracket type="stop" number="1" line-end="down"/></direction-type>
+      </direction>
+      <harmony>
+        <root><root-step>F</root-step></root>
+        <kind>major</kind>
+        <frame>
+          <frame-strings>6</frame-strings>
+          <frame-frets>5</frame-frets>
+          <frame-note><string>6</string><fret>1</fret><barre type="start"/></frame-note>
+          <frame-note><string>1</string><fret>1</fret><barre type="stop"/></frame-note>
+        </frame>
+      </harmony>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>half</type>
+      </note>
+    </measure>
+    <measure number="2">
+      <direction placement="above">
+        <direction-type><coda/></direction-type>
+      </direction>
+      <attributes>
+        <measure-style><multiple-rest>2</multiple-rest></measure-style>
+      </attributes>
+      <note>
+        <rest measure="yes"/>
+        <duration>4</duration><voice>1</voice>
+      </note>
+    </measure>
+    <measure number="3">
+      <note>
+        <rest measure="yes"/>
+        <duration>4</duration><voice>1</voice>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`);
+
+		const s = await structural(doc, {
+			allowDeselect: true,
+			toggleOnClick: true,
+			selection: {},
+			view: undefined,
+		});
+
+		const kinds = [
+			'hairpin',
+			'rehearsal',
+			'chord',
+			'lyric',
+			'fingering',
+			'segno',
+			'coda',
+			'bar-number',
+			'multi-bar-rest',
+			'barre',
+		] as const;
+
+		const results = kinds.map((kind) => {
+			const marking = required(
+				s.score
+					.getElements()
+					.markings()
+					.find((m) => m.getKind() === kind),
+				`${kind} marking`,
+			);
+			const wedge = marking.getWedge();
+			const pt = wedge
+				? {
+						x: (wedge.topStart.x + wedge.topEnd.x) / 2,
+						y: (wedge.topStart.y + wedge.topEnd.y) / 2,
+					}
+				: {
+						x: marking.rect.x + marking.rect.w / 2,
+						y: marking.rect.y + marking.rect.h / 2,
+					};
+
+			s.stage.dom.dispatchEvent(
+				new FakePointerEvent('pointermove', pt.x, pt.y),
+			);
+			const hoverHaloActive = marking.halo.active;
+			const hoverCursor = s.stage.dom.style.cursor;
+			const haloKind = marking.getHaloShape().kind;
+
+			s.stage.dom.dispatchEvent(new FakeClickEvent(pt.x, pt.y));
+			const selected = s.editor.getSelectedMarking();
+			const matchesPresentation =
+				s.controller.getPresentation().marking === marking;
+			s.key('Escape');
+			return {
+				kind,
+				hoverHaloActive,
+				hoverCursor,
+				haloKind,
+				selectedKind: selected?.kind,
+				sourceMatches: selected?.source === marking.getSources()[0],
+				matchesPresentation,
+			};
+		});
+
+		expect(results).toEqual(
+			kinds.map((kind) => ({
+				kind,
+				hoverHaloActive: true,
+				hoverCursor: 'pointer',
+				haloKind: kind === 'hairpin' ? 'wedge' : 'pill',
+				selectedKind: kind,
+				sourceMatches: true,
+				matchesPresentation: true,
+			})),
+		);
+
+		// Notes underneath remain directly clickable.
+		const note = required(
+			s.score
+				.getElements()
+				.notes()
+				.find((n) => !n.isRest()),
+			'first pitched note',
+		);
+		s.click(note.rect);
+		expect(s.editor.getSelectedMarking()).toBeNull();
+		expect(s.editor.getFocus()).toBe(note.getSources()[0] ?? null);
+		s.controller.dispose();
+	});
+
+	it('sets pointer cursor, recolors hovered ink alongside its halo, and restores cursor and color on leave, disable, or dispose', () => {
+		const { host, controller, decorations, score } = f.create(0, {
+			selection: { color: '#ff3d9e' },
+		});
+		const first = required(
+			score.getElements().noteLookup.get(f.first),
+			'first note',
+		);
+		const second = required(
+			score.getElements().noteLookup.get(f.second),
+			'second note',
+		);
+		host.dom.style.cursor = 'grab';
+
+		// Hovering a highlightable note sets pointer cursor and activates ink color + translucent halo.
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 44));
+		expect(host.dom.style.cursor).toBe('pointer');
+		expect(first.color.active).toBe(true);
+		expect(first.halo.active).toBe(true);
+		expect(decorations.color.active.get(first)).toBe('#ff3d9e');
+		expect(decorations.halo.active.get(first)).toBe('rgba(255, 61, 158, 0.14)');
+
+		// Moving directly to another highlightable note transfers ink + halo without losing the saved cursor.
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 54, 44));
+		expect(host.dom.style.cursor).toBe('pointer');
+		expect(first.color.active).toBe(false);
+		expect(first.halo.active).toBe(false);
+		expect(second.color.active).toBe(true);
+		expect(second.halo.active).toBe(true);
+
+		// Leaving the score clears color + halo and restores the previous cursor.
+		host.dom.dispatchEvent(new FakePointerEvent('pointerleave', 0, 0));
+		expect(second.color.active).toBe(false);
+		expect(second.halo.active).toBe(false);
+		expect(host.dom.style.cursor).toBe('grab');
+
+		// Disabling clears hover color + halo and restores the previous cursor.
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 44));
+		expect(host.dom.style.cursor).toBe('pointer');
+		expect(first.color.active).toBe(true);
+		controller.setEnabled(false);
+		expect(first.color.active).toBe(false);
+		expect(first.halo.active).toBe(false);
+		expect(host.dom.style.cursor).toBe('grab');
+
+		// Re-enabling and disposing clears hover color + halo and restores the previous cursor.
+		controller.setEnabled(true);
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 44));
+		expect(host.dom.style.cursor).toBe('pointer');
+		expect(first.color.active).toBe(true);
+		controller.dispose();
+		expect(first.color.active).toBe(false);
+		expect(first.halo.active).toBe(false);
+		expect(host.dom.style.cursor).toBe('grab');
+	});
+
+	it('honors custom hover ink and halo colors independently of selection', () => {
+		const { host, decorations, score } = f.create(0, {
+			hover: { color: '#0ea5e9', haloColor: 'rgba(14, 165, 233, 0.22)' },
+		});
+		const first = required(
+			score.getElements().noteLookup.get(f.first),
+			'first note',
+		);
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 44));
+		expect(decorations.color.active.get(first)).toBe('#0ea5e9');
+		expect(decorations.halo.active.get(first)).toBe('rgba(14, 165, 233, 0.22)');
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 150, 80));
+		expect(first.color.active).toBe(false);
+		expect(first.halo.active).toBe(false);
+		expect(host.dom.style.cursor).toBe('');
 	});
 });
 

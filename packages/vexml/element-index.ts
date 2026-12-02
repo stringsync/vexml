@@ -94,9 +94,14 @@ export class ElementIndex {
 		return this.hitTester.hitTestAll(point);
 	}
 
-	/* Every element fully inside the score-space rect (marquee selection), topmost first. */
+	/* Every element fully inside the score-space rect, topmost first. */
 	within(rect: Rect): Element[] {
 		return this.hitTester.hitTestWithin(rect);
+	}
+
+	/* Every element whose box intersects or touches the score-space rect (marquee selection), topmost first. */
+	intersecting(rect: Rect): Element[] {
+		return this.hitTester.hitTestIntersecting(rect);
 	}
 
 	/* Resolves an mdom note to its Note: the seam that keeps timeline identities === hit

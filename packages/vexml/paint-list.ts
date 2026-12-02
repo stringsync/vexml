@@ -18,7 +18,16 @@ export class PaintList implements PaintSink {
 		[];
 	// Nested voice scopes pushed while drawing a voice or suspended with null for structural ink.
 	private readonly voices: Array<PaintVoice | null> = [];
-	private nextElement = 0;
+	private nextElement: number;
+
+	constructor(initialElement = 0) {
+		this.nextElement = initialElement;
+	}
+
+	/** Next element ID to be assigned, so spliced recordings can avoid ID collisions. */
+	get elementCount(): number {
+		return this.nextElement;
+	}
 
 	/** Attribute subsequent ops to this notation identity until closeGroup() is called. */
 	openGroup(kind: string): undefined {

@@ -29,7 +29,7 @@ export class FakeHost implements Host {
 		},
 		all: (listener, opts) => this.dispatcher.events.all(listener, opts),
 	};
-	readonly dom = new EventTarget();
+	readonly dom = Object.assign(new EventTarget(), { style: { cursor: '' } });
 	readonly scrollTarget = new EventTarget();
 	readonly created: FakeLayer[] = [];
 	readonly markers: FakeMarker[] = [];
