@@ -1,6 +1,6 @@
 {
 	"name": "@stringsync/vexml",
-	"version": "2.0.5",
+	"version": "2.0.6",
 	"description": "Render MusicXML sheet music and guitar tablature in the browser",
 	"keywords": [
 		"musicxml",

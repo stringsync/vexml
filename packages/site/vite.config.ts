@@ -19,5 +19,13 @@ export default defineConfig({
 	resolve: {
 		alias: { '@': siteDir },
 	},
+	build: {
+		rollupOptions: {
+			input: {
+				main: resolve(siteDir, 'index.html'),
+				changelog: resolve(siteDir, 'changelog/index.html'),
+			},
+		},
+	},
 	server: { fs: { allow: [allowRoot] } },
 });

@@ -1,0 +1,342 @@
+# Changelog
+
+## 2.0.5 (2026-12-02)
+
+### Added
+
+- **Incremental live editing.** Edits made through `renderLive` now re-engrave only the affected systems, repaint only changed tiles, and keep up to 64 undo steps cached for instant undo and redo.
+
+  <img src="changelog/media/v2.0.5-live-editing.gif" alt="Hovering notes and a dynamic marking with accent ink and halos, selecting across measures, editing pitch live, and undoing">
+
+- **Hover feedback and clickable markings.** Hovering editable notes, tab frets, hairpins, dynamics, and other markings shows a pointer cursor, accent ink, and a shape-aware halo. Hairpins and remaining score markings are now indexed for hover and click-to-edit.
+
+- **Vertical drag snapping and sharper selection.** Note and rest drags snap vertically across staff positions (`VerticalDrag`, `VerticalDragPreview`). Drag-selection selects every touched notehead (staying inside the active voice when inactive voices are dimmed), shades non-contiguous selections per contiguous run, and includes accidentals in both hit-testing and selection highlighting.
+
+- **Tied-bend continuations and playback expression helpers.** Exported tied-bend continuation support and bend math helpers (`requiredBendRange`, `combinePitchCurves`, `samplePitchCurve`, `evalPitchCurve`, `evalVibrato`) alongside expression defaults (`DEFAULT_GATE`, `DEFAULT_VELOCITY`, `isDefaultExpression`, `CursorTransition`).
+
+  ```ts
+  import { combinePitchCurves, requiredBendRange, samplePitchCurve } from '@stringsync/vexml/playback';
+  ```
+
+### Changed
+
+- **Borderless playground halos.** Updated selection and hover halos on `vexml.dev` to borderless translucent brand-pink accents.
+
+## 2.0.4 (2026-12-02)
+
+### Added
+
+- **Dedicated `@stringsync/vexml/playback` subpath.** Exported `VoiceScheduler`, `parsePitchToMidi`, `semitonesToPitchBend14`, `evalPitchCurve`, `PEDAL_CC`, and shared playback expression types from their own entry point so notation-only bundles stay tree-shaken and playback-only callers pull in no parser, layout, or VexFlow code.
+
+  ```ts
+  import { VoiceScheduler, parsePitchToMidi } from '@stringsync/vexml/playback';
+  ```
+
+### Fixed
+
+- **Highlight layer alignment.** Aligned the highlight and decoration overlay with rendered sheet music across cached snapshots and sub-pixel layouts.
+
+## 2.0.3 (2026-12-01)
+
+### Changed
+
+- **Expressive SoundFont playback on `vexml.dev`.** Replaced the playground synth with a MIDI SoundFont synthesizer that plays back score dynamics, articulations, pitch bends, vibrato, and sustain, sostenuto, and soft pedals.
+
+### Fixed
+
+- **No duplicate dynamics on paired tab staves.** A tablature staff no longer repeats a dynamic mark that its part's paired notation staff already prints in the same measure.
+
+## 2.0.2 (2026-11-30)
+
+### Changed
+
+- **Package manifest and CSS tree-shaking.** Added npm package metadata (`description`, `keywords`, `homepage`, `bugs`), declared `./css/*.css` in `sideEffects` so bundlers preserve vexml stylesheets, moved `@types/fontkit` to `devDependencies`, and refreshed README links.
+- **Playground social previews.** Added Open Graph and social preview metadata for `vexml.dev` and trimmed internal-only development files from the public repository mirror.
+
+## 2.0.1 (2026-11-30)
+
+### Added
+
+- **Score header `<credit-image>` elements.** Render logos, emblems, and other `<credit-image>` assets inside score headers alongside title and composer credits when `showHeader` is enabled.
+
+  <img src="changelog/media/v2.0.1-credit-images.png" width="600" alt="Score header displaying left and right credit-image emblems beside the title and composer">
+
+- **Inline `<image>` directions.** Render MusicXML `<image>` directions from both inline data URIs and images embedded inside compressed `.mxl` archives, placed above or below the staff with collision clearance.
+
+  <img src="changelog/media/v2.0.1-direction-images.png" width="600" alt="Score measures with inline direction images placed above and below the staff">
+
+## 2.0.0 (2026-11-30)
+
+Completed a full sweep of the [W3C MusicXML test suite](https://github.com/w3c-cg/musicxmlTestSuite) across categories 01-99, closing dozens of notation, layout, and MusicXML edge cases across the specification.
+
+### Added
+
+- **Continuous cross-staff stems.** Beamed and unbeamed cross-staff chords now connect with a single continuous stem across staves.
+
+  <img src="changelog/media/v2.0.0-cross-staff-stems.png" width="600" alt="Three-staff piano-style score with continuous stems connecting cross-staff beamed and unbeamed chords">
+
+- **Wavy glissandos and labeled slides.** Glissandos and notation slides now render wavy lines and inline text labels (`gliss.`, `slide`, or custom text), and standalone below-staff wavy lines draw cleanly beneath the staff.
+
+  <img src="changelog/media/v2.0.0-glissando.png" width="600" alt="Measures showing straight and wavy glissando and slide lines with gliss. and slide text labels">
+
+- **Extended durations, clefs, keys, and meters.** Added modern open-headed maxima and long notes (plain, dotted, and double-dotted), F/G/C clefs on custom `<line>` positions (baritone, French violin, soprano, mezzo-soprano, sub-bass), mid-part TAB clef changes, compound interchangeable time signatures (such as `4/4 = 7/8 + 1/8`), and stemmed longa metronome beat units.
+- **Harmonies, chord diagrams, and header enclosures.** Render `N.C.` no-chord symbols, double-flat and double-sharp chord alterations, horizontally spread consecutive harmonies, fingering labels beneath chord diagrams, and enclosure shapes around header and footer `<credit-words>`.
+- **Lyrics, dynamics, and part-group styling.** Support lyrics placed above the staff, lyrics on rests and non-first chord notes, lyrics in stemless slash measures, per-span color and font styling on lyrics and part/group names (with preserved newlines), symbolless group names, `part-symbol` staff ranges, dynamics inside `<notations>`, compound inline direction types, tall chord parentheses, and rest parentheses.
+
+### Fixed
+
+- **Rhythm, beams, and signatures.** Fixed per-level secondary beam breaks so lower beam levels stay continuous, post-backup beat-0 signatures, repeated common-time symbol changes, before-barline key cancellations, system-end cautionary key width reservation, clef redraws after `none` clefs, inferred accidentals when `<supports element="accidental" value="no"/>` is set, and cautionary accidentals with `parentheses="no"`.
+- **Chords, ornaments, and spanners.** Fixed pitch-ordered chord ties regardless of XML note order, partial and numbered cross-staff arpeggios, single-note tremolos on non-first chord notes, two-note tremolos on half and quarter notes, cross-staff grace positioning, simultaneous pitched rests across voices, fractional quarter-tone bend labels, per-element fingering placement, nested staff-group bracket offsetting, and `print-object="no"` suppression for spanners and lyrics.
+- **Collision and extender polish.** Lifted above-staff slurs clear of upward eighth flags, lifted trills clear of spanned grace notes, cleared ornament accidental marks from turns/mordents/trills, cleared below-staff spanners from lyrics, extended bare lyric extenders across barlines while stopping before rests and grace notes, anchored offset wedges and post-note octave-shift stops, and kept document-positioned headers inside the cropped canvas.
+
+## 1.16.0 (2026-11-29)
+
+### Added
+
+- **Live undo/redo and paint-time voice dimming.** Added `renderLive` with instant cached undo/redo that preserves scroll, editing, and playback state, plus `score.setVoiceFocus()` to dim non-active voices at paint time with zero re-engraving.
+
+  <img src="changelog/media/v1.16.0-voice-dimming.png" width="600" alt="Three measures of two-voice treble notation with voice 1 in full black ink and voice 2 dimmed">
+
+  ```ts
+  const score = await renderLive(document, element);
+  score.setVoiceFocus({ voiceId: '1' });
+  ```
+
+- **Right-click, double-click, and clickable markings.** Added `contextmenu` and `dblclick` score events, hit-testable `Marking` targets, and shape-aware halos (`HaloShape`).
+- **Synth-agnostic playback expressions.** Exposed playback articulations, dynamics, pitch bends, vibrato, and sustain/sostenuto/soft pedal instructions (`NoteExpression`, `PedalEvent`) across `Score`, snapshots, and `readTimeline`, along with exact grace make-time/steal-time, polymeter, implied repeat, and jump timing.
+- **Broad MusicXML 4.0 notation coverage.** Rendered all MusicXML notehead shapes (including pinched cluster ovals and circled noteheads), 256th/512th/1024th notes and rests, theoretical key signatures beyond ±7 fifths, quarter-tone accidentals and key alters, figured-bass extenders, lettered tab frets, notation bends, cross-system direction lines, Mensurstrich barlines, diagonal system dividers, barline navigation marks, custom ending labels, non-numeric measure labels, and full text/color/font styling.
+
+### Changed
+
+- **Behind Bars vocal, keyboard, and orchestral rules.** Improved vocal lyric alignment, melisma extenders, hyphen spacing, cross-staff keyboard slurs/beams/glissandos, stacked piano pedals, H-bar multi-measure rests at 10+ bars, ossia staves, and multi-voice offset spacing.
+
+## 1.15.0 (2026-11-28)
+
+### Changed
+
+- **Behind Bars engraving overhaul.** Swept core notation rules against *Behind Bars* across stems, slanted and cross-voice beams, barline stroke weights, duration-dot alignment in unisons and crossed voices, ties and slurs across system breaks and chords, laissez vibrer ties, nested and cross-barline tuplets, grace notes, single- and two-note tremolos, breath/caesura marks, cautionary clefs/keys/time signatures, lyric hyphen centering, and instrument conventions for keyboard, harp, guitar, strings, percussion, and woodwinds.
+- **VexFlow 5.11 and clean subclassing.** Upgraded to VexFlow 5.11 and replaced all runtime VexFlow prototype patches with clean subclasses and official VexFlow settings so vexml never leaks changes into host pages.
+
+## 1.14.0 (2026-11-05)
+
+Includes patch releases `1.14.1` to `1.14.8` through `2026-11-23`.
+
+### Added
+
+- **Split Bravura font loading.** Default Bravura now ships split into a ~33 kB common subset (`@stringsync/vexml/fonts/bravura-common.woff2` on `BRAVURA_COMMON_RANGE`) loaded first, with rare glyphs falling back to the full face (`@stringsync/vexml/fonts/bravura.woff2` on `BRAVURA_REST_RANGE`).
+- **Headless timeline reader (`readTimeline`).** Added `readTimeline` (`1.14.1`) to read every playback step and sounding pitch in exact rendered timing order without mounting or rendering a score.
+- **Key-signature accidental geometry.** Added `Stave.getKeyAccidentals()` (`1.14.6`) exposing the step, alteration, and score-space bounding rect of each sharp, flat, or cancelling natural opening a stave, carried in snapshots.
+
+### Changed
+
+- **Tighter system breaking and fuller curves.** Standard layout now breaks systems on each measure's collision-free minimum width and justifies them cleanly. Ties and slurs use a fuller, near-even weight with blunt ends, cross-system continuation, and improved accidental and rest avoidance.
+- **VexFlow 5.9 and layout polish.** Upgraded to VexFlow 5.9 (`1.14.7`), refined `documentLayout` bar spacing and margins, improved hairpin/dynamic/slur clearance, drew implicit second staves when a part numbers two clefs without `<staves>`, and added vertical breathing room on tab staves (`1.14.8`).
+
+## 1.13.0 (2026-10-26)
+
+Includes patch releases `1.13.1` to `1.13.13` through `2026-11-04`.
+
+### Added
+
+- **Progressive rendering (`progressive: true`).** Resolve `render()` as soon as the first visible screen of a long score is drawn and engrave the remaining systems in <50 ms idle slices, exposing `draw`/`complete` events, `isComplete()`, and `whenComplete()`.
+
+  ```ts
+  const score = await render(musicXML, element, { progressive: true });
+  score.events.on('draw', (e) => console.log('drawn systems', e.systems));
+  await score.whenComplete();
+  ```
+
+- **Score headers and `documentLayout`.** Added `showHeader` for title, subtitle, composer, lyricist, and copyright lines, plus `documentLayout` (`'ignore' | 'follow' | 'strict'`) and `documentFonts` to honor MusicXML page geometry, appearance line widths, glyphs, and explicit element positions.
+
+  <img src="changelog/media/v1.13.0-header.png" width="600" alt="Score header displaying title Air, subtitle, lyricist, and composer above the first system">
+
+- **Roman numeral analysis and expanded MusicXML 4.0 engraving.** Added Roman numeral and functional harmony analysis, chord degrees and symbol styles, measure/beat repeats and slash notation, feathered beams, two-note tremolos, cue notes, D.C./D.S./Fine/Coda playback navigation, harp pedal diagrams, percussion pictograms, accordion registrations, scordatura, pre-bends and whammy bars, extended piano pedals, full fermata shapes, arrow/microtonal/Turkish accidentals, ossia/cue staves, staff-size scaling, group time signatures, capo labels, and `<score-timewise>` support.
+
+  <img src="changelog/media/v1.13.0-harmony-analysis.png" width="600" alt="Measures engraved with Roman numeral and functional harmony analysis beneath the staff">
+
+- **Split font faces, stave geometry, and editing targets.** Added `FontOverride.faces` for `unicode-range` font splitting, `Measure.getStaves()` for staff-line coordinates in score space, measure/barline selection with a step-entry caret, and atomic tab position editing.
+
+## 1.12.0 (2026-10-09)
+
+Includes patch release `1.12.1` (`2026-10-11`).
+
+### Added
+
+- **Server-side snapshots and instant pre-hydration painting.** Added `@stringsync/vexml/headless` to generate score snapshots on a server and an ~8 KB `@stringsync/vexml/paint` script to paint cached snapshots immediately before your app loads.
+
+### Fixed
+
+- **Theme color inheritance.** Font overrides can now set only a `color` without replacing the default font face, and pedal lines and ottava brackets inherit the configured notation color.
+
+## 1.11.0 (2026-10-09)
+
+### Added
+
+- **Timeline reading without rendering and gapped snapshots.** Added support for reading a score's playback timeline without rendering it, snapshotting scores that include gap measures, and leaving leading gap boxes open on the side facing the system bracket.
+
+## 1.10.0 (2026-10-09)
+
+### Added
+
+- **JSON score snapshots.** Serialize a rendered score with `score.snapshot()` and pass the snapshot back to `render(snapshot, element)` to re-render roughly 10x faster.
+
+  ```ts
+  const snapshot = score.snapshot();
+  await render(snapshot, element);
+  ```
+
+## 1.9.0 (2026-10-08)
+
+Includes patch release `1.9.1` (`2026-10-08`).
+
+### Changed
+
+- **~40% faster rendering and bundled Bravura WOFF2.** Trimmed per-note engraving overhead for roughly 40% faster renders and switched the default Bravura font to a shipped WOFF2 asset.
+- **Drag loupe and playground fonts.** Enabled the drag loupe for mouse and pen pointers (in addition to touch), snapped sticky signature folds right at the viewport edge, and added Petaluma and Gonville font options on `vexml.dev`.
+
+## 1.8.0 (2026-10-06)
+
+Includes patch releases `1.8.1` to `1.8.2` through `2026-10-07`.
+
+### Added
+
+- **Panoramic height-fit scaling and `Note.getInkRect()`.** Added options to scale a panoramic score or fit it to a fixed-height strip, exposed `Note.getInkRect()` for a note's full drawn extent, and made the `vexml.dev` example picker searchable.
+
+### Fixed
+
+- **Slur, articulation, and rest placement.** Solved slur rise exactly along the bezier curve, placed multi-voice slurs on the stem side, cleared slurs from articulations, centered dynamics and bass figures on noteheads, rendered typeless bar-filling rests as whole rests, and kept hidden notes from pulling the playback cursor off the staff.
+
+## 1.7.0 (2026-10-01)
+
+Includes patch releases `1.7.1` to `1.7.5` through `2026-10-06`.
+
+### Added
+
+- **Paged layout and PNG export.** Added `layout: { type: 'paged' }` to lay out fixed-size pages and export each page as a PNG via `page.toBlob()`.
+
+  ```ts
+  const score = await render(musicXML, element, {
+    layout: { type: 'paged', pageWidth: 816, pageHeight: 1056, margin: 48 },
+  });
+  const pngs = await Promise.all(score.getPages().map((page) => page.toBlob()));
+  ```
+
+- **Tiled canvases for long scores.** Tiled the score surface and overlay layers so arbitrarily long scores render smoothly without hitting browser canvas size limits, with linear-time connector caching.
+- **Document-level `insertGaps` and grace-note playback.** Added `insertGaps` to insert playback-synced gap measures (with leading/trailing gap boxes and optional borders) and added dedicated playback steps for grace notes, grace chords, and after-graces.
+
+### Fixed
+
+- **Spacing and fit-container polish.** Kept hairpins and words clear of notes, ties, and tuplet numbers, widened gaps above staves for tuplet brackets, kept cross-staff tuplet timing aligned, and allowed fit-width scores to shrink cleanly inside grid containers.
+
+## 1.6.0 (2026-09-28)
+
+Includes patch release `1.6.1` (`2026-09-28`).
+
+### Added
+
+- **Markers, resizable playhead, and magnification loupe.** Added caller-placed markers (including rounded markers), a resizable playhead, and a draggable magnification loupe that repaints cleanly over transparent backgrounds.
+
+## 1.5.0 (2026-09-24)
+
+Includes patch releases `1.5.1` to `1.5.3` through `2026-09-28`.
+
+### Added
+
+- **Sticky clefs and key signatures.** Panoramic scores can now pin their active clefs and key signatures at the left edge while scrolling horizontally, switching automatically as signature changes pass underneath.
+
+  <img src="changelog/media/v1.5.0-sticky.png" width="450" alt="A single-line panoramic score scrolled sideways with its clefs and key signatures pinned at the left edge">
+
+  ```ts
+  await render(musicXML, element, {
+    layout: { type: 'panoramic', stickySignatures: true },
+    width: 420,
+  });
+  ```
+
+- **Caller-owned scroll containers and agent skill.** Added `scrollContainer` support so scores measure and scroll inside an external scrollable container, and published the installable `vexml` coding-agent skill (`npx skills add stringsync/vexml@vexml`).
+
+### Changed
+
+- **Mobile playback and long-score memory.** Reduced canvas memory for long scores on iOS, enabled playground audio through the iOS silent switch, kept playback running across re-renders of the same score, and added keyboard notation entry on `vexml.dev`.
+
+## 1.4.0 (2026-09-07)
+
+### Added
+
+- **Interactive score editing (`EditingSession`).** Added document-backed note editing with keyboard navigation, voice switching, pointer and rectangle drag selection, undo/redo, shaded selection overlays, and `score.createEditingController(editor)`.
+
+  <img src="changelog/media/v1.4.0-editing.gif" alt="A selection stepping through notes, extending across measures, and moving the selected notes up to G">
+
+  ```ts
+  import { EditingSession, render } from '@stringsync/vexml';
+
+  const score = await render(document, element);
+  const editor = new EditingSession(document);
+  score.createEditingController(editor);
+  editor.move('next');
+  editor.setPitch({ step: 'G', octave: 5 });
+  ```
+
+- **Panoramic view and Guitar Pro support.** Added a panoramic scrolling view to the refreshed `vexml.dev` playground and accepted Guitar Pro (`.gp`) files via `@stringsync/mdom`.
+
+### Fixed
+
+- **Tuplet timing and selection polish.** Fixed tuplet voice timing and playhead interpolation, improved chord-member vertical traversal, and eliminated dark fringes when recoloring noteheads and tab frets.
+
+## 1.3.0 (2026-08-22)
+
+### Changed
+
+- **Disposable `Resource` handles and automatic font loading.** Methods such as `sync()` and event observers now return `Resource` disposables instead of bare unsubscribe callbacks, public APIs accept named options objects, and `render()` automatically waits for configured fonts before drawing.
+
+### Fixed
+
+- **Volta, notehead, and chord-diagram polish.** Lifted volta brackets clear of slurs beneath them, colored displaced second noteheads completely, and packed crowded chord diagrams leftward instead of letting them overlap.
+
+## 1.2.0 (2026-08-01)
+
+Includes patch releases `1.2.1` to `1.2.4` through `2026-08-04`.
+
+### Added
+
+- **Granular layout and container controls.** Exposed finer controls for layout sizing, width, and host container styling.
+
+### Changed
+
+- **Unified notation and tablature curves.** Unified curve rendering across standard slurs and guitar tab hammer-ons/pull-offs, sharpened tab slides, and improved cross-staff slurs so control points account for intermediate notes and system height.
+
+### Fixed
+
+- **Collision clearance across spanners and markings.** Resolved collisions between slurs, lyrics, hairpins, harmonies, text annotations, bends, chord diagrams, rests, voltas, and measure numbers, and stopped repeating identical consecutive dynamics.
+
+## 1.1.0 (2026-07-31)
+
+### Added
+
+- **Lyrics and expanded notation.** Added lyrics (including multi-voice lyrics, elisions, and melismas), mid-measure clef and barline changes, cross-staff beams, figured bass, percussion clefs, octave-shift spanners, ornaments, tremolos, fingerings, string numbers, nested tuplets, multi-measure rests, after-graces, grace chords, non-arpeggio brackets, exotic and compound time signatures, non-traditional key signatures, swing tempos, and part-group connectors.
+
+## 1.0.0 (2026-07-03)
+
+Initial stable release of `@stringsync/vexml` (covers `1.0.0` to `1.0.14` through `2026-07-30`).
+
+### Added
+
+- **Canvas engraving for notation and guitar tablature.** Engravings for standard notation, guitar tab (chord diagrams, bends, vibrato, harmonics, hammer-ons, pull-offs, slides), repeats and voltas, rehearsal marks, arpeggios, octave clefs, minor keys, and CSS container scaling.
+
+  <img src="changelog/media/v1.0.0-notation.png" width="600" alt="Two measures of Amazing Grace with lyrics, chord diagrams, guitar notation and tab">
+
+- **Playback cursor and playhead.** Unrolls repeats and voltas into a timed playback sequence, driving a synchronized playhead and reporting starting, sustained, and stopped notes.
+
+  <img src="changelog/media/v1.0.0-playback.gif" alt="A playback bar sweeping two measures while sounding notes turn red">
+
+- **Hit-testable pointer events and canvas layers.** Every note, measure, and fret supports click and hover events with color/halo toggles, alongside z-indexed custom 2D canvas layers (`score.addLayer()`).
+
+  <img src="changelog/media/v1.0.0-events.gif" alt="A halo following the pointer from note to note">
+
+- **Custom fonts, themes, and gap measures.** Configure custom notation and text fonts with light or dark color themes, and insert empty labeled gap measures (`gaps`) to align scores with audio or video recordings.
+
+  <img src="changelog/media/v1.0.0-style.png" width="600" alt="A score engraved in Petaluma with light ink on a dark background">
+
+  <img src="changelog/media/v1.0.0-gaps.png" width="600" alt="A labeled Intro gap before the first measure">
+
+*Pre-1.0 releases (`v0.1.3` to `v0.2.3`) are archived on [GitHub Releases](https://github.com/stringsync/vexml/releases).*

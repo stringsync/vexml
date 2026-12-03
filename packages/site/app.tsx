@@ -15,6 +15,7 @@ import { ConfigSlider } from '@/components/config-slider';
 import { EditingToolbar } from '@/components/editing-toolbar';
 import { ExamplePicker } from '@/components/example-picker';
 import { Header } from '@/components/header';
+import { InstallCard } from '@/components/install-card';
 import { LayoutToggle } from '@/components/layout-toggle';
 import { Player } from '@/components/player';
 import { Section, SectionReset } from '@/components/section';
@@ -755,6 +756,7 @@ export default function App() {
 					</>
 				)}
 			</Section>
+			<InstallCard />
 		</>
 	);
 
@@ -764,6 +766,7 @@ export default function App() {
 		// The dynamic viewport tracks the bar; ScoreFit re-measures on the resize that follows.
 		<div className="flex h-dvh flex-col bg-background text-foreground">
 			<Header
+				activePage="playground"
 				controlsOpen={controlsOpen}
 				onOpenControls={() => setControlsOpen(true)}
 			/>
