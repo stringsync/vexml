@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_choral-dynamics-above-clear-text.png",
 	"width": 932,
-	"height": 529,
+	"height": 539,
 	"marks": [
 		{
 			"kind": "box",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 132,
-				"y": 360
+				"y": 370
 			},
 			"to": {
 				"x": 147,
-				"y": 374
+				"y": 384
 			},
 			"label": "Alto dynamic",
 			"note": "Alto dynamic",

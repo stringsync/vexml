@@ -393,6 +393,7 @@ export class DrawPass {
 	private readonly voltaLifts: Map<number, number>;
 	private readonly hairpinBands: Map<number, HairpinBand[]>;
 	private readonly ottavaBands: Map<number, HairpinBand[]>;
+	private readonly slurBands: Map<number, HairpinBand[]>;
 	private readonly trillLifts: Map<number, Map<Note, number>>;
 
 	constructor(opts: DrawPassOptions) {
@@ -431,6 +432,7 @@ export class DrawPass {
 		this.voltaLifts = opts.voltaLifts ?? new Map();
 		this.hairpinBands = opts.hairpinBands ?? new Map();
 		this.ottavaBands = opts.ottavaBands ?? new Map();
+		this.slurBands = opts.slurBands ?? new Map();
 		this.trillLifts = opts.trillLifts ?? new Map();
 		const {
 			boxes,
@@ -1050,12 +1052,15 @@ export class DrawPass {
 			.observedHairpinBands()
 			.get(system);
 		const ottavaBands = this.spannerResolver.observedOttavaBands().get(system);
+		const slurBands = this.spannerResolver.observedSlurBands().get(system);
 		const trillLifts = this.spannerResolver.observedTrillLifts().get(system);
 		return {
 			overflow: this.spill.observedOverflow().get(system) ?? 0,
 			staveSpill: this.spill.observedStaveSpill().get(system),
 			lyricDrops: this.lyricPlacer.observedDropsOf(system),
 			lyricsStepped: this.lyricPlacer.stepped(system),
+			lyricsShifted:
+				this.lyricPlacer.stepped(system) && this.lyricPlacer.hasLyrics(system),
 			voltaLift,
 			voltasLifted:
 				voltaLift !== undefined &&
@@ -1068,6 +1073,9 @@ export class DrawPass {
 			// Above-stave annotations this pass drew through an ottava bracket it had no band for yet.
 			ottavasStacked:
 				ottavaBands !== undefined && !this.ottavaBands.has(system),
+			slurBands,
+			// Above-stave words this pass drew under or through a cross-measure slur it had no band for yet.
+			slursStacked: slurBands !== undefined && !this.slurBands.has(system),
 			trillLifts,
 			// Trill wavy lines that lifted clear of spanned grace notes and need their `tr` sign
 			// raised to match on pass two.
@@ -2875,6 +2883,15 @@ export class DrawPass {
 				});
 			}
 		}
+		for (const band of this.slurBands.get(this.systemIndex) ?? []) {
+			if (band.row === row) {
+				this.collisionResolver.add({
+					rect: band.rect.translate(0, lineTop),
+					kind: 'tie',
+					band: row,
+				});
+			}
+		}
 	}
 
 	/* Which stave row (of this measure's column) a stave sits on: the collision band its
@@ -3231,6 +3248,8 @@ export interface DrawPassOptions {
 	hairpinBands?: Map<number, HairpinBand[]>;
 	/* Per system, the above-stave ottava brackets its annotations have to lift above. */
 	ottavaBands?: Map<number, HairpinBand[]>;
+	/* Per system, the above-stave slurs its words have to lift above. */
+	slurBands?: Map<number, HairpinBand[]>;
 	/* Per system, the lift in px each trill sign needs so its wavy line clears spanned grace notes. */
 	trillLifts?: Map<number, Map<Note, number>>;
 	/* Decoded images for <image> directions, loaded before layout. */
@@ -3283,6 +3302,8 @@ export interface SystemObservation {
 	/* The drops its lyric rows hung at, keyed `<systemIndex>:<staveRow>`. */
 	lyricDrops: Map<string, number>;
 	lyricsStepped: boolean;
+	/* True only when `lyricsStepped` fired on a system that actually drew lyrics. */
+	lyricsShifted: boolean;
 	/* How far its volta brackets had to rise, undefined when none did. */
 	voltaLift: number | undefined;
 	voltasLifted: boolean;
@@ -3292,6 +3313,9 @@ export interface SystemObservation {
 	/* The above-stave ottava brackets its annotations ran into, undefined when none. */
 	ottavaBands: HairpinBand[] | undefined;
 	ottavasStacked: boolean;
+	/* The above-stave slurs its words ran into, undefined when none. */
+	slurBands: HairpinBand[] | undefined;
+	slursStacked: boolean;
 	/* Per lead note, how far each trill sign had to lift to clear spanned grace notes. */
 	trillLifts: Map<Note, number> | undefined;
 	trillsLifted: boolean;

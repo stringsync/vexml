@@ -151,6 +151,41 @@ export class TiledSurface implements PaintSink, Resource {
 		this.refresh();
 	}
 
+	/* Align the surface's intrinsic frame with a re-engraved score: keeps surviving tiles when
+	 * only height grows or shrinks (closing affected bottom/dropped rows), and resets the grid
+	 * when width or crop origin changes. */
+	sync(
+		width: number,
+		height: number,
+		origin: GridOrigin = { x: 0, y: 0 },
+	): void {
+		if (
+			width !== this.grid.width ||
+			origin.x !== this.grid.origin.x ||
+			origin.y !== this.grid.origin.y
+		) {
+			this.resize(width, height, origin);
+			return;
+		}
+		if (height === this.grid.height) {
+			return;
+		}
+		if (height > this.grid.height) {
+			this.grow(height);
+			return;
+		}
+		const next = this.grid.resizedHeight(height);
+		const lastRow = next.rows - 1;
+		for (const tile of [...this.tiles.keys()]) {
+			if (Math.floor(tile / this.grid.cols) >= lastRow) {
+				this.close(tile);
+			}
+		}
+		this.grid = next;
+		this.placePlane();
+		this.refresh();
+	}
+
 	/* Replace everything with already recorded ops: the engraving, once its crop is known. When
 	 * dimensions and origin hold steady (a live edit or cached undo), keep open tiles whose ops
 	 * are reference-identical and repaint only changed tiles in place. */

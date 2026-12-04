@@ -80,6 +80,7 @@ export class LyricPlacer {
 	private readonly steppedSystems = new Set<number>();
 	private readonly steppedAboveSystems = new Set<number>();
 	private readonly aboveSystems = new Set<number>();
+	private readonly belowSystems = new Set<number>();
 	private readonly pinned: PinnedSyllable[] = [];
 	private readonly rests = new Map<number, Map<number, RestSpan[]>>();
 	private readonly systemMeasures = new Map<
@@ -219,6 +220,9 @@ export class LyricPlacer {
 		for (const { lyrics } of lyricNotes) {
 			if (lyrics.some((lyric) => lyric.placement === 'above')) {
 				this.aboveSystems.add(system);
+			}
+			if (lyrics.some((lyric) => lyric.placement !== 'above')) {
+				this.belowSystems.add(system);
 			}
 		}
 		// Keep document baselines per verse in the same pass feedback as note clearance.
@@ -528,6 +532,11 @@ export class LyricPlacer {
 		);
 	}
 
+	/* Whether `system` actually drew any lyrics (above or below). */
+	hasLyrics(system: number): boolean {
+		return this.belowSystems.has(system) || this.aboveSystems.has(system);
+	}
+
 	/* The drops `system`'s rows observed, keyed like {@link observedDrops}. */
 	observedDropsOf(system: number): Map<string, number> {
 		const drops = new Map<string, number>();
@@ -604,6 +613,7 @@ export class LyricPlacer {
 		this.steppedSystems.delete(system);
 		this.steppedAboveSystems.delete(system);
 		this.aboveSystems.delete(system);
+		this.belowSystems.delete(system);
 		this.rests.delete(system);
 		this.systemMeasures.delete(system);
 		this.openMelismasAfter.delete(system);

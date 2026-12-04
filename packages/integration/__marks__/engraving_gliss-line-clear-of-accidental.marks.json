@@ -6,12 +6,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 416,
-				"y": 126
+				"x": 419,
+				"y": 133
 			},
 			"to": {
-				"x": 450,
-				"y": 146
+				"x": 449,
+				"y": 144
 			},
 			"label": "Glissando",
 			"note": "Glissando",
@@ -36,12 +36,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 542,
-				"y": 125
+				"x": 546,
+				"y": 127
 			},
 			"to": {
-				"x": 576,
-				"y": 131
+				"x": 575,
+				"y": 135
 			},
 			"label": "Glissando",
 			"note": "Glissando",
@@ -66,12 +66,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 668,
-				"y": 116
+				"x": 671,
+				"y": 112
 			},
 			"to": {
-				"x": 703,
-				"y": 122
+				"x": 702,
+				"y": 120
 			},
 			"label": "Glissando",
 			"note": "Glissando",

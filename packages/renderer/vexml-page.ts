@@ -5,6 +5,7 @@ import {
 	insertGaps,
 	readTimeline,
 	render,
+	renderLive,
 	type Score,
 	SnapshotMismatchError,
 } from '@stringsync/vexml';
@@ -59,6 +60,7 @@ class VexmlPage implements EnginePage<VexmlInput, VexmlContext> {
 				).capture(options?.separateNoteDots),
 			container,
 			render,
+			renderLive,
 			paint,
 			insertGaps,
 			readTimeline,

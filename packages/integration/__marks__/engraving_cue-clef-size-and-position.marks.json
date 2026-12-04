@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_cue-clef-size-and-position.png",
 	"width": 932,
-	"height": 424,
+	"height": 425,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 36,
-				"y": 263
+				"y": 264
 			},
 			"to": {
 				"x": 63,
-				"y": 333
+				"y": 334
 			},
 			"label": "M5 player clef",
 			"note": "M5 player clef",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 127,
-				"y": 280
+				"y": 281
 			},
 			"to": {
 				"x": 145,
-				"y": 304
+				"y": 305
 			},
 			"label": "M5 cue clef",
 			"note": "M5 cue clef",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 444,
-				"y": 280
+				"y": 281
 			},
 			"to": {
 				"x": 462,
-				"y": 304
+				"y": 305
 			},
 			"label": "M7 cue clef",
 			"note": "M7 cue clef",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 467.6,
-				"y": 273.6
+				"y": 274.5
 			},
 			"to": {
 				"x": 475.6,
-				"y": 283.6
+				"y": 284.5
 			},
 			"label": "M7 cue note",
 			"note": "M7 cue note",

@@ -20,6 +20,7 @@ import { type SpanScope, WHOLE_SCORE } from './span-scope';
 export type SlurOptions = {
 	scope?: SpanScope;
 	wraps?: (from: StaveNote, to: StaveNote) => boolean;
+	nesting?: SlurNesting;
 };
 
 /*
@@ -54,6 +55,7 @@ export class SlurBuilder {
 			scope = WHOLE_SCORE,
 			wraps = (from, to) =>
 				(to.getStave()?.getY() ?? 0) > (from.getStave()?.getY() ?? 0),
+			nesting = new SlurNesting(),
 		}: SlurOptions = {},
 	): SlurCurve[] {
 		// No chord starts a slur or a hammer-on/pull-off, so skip the per-note maps below.
@@ -267,6 +269,7 @@ export class SlurBuilder {
 					(restedOver ||
 						span.some(
 							(n) =>
+								n !== to &&
 								!n.isRest() &&
 								voiceOf.get(n) !== undefined &&
 								voiceOf.get(n) !== voiceOf.get(from),
@@ -345,7 +348,6 @@ export class SlurBuilder {
 			}
 			return a.width - b.width;
 		});
-		const nesting = new SlurNesting();
 
 		for (const c of candidates) {
 			const { from, to, slur, span, fromStave, toStave } = c;
@@ -354,6 +356,7 @@ export class SlurBuilder {
 				to,
 				isGrace: c.isGrace,
 				crossStave: c.crossStave,
+				wraps: c.wraps,
 				mayGhost: c.mayGhost,
 				bulgeUp: c.bulgeUp,
 				ghost: c.ghost,
@@ -426,12 +429,105 @@ export class SlurBuilder {
 				const barlineMinYShift = slur.bezier
 					? 0
 					: bow.dir * (barlineEdge - bow.endpointY(from)) + SLUR_BARLINE_GAP;
-				const halves = [
+				const intermediateStaves = new Map<number, Stave>();
+				const startIndex = indexOf.get(c.lead) ?? -1;
+				const stopIndex = indexOf.get(c.partner) ?? -1;
+				if (startIndex >= 0 && stopIndex > startIndex) {
+					const part = c.lead.measure.part;
+					const staff = c.lead.staff;
+					for (let k = startIndex + 1; k < stopIndex; k++) {
+						const midChord = chords[k];
+						if (
+							!midChord ||
+							midChord.lead.measure.part !== part ||
+							midChord.lead.staff !== staff
+						) {
+							continue;
+						}
+						const midNote = byLead.get(midChord.lead);
+						const midStave = midNote?.getStave();
+						if (!midNote || !midStave) {
+							continue;
+						}
+						const rowY = midStave.getY();
+						if (
+							rowY === fromStave.getY() ||
+							rowY === toStave.getY() ||
+							!wraps(from, midNote) ||
+							!wraps(midNote, to)
+						) {
+							continue;
+						}
+						const prev = intermediateStaves.get(rowY);
+						if (!prev || midStave.getX() < prev.getX()) {
+							intermediateStaves.set(rowY, midStave);
+						}
+					}
+				}
+				const middleSegments = [...intermediateStaves.entries()]
+					.sort((a, b) => a[0] - b[0])
+					.map(([rowY, midStave]) => {
+						const rowNotes = notesOnStave(midStave);
+						const midStartX = Math.min(
+							midStave.getTieStartX(),
+							...rowNotes.map(
+								({ note }) => note.getStave()?.getTieStartX() ?? Infinity,
+							),
+						);
+						const midEndX = Math.max(
+							midStave.getTieEndX(),
+							...rowNotes.map(({ note }) => note.getStave()?.getTieEndX() ?? 0),
+						);
+						const midSpan = rowNotes
+							.filter(
+								({ note }) =>
+									!note.isRest() || voiceOf.get(note) === voiceOf.get(from),
+							)
+							.map(({ note }) => note);
+						const midOver = slur.bezier
+							? []
+							: nesting.overlapping(rowY, bow.bulgeUp, midStartX, midEndX);
+						const midTuplets = slur.bezier
+							? []
+							: nesting.shorterTuplets(
+									midSpan,
+									rowY,
+									bow.bulgeUp,
+									midStartX,
+									midEndX,
+								);
+						const midY = bow.bulgeUp
+							? midStave.getYForLine(0)
+							: midStave.getYForLine(midStave.getNumLines() - 1);
+						return {
+							stave: midStave,
+							from: undefined,
+							to: undefined,
+							openX: undefined,
+							middle: {
+								stave: midStave,
+								anchor: from,
+								xL: midStartX,
+								xR: midEndX,
+								y: midY,
+							},
+							spanNotes: midSpan,
+							xL: midStartX,
+							xR: midEndX,
+							y: midY,
+							over: midOver,
+							tuplets: midTuplets,
+							minYShift: SLUR_BARLINE_GAP,
+						};
+					});
+				const segments = [
 					{
 						stave: fromStave,
 						from,
 						to: undefined,
 						openX: rowEndX,
+						middle: undefined,
+						spanNotes: span.filter((n) => n.getStave() === fromStave),
 						xL: fromX,
 						xR: rowEndX,
 						y: bow.endpointY(from),
@@ -439,11 +535,14 @@ export class SlurBuilder {
 						tuplets: fromTuplets,
 						minYShift: barlineMinYShift,
 					},
+					...middleSegments,
 					{
 						stave: toStave,
 						from: undefined,
 						to,
 						openX: rowStartX,
+						middle: undefined,
+						spanNotes: span.filter((n) => n.getStave() === toStave),
 						xL: rowStartX,
 						xR: toX,
 						y: bow.endpointY(to),
@@ -452,40 +551,42 @@ export class SlurBuilder {
 						minYShift: 0,
 					},
 				];
-				for (const h of halves) {
+				for (const seg of segments) {
 					const shape = new SlurShape(
 						bow,
-						span.filter((n) => n.getStave() === h.stave),
-						{ xL: h.xL, xR: h.xR, yL: h.y, yR: h.y },
+						seg.spanNotes,
+						{ xL: seg.xL, xR: seg.xR, yL: seg.y, yR: seg.y },
 						[
-							...nesting.obstacles(h.over, h.xL, h.xR),
+							...nesting.obstacles(seg.over, seg.xL, seg.xR),
 							...nesting.tupletObstacles(
-								h.tuplets,
+								seg.tuplets,
 								bow.bulgeUp,
 								bow.dir,
-								h.xL,
-								h.xR,
+								seg.xL,
+								seg.xR,
 							),
 						],
-						h.minYShift,
+						seg.minYShift,
 					);
 					nesting.record({
-						rowY: h.stave.getY(),
+						stave: seg.stave,
+						rowY: seg.stave.getY(),
 						bulgeUp: bow.bulgeUp,
-						from: h.from,
-						to: h.to,
-						xL: h.xL,
-						xR: h.xR,
-						yL: h.y,
-						yR: h.y,
+						from: seg.from,
+						to: seg.to,
+						xL: seg.xL,
+						xR: seg.xR,
+						yL: seg.y,
+						yR: seg.y,
 						shape,
 						dir: bow.dir,
 					});
 					slurs.push(
 						this.curves.create(bow, slur, {
-							from: h.from,
-							to: h.to,
-							openX: h.openX,
+							from: seg.from,
+							to: seg.to,
+							openX: seg.openX,
+							middle: seg.middle,
 							shape,
 						}),
 					);
@@ -575,6 +676,7 @@ export class SlurBuilder {
 			}
 			if (canNest) {
 				nesting.record({
+					stave: fromStave,
 					rowY: fromStave.getY(),
 					bulgeUp: bow.bulgeUp,
 					from,

@@ -44,6 +44,14 @@ export type SlurCurveEnds = {
 	from: StaveNote | undefined;
 	to: StaveNote | undefined;
 	openX: number | undefined;
+	/** Geometry for a both-ends-open middle continuation segment on an intermediate system. */
+	middle?: {
+		stave: Stave;
+		anchor: StaveNote;
+		xL: number;
+		xR: number;
+		y: number;
+	};
 	shape: SlurShape;
 };
 
@@ -52,7 +60,7 @@ export class SlurCurveFactory {
 	constructor(private readonly appearance: Appearance) {}
 
 	create(bow: SlurBow, slur: SlurConnector, ends: SlurCurveEnds): SlurCurve {
-		const { from: curveFrom, to: curveTo, openX } = ends;
+		const { from: curveFrom, to: curveTo, openX, middle: mid } = ends;
 		const { cpY, yShift, shoulder, width } = ends.shape;
 		// vexflow offsets each control point from its OWN endpoint by the same cps.y, so
 		// on a slur whose two ends sit at very different heights both points land the
@@ -68,11 +76,11 @@ export class SlurCurveFactory {
 		// is unchanged at chord-midpoint + 0.75*cpY (the cubic's t=0.5 works out to
 		// that), so the clearance SlurShape solved for still holds. Level endpoints
 		// have no slant and reduce to the old symmetric cps exactly.
-		const only = (curveFrom ?? curveTo) as StaveNote;
+		const only = mid?.anchor ?? ((curveFrom ?? curveTo) as StaveNote);
 		const position = bow.metric(curveFrom ?? only);
 		const positionEnd = bow.metric(curveTo ?? only);
-		const y0 = bow.endpointY(curveFrom ?? only);
-		const y1 = bow.endpointY(curveTo ?? only);
+		const y0 = mid ? mid.y : bow.endpointY(curveFrom ?? only);
+		const y1 = mid ? mid.y : bow.endpointY(curveTo ?? only);
 		// vexflow puts the control points a quarter of the way in from each end;
 		// a flattened bow (see SlurShape) moves them out to `shoulder`.
 		const slant = (y1 - y0) * shoulder;
@@ -96,10 +104,13 @@ export class SlurCurveFactory {
 				{ x: -pull + lean, y: cpY - bow.dir * slant },
 			],
 		};
-		const bezier = slur.bezier && {
-			start: curveFrom ? slur.bezier.start : { x: null, y: null },
-			end: curveTo ? slur.bezier.end : { x: null, y: null },
-		};
+		const bezier =
+			!mid && slur.bezier
+				? {
+						start: curveFrom ? slur.bezier.start : { x: null, y: null },
+						end: curveTo ? slur.bezier.end : { x: null, y: null },
+					}
+				: undefined;
 		// An end lifted off its marks, its tie, or a nested inner slur is pinned at its
 		// own Y, which vexflow's Curve can't take (it reads the end off the note), so it
 		// draws as a HeadCurve too.
@@ -131,16 +142,17 @@ export class SlurCurveFactory {
 			end: reachOf(curveTo),
 		};
 		const curve =
-			bow.isGrace || lifted || bow.ghost
+			mid || bow.isGrace || lifted || bow.ghost
 				? new HeadCurve({
 						...options,
-						from: curveFrom,
-						to: curveTo,
+						from: mid ? mid.anchor : curveFrom,
+						to: mid ? undefined : curveTo,
 						fromY: y0,
 						toY: y1,
 						bezier,
 						reach,
 						openX,
+						...(mid ? { openStartX: mid.xL, openEndX: mid.xR } : {}),
 					})
 				: new CrispCurve(curveFrom, curveTo, {
 						...options,
@@ -158,12 +170,14 @@ export class SlurCurveFactory {
 		const endTop = Math.min(y0, y1) + bow.dir * yShift;
 		const endBottom = Math.max(y0, y1) + bow.dir * yShift;
 		const apex = (y0 + y1) / 2 + bow.dir * (yShift + 0.75 * cpY + thickness);
-		const stave = only.checkStave();
+		const stave = mid?.stave ?? only.checkStave();
 		const firstX =
-			(curveFrom?.getTieRightX() ?? openX ?? stave.getTieStartX()) +
+			(mid
+				? mid.xL
+				: (curveFrom?.getTieRightX() ?? openX ?? stave.getTieStartX())) +
 			curve.renderOptions.xShift;
 		const lastX =
-			(curveTo?.getTieLeftX() ?? openX ?? stave.getTieEndX()) -
+			(mid ? mid.xR : (curveTo?.getTieLeftX() ?? openX ?? stave.getTieEndX())) -
 			curve.renderOptions.xShift;
 		const spacing = (lastX - firstX) / 4;
 		const controlXs = bezier
@@ -196,22 +210,29 @@ export class SlurCurveFactory {
 			});
 		}
 		// A half-curve (one end wrapped onto another system) bows out to the edge of
-		// the stave it does have.
-		const curveStave = (curveFrom ?? curveTo)?.getStave();
+		// the stave it does have; a middle continuation segment sits on its intermediate stave.
+		const curveStave = mid?.stave ?? (curveFrom ?? curveTo)?.getStave();
 		return {
 			curve,
 			anchor: only,
 			stave: curveStave,
 			top: Math.min(endTop, apex, ...controlYs.map((y) => y - thickness)),
 			bottom: Math.max(endBottom, apex, ...controlYs.map((y) => y + thickness)),
-			left: Math.min(
-				curveFrom?.getAbsoluteX() ?? openX ?? curveStave?.getTieStartX() ?? 0,
-				...controlXs,
-			),
-			right: Math.max(
-				curveTo?.getAbsoluteX() ?? openX ?? curveStave?.getTieEndX() ?? 0,
-				...controlXs,
-			),
+			left: mid
+				? mid.xL
+				: Math.min(
+						curveFrom?.getAbsoluteX() ??
+							openX ??
+							curveStave?.getTieStartX() ??
+							0,
+						...controlXs,
+					),
+			right: mid
+				? mid.xR
+				: Math.max(
+						curveTo?.getAbsoluteX() ?? openX ?? curveStave?.getTieEndX() ?? 0,
+						...controlXs,
+					),
 			crossStave: bow.crossStave && !bow.ghost,
 			bulgeUp: bow.bulgeUp,
 			...(slur.source ? { source: slur.source } : {}),

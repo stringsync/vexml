@@ -382,8 +382,6 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		this.placeFold();
 	}
 
-	/* Device px per CSS px everything vexml paints is drawn at: the configured pixelRatio, else the
-	 * screen's. */
 	get pixelRatio(): number {
 		return this.fixedPixelRatio ?? (window.devicePixelRatio || 1);
 	}
@@ -517,7 +515,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		};
 		this.originShift = { x: snapped.x - origin.x, y: snapped.y - origin.y };
 		this.engraving.load(ops, width, height, snapped);
-		this.growLayers();
+		this.syncLayers(dpr);
 		this.fitEngraving();
 		this.updateView();
 		painted?.plane.remove();
@@ -971,6 +969,26 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		for (const layer of this.layers) {
 			if (layer instanceof TiledLayer) {
 				layer.surface.show(this.view);
+			}
+		}
+	}
+
+	// Re-sync content/background layers and markers to a re-engraved score's dimensions, crop
+	// origin, density, and rendered box so live edits that grow or shrink the score never leave
+	// overlays stretched or vertically offset before the next ResizeObserver tick.
+	private syncLayers(dpr: number): void {
+		const { width, height } = this.intrinsicSize();
+		for (const layer of this.layers) {
+			if (layer instanceof TiledLayer && layer.kind !== 'viewport') {
+				layer.surface.rescale(dpr);
+				layer.surface.sync(width, height, this.originShift);
+				this.placeLayer(layer);
+			}
+		}
+		if (this.markers.size > 0) {
+			const frame = this.markerFrame();
+			for (const marker of this.markers) {
+				marker.relayout(frame);
 			}
 		}
 	}

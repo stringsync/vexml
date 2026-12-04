@@ -83,8 +83,8 @@ describe('SpannerResolver', () => {
 		stave: opts.stave,
 		top: opts.top ?? 80,
 		bottom: opts.bottom ?? 150,
-		left: 10,
-		right: 60,
+		left: opts.left ?? 10,
+		right: opts.right ?? 60,
 		crossStave: opts.crossStave ?? false,
 	});
 
@@ -92,6 +92,8 @@ describe('SpannerResolver', () => {
 		stave?: Stave;
 		top?: number;
 		bottom?: number;
+		left?: number;
+		right?: number;
 		crossStave?: boolean;
 	}
 
@@ -387,6 +389,231 @@ describe('SpannerResolver', () => {
 		lyrics.push(new Rect(30, 200, 30, 25));
 		resolver.resolve(anchors());
 		expect(offset).toBe(225 + WORDS_NOTE_CLEARANCE - 210);
+	});
+
+	it('drops a below-stave cross-barline wedge under a lower note/beam in the second measure on the same row', () => {
+		const secondStave = stave();
+		const secondNote = {
+			getStave: () => secondStave,
+			getTuplet: () => undefined,
+			getAbsoluteX: () => 240,
+		} as unknown as StaveNote;
+		let crossOffset = 0;
+		const crossWedge = {
+			stave: s,
+			above: false,
+			rect: new Rect(20, 210, 260, 10),
+			bounds: { top: 210, bottom: 220 },
+			setOffset: (o: number) => {
+				crossOffset = o;
+			},
+			getOffset: () => crossOffset,
+			setContext() {
+				return this;
+			},
+			draw() {},
+		} as unknown as Hairpin;
+		const { resolver, obstacles } = resolverOf({
+			buildWedges: () => [crossWedge],
+		} as unknown as Partial<SpannerBuilder>);
+		resolver.registerStave(s, 0, 0);
+		resolver.registerStave(secondStave, 0, 0);
+		obstacles.set(note, new Rect(30, 180, 10, 15));
+		obstacles.set(secondNote, new Rect(235, 180, 10, 48));
+		resolver.resolve(
+			anchors(
+				new Map([
+					[{} as Note, note],
+					[{} as Note, secondNote],
+				]),
+			),
+		);
+		expect(crossOffset).toBe(228 + WORDS_NOTE_CLEARANCE - 210);
+	});
+
+	it('lifts an above-stave cross-barline wedge over a higher note in the second measure on the same row', () => {
+		const secondStave = stave();
+		const secondNote = {
+			getStave: () => secondStave,
+			getTuplet: () => undefined,
+			getAbsoluteX: () => 240,
+		} as unknown as StaveNote;
+		let aboveOffset = 0;
+		const aboveWedge = {
+			stave: s,
+			above: true,
+			rect: new Rect(20, 80, 260, 10),
+			bounds: { top: 80, bottom: 90 },
+			setOffset: (o: number) => {
+				aboveOffset = o;
+			},
+			getOffset: () => aboveOffset,
+			setContext() {
+				return this;
+			},
+			draw() {},
+		} as unknown as Hairpin;
+		const { resolver, obstacles } = resolverOf({
+			buildWedges: () => [aboveWedge],
+		} as unknown as Partial<SpannerBuilder>);
+		resolver.registerStave(s, 0, 0);
+		resolver.registerStave(secondStave, 0, 0);
+		obstacles.set(secondNote, new Rect(235, 72, 10, 30));
+		resolver.resolve(anchors(new Map([[{} as Note, secondNote]])));
+		expect(aboveOffset).toBe(80 - (72 - WORDS_NOTE_CLEARANCE - 10));
+	});
+
+	it('drops a cross-barline wedge under articulations, tuplets, and lyrics in a later measure on the same row', () => {
+		const secondStave = stave();
+		const tuplet = {} as never;
+		const runCase = (opts: CrossBarlineObstacles) => {
+			const articulationBottom = opts.articulationBottom;
+			const secondNote = {
+				getStave: () => secondStave,
+				getTuplet: () => (opts.tupletBottom ? tuplet : undefined),
+				getAbsoluteX: () => 240,
+				getModifiers: () =>
+					articulationBottom !== undefined
+						? [
+								{
+									getCategory: () => 'Articulation',
+									getBoundingBox: () => ({
+										getX: () => 235,
+										getY: () => articulationBottom - 10,
+										getW: () => 12,
+										getH: () => 10,
+									}),
+								},
+							]
+						: [],
+			} as unknown as StaveNote;
+			let crossOffset = 0;
+			const crossWedge = {
+				stave: s,
+				above: false,
+				rect: new Rect(20, 210, 260, 10),
+				bounds: { top: 210, bottom: 220 },
+				setOffset: (o: number) => {
+					crossOffset = o;
+				},
+				getOffset: () => crossOffset,
+				setContext() {
+					return this;
+				},
+				draw() {},
+			} as unknown as Hairpin;
+			const { resolver, obstacles } = resolverOf(
+				{
+					buildWedges: () => [crossWedge],
+				} as unknown as Partial<SpannerBuilder>,
+				{
+					translator: {
+						noteheadHalfWidth: () => 5,
+						tupletRect: () =>
+							new Rect(230, (opts.tupletBottom ?? 0) - 12, 25, 12),
+					} as unknown as VoiceTranslator,
+					reporter: {
+						noteObstacle: (n: StaveNote) =>
+							obstacles.get(n) ?? new Rect(0, 0, 0, 0),
+						lyricObstacles: (st: Stave) =>
+							st === secondStave && opts.lyricBottom
+								? [new Rect(200, opts.lyricBottom - 20, 30, 20)]
+								: [],
+						dropLyricsBelow: () => {},
+						growPageTop: () => {},
+						growPageBottom: () => {},
+					},
+				},
+			);
+			resolver.registerStave(s, 0, 0);
+			resolver.registerStave(secondStave, 0, 0);
+			obstacles.set(secondNote, new Rect(235, 180, 10, 15));
+			resolver.resolve(anchors(new Map([[{} as Note, secondNote]])));
+			return crossOffset;
+		};
+
+		expect(runCase({ articulationBottom: 222 })).toBe(
+			222 + WORDS_NOTE_CLEARANCE - 210,
+		);
+		expect(runCase({ tupletBottom: 227 })).toBe(
+			227 + WORDS_NOTE_CLEARANCE - 210,
+		);
+		expect(runCase({ lyricBottom: 234 })).toBe(
+			234 + WORDS_NOTE_CLEARANCE - 210,
+		);
+	});
+
+	interface CrossBarlineObstacles {
+		articulationBottom?: number;
+		tupletBottom?: number;
+		lyricBottom?: number;
+	}
+
+	it('ignores notes on another row, another system, or outside the cross-barline wedge span', () => {
+		const secondStave = stave();
+		const otherRowStave = stave();
+		const otherSystemStave = stave();
+		const outsideNote = {
+			getStave: () => secondStave,
+			getTuplet: () => undefined,
+			getAbsoluteX: () => 350,
+		} as unknown as StaveNote;
+		const otherRowNote = {
+			getStave: () => otherRowStave,
+			getTuplet: () => undefined,
+			getAbsoluteX: () => 240,
+		} as unknown as StaveNote;
+		const otherSystemNote = {
+			getStave: () => otherSystemStave,
+			getTuplet: () => undefined,
+			getAbsoluteX: () => 240,
+		} as unknown as StaveNote;
+		let crossOffset = 0;
+		const crossWedge = {
+			stave: s,
+			above: false,
+			rect: new Rect(20, 210, 260, 10),
+			bounds: { top: 210, bottom: 220 },
+			setOffset: (o: number) => {
+				crossOffset = o;
+			},
+			getOffset: () => crossOffset,
+			setContext() {
+				return this;
+			},
+			draw() {},
+		} as unknown as Hairpin;
+		const { resolver, obstacles } = resolverOf(
+			{ buildWedges: () => [crossWedge] } as unknown as Partial<SpannerBuilder>,
+			{
+				reporter: {
+					noteObstacle: (n: StaveNote) =>
+						obstacles.get(n) ?? new Rect(0, 0, 0, 0),
+					lyricObstacles: (st: Stave) =>
+						st === otherRowStave ? [new Rect(220, 200, 40, 30)] : [],
+					dropLyricsBelow: () => {},
+					growPageTop: () => {},
+					growPageBottom: () => {},
+				},
+			},
+		);
+		resolver.registerStave(s, 0, 0);
+		resolver.registerStave(secondStave, 0, 0);
+		resolver.registerStave(otherRowStave, 1, 0);
+		resolver.registerStave(otherSystemStave, 0, 1);
+		obstacles.set(outsideNote, new Rect(340, 180, 10, 50));
+		obstacles.set(otherRowNote, new Rect(235, 180, 10, 50));
+		obstacles.set(otherSystemNote, new Rect(235, 180, 10, 50));
+		resolver.resolve(
+			anchors(
+				new Map([
+					[{} as Note, outsideNote],
+					[{} as Note, otherRowNote],
+					[{} as Note, otherSystemNote],
+				]),
+			),
+		);
+		expect(crossOffset).toBe(0);
 	});
 
 	it('separates a crescendo from its diminuendo and keeps both on one line', () => {
@@ -884,5 +1111,44 @@ describe('SpannerResolver', () => {
 		const bands = resolver.observedHairpinBands().get(0);
 		expect(bands).toEqual([{ row: 0, rect: new Rect(20, -30, 60, 12) }]);
 		expect(page.top).toBe(70 - WORDS_NOTE_CLEARANCE - 14);
+	});
+
+	it('records a slur band and rise spill when an above-stave slur crowds above-stave words on another stave in the same row', () => {
+		const secondStave = {
+			getX: () => 200,
+			getWidth: () => 180,
+			getYForLine: () => 100,
+			getBottomLineY: () => 140,
+			getSpacingBetweenLines: () => 10,
+		} as unknown as Stave;
+		const { resolver, page } = resolverOf(
+			{
+				buildSlurs: () => [
+					slur([], {
+						stave: top,
+						left: 20,
+						right: 360,
+						top: 64,
+						bottom: 80,
+					}),
+				],
+			} as unknown as Partial<SpannerBuilder>,
+			{
+				directionPlacer: {
+					drawDirectionLines: () => {},
+					belowWordsOn: () => [],
+					aboveWordsOn: (st: Stave) =>
+						st === secondStave ? [new Rect(280, 72, 48, 14)] : [],
+					dynamicsOn: () => [],
+				} as unknown as DirectionPlacer,
+			},
+		);
+
+		resolver.registerStave(top, 0, 0);
+		resolver.registerStave(secondStave, 0, 0);
+		resolver.resolve(anchors());
+		const bands = resolver.observedSlurBands().get(0);
+		expect(bands).toEqual([{ row: 0, rect: new Rect(20, -36, 340, 16) }]);
+		expect(page.top).toBe(64 - WORDS_NOTE_CLEARANCE - 14);
 	});
 });

@@ -105,6 +105,7 @@ export class SystemDraw {
 	private readonly voltaLifts = new Map<number, number>();
 	private readonly hairpinBands = new Map<number, HairpinBand[]>();
 	private readonly ottavaBands = new Map<number, HairpinBand[]>();
+	private readonly slurBands = new Map<number, HairpinBand[]>();
 	private readonly trillLifts = new Map<number, Map<Note, number>>();
 	private readonly marks = new Map<number, SystemMark>();
 	// Grows as systems are re-spaced; the crop reads it.
@@ -209,6 +210,7 @@ export class SystemDraw {
 			voltaLifts: this.voltaLifts,
 			hairpinBands: this.hairpinBands,
 			ottavaBands: this.ottavaBands,
+			slurBands: this.slurBands,
 			trillLifts: this.trillLifts,
 			images: deps.images ?? LoadedImages.EMPTY,
 		});
@@ -394,6 +396,56 @@ export class SystemDraw {
 			this.redraw(system, drawAhead && next !== undefined ? next : system);
 			this.drawnAhead = false;
 			yield;
+			// Only a redraw that itself shifted marks on a stave (dropped lyrics, lifted
+			// voltas/trills, stacked hairpins/ottavas/slurs) can push dependent marks further
+			// into the gap than pass one measured. A pure re-space redraw must not re-weigh,
+			// or cross-stave elements that grow with the gap (beams, arpeggios) chase it wider.
+			const shiftedMarks =
+				seen.seen.lyricsShifted ||
+				seen.seen.voltasLifted ||
+				seen.seen.hairpinsStacked ||
+				seen.seen.ottavasStacked ||
+				seen.seen.slursStacked ||
+				seen.seen.trillsLifted;
+			if (shiftedMarks) {
+				const followAhead =
+					next !== undefined && this.drawing.reachesPast(system);
+				if (followAhead) {
+					this.draw(next);
+					this.drawnAhead = true;
+					yield;
+				}
+				const after = this.weigh(system);
+				const usedOffsets =
+					this.systemStaveOffsets.get(system) ??
+					this.plannedStaveOffsets?.get(system) ??
+					this.layout.staveOffsets;
+				const nextOffsets = after.revision.systemStaveOffsets.get(system);
+				const offsetsGrew = nextOffsets?.some(
+					(offset, i) =>
+						i > 0 &&
+						offset - (nextOffsets[i - 1] ?? 0) >
+							(usedOffsets[i] ?? 0) - (usedOffsets[i - 1] ?? 0),
+				);
+				const overflowGrew =
+					this.plan.placedSystems() > 1 &&
+					after.seen.overflow > (this.topOverflow.get(system) ?? 0);
+				if (offsetsGrew || overflowGrew) {
+					this.reserve(system, after);
+					this.redraw(
+						system,
+						followAhead && next !== undefined ? next : system,
+					);
+					this.drawnAhead = false;
+					yield;
+				} else if (followAhead && next !== undefined) {
+					const mark = this.marks.get(next);
+					if (mark) {
+						this.drawing.rewind(mark, next);
+					}
+					this.drawnAhead = false;
+				}
+			}
 		}
 		// Fit onto its page: one that would cross a page's bottom margin is pushed to the next
 		// page by widening the gap above it. The push changes no system's own drawing, only
@@ -565,6 +617,7 @@ export class SystemDraw {
 				voltasLifted: seen.voltasLifted,
 				hairpinsStacked: seen.hairpinsStacked,
 				ottavasStacked: seen.ottavasStacked,
+				slursStacked: seen.slursStacked,
 				trillsLifted: seen.trillsLifted,
 			},
 			// Only whether a system has one above it matters: the next is placed by now.
@@ -582,25 +635,49 @@ export class SystemDraw {
 	): void {
 		const offsets = revision.systemStaveOffsets.get(system);
 		if (offsets) {
-			this.systemStaveOffsets.set(system, offsets);
+			const previous = this.systemStaveOffsets.get(system);
+			this.systemStaveOffsets.set(
+				system,
+				previous ? mergeStaveOffsets(previous, offsets) : offsets,
+			);
 		}
+		const planned =
+			this.plannedStaveOffsets?.get(system) ?? this.layout.staveOffsets;
+		const mergedOffsets = this.systemStaveOffsets.get(system);
+		const grewBy = Math.max(
+			this.grewBy.get(system) ?? 0,
+			revision.grewBy,
+			mergedOffsets ? (mergedOffsets.at(-1) ?? 0) - (planned.at(-1) ?? 0) : 0,
+		);
 		this.activeFloorHeight = Math.max(
 			this.activeFloorHeight,
-			this.layout.floorHeight + revision.grewBy,
+			this.layout.floorHeight + grewBy,
 		);
-		this.grewBy.set(system, revision.grewBy);
-		this.topOverflow.set(system, seen.overflow);
+		this.grewBy.set(system, grewBy);
+		this.topOverflow.set(
+			system,
+			Math.max(this.topOverflow.get(system) ?? 0, seen.overflow),
+		);
 		for (const [key, drop] of seen.lyricDrops) {
-			this.lyricDrops.set(key, drop);
+			this.lyricDrops.set(
+				key,
+				Math.max(this.lyricDrops.get(key) ?? -Infinity, drop),
+			);
 		}
 		if (seen.voltaLift !== undefined) {
-			this.voltaLifts.set(system, seen.voltaLift);
+			this.voltaLifts.set(
+				system,
+				Math.max(this.voltaLifts.get(system) ?? -Infinity, seen.voltaLift),
+			);
 		}
 		if (seen.hairpinBands) {
 			this.hairpinBands.set(system, seen.hairpinBands);
 		}
 		if (seen.ottavaBands) {
 			this.ottavaBands.set(system, seen.ottavaBands);
+		}
+		if (seen.slurBands) {
+			this.slurBands.set(system, seen.slurBands);
 		}
 		if (seen.trillLifts) {
 			this.trillLifts.set(system, seen.trillLifts);
@@ -856,4 +933,23 @@ export interface SingleSystemDrawResult {
 	readonly headerTop: number | null;
 	readonly nextElementId: number;
 	readonly hasBoundarySpan: boolean;
+}
+
+/* Keep the wider inter-stave gap at every row so a second spill re-weigh never shrinks
+ * space reserved on the first pass (for example, for a spanner that wrapped onto the next system). */
+function mergeStaveOffsets(
+	previous: readonly number[],
+	next: readonly number[],
+): number[] {
+	const count = Math.max(previous.length, next.length);
+	if (count === 0) {
+		return [];
+	}
+	const merged = [previous[0] ?? next[0] ?? 0];
+	for (let i = 1; i < count; i++) {
+		const prevGap = (previous[i] ?? 0) - (previous[i - 1] ?? 0);
+		const nextGap = (next[i] ?? 0) - (next[i - 1] ?? 0);
+		merged.push((merged.at(-1) ?? 0) + Math.max(prevGap, nextGap));
+	}
+	return merged;
 }

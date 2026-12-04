@@ -51,7 +51,8 @@ export class CrispCurve extends Curve {
 
 	private readonly bezier: DocumentBezier | null;
 	private readonly reach: { start: CurveReach; end: CurveReach };
-	private readonly openX: number | null;
+	private readonly openStartX: number | null;
+	private readonly openEndX: number | null;
 	constructor(
 		from: VexNote | undefined,
 		to: VexNote | undefined,
@@ -61,10 +62,18 @@ export class CrispCurve extends Curve {
 			reach?: { start: CurveReach; end: CurveReach };
 			/** Where a missing end lands, when it is not its stave's own edge: the system's. */
 			openX?: number;
+			/** Explicit left X for an open start end (including both-ends-open continuation arcs). */
+			openStartX?: number;
+			/** Explicit right X for an open stop end (including both-ends-open continuation arcs). */
+			openEndX?: number;
 		},
 	) {
 		super(from, to, { ...opts, thickness: opts.thickness ?? CURVE_THICKNESS });
-		this.openX = opts.openX ?? null;
+		this.openStartX =
+			opts.openStartX ??
+			(!from && opts.openX !== undefined ? opts.openX : null);
+		this.openEndX =
+			opts.openEndX ?? (!to && opts.openX !== undefined ? opts.openX : null);
 		this.bezier = opts.bezier ?? null;
 		this.reach = opts.reach ?? { start: 'edge', end: 'edge' };
 	}
@@ -141,15 +150,14 @@ export class CrispCurve extends Curve {
 				note.getNoteHeadBeginX() + note.getGlyphWidth() / 2 + sign * HEAD_REACH
 			);
 		};
-		const first = endX(this.from, this.reach.start, -1);
-		const last = endX(this.to, this.reach.end, 1);
-		const open = this.openX;
-		const openFirst = open !== null && !this.from ? open : params.firstX;
-		const openLast = open !== null && !this.to ? open : params.lastX;
+		const first =
+			this.openStartX ?? endX(this.from, this.reach.start, -1) ?? params.firstX;
+		const last =
+			this.openEndX ?? endX(this.to, this.reach.end, 1) ?? params.lastX;
 		return {
 			...params,
-			firstX: first === null ? openFirst : first,
-			lastX: last === null ? openLast : last,
+			firstX: first,
+			lastX: last,
 		};
 	}
 

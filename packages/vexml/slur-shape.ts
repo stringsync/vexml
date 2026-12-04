@@ -113,19 +113,23 @@ export class SlurShape {
 			}),
 			// Every accidental the bow passes, the cautionary flat of the note it
 			// arrives at included, sits left of its head where the notes' own extents
-			// don't reach. The slur's own start has none behind it.
+			// don't reach. Sample both edges as well as the centre so slanted slurs
+			// clear tall outer stems (a flat's left stem, a natural's outer stems).
+			// The slur's own start has none behind it.
 			...(bow.isGrace && !bow.bulgeUp
 				? []
 				: spanNotes
 						.filter((n) => n !== bow.from)
 						.flatMap((n) => bow.obstacles.accidentalBoxes(n))
-						.map((box) =>
-							needAt(
-								box.getX() + box.getW() / 2,
-								bow.bulgeUp ? box.getY() : box.getY() + box.getH(),
-								SLUR_ACCIDENTAL_GAP,
-							),
-						)),
+						.flatMap((box) => {
+							const outerY = bow.bulgeUp ? box.getY() : box.getY() + box.getH();
+							const minX = Math.min(xL, xR);
+							const maxX = Math.max(xL, xR);
+							return [0, 0.5, 1]
+								.map((f) => box.getX() + f * box.getW())
+								.filter((x) => x >= minX && x <= maxX)
+								.map((x) => needAt(x, outerY, SLUR_ACCIDENTAL_GAP));
+						})),
 			...extraObstacles.map((o) => needAt(o.x, o.y, o.gap)),
 		];
 		// Behind Bars p. 189 (pause-fermata-inside-slur): a mid-phrase fermata on the

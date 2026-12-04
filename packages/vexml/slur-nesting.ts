@@ -34,6 +34,7 @@ export type SlurCandidate = {
 
 /* A slur arc already placed on a stave row, used to lift and clear longer nested slurs. */
 export type PlacedArc = {
+	stave: Stave;
 	rowY: number;
 	bulgeUp: boolean;
 	from: StaveNote | undefined;
@@ -58,6 +59,16 @@ export class SlurNesting {
 
 	record(arc: PlacedArc): void {
 		this.placed.push(arc);
+	}
+
+	/* Drop arcs placed on any stave in `staves` (used when a system is rewound and redrawn). */
+	forgetStaves(staves: ReadonlySet<Stave>): void {
+		for (let i = this.placed.length - 1; i >= 0; i--) {
+			const arc = this.placed[i];
+			if (arc && staves.has(arc.stave)) {
+				this.placed.splice(i, 1);
+			}
+		}
 	}
 
 	overlapping(

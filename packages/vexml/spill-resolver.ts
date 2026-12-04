@@ -9,6 +9,7 @@ export interface SpillReport {
 	voltasLifted: boolean;
 	hairpinsStacked: boolean;
 	ottavasStacked?: boolean;
+	slursStacked?: boolean;
 	trillsLifted?: boolean;
 }
 
@@ -92,6 +93,9 @@ export class SpillResolver {
 		// Likewise an above-stave ottava bracket, resolved once its system is drawn, can land
 		// on tempo or other annotations placed with their measure: pass two lifts them clear.
 		const needsOttavaRoom = Boolean(report.ottavasStacked);
+		// Likewise a cross-measure slur, resolved once its system is drawn, can crowd
+		// above-stave words placed with their measure: pass two lifts them clear.
+		const needsSlurRoom = Boolean(report.slursStacked);
 		// Likewise a trill wavy line that had to lift clear of spanned grace notes needs its
 		// `tr` sign raised to match on pass two.
 		const needsTrillLift = Boolean(report.trillsLifted);
@@ -115,6 +119,7 @@ export class SpillResolver {
 				needsVoltaLift ||
 				needsHairpinRoom ||
 				needsOttavaRoom ||
+				needsSlurRoom ||
 				needsTrillLift,
 			grewBy,
 		};

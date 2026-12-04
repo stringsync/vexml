@@ -41,6 +41,7 @@ import type {
 	WedgeMark,
 } from './score-reader';
 import { SingleSlide } from './single-slide';
+import { SlurNesting } from './slur-nesting';
 import { type SpanEnd, type SpanScope, WHOLE_SCORE } from './span-scope';
 import type { SpannerBuilder } from './spanner-builder';
 import type { SpillTracker } from './spill-tracker';
@@ -153,6 +154,9 @@ export class SpannerResolver {
 	// Every bow drawn so far, by the stave it bows over: a hairpin clears the slurs and ties
 	// on its stave, and a bow wrapping off the end of a system is drawn with the next one.
 	private readonly bows = new Map<Stave, Rect[]>();
+	// Slurs already placed on each stave row across systems, so a wrapped slur built with a
+	// later system still nests cleanly outside shorter slurs drawn on the earlier system.
+	private readonly slurNesting = new SlurNesting();
 	// Below-stave ottava brackets (e.g. 8vb) drawn so far, by their opening stave: piano
 	// pedals sit below all other notation including 8vb brackets (Behind Bars p. 332).
 	private readonly belowOttavas = new Map<Stave, Rect[]>();
@@ -164,6 +168,9 @@ export class SpannerResolver {
 	// Per system, the above-stave ottava brackets an above-stave annotation ran into (see
 	// observeStackedOttava).
 	private readonly stackedOttavas = new Map<number, HairpinBand[]>();
+	// Per system, the above-stave slurs an above-stave words direction ran into (see
+	// observeStackedSlur).
+	private readonly stackedSlurs = new Map<number, HairpinBand[]>();
 	// Per system, how far each trill sign (`tr`) had to lift so its wavy line clears spanned
 	// grace notes (see clearTrillLine).
 	private readonly liftedTrills = new Map<number, Map<Note, number>>();
@@ -216,12 +223,18 @@ export class SpannerResolver {
 		this.systemReach.delete(system);
 		this.stackedHairpins.delete(system);
 		this.stackedOttavas.delete(system);
+		this.stackedSlurs.delete(system);
 		this.liftedTrills.delete(system);
+		const forgotten = new Set<Stave>();
 		for (const [stave, placement] of this.staveRows) {
 			if (placement.system === system) {
 				this.belowOttavas.delete(stave);
 				this.placedPedals.delete(stave);
+				forgotten.add(stave);
 			}
+		}
+		if (forgotten.size > 0) {
+			this.slurNesting.forgetStaves(forgotten);
 		}
 	}
 
@@ -588,6 +601,7 @@ export class SpannerResolver {
 		for (const slur of this.spanners.buildSlurs(pool.chords, anchors.byLead, {
 			scope,
 			wraps: (from, to) => this.systemOfNote(to) > this.systemOfNote(from),
+			nesting: this.slurNesting,
 		})) {
 			// drawWithStyle, not draw: Curve.draw never applies its own style, and a
 			// <slur line-type> rides on the element as a lineDash (see buildSlurs).
@@ -636,6 +650,7 @@ export class SpannerResolver {
 				this.reportBow(slur.stave, rect, slur.crossStave);
 				this.addBow(slur.stave, rect);
 				this.clearLyricsOfBow(slur.stave, rect, slur.crossStave);
+				this.observeStackedSlur(slur.stave, rect, slur.crossStave);
 			} else {
 				this.reporter.growPageTop(slur.top);
 				this.reporter.growPageBottom(slur.bottom);
@@ -1041,17 +1056,30 @@ export class SpannerResolver {
 	 * them can yield (each is pinned to its notes), so the wedge is the one that moves.
 	 *
 	 * Scoped like {@link dropPedalClear}: the shared index is per-system and wedges resolve
-	 * after the last one, so this indexes only what was drawn over this wedge's own stave.
+	 * after the last one, so this indexes only what was drawn along this wedge's stave row.
 	 */
 	private clearWedge(wedge: Hairpin, notes: Iterable<StaveNote>): void {
 		const natural = wedge.rect;
+		const placement = this.staveRows.get(wedge.stave);
 		const scoped = new CollisionResolver(this.scratchViewport, {});
 		for (const rect of this.bowsOnRowOf(wedge.stave)) {
 			scoped.add({ rect, kind: 'tie' });
 		}
 		const tuplets = new Set<Tuplet>();
 		for (const note of notes) {
-			if (note.getStave() !== wedge.stave) {
+			const noteStave = note.getStave();
+			if (!noteStave) {
+				continue;
+			}
+			if (placement) {
+				const notePlacement = this.staveRows.get(noteStave);
+				if (
+					notePlacement?.system !== placement.system ||
+					notePlacement.row !== placement.row
+				) {
+					continue;
+				}
+			} else if (noteStave !== wedge.stave) {
 				continue;
 			}
 			const rect = this.reporter.noteObstacle(note);
@@ -1090,7 +1118,7 @@ export class SpannerResolver {
 		for (const tuplet of tuplets) {
 			scoped.add({ rect: this.translator.tupletRect(tuplet), kind: 'note' });
 		}
-		for (const rect of this.reporter.lyricObstacles(wedge.stave)) {
+		for (const rect of this.lyricObstaclesOnRowOf(wedge.stave)) {
 			scoped.add({ rect, kind: 'annotation' });
 		}
 		const placed = wedge.above
@@ -1336,6 +1364,71 @@ export class SpannerResolver {
 	 * relative to its stave's top line. */
 	observedOttavaBands(): Map<number, HairpinBand[]> {
 		return this.stackedOttavas;
+	}
+
+	/*
+	 * Above-stave words that an above-stave slur (typically a cross-measure slur, which
+	 * SystemFormatter cannot pre-register) crowded or crossed. Record the slur's band so the
+	 * next pass lifts those words clear of it (see DrawPassOptions.slurBands) and report the
+	 * rise so that pass opens any stave gap needed.
+	 */
+	private observeStackedSlur(
+		stave: Stave,
+		rect: Rect,
+		crossStave: boolean,
+	): void {
+		const placement = this.staveRows.get(stave);
+		if (!placement || crossStave || rect.top >= stave.getYForLine(0)) {
+			return;
+		}
+		const scoped = new CollisionResolver(this.scratchViewport, {});
+		scoped.add({ rect, kind: 'tie' });
+		let stacked = false;
+		for (const [rowStave, rowPlacement] of this.staveRows) {
+			if (
+				rowPlacement.system !== placement.system ||
+				rowPlacement.row !== placement.row
+			) {
+				continue;
+			}
+			for (const words of this.directionPlacer.aboveWordsOn(rowStave)) {
+				const lifted = scoped.liftClear(words, WORDS_NOTE_CLEARANCE, {
+					yMargin: WORDS_NOTE_CLEARANCE,
+				});
+				if (lifted.y === words.y) {
+					continue;
+				}
+				stacked = true;
+				this.reporter.growPageTop(lifted.top);
+				this.spill.recordRise(
+					placement.system,
+					placement.row,
+					rowStave,
+					lifted,
+				);
+				this.spill.growHighestTop(placement.system, lifted.top);
+			}
+		}
+		if (!stacked) {
+			return;
+		}
+		const lineTop = stave.getYForLine(0);
+		const band: HairpinBand = {
+			row: placement.row,
+			rect: rect.translate(0, -lineTop),
+		};
+		const bands = this.stackedSlurs.get(placement.system);
+		if (bands) {
+			bands.push(band);
+		} else {
+			this.stackedSlurs.set(placement.system, [band]);
+		}
+	}
+
+	/* Per system, the above-stave slurs words ran into this pass, each relative to its
+	 * stave's top line. */
+	observedSlurBands(): Map<number, HairpinBand[]> {
+		return this.stackedSlurs;
 	}
 
 	/* Per system, the lift in px each trill sign needs so its wavy line clears spanned grace

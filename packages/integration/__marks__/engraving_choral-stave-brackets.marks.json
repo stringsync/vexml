@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_choral-stave-brackets.png",
 	"width": 932,
-	"height": 529,
+	"height": 539,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 23,
-				"y": 235
+				"y": 240
 			},
 			"to": {
 				"x": 42,
-				"y": 442
+				"y": 452
 			},
 			"label": "Choir square bracket",
 			"note": "Choir square bracket",
@@ -26,7 +26,7 @@
 			},
 			"to": {
 				"x": 32,
-				"y": 424
+				"y": 434
 			},
 			"label": "Systemic barline",
 			"note": "Systemic barline",

@@ -15,6 +15,8 @@ export type SlurBowOptions = {
 	isGrace: boolean;
 	/* Whether the two ends sit on different staves of one system. */
 	crossStave: boolean;
+	/* Whether the slur wraps across a system break into separate level open halves. */
+	wraps?: boolean;
 	/* Whether the slur may end on a ghost note when it cannot read as a bow. */
 	mayGhost: boolean;
 	bulgeUp: boolean;
@@ -37,6 +39,7 @@ export class SlurBow {
 	readonly to: StaveNote;
 	readonly isGrace: boolean;
 	readonly crossStave: boolean;
+	readonly wraps: boolean;
 	readonly mayGhost: boolean;
 	bulgeUp: boolean;
 	/* The bulge as a sign on Y: -1 up the page, 1 down. */
@@ -58,6 +61,7 @@ export class SlurBow {
 		this.to = opts.to;
 		this.isGrace = opts.isGrace;
 		this.crossStave = opts.crossStave;
+		this.wraps = opts.wraps ?? false;
 		this.mayGhost = opts.mayGhost;
 		this.bulgeUp = opts.bulgeUp;
 		this.dir = opts.bulgeUp ? -1 : 1;
@@ -230,6 +234,13 @@ export class SlurBow {
 	}
 
 	private stemTipsAreLevel(): boolean {
+		// Each half of a wrapped slur is a level open curve anchored to a single endpoint, so
+		// comparing the start and stop stem heights across systems is meaningless; an end whose
+		// stem points toward the bow should anchor at its stem tip instead of cutting through
+		// the stems from the notehead.
+		if (this.wraps) {
+			return true;
+		}
 		// vexflow's getStemExtents() names these backwards from how they read: baseY is
 		// the notehead the stem grows out of, topY its free tip (see anchorY below).
 		const stemAnchorY = (note: StaveNote) => {

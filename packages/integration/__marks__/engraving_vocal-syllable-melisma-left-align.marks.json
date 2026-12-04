@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_vocal-syllable-melisma-left-align.png",
 	"width": 932,
-	"height": 1055,
+	"height": 1046,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 98,
-				"y": 661
+				"y": 652
 			},
 			"to": {
 				"x": 123,
-				"y": 673
+				"y": 664
 			},
 			"label": "Stay",
 			"note": "Stay",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 564,
-				"y": 661
+				"y": 652
 			},
 			"to": {
 				"x": 588,
-				"y": 670
+				"y": 661
 			},
 			"label": "true",
 			"note": "true",

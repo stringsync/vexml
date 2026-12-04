@@ -59,6 +59,31 @@ describe('ScoreReader', () => {
 		expect(stop?.downbeat).toBe(false);
 	});
 
+	it('closes a hairpin stop before a backup as trailing instead of anchoring to the next voice on beat 1', async () => {
+		const doc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
+			<score-partwise version="4.0">
+				<part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+				<part id="P1">
+					<measure number="1">
+						<attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+						<note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+						<direction placement="below"><direction-type><wedge type="crescendo" number="1"/></direction-type><staff>1</staff></direction>
+						<note print-object="no"><rest/><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+						<direction placement="below"><direction-type><wedge type="stop" number="1"/></direction-type><staff>1</staff></direction>
+						<backup><duration>8</duration></backup>
+						<note><pitch><step>A</step><octave>3</octave></pitch><duration>8</duration><voice>2</voice><type>whole</type><staff>1</staff></note>
+					</measure>
+				</part>
+			</score-partwise>`);
+		const measure = required(doc.score.parts[0]?.measures[0], 'measure 1');
+		const [start, stop] = reader.wedgesOf(measure);
+		expect(start?.type).toBe('start');
+		expect(stop?.type).toBe('stop');
+		expect(stop?.lead).toBe(measure.notes[1]);
+		expect(stop?.trailing).toBe(true);
+		expect(stop?.downbeat).toBe(false);
+	});
+
 	it('reads harmony and frame positions separately, preserving zero default-x', async () => {
 		const measure = await measureOf(
 			'<harmony default-x="90"><root><root-step>C</root-step></root><kind>major</kind><frame default-x="0" default-y="130"><frame-strings>6</frame-strings><frame-frets>4</frame-frets><frame-note><string>2</string><fret>1</fret></frame-note></frame></harmony>',

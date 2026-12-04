@@ -3093,13 +3093,25 @@ export class ScoreReader {
 						direction.nextNote ??
 							(type === 'stop' ? direction.previousNote : null),
 					);
-					// A stop trailing its staff's last note (either after the measure's last note,
-					// or with only another staff's notes after it) closes on its own staff's last
-					// note and runs to the barline rather than collapsing onto the same note.
+					// A stop trailing its staff's last note (after the measure's last note, with
+					// only another staff's notes after it, or before a <backup> that rewinds to an
+					// earlier beat for another voice) closes on its own staff's last note and runs
+					// to the barline rather than collapsing onto an earlier note.
+					const prev = direction.previousNote;
+					const prevEnd =
+						prev !== null && !prev.isGrace
+							? (this.measureBeatOf(prev) ?? 0) + (this.beatsOf(prev) ?? 0)
+							: null;
+					const nextBeat = next !== null ? this.measureBeatOf(next) : null;
+					const backedUp =
+						prevEnd !== null &&
+						nextBeat !== null &&
+						nextBeat < prevEnd - EPSILON;
 					const last =
 						type === 'stop' &&
 						(!direction.nextNote ||
-							(next !== null && next.staff !== direction.staff))
+							(next !== null && next.staff !== direction.staff) ||
+							backedUp)
 							? this.lastOnStaff(
 									measure,
 									direction.staff,

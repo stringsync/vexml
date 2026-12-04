@@ -187,4 +187,34 @@ describe('SpacedBeam', () => {
 		expect(beam.getBeamLines('8')).toHaveLength(1);
 		expect(beam.getBeamLines('16')).toHaveLength(2);
 	});
+
+	it('centers a tight kneed beam between opposing noteheads instead of crushing one stem', () => {
+		const stave = new Stave(0, 40, 300);
+		const specs: { key: string; dir: number }[] = [
+			{ key: 'f/2', dir: Stem.UP },
+			{ key: 'g/3', dir: Stem.DOWN },
+			{ key: 'f/3', dir: Stem.DOWN },
+			{ key: 'e/3', dir: Stem.DOWN },
+		];
+		const notes = specs.map(({ key, dir }, index) => {
+			const note = new StaveNote({
+				keys: [key],
+				clef: 'bass',
+				duration: '8',
+				stemDirection: dir,
+			});
+			note.setStave(stave);
+			new TickContext()
+				.addTickable(note)
+				.preFormat()
+				.setX(50 + index * 40);
+			return note;
+		});
+		const beam = new SpacedBeam(notes, false);
+		beam.postFormat();
+		const upHeadY = notes[0]?.getYs()[0] ?? Number.NaN;
+		const beamYAtUp = beam.getBeamYToDraw();
+		// Beam must sit clearly above the up-stemmed notehead rather than resting on it.
+		expect(upHeadY - beamYAtUp).toBeGreaterThan(10);
+	});
 });

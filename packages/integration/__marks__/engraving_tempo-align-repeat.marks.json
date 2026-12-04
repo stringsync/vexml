@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 105,
-				"y": 277
+				"y": 272
 			},
 			"to": {
 				"x": 198,
-				"y": 292
+				"y": 287
 			},
 			"label": "Animando",
 			"note": "Animando",

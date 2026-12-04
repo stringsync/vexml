@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_vocal-dotted-tie-slur.png",
 	"width": 932,
-	"height": 428,
+	"height": 430,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 440,
-				"y": 311
+				"y": 312
 			},
 			"to": {
 				"x": 474,
-				"y": 321
+				"y": 322
 			},
 			"label": "Shorter solid slur",
 			"note": "Shorter solid slur",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 443,
-				"y": 307
+				"y": 308
 			},
 			"to": {
 				"x": 506,
-				"y": 326
+				"y": 327
 			},
 			"label": "Longer dotted slur",
 			"note": "Longer dotted slur",

@@ -1,5 +1,54 @@
 # Changelog
 
+## 2.0.7 (2026-12-04)
+
+### Fixed
+
+- Collapse same-staff beams whose opposing written stems sit too close to fit a kneed beam onto one stem direction (picking the group's majority stem, breaking ties by voice direction and staff position) instead of crushing a stem to zero length against its notehead, and center any remaining tight kneed beam between its opposing heads.
+
+  ![Cramped opposite-stem beam collapsed to one direction](changelog/media/collapse-cramped-kneed-beam.png)
+
+- Give above-stave words directions (such as `ritard.`) full vertical clearance over high and ledger-line notes and lift them clear of cross-measure slurs, matching how dynamics and within-measure slurs are spaced.
+
+  ![Above-stave ritard. lifted clear of C4 ledger-line note and cross-measure slur](changelog/media/above-words-note-clearance.png)
+
+- Keep below-stave tempo and words directions clear of slurs below after second-pass lyric or mark shifts, and nest wrapped cross-system slurs cleanly outside shorter slurs sharing their starting note.
+
+  ![Measure 36 with "a tempo" clearing the treble slur and nested bass slurs](changelog/media/cross-system-slur-clearance.png)
+
+- Fix cross-voice slur placement and voice-end hairpins before `<backup>`:
+
+  - Cross-voice slurs with opposing stems now bow above the melody when no other voice sounds over the slur's span, instead of diving through interior chords and ties.
+  - Hairpin stops placed at the end of a voice before a `<backup>` now close at the end of the measure rather than anchoring backward to the next voice's earlier beat and colliding with dynamics.
+
+  ![Fixed measure 27 slur and crescendo](changelog/media/cross-voice-slur-and-backup-hairpin.png)
+
+- Give hairpins spanning multiple measures on a system full vertical clearance from notes, beams, articulations, tuplets, and lyrics in every measure they cross, rather than checking only the starting measure.
+
+  ![Cross-barline crescendo hairpin clearing M25 right-hand beam](changelog/media/hairpin-row-clearance.png)
+
+- Keep content and background overlay layers aligned with the engraving after live edits that shrink score height, change width, or shift crop origin, preventing selection and cursor overlays from floating above the staff after deleting bars across systems.
+
+- Widened inter-staff gaps when a system redraw shifts below-stave hairpins or other markings deeper beneath dropped lyrics, keeping them clear of rising slurs on the staff below.
+
+  ![Hairpins and slurs clearing each other across staves](changelog/media/redraw-spill-curve-dynamic-clearance.png)
+
+- Slurs now check the full width of interior and destination accidentals with a wider clearance gap, so slanted arcs no longer graze the tall outer stems of flats, naturals, or sharps.
+
+  ![Slur clearing an interior flat accidental](changelog/media/slur-accidental-clearance.png)
+
+- Draw level, open-ended continuation slur arcs across every intermediate system when a phrase slur spans three or more systems, matching the slur's side and clearing intermediate notes, beams, nested slurs, and tuplets.
+
+  ![Continuation slur arching across measures 37 and 38 of a three-system phrase slur](changelog/media/multi-system-slur-segments.png)
+
+- Anchor system-break continuation slurs at the stem tip when the stem points toward the bow, so incoming wrapped slurs arch cleanly above beamed notes instead of cutting through stems and beams.
+
+  ![Wrapped continuation slur clearing the beam](changelog/media/wrapped-slur-stem-tip-anchor.png)
+
+## 2.0.6 (2026-12-03)
+
+Maintenance release.
+
 ## 2.0.5 (2026-12-02)
 
 ### Added

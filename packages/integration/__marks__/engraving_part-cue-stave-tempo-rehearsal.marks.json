@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 747,
-				"y": 74
+				"y": 70
 			},
 			"to": {
 				"x": 821,
-				"y": 87
+				"y": 83
 			},
 			"label": "Più mosso",
 			"note": "Più mosso",

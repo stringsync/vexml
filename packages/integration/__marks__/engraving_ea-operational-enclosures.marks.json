@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_ea-operational-enclosures.png",
 	"width": 932,
-	"height": 260,
+	"height": 254,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 31,
-				"y": 56
+				"y": 60
 			},
 			"to": {
 				"x": 54,
-				"y": 79
+				"y": 83
 			},
 			"label": "Mark 1",
 			"note": "Mark 1",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 342,
-				"y": 76
+				"y": 60
 			},
 			"to": {
 				"x": 367,
-				"y": 100
+				"y": 84
 			},
 			"label": "Mark 2",
 			"note": "Mark 2",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 532,
-				"y": 62
+				"y": 56
 			},
 			"to": {
 				"x": 562,
-				"y": 100
+				"y": 94
 			},
 			"label": "Mark 3",
 			"note": "Mark 3",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 722,
-				"y": 81
+				"y": 75
 			},
 			"to": {
 				"x": 773,
-				"y": 101
+				"y": 95
 			},
 			"label": "Mark 4",
 			"note": "Mark 4",

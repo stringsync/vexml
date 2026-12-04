@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_cue-same-bar-as-entry.png",
 	"width": 932,
-	"height": 424,
+	"height": 425,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 711,
-				"y": 138.2
+				"x": 689,
+				"y": 139.2
 			},
 			"to": {
-				"x": 719,
-				"y": 148.2
+				"x": 697,
+				"y": 149.2
 			},
 			"label": "Cue head",
 			"note": "Cue head",
@@ -21,12 +21,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 787.6,
-				"y": 128.2
+				"x": 782.9,
+				"y": 129.2
 			},
 			"to": {
-				"x": 799.6,
-				"y": 138.2
+				"x": 794.9,
+				"y": 139.2
 			},
 			"label": "Entry head",
 			"note": "Entry head",

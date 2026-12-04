@@ -7,11 +7,11 @@
 			"kind": "box",
 			"from": {
 				"x": 118,
-				"y": 69
+				"y": 64
 			},
 			"to": {
 				"x": 151,
-				"y": 82
+				"y": 77
 			},
 			"label": "sul G",
 			"note": "sul G",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 156,
-				"y": 78
+				"y": 73
 			},
 			"to": {
 				"x": 758,
-				"y": 82
+				"y": 77
 			},
 			"label": "continuation line",
 			"note": "continuation line",

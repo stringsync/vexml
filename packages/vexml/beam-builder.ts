@@ -115,6 +115,9 @@ export class BeamBuilder {
 						}
 					}
 				}
+				const collapsed =
+					!preserveStems &&
+					collapseCrampedKneed(notes, defaultStem, staffLines, rowOf);
 				const beam = this.beamOf(notes, false, fanOf(group, this.reader));
 				const hooks = hooksOf(pairs, this.reader);
 				if (hooks.size > 0) {
@@ -150,7 +153,7 @@ export class BeamBuilder {
 				}
 				// The beam just settled stem directions; re-pin articulations placed
 				// against each note's pre-beam direction onto the notehead side.
-				if (autoStem) {
+				if (autoStem || collapsed) {
 					notes.forEach((note) => {
 						this.reorientArticulations(note);
 					});
@@ -302,6 +305,73 @@ export class BeamBuilder {
  * summed distance from the middle line decides, down when they sit on or above it on balance.
  */
 const FAR_MINORITY = 1.5;
+
+/*
+ * Behind Bars p. 26: a same-staff beam between opposite stems requires at least 2½ stave-spaces
+ * per stem on both sides of the beam stack. When explicit written stems oppose across a narrower
+ * gap, collapse the group to one stem direction (majority written stem, breaking ties with the
+ * voice default and then staff position) so no notehead is crushed into the beam.
+ */
+function collapseCrampedKneed(
+	notes: readonly StaveNote[],
+	defaultStem: 'up' | 'down' | undefined,
+	staffLines: number,
+	rowOf: ReadonlyMap<StaveNote, number> | undefined,
+): boolean {
+	if (rowOf) {
+		const rows = new Set(
+			notes
+				.map((note) => rowOf.get(note))
+				.filter((row): row is number => row !== undefined),
+		);
+		if (rows.size > 1) {
+			return false;
+		}
+	}
+	const pitched = notes.filter((note) => !note.isRest());
+	let upCount = 0;
+	let downCount = 0;
+	let maxUpLine = -Infinity;
+	let minDownLine = Infinity;
+	let beamCount = 1;
+	for (const note of pitched) {
+		const lines = note.getKeyProps().map((key) => key.line);
+		if (lines.length === 0) {
+			continue;
+		}
+		beamCount = Math.max(beamCount, note.getGlyphProps().beamCount);
+		if (note.getStemDirection() === Stem.DOWN) {
+			downCount++;
+			minDownLine = Math.min(minDownLine, ...lines);
+		} else {
+			upCount++;
+			maxUpLine = Math.max(maxUpLine, ...lines);
+		}
+	}
+	if (upCount === 0 || downCount === 0) {
+		return false;
+	}
+	const minGapSpaces = 5 + 0.5 + (beamCount - 1) * 0.75;
+	if (minDownLine - maxUpLine >= minGapSpaces) {
+		return false;
+	}
+	let unified: number;
+	if (downCount !== upCount) {
+		unified = downCount > upCount ? Stem.DOWN : Stem.UP;
+	} else if (defaultStem === 'down') {
+		unified = Stem.DOWN;
+	} else if (defaultStem === 'up') {
+		unified = Stem.UP;
+	} else {
+		unified = beamStem(notes, staffLines);
+	}
+	for (const note of notes) {
+		if (note.getStemDirection() !== unified) {
+			note.setStemDirection(unified, true);
+		}
+	}
+	return true;
+}
 
 function beamStem(notes: readonly StaveNote[], staffLines = 5): number {
 	if (staffLines === 1) {

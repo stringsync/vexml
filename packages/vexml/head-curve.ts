@@ -30,6 +30,8 @@ export class HeadCurve extends CrispCurve {
 			bezier?: DocumentBezier | null;
 			reach?: { start: CurveReach; end: CurveReach };
 			openX?: number;
+			openStartX?: number;
+			openEndX?: number;
 		},
 	) {
 		super(opts.from, opts.to, opts);

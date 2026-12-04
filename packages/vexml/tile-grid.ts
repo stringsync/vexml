@@ -35,15 +35,26 @@ export class TileGrid {
 		return this.lists.length;
 	}
 
-	/* This grid made taller, keeping every tile's list: a tile's index is its row and column,
-	 * so more rows below leave the filed ops where they are. */
-	grown(height: number): TileGrid {
+	/* This grid at another height, keeping every tile's list whose index still fits: a tile's
+	 * index is its row and column, so changing row count leaves surviving rows' filed ops where
+	 * they are and drops rows past a shorter bottom. */
+	resizedHeight(height: number): TileGrid {
 		const grid = new TileGrid(this.width, height, this.tileSize, this.origin);
-		for (const [i, list] of this.lists.entries()) {
-			grid.lists[i] = list;
+		const keep = Math.min(this.lists.length, grid.lists.length);
+		for (let i = 0; i < keep; i++) {
+			const list = this.lists[i];
+			if (list) {
+				grid.lists[i] = list;
+			}
 		}
 		grid.seq = this.seq;
 		return grid;
+	}
+
+	/* This grid made taller, keeping every tile's list: a tile's index is its row and column,
+	 * so more rows below leave the filed ops where they are. */
+	grown(height: number): TileGrid {
+		return this.resizedHeight(height);
 	}
 
 	/* The tile's box on the surface; edge tiles are cut short where the surface ends. */

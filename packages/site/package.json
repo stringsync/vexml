@@ -7,7 +7,7 @@
 		"@fontsource-variable/anybody": "^5.3.0",
 		"@fontsource/ibm-plex-mono": "catalog:",
 		"@fontsource/ibm-plex-sans": "catalog:",
-		"@stringsync/mdom": "^0.9.2",
+		"@stringsync/mdom": "^0.9.3",
 		"@stringsync/vexml": "workspace:*",
 		"@vexml/benchmarks": "workspace:*",
 		"class-variance-authority": "catalog:",

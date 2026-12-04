@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_cue-stem-direction-and-rests.png",
 	"width": 932,
-	"height": 424,
+	"height": 425,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 595.9,
-				"y": 143.2
+				"x": 576.1,
+				"y": 144.2
 			},
 			"to": {
-				"x": 606.9,
-				"y": 149.2
+				"x": 587.1,
+				"y": 150.2
 			},
 			"label": "Whole-bar rest",
 			"note": "Whole-bar rest",

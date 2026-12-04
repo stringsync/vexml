@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_ea-program-changes.png",
 	"width": 932,
-	"height": 262,
+	"height": 272,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 31,
-				"y": 58
+				"y": 69
 			},
 			"to": {
 				"x": 54,
-				"y": 81
+				"y": 92
 			},
 			"label": "Above 1",
 			"note": "Above 1",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 118,
-				"y": 90
+				"y": 100
 			},
 			"to": {
 				"x": 159,
-				"y": 102
+				"y": 112
 			},
 			"label": "Above 2",
 			"note": "Above 2",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 372,
-				"y": 83
+				"y": 93
 			},
 			"to": {
 				"x": 429,
-				"y": 103
+				"y": 113
 			},
 			"label": "Above 3",
 			"note": "Above 3",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 374,
-				"y": 56
+				"y": 66
 			},
 			"to": {
 				"x": 484,
-				"y": 73
+				"y": 83
 			},
 			"label": "Above 4",
 			"note": "Above 4",
@@ -97,11 +97,11 @@
 			"kind": "box",
 			"from": {
 				"x": 110,
-				"y": 190
+				"y": 200
 			},
 			"to": {
 				"x": 136,
-				"y": 209
+				"y": 219
 			},
 			"label": "Below 1",
 			"note": "Below 1",
@@ -112,11 +112,11 @@
 			"kind": "box",
 			"from": {
 				"x": 686,
-				"y": 180
+				"y": 190
 			},
 			"to": {
 				"x": 762,
-				"y": 200
+				"y": 210
 			},
 			"label": "Below 2",
 			"note": "Below 2",

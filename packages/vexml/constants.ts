@@ -644,7 +644,7 @@ export const SLUR_TUPLET_GAP = 4;
 export const SLUR_MARGIN = 14;
 
 /** The gap a slur keeps off an accidental it passes: only one it would cross lifts it. */
-export const SLUR_ACCIDENTAL_GAP = 2;
+export const SLUR_ACCIDENTAL_GAP = 4;
 /** Minimum vertical air a slur arc keeps outside a mid-phrase fermata on its bulge side (Behind Bars p. 189). */
 export const SLUR_FERMATA_GAP = 6;
 /** Minimum vertical air an above-staff slur arc keeps above an intermediate upward flag tip. */

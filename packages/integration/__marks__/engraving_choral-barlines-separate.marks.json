@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_choral-barlines-separate.png",
 	"width": 932,
-	"height": 529,
+	"height": 539,
 	"marks": [
 		{
 			"kind": "box",
@@ -11,7 +11,7 @@
 			},
 			"to": {
 				"x": 495.8,
-				"y": 250
+				"y": 255
 			},
 			"label": "Gap 1 clear",
 			"note": "Gap 1 clear",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 487.8,
-				"y": 294
+				"y": 299
 			},
 			"to": {
 				"x": 495.8,
-				"y": 381
+				"y": 391
 			},
 			"label": "Gap 2 clear",
 			"note": "Gap 2 clear",

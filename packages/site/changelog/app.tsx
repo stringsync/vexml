@@ -1,16 +1,26 @@
-import { ChevronRightIcon, ExternalLinkIcon } from 'lucide-react';
+import {
+	ChevronRightIcon,
+	CircleHelpIcon,
+	ExternalLinkIcon,
+} from 'lucide-react';
 import { Header } from '@/components/header';
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from '@/components/ui/popover';
 import { loadChangelogReleases } from './data';
 import { InlineMarkdown } from './inline-markdown';
 import {
 	type ChangelogAttachment,
 	type ChangelogRelease,
 	formatReleaseDate,
+	isMaintenanceRelease,
 } from './parse';
 
 const RELEASES_URL = 'https://github.com/stringsync/vexml/releases';
@@ -44,13 +54,21 @@ export default function ChangelogApp() {
 				</div>
 
 				<div>
-					{detailed.map((release, index) => (
-						<MajorReleaseRow
-							key={release.version}
-							release={release}
-							latest={index === 0}
-						/>
-					))}
+					{detailed.map((release, index) =>
+						isMaintenanceRelease(release) ? (
+							<MaintenanceReleaseRow
+								key={release.version}
+								release={release}
+								latest={index === 0}
+							/>
+						) : (
+							<MajorReleaseRow
+								key={release.version}
+								release={release}
+								latest={index === 0}
+							/>
+						),
+					)}
 				</div>
 
 				{legacy.length > 0 && (
@@ -177,6 +195,74 @@ function ReleaseBody({ release }: { release: ChangelogRelease }) {
 				</div>
 			))}
 		</div>
+	);
+}
+
+function MaintenanceReleaseRow({
+	release,
+	latest,
+}: {
+	release: ChangelogRelease;
+	latest: boolean;
+}) {
+	const formattedDate = formatReleaseDate(release.date);
+	const href = tagUrl(release.version);
+	const label = (release.intro[0] ?? 'Maintenance release').replace(/\.$/, '');
+
+	return (
+		<article
+			id={`v${release.version}`}
+			className="flex items-center gap-2 border-t border-border py-3.5 md:grid md:grid-cols-[180px_minmax(0,1fr)] md:items-baseline md:gap-10"
+		>
+			<h2 className="inline-flex shrink-0 items-center gap-1.5 font-mono text-sm font-semibold text-foreground md:gap-2">
+				{latest && (
+					<span aria-hidden="true" className="size-1.5 rounded-full bg-brand" />
+				)}
+				v{release.version}
+			</h2>
+
+			<div className="flex min-w-0 flex-1 items-center gap-2 md:gap-4">
+				<div className="flex min-w-0 items-center gap-1">
+					<span className="truncate text-sm text-muted-foreground">
+						<InlineMarkdown text={label} />
+					</span>
+					<Popover>
+						<PopoverTrigger asChild>
+							<button
+								type="button"
+								aria-label="What is a maintenance release?"
+								className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-faint transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=open]:bg-muted data-[state=open]:text-foreground"
+							>
+								<CircleHelpIcon className="size-3.5" />
+							</button>
+						</PopoverTrigger>
+						<PopoverContent
+							align="start"
+							sideOffset={6}
+							collisionPadding={16}
+							className="w-64 rounded-lg px-3 py-2.5 text-xs leading-relaxed text-secondary-foreground"
+						>
+							Internal housekeeping, dependency updates, or packaging fixes with
+							no user-facing API or rendering changes.
+						</PopoverContent>
+					</Popover>
+				</div>
+
+				<div className="ml-auto flex shrink-0 items-center gap-2.5 text-xs text-faint tabular-nums md:gap-4">
+					<time dateTime={release.date}>{formattedDate}</time>
+					<a
+						href={href}
+						target="_blank"
+						rel="noreferrer"
+						aria-label={`v${release.version} on GitHub`}
+						className="inline-flex items-center gap-1 text-faint hover:text-foreground"
+					>
+						<span className="hidden md:inline">GitHub</span>
+						<ExternalLinkIcon className="size-3" />
+					</a>
+				</div>
+			</div>
+		</article>
 	);
 }
 

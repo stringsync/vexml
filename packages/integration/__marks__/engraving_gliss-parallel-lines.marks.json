@@ -6,12 +6,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 793,
-				"y": 126
+				"x": 796,
+				"y": 129
 			},
 			"to": {
 				"x": 839,
-				"y": 146
+				"y": 143
 			},
 			"label": "Glissando 1",
 			"note": "Glissando 1",
@@ -21,12 +21,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 793,
-				"y": 116
+				"x": 796,
+				"y": 119
 			},
 			"to": {
 				"x": 839,
-				"y": 136
+				"y": 133
 			},
 			"label": "Glissando 2",
 			"note": "Glissando 2",

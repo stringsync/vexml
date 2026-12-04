@@ -6,6 +6,7 @@ import type {
 	insertGaps,
 	readTimeline,
 	render,
+	renderLive,
 	Score,
 	SnapshotMismatchError,
 } from '@stringsync/vexml';
@@ -23,6 +24,7 @@ export interface VexmlContext {
 	inkMasks(options?: { separateNoteDots?: boolean }): Promise<InkMask[]>;
 	container: HTMLDivElement;
 	render: typeof render;
+	renderLive: typeof renderLive;
 	paint: typeof paint;
 	insertGaps: typeof insertGaps;
 	readTimeline: typeof readTimeline;

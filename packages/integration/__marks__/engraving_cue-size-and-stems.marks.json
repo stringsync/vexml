@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_cue-size-and-stems.png",
 	"width": 932,
-	"height": 424,
+	"height": 425,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 141.6,
-				"y": 108.2
+				"x": 139.8,
+				"y": 109.2
 			},
 			"to": {
-				"x": 149.6,
-				"y": 118.2
+				"x": 147.8,
+				"y": 119.2
 			},
 			"label": "Cue head",
 			"note": "Cue head",
@@ -21,12 +21,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 359.4,
-				"y": 108.2
+				"x": 349.1,
+				"y": 109.2
 			},
 			"to": {
-				"x": 371.4,
-				"y": 118.2
+				"x": 361.1,
+				"y": 119.2
 			},
 			"label": "Full head",
 			"note": "Full head",
@@ -36,12 +36,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 246,
-				"y": 109
+				"x": 239,
+				"y": 110
 			},
 			"to": {
-				"x": 247,
-				"y": 132
+				"x": 240,
+				"y": 133
 			},
 			"label": "Cue stem",
 			"note": "Cue stem",
@@ -51,12 +51,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 444,
-				"y": 97
+				"x": 429,
+				"y": 98
 			},
 			"to": {
-				"x": 445,
-				"y": 132
+				"x": 430,
+				"y": 133
 			},
 			"label": "Full stem",
 			"note": "Full stem",

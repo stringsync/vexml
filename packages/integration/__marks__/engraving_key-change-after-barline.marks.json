@@ -6,11 +6,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 503,
+				"x": 465,
 				"y": 77
 			},
 			"to": {
-				"x": 533,
+				"x": 495,
 				"y": 124
 			},
 			"label": "Key change after barline",

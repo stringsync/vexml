@@ -1959,4 +1959,29 @@ describe('DirectionPlacer', () => {
 		expect(twelve.y).toBeCloseTo(bis.y);
 		expect(bis.x).toBe(twelve.x + 20);
 	});
+
+	it('lifts above-stave words to keep full clearance over a ledger-line note just under the default baseline', () => {
+		const { placer, resolver, texts } = makePlacer();
+		const s = stave();
+		// Top staff line is y=100, default words baseline is 100 - WORDS_Y_OFFSET (86).
+		// A note one ledger line above (y=90) stops 4px below the baseline, so it still
+		// requires the full WORDS_NOTE_CLEARANCE lift instead of sitting right under the text.
+		resolver.add({ rect: new Rect(155, 90, 10, 40), kind: 'note' });
+		placer.placeColumn(
+			column({
+				topStave: s,
+				words: [
+					{
+						stave: s,
+						text: 'ritard.',
+						anchor: note(160, s),
+						placement: 'above',
+						format: { ...PLAIN, italic: true },
+					},
+				],
+			}),
+		);
+		const ritard = texts.find((t) => t.text === 'ritard.');
+		expect(ritard?.y).toBe(90 - WORDS_NOTE_CLEARANCE);
+	});
 });

@@ -6,12 +6,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 748,
+				"x": 721,
 				"y": 775
 			},
 			"to": {
 				"x": 838,
-				"y": 784
+				"y": 785
 			},
 			"label": "Tie",
 			"note": "Tie: curves down",

@@ -404,7 +404,8 @@ export class SpacedBeam extends Beam {
 			}
 		}
 		const middle = (top + bottom) / 2;
-		const centre = Math.min(Math.max(middle, lo), Math.max(hi, lo));
+		const centre =
+			lo <= hi ? Math.min(Math.max(middle, lo), hi) : (lo + hi) / 2;
 		const y1 = centre - (dir * width) / 2;
 		this.slope = rise / dx;
 		this.yShift = y1 - first.getStemExtents().topY;

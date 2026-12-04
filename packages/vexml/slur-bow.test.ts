@@ -72,6 +72,24 @@ describe('SlurBow atStemTip', () => {
 		const bow = bowOf({ from, to, bulgeUp: true });
 		expect(bow.atStemTip(from)).toBe(false);
 	});
+
+	it('anchors a wrapped slur at the stem tip even when start and stop stem heights differ', () => {
+		const stave1 = new Stave(0, 0, 200);
+		const stave2 = new Stave(0, 120, 200);
+		const from = new StaveNote({
+			keys: ['d/4', 'f/4', 'a/4'],
+			duration: 'h',
+			stemDirection: 1,
+		}).setStave(stave1);
+		const to = new StaveNote({
+			keys: ['a/3'],
+			duration: 'q',
+			stemDirection: 1,
+		}).setStave(stave2);
+		const bow = bowOf({ from, to, bulgeUp: true, wraps: true });
+		expect(bow.atStemTip(from)).toBe(true);
+		expect(bow.atStemTip(to)).toBe(true);
+	});
 });
 
 describe('SlurBow hasTenuto', () => {
@@ -153,6 +171,7 @@ interface BowInput {
 	to: StaveNote;
 	bulgeUp: boolean;
 	isGrace?: boolean;
+	wraps?: boolean;
 	tiedFrom?: boolean;
 	tiedTo?: boolean;
 	nestedLiftFrom?: number;

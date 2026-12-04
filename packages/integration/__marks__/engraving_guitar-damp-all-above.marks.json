@@ -51,21 +51,6 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 447,
-				"y": 137
-			},
-			"to": {
-				"x": 463,
-				"y": 153
-			},
-			"label": "Damp-all",
-			"note": "Damp-all",
-			"role": "measure",
-			"pass": true
-		},
-		{
-			"kind": "box",
-			"from": {
 				"x": 403,
 				"y": 246
 			},

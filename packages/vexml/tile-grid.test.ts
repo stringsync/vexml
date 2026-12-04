@@ -44,6 +44,20 @@ describe('TileGrid', () => {
 		expect(grown.tileRect(6)).toEqual(new Rect(0, 150, 50, 20));
 	});
 
+	it('shrinks shorter keeping surviving rows and dropping rows past the new bottom', () => {
+		const top = fill(10, 10, 10, 10);
+		const bottom = fill(10, 70, 10, 10);
+		grid.append(top);
+		grid.append(bottom);
+
+		const shrunk = grid.resizedHeight(40);
+
+		expect(shrunk.rows).toBe(1);
+		expect(shrunk.height).toBe(40);
+		expect(shrunk.ops(0)).toEqual([top]);
+		expect(shrunk.tileRect(0)).toEqual(new Rect(0, 0, 50, 40));
+	});
+
 	it('empties a tile a clear covers, keeping no clear for it', () => {
 		grid.append(fill(10, 10, 10, 10));
 		grid.append(clear(0, 0, 50, 50));

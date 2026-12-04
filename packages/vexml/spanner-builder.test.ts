@@ -12,6 +12,7 @@ import {
 	TickContext,
 } from 'vexflow/core';
 import { HAIRPIN_BREAK_OPEN_RATIO } from './constants';
+import { CrispCurve } from './crisp-curve';
 import { DefaultScoreParser } from './default-score-parser';
 import { DynamicGlyphs } from './dynamic-glyphs';
 import { FakePaintProbe } from './fake-paint-probe';
@@ -247,6 +248,230 @@ describe('SpannerBuilder cross-staff slurs vs system wraps', () => {
 		);
 		expect(slurs).toHaveLength(2);
 		expect(slurs.every((s) => !s.crossStave)).toBe(true);
+	});
+});
+
+describe('SpannerBuilder multi-system slur segments', () => {
+	const parser = new DefaultScoreParser();
+	const parseMultiMeasure = async (measuresXml: string): Promise<Chord[]> => {
+		const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">${measuresXml}</part>
+</score-partwise>`;
+		const doc = await parser.parse(xml);
+		return doc.score.parts[0]?.measures.flatMap((m) => m.chords) ?? [];
+	};
+
+	const buildStave = (x: number, y: number, width = 220) =>
+		new Stave(x, y, width);
+
+	const placeOn = (
+		stave: Stave,
+		key: string,
+		xOffset: number,
+		stemDirection: 1 | -1 = -1,
+	) => {
+		const note = new StaveNote({
+			keys: [key],
+			duration: 'q',
+			stemDirection,
+		}).setStave(stave);
+		new TickContext().addTickable(note).preFormat().setX(xOffset);
+		return note;
+	};
+
+	const noopContext = () =>
+		({
+			save() {},
+			restore() {},
+			beginPath() {},
+			moveTo() {},
+			lineTo() {},
+			bezierCurveTo() {},
+			closePath() {},
+			fill() {},
+			stroke() {},
+			setFillStyle() {},
+			setStrokeStyle() {},
+			setLineWidth() {},
+			setLineDash() {},
+			openGroup() {},
+			closeGroup() {},
+		}) as unknown as RenderContext;
+
+	it('emits outgoing, middle, and incoming segments for a 3-system slur above, clearing intermediate high notes across multiple measures', async () => {
+		const chords = await parseMultiMeasure(`
+      <measure number="1">
+        <attributes><divisions>1</divisions><staves>1</staves></attributes>
+        <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="start" number="1" placement="above"/></notations></note>
+      </measure>
+      <measure number="2">
+        <note><pitch><step>A</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      </measure>
+      <measure number="3">
+        <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      </measure>
+      <measure number="4">
+        <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="stop" number="1"/></notations></note>
+      </measure>`);
+		const s0 = buildStave(0, 0, 220);
+		const s1m1 = buildStave(0, 200, 220);
+		const s1m2 = buildStave(220, 200, 220);
+		const s2 = buildStave(0, 400, 220);
+		const n0 = placeOn(s0, 'c/5', 80, -1);
+		const n1 = placeOn(s1m1, 'a/5', 100, -1);
+		const n2 = placeOn(s1m2, 'e/5', 100, -1);
+		const n3 = placeOn(s2, 'c/5', 80, -1);
+		const [c0, c1, c2, c3] = chords;
+		if (!c0 || !c1 || !c2 || !c3) {
+			throw new Error('missing chords');
+		}
+		const byLead = new Map([
+			[c0.lead, n0],
+			[c1.lead, n1],
+			[c2.lead, n2],
+			[c3.lead, n3],
+		]);
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const slurs = builder.buildSlurs(chords, byLead);
+		expect(slurs).toHaveLength(3);
+		expect(slurs.every((s) => s.bulgeUp && !s.crossStave)).toBe(true);
+		const [outgoing, middle, incoming] = slurs;
+		if (!outgoing || !middle || !incoming) {
+			throw new Error('missing slur segments');
+		}
+		expect(outgoing.stave).toBe(s0);
+		expect(middle.stave).toBe(s1m1);
+		expect(incoming.stave).toBe(s2);
+		expect(middle.left).toBe(s1m1.getTieStartX());
+		expect(middle.right).toBe(s1m2.getTieEndX());
+		expect(middle.top).toBeLessThan(n1.getNoteHeadBounds().yTop);
+		expect(middle.curve).toBeInstanceOf(CrispCurve);
+		middle.curve.setContext(noopContext()).draw();
+		const painted = (middle.curve as CrispCurve).getPaintedCurve();
+		expect(painted?.p0.x).toBe(s1m1.getTieStartX());
+		expect(painted?.p1.x).toBe(s1m2.getTieEndX());
+	});
+
+	it('emits a below-staff middle segment for a 3-system slur below, clearing low notes on the intermediate system', async () => {
+		const chords = await parseMultiMeasure(`
+      <measure number="1">
+        <attributes><divisions>1</divisions><staves>1</staves></attributes>
+        <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="start" number="1" placement="below"/></notations></note>
+      </measure>
+      <measure number="2">
+        <note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+      </measure>
+      <measure number="3">
+        <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="stop" number="1"/></notations></note>
+      </measure>`);
+		const s0 = buildStave(0, 0, 220);
+		const s1 = buildStave(0, 200, 220);
+		const s2 = buildStave(0, 400, 220);
+		const n0 = placeOn(s0, 'g/4', 80, 1);
+		const n1 = placeOn(s1, 'a/3', 100, 1);
+		const n2 = placeOn(s2, 'g/4', 80, 1);
+		const [c0, c1, c2] = chords;
+		if (!c0 || !c1 || !c2) {
+			throw new Error('missing chords');
+		}
+		const byLead = new Map([
+			[c0.lead, n0],
+			[c1.lead, n1],
+			[c2.lead, n2],
+		]);
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const slurs = builder.buildSlurs(chords, byLead);
+		expect(slurs).toHaveLength(3);
+		expect(slurs.every((s) => !s.bulgeUp)).toBe(true);
+		const middle = slurs[1];
+		expect(middle?.stave).toBe(s1);
+		expect(middle?.bottom).toBeGreaterThan(n1.getNoteHeadBounds().yBottom);
+	});
+
+	it('emits one middle segment per intermediate system on a 4-system slur and ignores other staves on intermediate systems', async () => {
+		const chords = await parseMultiMeasure(`
+      <measure number="1">
+        <attributes><divisions>1</divisions><staves>2</staves></attributes>
+        <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="start" number="1" placement="above"/></notations></note>
+        <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff></note>
+      </measure>
+      <measure number="2">
+        <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+        <note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff></note>
+      </measure>
+      <measure number="3">
+        <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+        <note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff></note>
+      </measure>
+      <measure number="4">
+        <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="stop" number="1"/></notations></note>
+        <note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type><staff>2</staff></note>
+      </measure>`);
+		const staves = [0, 1, 2, 3].map((sys) => ({
+			treble: buildStave(0, sys * 240, 220),
+			bass: buildStave(0, sys * 240 + 100, 220),
+		}));
+		const byLead = new Map<Note, StaveNote>();
+		const systemOfNote = new Map<StaveNote, number>();
+		chords.forEach((chord, idx) => {
+			const sys = Math.floor(idx / 2);
+			const isBass = chord.lead.staff === '2';
+			const pair = staves[sys];
+			if (!pair) {
+				throw new Error('missing stave pair');
+			}
+			const stave = isBass ? pair.bass : pair.treble;
+			const note = placeOn(stave, isBass ? 'c/3' : 'c/5', 80, -1);
+			byLead.set(chord.lead, note);
+			systemOfNote.set(note, sys);
+		});
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const slurs = builder.buildSlurs(chords, byLead, {
+			wraps: (a, b) => (systemOfNote.get(b) ?? 0) > (systemOfNote.get(a) ?? 0),
+		});
+		expect(slurs).toHaveLength(4);
+		expect(slurs.map((s) => s.stave)).toEqual(staves.map((s) => s.treble));
+	});
+
+	it('clears a shorter nested slur on an intermediate system', async () => {
+		const chords = await parseMultiMeasure(`
+      <measure number="1">
+        <attributes><divisions>1</divisions><staves>1</staves></attributes>
+        <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="start" number="1" placement="above"/></notations></note>
+      </measure>
+      <measure number="2">
+        <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="start" number="2" placement="above"/></notations></note>
+        <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="stop" number="2"/></notations></note>
+      </measure>
+      <measure number="3">
+        <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff><notations><slur type="stop" number="1"/></notations></note>
+      </measure>`);
+		const s0 = buildStave(0, 0, 220);
+		const s1 = buildStave(0, 200, 220);
+		const s2 = buildStave(0, 400, 220);
+		const [c0, c1, c2, c3] = chords;
+		if (!c0 || !c1 || !c2 || !c3) {
+			throw new Error('missing chords');
+		}
+		const byLead = new Map([
+			[c0.lead, placeOn(s0, 'c/5', 80, -1)],
+			[c1.lead, placeOn(s1, 'd/5', 60, -1)],
+			[c2.lead, placeOn(s1, 'e/5', 140, -1)],
+			[c3.lead, placeOn(s2, 'c/5', 80, -1)],
+		]);
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const slurs = builder.buildSlurs(chords, byLead);
+		expect(slurs).toHaveLength(4);
+		const inner = slurs[0];
+		const middle = slurs[2];
+		if (!inner || !middle) {
+			throw new Error('missing slur segments');
+		}
+		expect(inner.stave).toBe(s1);
+		expect(middle.stave).toBe(s1);
+		expect(middle.top).toBeLessThan(inner.top);
 	});
 });
 
@@ -1051,5 +1276,94 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 		expect(
 			builder.buildHammerPulls(hammerChords, mapTabNotes(hammerChords)),
 		).toHaveLength(1);
+	});
+
+	it('bows a cross-voice opposing-stem slur above when no other voice sounds over its span, and below when one does', () => {
+		const parseAllChords = (body: string) => {
+			const xml = `<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">${body}</part>
+</score-partwise>`;
+			const doc = new MDOMParser().parseFromString(xml);
+			return (doc.score.getPart('P1')?.measures ?? []).flatMap((m) =>
+				m.voices.flatMap((v) => v.chords),
+			);
+		};
+
+		// Voice 2 down-stem phrase resolving into voice 1 up-stem (no co-sounding voice in M1)
+		const soloChords = parseAllChords(`
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><voice>2</voice><type>eighth</type><stem>down</stem><staff>1</staff><notations><slur number="1" type="start"/></notations></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>2</voice><type>eighth</type><stem>down</stem><staff>1</staff></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff><notations><slur number="1" type="stop"/></notations></note>
+      <backup><duration>2</duration></backup>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><voice>2</voice><type>quarter</type><stem>down</stem><staff>1</staff></note>
+    </measure>`);
+		const soloStave = new Stave(10, 60, 320);
+		const soloByLead = new Map<Note, StaveNote>();
+		const soloSpecs = [
+			{ keys: ['g/5'], duration: '8', stemDirection: -1, x: 40 },
+			{ keys: ['f/5'], duration: '8', stemDirection: -1, x: 90 },
+			{ keys: ['d/5'], duration: 'q', stemDirection: 1, x: 160 },
+			{ keys: ['f/4'], duration: 'q', stemDirection: -1, x: 160 },
+		];
+		soloChords.forEach((chord, idx) => {
+			const spec = soloSpecs[idx];
+			if (!spec) {
+				return;
+			}
+			const sn = new StaveNote({
+				keys: spec.keys,
+				duration: spec.duration,
+				stemDirection: spec.stemDirection,
+			}).setStave(soloStave);
+			new TickContext().addTickable(sn).preFormat().setX(spec.x);
+			soloByLead.set(chord.lead, sn);
+		});
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const soloSlurs = builder.buildSlurs(soloChords, soloByLead);
+		expect(soloSlurs).toHaveLength(1);
+		expect(soloSlurs[0]?.bulgeUp).toBe(true);
+
+		// Voice 2 down-stem note with voice 1 sounding above it during its span, resolving into voice 1 up-stem
+		const sharedChords = parseAllChords(`
+    <measure number="1">
+      <attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff></note>
+      <note><pitch><step>A</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff></note>
+      <backup><duration>4</duration></backup>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>2</voice><type>half</type><stem>down</stem><staff>1</staff><notations><slur number="1" type="start"/></notations></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><stem>up</stem><staff>1</staff><notations><slur number="1" type="stop"/></notations></note>
+    </measure>`);
+		const sharedStave = new Stave(10, 60, 320);
+		const sharedByLead = new Map<Note, StaveNote>();
+		const sharedSpecs = [
+			{ keys: ['g/5'], duration: 'q', stemDirection: 1, x: 40 },
+			{ keys: ['a/5'], duration: 'q', stemDirection: 1, x: 100 },
+			{ keys: ['g/4'], duration: 'h', stemDirection: -1, x: 40 },
+			{ keys: ['c/4'], duration: 'q', stemDirection: 1, x: 180 },
+		];
+		sharedChords.forEach((chord, idx) => {
+			const spec = sharedSpecs[idx];
+			if (!spec) {
+				return;
+			}
+			const sn = new StaveNote({
+				keys: spec.keys,
+				duration: spec.duration,
+				stemDirection: spec.stemDirection,
+			}).setStave(sharedStave);
+			new TickContext().addTickable(sn).preFormat().setX(spec.x);
+			sharedByLead.set(chord.lead, sn);
+		});
+		const sharedSlurs = builder.buildSlurs(sharedChords, sharedByLead);
+		expect(sharedSlurs).toHaveLength(1);
+		expect(sharedSlurs[0]?.bulgeUp).toBe(false);
 	});
 });
