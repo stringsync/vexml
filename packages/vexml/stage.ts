@@ -292,7 +292,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	viewportRect(): DOMRect {
 		const box = this.scrollElement.getBoundingClientRect();
 		const inset = this.fold
-			? this.scrollElement.clientLeft + this.leftInset()
+			? this.scrollElement.clientLeft * this.zoomX() + this.leftInset()
 			: 0;
 		return new DOMRect(
 			box.left + inset,
@@ -306,7 +306,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	// edge (0 without one).
 	leftInset(): number {
 		return this.fold
-			? this.fold.pad + this.fold.fold.width * this.frame().sx
+			? this.fold.pad * this.zoomX() + this.fold.fold.width * this.frame().sx
 			: 0;
 	}
 
@@ -713,11 +713,11 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 			return;
 		}
 		const { fold, element, canvas } = this.fold;
-		const { sx, sy } = this.frame();
+		const { sx, sy } = this.localScale();
 		const pad =
-			parseFloat(getComputedStyle(this.scrollElement).paddingLeft) || 0;
+			parseFloat(this.computedStyle(this.scrollElement).paddingLeft) || 0;
 		this.fold.pad = pad;
-		const box = getComputedStyle(this.container);
+		const box = this.computedStyle(this.container);
 		const top = parseFloat(box.paddingTop) || 0;
 		const bottom = Math.max(
 			parseFloat(box.paddingBottom) || 0,
@@ -752,11 +752,12 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		}
 		const { fold, element, canvas } = this.fold;
 		const el = this.scrollElement;
-		const edge = el.getBoundingClientRect().left + el.clientLeft;
 		const { left, sx } = this.frame();
-		const pad = this.fold.pad;
+		const zoom = this.zoomX(sx);
+		const edge = el.getBoundingClientRect().left + el.clientLeft * zoom;
+		const pad = this.fold.pad * zoom;
 		// Where the element's border box would sit if it scrolled with the score (see placeFold).
-		const shown = left + fold.left * sx - pad < edge - 0.5;
+		const shown = left + fold.left * sx - pad < edge - 0.5 * zoom;
 		if (shown !== this.fold.shown) {
 			this.fold.shown = shown;
 			element.style.visibility = shown ? 'visible' : 'hidden';
@@ -898,15 +899,26 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	// placed in: the base canvas's offset within the container and its CSS scale (content layers are
 	// stretched over the same box in placeLayer).
 	private markerFrame(): MarkerFrame {
+		const { left, top } = this.basePosition();
+		const { sx, sy } = this.localScale();
+		return { left, top, sx, sy };
+	}
+
+	// Score space -> the container's own (untransformed) CSS px: what in-flow and absolutely
+	// positioned children are sized in, before any ancestor CSS transform scales them on screen.
+	private localScale(): { sx: number; sy: number } {
 		const { width, height } = this.intrinsicSize();
 		const shown = this.renderedSize();
-		const { left, top } = this.basePosition();
 		return {
-			left,
-			top,
 			sx: width > 0 ? shown.width / width : 1,
 			sy: height > 0 ? shown.height / height : 1,
 		};
+	}
+
+	// Horizontal scale applied by ancestor CSS transforms (client px per local CSS px).
+	private zoomX(clientSx = this.frame().sx): number {
+		const { sx } = this.localScale();
+		return sx > 0 ? clientSx / sx : 1;
 	}
 
 	// The base's unrounded offset within the container's padding box (the containing block for
@@ -1011,6 +1023,10 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 
 	// The base's laid-out size, unrounded (see ScoreBox.renderedSize). Content layers and markers
 	// read it too, so they line up with the engraving exactly rather than a rounding error off.
+	private computedStyle(el: HTMLElement): CSSStyleDeclaration {
+		return (el.ownerDocument?.defaultView ?? globalThis).getComputedStyle(el);
+	}
+
 	private renderedSize(): { width: number; height: number } {
 		return this.box.renderedSize();
 	}

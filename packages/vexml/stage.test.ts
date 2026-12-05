@@ -181,6 +181,107 @@ describe('Stage', () => {
 			'marker:0,0,0.5,0.5',
 		]);
 	});
+
+	it.each([0.3, 1, 1.5])(
+		'sizes and updates the sticky fold in local CSS pixels under ancestor zoom %s',
+		(zoom) => {
+			const localScale = 2;
+			const intrinsic = { width: 2000, height: 100 };
+			const rendered = {
+				width: intrinsic.width * localScale,
+				height: intrinsic.height * localScale,
+			};
+			const pad = 20;
+			const clientLeft = 2;
+			const scrollerLeft = 100;
+			let scrollLeft = 0;
+
+			const indexCalls: number[] = [];
+			const element = { style: {} as Record<string, string> };
+			const canvas = { width: 0, height: 0, getContext: () => null };
+			const styles = new Map<unknown, Record<string, string>>();
+			const ownerDocument = {
+				defaultView: {
+					getComputedStyle: (el: unknown) => styles.get(el) ?? {},
+				},
+			};
+			const scrollElement = {
+				clientLeft,
+				ownerDocument,
+				getBoundingClientRect: () => ({ left: scrollerLeft }),
+			};
+			const container = {
+				clientHeight: rendered.height,
+				ownerDocument,
+			};
+			styles.set(scrollElement, { paddingLeft: `${pad}px` });
+			styles.set(container, { paddingTop: '0px', paddingBottom: '0px' });
+
+			const stage = Object.create(Stage.prototype) as unknown as Record<
+				string,
+				unknown
+			>;
+			stage.fixedPixelRatio = 2;
+			stage.scrollElement = scrollElement;
+			stage.container = container;
+			stage.base = {
+				style: {
+					getPropertyValue: (p: string) =>
+						p === '--vexml-width'
+							? `${intrinsic.width}px`
+							: `${intrinsic.height}px`,
+				},
+				getBoundingClientRect: () => ({
+					left: scrollerLeft + (clientLeft + pad - scrollLeft) * zoom,
+					top: 0,
+					width: rendered.width * zoom,
+					height: rendered.height * zoom,
+				}),
+			};
+			stage.box = { renderedSize: () => rendered };
+			stage.fold = {
+				fold: {
+					left: 10,
+					width: 40,
+					height: 100,
+					indexAt: (x: number) => {
+						indexCalls.push(x);
+						return 0;
+					},
+				},
+				element,
+				canvas,
+				index: -1,
+				shown: false,
+				pad: 0,
+			};
+
+			(stage as unknown as { placeFold(): void }).placeFold();
+
+			expect(element.style.width).toBe('80px');
+			expect(element.style.height).toBe('200px');
+			expect(element.style.marginLeft).toBe('0px');
+			expect(element.style.marginRight).toBe('-100px');
+			expect(element.style.paddingBottom).toBe('0px');
+			expect(canvas.width).toBe(160);
+			expect(canvas.height).toBe(400);
+			expect(element.style.visibility).toBeUndefined();
+
+			// Just before fold.left (10 score px = 20 local px): stays hidden.
+			scrollLeft = 19;
+			(stage as unknown as { updateFold(): void }).updateFold();
+			expect(element.style.visibility).toBeUndefined();
+
+			// Past fold.left to 25 local px: shows and indexes at the fold's right edge.
+			scrollLeft = 25;
+			(stage as unknown as { updateFold(): void }).updateFold();
+			expect(element.style.visibility).toBe('visible');
+			expect(indexCalls).toEqual([52.5]);
+
+			const inset = (stage as unknown as { leftInset(): number }).leftInset();
+			expect(inset).toBeCloseTo((pad + 40 * localScale) * zoom, 6);
+		},
+	);
 });
 
 describe('TiledSurface.sync', () => {

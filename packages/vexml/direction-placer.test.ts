@@ -1984,4 +1984,130 @@ describe('DirectionPlacer', () => {
 		const ritard = texts.find((t) => t.text === 'ritard.');
 		expect(ritard?.y).toBe(90 - WORDS_NOTE_CLEARANCE);
 	});
+
+	it('anchors directive words at the BEGIN time signature without double-adding stave x, ignoring END cautionary ones', () => {
+		const { placer, texts } = makePlacer();
+		const margined = Object.assign(
+			stave([
+				{
+					position: StaveModifierPosition.BEGIN,
+					category: TimeSignature.CATEGORY,
+					x: 152,
+				},
+			]),
+			{ getX: () => 100, getNoteStartX: () => 176 },
+		);
+		const cautionaryOnly = stave([
+			{
+				position: StaveModifierPosition.END,
+				category: TimeSignature.CATEGORY,
+				x: 310,
+			},
+		]);
+		const noTimeSig = stave();
+		placer.placeColumn(
+			column({
+				words: [
+					{
+						stave: margined,
+						text: 'Allegretto vivace',
+						anchor: note(200, margined),
+						placement: 'above',
+						directive: true,
+					},
+					{
+						stave: cautionaryOnly,
+						text: 'Andante',
+						anchor: note(140, cautionaryOnly),
+						placement: 'above',
+						directive: true,
+					},
+					{
+						stave: noTimeSig,
+						text: 'Largo',
+						anchor: note(140, noTimeSig),
+						placement: 'above',
+						directive: true,
+					},
+				],
+			}),
+		);
+		expect(texts.map(({ text, x }) => ({ text, x }))).toEqual([
+			{ text: 'Allegretto vivace', x: 152 },
+			{ text: 'Andante', x: 60 },
+			{ text: 'Largo', x: 60 },
+		]);
+	});
+
+	it('keeps a separate-direction metronome mark on the same line after a directive word on a margined stave with a wider key signature', () => {
+		const { placer, spills, texts } = makePlacer();
+		const noopContext = {
+			save() {},
+			restore() {},
+			setFont() {},
+			fillText() {},
+		};
+		const margined = Object.assign(
+			stave([
+				{
+					position: StaveModifierPosition.BEGIN,
+					category: TimeSignature.CATEGORY,
+					x: 160,
+				},
+			]),
+			{
+				getX: () => 100,
+				getWidth: () => 250,
+				getNoteStartX: () => 185,
+				getNoteEndX: () => 340,
+				getModifierXShift: () => 85,
+				checkContext: () => noopContext,
+			},
+		);
+		const restAnchor = note(210, margined, true);
+		placer.placeColumn(
+			column({
+				topStave: margined,
+				words: [
+					{
+						stave: margined,
+						text: 'Allegretto vivace',
+						anchor: restAnchor,
+						placement: 'above',
+						directive: true,
+					},
+				],
+				tempos: [
+					{
+						stave: margined,
+						anchor: restAnchor,
+						subBeat: { fraction: 1, nextAnchor: undefined },
+						tempo: {
+							duration: 'q',
+							dots: 1,
+							bpm: 126,
+							duration2: null,
+							dots2: 0,
+							parenthesis: true,
+							justify: null,
+							position: null,
+						},
+						modulations: [],
+						justify: null,
+						position: null,
+					},
+				],
+			}),
+		);
+		const word = texts.find((t) => t.text === 'Allegretto vivace');
+		const wordSpill = spills[0];
+		const metroSpill = spills[1];
+		expect(word?.x).toBe(160);
+		if (!wordSpill || !metroSpill) {
+			throw new Error('expected both directive word and metronome spills');
+		}
+		// Metronome stays on the same horizontal band instead of lifting above the tempo text.
+		expect(metroSpill.bottom).toBeGreaterThan(wordSpill.y);
+		expect(metroSpill.x).toBeGreaterThanOrEqual(wordSpill.right);
+	});
 });

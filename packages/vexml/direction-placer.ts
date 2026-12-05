@@ -2004,15 +2004,10 @@ export class DirectionPlacer {
 		return repeat ? repeat.getX() + openingRepeatLeftOffset() : undefined;
 	}
 
-	/* Where a directive starts: the left edge of the stave's time signature, or its first
-	 * note position when it has none. */
+	/* Where a directive starts: the left edge of a coinciding opening time signature, or
+	 * its first note position when it has none. */
 	private directiveX(stave: Stave): number {
-		const timeSignature = stave
-			.getModifiers()
-			.find((m) => m.getCategory() === TimeSignature.CATEGORY);
-		return timeSignature
-			? stave.getX() + timeSignature.getX()
-			: stave.getNoteStartX();
+		return this.openingTimeSignatureX(stave) ?? stave.getNoteStartX();
 	}
 
 	/* Right-aligned on the barline for text closing the bar (the way a "D.S. al Coda" is

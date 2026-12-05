@@ -67,6 +67,61 @@ describe('stickySignatures', () => {
 		);
 		expect(result).toBe(false);
 	});
+
+	it.concurrent('keeps the sticky fold full size under an ancestor CSS transform', async () => {
+		const { result } = await testing.eval(
+			'articulations.musicxml',
+			STICKY,
+			async ({ container }: VexmlContext) => {
+				const frame = () =>
+					new Promise((resolve) => requestAnimationFrame(resolve));
+				const fold = container.querySelector('.vexml-fold') as HTMLDivElement;
+				const canvas = container.querySelector('.vexml-canvas') as HTMLElement;
+				const unscaledFoldWidth = fold.offsetWidth;
+				const unscaledFoldHeight = fold.offsetHeight;
+
+				const wrapper = document.createElement('div');
+				wrapper.style.transform = 'scale(0.3)';
+				wrapper.style.transformOrigin = 'top left';
+				const prevWidth = container.style.width;
+				container.parentElement?.insertBefore(wrapper, container);
+				wrapper.appendChild(container);
+				try {
+					// Trigger ResizeObserver so Stage.relayoutLayers() re-runs placeFold() under the transform.
+					container.style.width = `${container.clientWidth + 1}px`;
+					await frame();
+					await frame();
+					container.scrollLeft = 60;
+					await frame();
+					await frame();
+
+					const fr = fold.getBoundingClientRect();
+					const cr = canvas.getBoundingClientRect();
+					return {
+						shown: getComputedStyle(fold).visibility === 'visible',
+						unscaledFoldWidth,
+						unscaledFoldHeight,
+						scaledFoldOffsetWidth: fold.offsetWidth,
+						scaledFoldOffsetHeight: fold.offsetHeight,
+						foldRectHeight: fr.height,
+						canvasRectHeight: cr.height,
+						foldRectTop: fr.top,
+						canvasRectTop: cr.top,
+					};
+				} finally {
+					container.style.width = prevWidth;
+					wrapper.replaceWith(container);
+				}
+			},
+		);
+		expect(result.shown).toBe(true);
+		expect(result.scaledFoldOffsetWidth).toBe(result.unscaledFoldWidth);
+		expect(result.scaledFoldOffsetHeight).toBe(result.unscaledFoldHeight);
+		expect(result.foldRectHeight).toBeGreaterThanOrEqual(
+			result.canvasRectHeight - 1,
+		);
+		expect(result.foldRectTop).toBeLessThanOrEqual(result.canvasRectTop + 1);
+	});
 });
 
 function scrolled(file: string, fraction: number) {
