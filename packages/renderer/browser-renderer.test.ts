@@ -10,6 +10,7 @@ describe('BrowserRenderer', () => {
 	beforeEach(() => {
 		calls = [];
 		tab = {
+			alive: true,
 			call: async (name: string, arg?: unknown) => {
 				calls.push(
 					name === 'evaluate' &&
@@ -49,6 +50,28 @@ describe('BrowserRenderer', () => {
 
 		expect(result).toBe('ok');
 		expect(calls).toEqual(['throttle:4', 'mount', 'evaluate:42', 'throttle:1']);
+	});
+
+	test('skips restoring CPU throttling when the tab dies during render', async () => {
+		let alive = true;
+		const crashingTab = {
+			get alive() {
+				return alive;
+			},
+			call: async (name: string) => {
+				calls.push(name);
+				alive = false;
+				throw new Error('page.evaluate: Target crashed');
+			},
+			throttle: async (rate: number) => {
+				calls.push(`throttle:${rate}`);
+			},
+			screenshot: async () => Buffer.alloc(0),
+		} as unknown as Tab;
+
+		const throttled = new FakeRenderer(crashingTab, 4);
+		await expect(throttled.render()).rejects.toThrow('Target crashed');
+		expect(calls).toEqual(['throttle:4', 'mount']);
 	});
 });
 

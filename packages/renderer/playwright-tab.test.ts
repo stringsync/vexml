@@ -125,3 +125,20 @@ it('restores the viewport when the screenshot times out', async () => {
 		await page.close();
 	}
 });
+
+it('marks the tab dead when the Chromium renderer crashes and disposes cleanly', async () => {
+	const page = await browser.newPage();
+	const tab = new PlaywrightTab(page);
+	expect(tab.alive).toBe(true);
+
+	const session = await page.context().newCDPSession(page);
+	const crashed = new Promise<void>((resolve) =>
+		page.once('crash', () => resolve()),
+	);
+	void session.send('Page.crash').catch(() => {});
+	await crashed;
+
+	expect(tab.alive).toBe(false);
+	expect(await rejection(tab.call('missing'))).toContain('Target crashed');
+	await tab.disposeAsync();
+});

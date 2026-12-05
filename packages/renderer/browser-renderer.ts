@@ -57,7 +57,7 @@ export abstract class BrowserRenderer<C> implements EvalRenderer<C> {
 				return await tab.call<T>('evaluate', { fnSrc: fn.toString(), arg });
 			} finally {
 				// The tab goes back to its pool at full speed.
-				if (rate !== null) {
+				if (rate !== null && tab.alive) {
 					await tab.throttle(1);
 				}
 			}
@@ -124,7 +124,7 @@ export abstract class BrowserRenderer<C> implements EvalRenderer<C> {
 				return { image, result };
 			} finally {
 				// The tab goes back to its pool at full speed.
-				if (rate !== null) {
+				if (rate !== null && tab.alive) {
 					await tab.throttle(1);
 				}
 			}

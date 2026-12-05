@@ -315,23 +315,43 @@ export class SystemFormatter {
 		});
 		this.closeHiddenGaps(allVoices);
 		if (this.opts.documentPositions) {
+			const placements: { note: VexNote; x: number; formatted: number }[] = [];
 			for (const p of pending) {
 				for (const { note, chord } of [...p.noteChords, ...p.tabChords]) {
 					const position = this.opts.reader.positionOf(chord.lead);
 					if (position?.x !== null && position?.x !== undefined) {
-						// Give this note its own context: changing the shared one would move
-						// unpositioned notes at the same tick on other staves too.
+						const formatted = note.getTickContext().getX();
 						const x =
-							note.getTickContext().getX() +
+							formatted +
 							p.stave.getX() +
 							position.x +
 							position.dx -
 							note.getAbsoluteX() -
 							note.getXShift();
-						const context = new TickContext().addTickable(note).preFormat();
-						context.setX(x);
+						placements.push({ note, x, formatted });
 					}
 				}
+			}
+			// A default-x was measured against the document's own opening clef, key and time.
+			// When an edit widens that opening (a key with more sharps, say), the stored x
+			// would land the first notes on the signature and squeeze their graces, so the
+			// whole measure moves right until its first notes clear the opening as vexml set it.
+			// Strict keeps the document's x even then.
+			const firstFormatted = Math.min(...placements.map((p) => p.formatted));
+			const shift =
+				this.opts.documentPositions === 'strict'
+					? 0
+					: Math.max(
+							0,
+							...placements
+								.filter((p) => p.formatted === firstFormatted)
+								.map((p) => p.formatted - p.x),
+						);
+			for (const { note, x } of placements) {
+				// Give this note its own context: changing the shared one would move
+				// unpositioned notes at the same tick on other staves too.
+				const context = new TickContext().addTickable(note).preFormat();
+				context.setX(x + shift);
 			}
 		}
 		this.pushAfterGraces(allVoices, noteEndX);
@@ -2076,7 +2096,8 @@ export interface SystemFormatterOptions {
 	/** The pass's bookkeeping, handed over as a narrow view. */
 	reporter: SystemReporter;
 	reader: ScoreReader;
-	documentPositions: boolean;
+	/** Whether document note default-x is followed (floored clear of the opening) or kept exactly. */
+	documentPositions: 'follow' | 'strict' | undefined;
 	/** The formatter's proportional-spacing exponent, shared with the layout's width
 	 * planning so measures format at the width they were planned for. */
 	softmaxFactor: number;

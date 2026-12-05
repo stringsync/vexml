@@ -590,7 +590,9 @@ export class DrawPass {
 			reader,
 			documentPositions:
 				config.layout.type !== 'panoramic' &&
-				config.layout.documentLayout !== 'ignore',
+				config.layout.documentLayout !== 'ignore'
+					? config.layout.documentLayout
+					: undefined,
 			softmaxFactor: this.softmaxFactor,
 			notationColor: this.notationColor,
 			byLead: this.byLead,

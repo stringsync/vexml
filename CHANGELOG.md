@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.9 (2026-12-05)
+
+### Fixed
+
+- **Positioned notes clear a widened key signature.** Under `documentLayout: 'follow'`, a measure whose opening key signature is wider than the one its `default-x` positions were measured against (after a transpose, say) now moves its notes right of the signature, so they no longer print through it and grace-note slurs keep their bow. `'strict'` still keeps the document's positions exactly.
+
+  ![Mandoline in five sharps: the grace note's slur bows to the fermata note, clear of the key signature](changelog/media/follow-layout-widened-key.png)
+
 ## 2.0.8 (2026-12-05)
 
 ### Fixed

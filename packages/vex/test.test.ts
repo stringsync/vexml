@@ -33,7 +33,6 @@ describe('envHash', () => {
 		);
 		expect(await envHash(fs, root, vexmlDir)).toBe(baseline);
 
-		// Manifest edit invalidates the hash.
 		await writeFile(
 			fs,
 			`${vexmlDir}/packages/vexml/package.json`,
@@ -42,12 +41,10 @@ describe('envHash', () => {
 		const afterManifest = await envHash(fs, root, vexmlDir);
 		expect(afterManifest).not.toBe(baseline);
 
-		// Lockfile edit invalidates the hash.
 		await writeFile(fs, '/mono/bun.lock', 'lock-v2');
 		const afterLock = await envHash(fs, root, vexmlDir);
 		expect(afterLock).not.toBe(afterManifest);
 
-		// Font edit invalidates the hash.
 		await writeFile(
 			fs,
 			`${vexmlDir}/packages/vex/fonts/SourceSans3-Regular.ttf`,
@@ -56,7 +53,6 @@ describe('envHash', () => {
 		const afterFont = await envHash(fs, root, vexmlDir);
 		expect(afterFont).not.toBe(afterLock);
 
-		// Dockerfile edit invalidates the hash.
 		await writeFile(
 			fs,
 			`${vexmlDir}/Dockerfile`,
@@ -143,6 +139,7 @@ describe('test', () => {
 		await test(opts);
 
 		const run = calls(ps)[1];
+		expect(run).toContain('--ipc=host');
 		expect(run).toContain(
 			'-v /mono/tsconfig.base.json:/app/tsconfig.base.json:ro',
 		);

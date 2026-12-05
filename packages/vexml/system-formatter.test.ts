@@ -45,7 +45,7 @@ describe('SystemFormatter', () => {
 			spill: new SpillTracker(),
 			reporter: { systemOf: () => 0 },
 			reader: new ScoreReader(new DynamicGlyphs()),
-			documentPositions: false,
+			documentPositions: undefined,
 			softmaxFactor: 100,
 			notationColor: '#000000',
 			byLead: new Map(),

@@ -7,6 +7,8 @@ import type { AsyncResource } from 'core/disposable';
  * structured-cloneable (a string or a plain object, never a DOM node or a closure).
  */
 export interface Tab extends AsyncResource {
+	/** False once the underlying browser tab has crashed or closed. */
+	readonly alive: boolean;
 	/** Invoke `globalThis[name](arg)` inside the page and return its awaited result.
 	 * Throws if no script registered `name`. */
 	call<T = void>(name: string, arg?: unknown): Promise<T>;

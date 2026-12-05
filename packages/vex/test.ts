@@ -43,6 +43,8 @@ export async function test(opts: TestOptions) {
 	const args = [
 		'run',
 		'--rm',
+		// Chromium needs more than Docker's 64MB default /dev/shm when rendering tall scores concurrently.
+		'--ipc=host',
 		'-e',
 		'FORCE_COLOR=1',
 		'-e',
