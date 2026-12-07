@@ -41,3 +41,21 @@ Four entry points, each for a different place code runs; don't mix them up:
 
 A headless snapshot can sit a few px off a browser engraving (canvas libraries measure text
 slightly differently); `render` shows it as the server engraved it.
+
+### Generate and display a server snapshot
+
+```ts
+// Server
+import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
+import { createSnapshot } from '@stringsync/vexml/headless';
+
+const snapshot = await createSnapshot(musicXML, createCanvas(1, 1), {
+  fontRegistry: GlobalFonts,
+});
+const json = JSON.stringify(snapshot);
+```
+
+Send the JSON to the client. In the small initial script, import `paint` from
+`@stringsync/vexml/paint` and call `paint(snapshot, element, config)`. When the
+app loads, pass the same snapshot, element and config to `render` to adopt the
+canvases and attach interactions.

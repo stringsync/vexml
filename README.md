@@ -18,21 +18,20 @@ Building with a coding agent? Add the vexml skill, then ask your agent for what 
 npx skills add stringsync/vexml@vexml
 ```
 
-The skill is the full guide, also readable at [`skills/vexml/SKILL.md`](https://github.com/stringsync/vexml/blob/master/skills/vexml/SKILL.md).
+The skill is a task-oriented integration guide, also readable at [`skills/vexml/SKILL.md`](https://github.com/stringsync/vexml/blob/master/skills/vexml/SKILL.md).
+
+## Engraving with Behind Bars
+
+<a href="https://behindbarsnotation.co.uk/"><img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/behind-bars.jpg" width="180" alt="Cover of Behind Bars by Elaine Gould"></a>
+
+vexml follows engraving rules from Elaine Gould’s *Behind Bars: The Definitive Guide to Music Notation*. These guide decisions such as stem direction, beam placement and the clearance between a slur and the accidentals inside its arc.
 
 ## Features
 
-- [Notation and tablature](#notation-and-tablature)
-- [Playback cursor](#playback-cursor)
-- [Pointer events](#pointer-events)
-- [Editing](#editing)
-- [Sticky clef and key](#sticky-clef-and-key)
-- [Fonts and colors](#fonts-and-colors)
-- [Gap measures](#gap-measures)
-- [Layouts and printing](#layouts-and-printing)
-- [Canvas layers](#canvas-layers)
-- [Snapshots](#snapshots)
-- [Progressive rendering](#progressive-rendering)
+- **Engraving** · [Notation and tablature](#notation-and-tablature) · [Cross-staff notation](#cross-staff-notation) · [Rhythmic tablature](#rhythmic-tablature) · [Harmony analysis](#harmony-analysis) · [Score headers and embedded images](#score-headers-and-embedded-images)
+- **Layout and appearance** · [Layouts and printing](#layouts-and-printing) · [Sticky clef and key](#sticky-clef-and-key) · [Fonts and colors](#fonts-and-colors) · [Progressive rendering](#progressive-rendering)
+- **Interaction** · [Pointer events](#pointer-events) · [Editing](#editing) · [Voice focus](#voice-focus) · [Layers, markers and loupe](#layers-markers-and-loupe)
+- **Playback and caching** · [Playback cursor](#playback-cursor) · [Gap measures](#gap-measures) · [Timing and expressive playback](#timing-and-expressive-playback) · [Snapshots](#snapshots)
 
 ### Notation and tablature
 
@@ -52,6 +51,42 @@ const document = await new GuitarProParser().parseFromBlob(gpFile);
 await render(document, element);
 ```
 
+### Cross-staff notation
+
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/changelog/media/v2.0.0-cross-staff-stems.png" width="520" alt="A beamed passage shared between two staves">
+
+Keyboard parts can share a beam across staves. Other supported notation includes tuplets, grace notes, tremolos, pedal lines, glissandos, percussion and guitar techniques. Look up a particular MusicXML element or attribute for its support status and a matching score fixture. [MusicXML coverage](https://github.com/stringsync/vexml/blob/master/packages/integration/COVERAGE.md)
+
+### Rhythmic tablature
+
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/packages/integration/__screenshots__/tab_notation_durations_stems_above.png" width="560" alt="Rhythm stems above the fret numbers">
+
+Choose notation, tab, or both. For tab alone, stems and flags can carry the rhythm above or below the frets.
+
+```ts
+await render(musicXML, element, { showNotation: false, tabStemPlacement: 'above' });
+```
+
+### Harmony analysis
+
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/changelog/media/v1.13.0-harmony-analysis.png" width="550" alt="Roman numerals and functional harmony beneath the staff">
+
+Roman numerals and functional harmony come from the score, alongside chord names, fretboard diagrams and figured bass.
+
+### Score headers and embedded images
+
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/changelog/media/v1.13.0-header.png" width="550" alt="Title and creator credits above the opening system">
+
+Use the title and creator metadata or the written first-page credits. Scores can also carry artwork in credits and performance directions, including images embedded in a compressed MXL file.
+
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/packages/integration/__screenshots__/direction_images.png" width="550" alt="Image directions placed alongside the music">
+
+```ts
+await render(musicXML, element, {
+  showHeader: true, showPartLabels: true, measureNumbering: 'every-2',
+});
+```
+
 ### Playback cursor
 
 <img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/playback.gif" alt="A playback bar sweeping two measures while sounding notes turn red">
@@ -60,9 +95,16 @@ A cursor walks the timeline with repeats and voltas unrolled, reporting which no
 sustain and stop, so you can drive audio or light up notes.
 
 ```ts
+import type { Note } from '@stringsync/vexml';
+
 const cursor = score.createCursor();
 cursor.sync(score.createPlayhead());
-cursor.events.on('change', (e) => e.highlighted.forEach((note) => note.color.on('red')));
+let lit: readonly Note[] = [];
+cursor.events.on('change', ({ highlighted }) => {
+  for (const note of lit) note.color.off();
+  for (const note of highlighted) note.color.on('red');
+  lit = highlighted;
+});
 cursor.seekMs(audio.currentTime * 1000);
 ```
 
@@ -70,7 +112,7 @@ cursor.seekMs(audio.currentTime * 1000);
 
 <img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/events.gif" alt="A halo following the pointer from note to note">
 
-Every note, measure and fret is hit-testable. Events report what's under the pointer, and
+Notes, measures, frets and markings such as slurs and hairpins are hit-testable. Events report what's under the pointer, and
 notes can be colored or haloed.
 
 ```ts
@@ -80,6 +122,10 @@ score.events.on('click', (e) => {
   if (e.target instanceof Note) e.target.halo.on('rgba(41, 98, 255, 0.35)');
 });
 ```
+
+Use `score.getElements().allAt(point)` for overlapping targets or `within(rect)`
+for an enclosed selection. `score.getTimeAt(point)` maps a score-space point to
+beats and milliseconds. [Score inspection](https://github.com/stringsync/vexml/blob/master/skills/vexml/references/score-inspection.md)
 
 ### Editing
 
@@ -96,6 +142,20 @@ const editor = new EditingSession(document);
 score.createEditingController(editor);
 editor.move('next');
 editor.setPitch({ step: 'G', octave: 5 });
+```
+
+Select measures, barlines or markings, place a step-entry caret, or drag a
+contiguous musical range across systems. A live score follows edits, undo and
+redo while preserving cursor time and scroll position. [Editing guide](https://github.com/stringsync/vexml/blob/master/skills/vexml/references/editing.md)
+
+### Voice focus
+
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/changelog/media/v1.16.0-voice-dimming.png" width="550" alt="One voice at full ink while the surrounding voice fades">
+
+Keep the voice a reader is following at full strength. Target one voice or choose one per staff. Clear the focus with `score.setVoiceFocus(null)`.
+
+```ts
+score.setVoiceFocus({ partId: 'P1', staff: 1, voiceId: '1', opacity: 0.28 });
 ```
 
 ### Sticky clef and key
@@ -151,6 +211,8 @@ await render(musicXML, element, {
 
 ### Layouts and printing
 
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/packages/integration/__screenshots__/pages_bach_air_1.png" width="380" alt="First exported page of Bach’s Air with systems inside the page margins">
+
 Fit the container, scroll one long line, or lay the score out on fixed-size pages and
 export each page as a PNG for print.
 
@@ -161,15 +223,49 @@ const score = await render(musicXML, element, {
 const pngs = await Promise.all(score.getPages().map((page) => page.toBlob()));
 ```
 
-### Canvas layers
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/packages/integration/__screenshots__/document_lyric_positions.png" width="540" alt="Lyrics following the document baselines with extra clearance near low notes">
+
+For imported page and staff spacing, use `layout.documentLayout: 'follow'`.
+Use `'strict'` when supplied positions must line up exactly, even where the ink
+overlaps. Choose `overflow` separately to wrap, allow a line to overrun, or widen
+the reference page. [Layout guide](https://github.com/stringsync/vexml/blob/master/skills/vexml/references/layout.md)
+
+### Layers, markers and loupe
+
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/overlays.png" width="560" alt="A tinted measure and marked note with a magnified view">
+
 
 Draw your own annotations in front of or behind the engraving on a 2D canvas that stays
 aligned with the score.
 
 ```ts
 const layer = score.addLayer('content', -1);
-layer.ctx.fillRect(50, 50, 100, 80);
+const measure = score.getParts()[0].getMeasures()[0];
+const { x, y, w, h } = measure.rect;
+layer.ctx.fillStyle = 'rgba(83, 132, 202, 0.18)';
+layer.ctx.fillRect(x, y, w, h);
 ```
+
+For a moving loop region, use `createMarker()`. For touch editing, use
+`createLoupe()` to magnify the music beside the drag. Both take score-space
+coordinates. [Overlay examples](https://github.com/stringsync/vexml/blob/master/skills/vexml/references/overlays.md)
+
+### Timing and expressive playback
+
+Read playback timing before drawing anything. Bars are in playback order, including
+repeat passes. Steps distinguish attacks from sustained notes. Expressions carry
+velocity, articulation, bends and vibrato; pedal events have their own timeline.
+
+```ts
+import { readTimeline } from '@stringsync/vexml';
+
+const timeline = await readTimeline(musicXML);
+const bars = timeline.getBars();
+const pedals = timeline.getPedalEvents();
+```
+
+For audio or hardware MIDI, the playback entry point provides a voice scheduler
+and pitch-bend helpers. [Playback guide](https://github.com/stringsync/vexml/blob/master/skills/vexml/references/playback.md)
 
 ### Snapshots
 
@@ -178,10 +274,18 @@ server, or paint one with an 8 KB script before your app loads.
 
 ```ts
 const snapshot = score.snapshot();
-await render(snapshot, element);
+score.dispose();
+const restored = await render(snapshot, element);
 ```
 
+Use `@stringsync/vexml/headless` to create a snapshot in Node or Bun. The small
+`@stringsync/vexml/paint` entry can display it before the main browser app loads.
+Use the same engraving config when restoring. A snapshot supports interaction
+and playback; live document editing requires the original document. [Snapshot guide](https://github.com/stringsync/vexml/blob/master/skills/vexml/references/snapshots.md)
+
 ### Progressive rendering
+
+<img src="https://raw.githubusercontent.com/stringsync/vexml/master/.github/readme/progressive.gif" width="420" alt="The first rows of a score at initial render and after the remaining systems draw">
 
 Show the first screen of a long score at once and draw the rest while the page is idle.
 The score's timeline and measures are complete from the start; the systems not yet drawn
@@ -207,7 +311,7 @@ Needs [bun](https://bun.sh) and [docker](https://docs.docker.com/desktop/). The 
 ./bin/vex render --input song.musicxml     # render a MusicXML file to a PNG
 ```
 
-`./bin/vex readme` re-records this README's images and GIFs (it needs ImageMagick).
+`./bin/vex readme` records the browser interaction examples in this README (it needs ImageMagick).
 
 The optional [complete-score audit](https://github.com/stringsync/vexml/blob/master/packages/benchmarks/README.md) records
 render timings and visual lint findings without adding to the main test suite.

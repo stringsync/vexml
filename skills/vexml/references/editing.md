@@ -2,8 +2,7 @@
 
 `EditingSession` keeps a selection on an mdom document and exposes its history.
 Render that same document with `renderLive` and attach a controller for keyboard
-navigation, click/drag selection, highlighting and focus scrolling. Document input
-requires an empty `gaps` configuration.
+navigation, click/drag selection, highlighting and focus scrolling. For gaps, insert the measures in the document first and configure them by identity, as described in [Playback](playback.md).
 
 ```ts
 import { MDOMParser, MusicXMLSerializer } from '@stringsync/mdom';
@@ -127,3 +126,35 @@ Barlines select one at a time. With a measure focused, left/right step through t
 bars (empty ones included) and Shift extends or shrinks the range; up/down move to the same
 bar in the neighboring part. With a barline focused, left/right step through the part's
 barlines in written order and up/down change part. Escape clears.
+
+## Marking selection and drag modes
+
+A selected marking has its own document target. Call `getSelectedMarking()` for
+its kind, measure, staff and source; `getFocus()` is for notes. To select a marking
+from a rendered element on the same document:
+
+```ts
+score.events.on('click', ({ target }) => {
+  if (!(target instanceof Marking)) return;
+  const [source] = target.getSources();
+  const [measure] = target.getMeasure().getSources();
+  if (source && measure) {
+    editor.selectMarking({ source, measure, kind: target.getKind(), staff: target.getStaff() });
+  }
+});
+```
+
+Import `Marking` from `@stringsync/vexml`. Hold document nodes across edits
+and resolve their geometry from the current render. Use `dragSelection: 'musical-range'` for a contiguous time range across systems or the default `'marquee'` to enclose notes geometrically. Set `dimInactiveVoices: true` to follow the session’s active voice; `dimOpacity` sets the remaining ink strength. Customize desktop hover with `hover: { color, haloColor }`, and click-to-clear with `toggleOnClick`.
+
+For a voice picker, enumerate `editor.getVoices()`, read `getActiveVoice()` and
+pass the selected entry to the controller’s `selectVoice()`. Toggle dimming later
+with `setDimInactiveVoices()`. For a custom toolbar or view, read
+`getPresentation()`, call `execute(command)`, or translate a host key event with
+`handleKey(key)`. Implement `EditingBindings.resolve(key)` to replace the
+default command mapping. `scrollIntoView()` brings the current focus back on screen.
+
+To build a selection without a controller, `canExtendTo(note)` checks the range,
+`toggle(note)` changes membership, and `clearSelection()` clears it.
+`getSelectedElements(score.getElements())` resolves selected document notes
+against the current geometry. `editor.undo()` and `editor.redo()` step history.

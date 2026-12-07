@@ -85,3 +85,34 @@ await render(musicXML, element, {
 
 Reach for `'widen'` to get the engraving the file describes. Set
 `layout.honorSystemBreaks: false` to ignore the document's breaks and wrap on width alone.
+
+## Reproduce the source engraving
+
+On standard and paged scores, `layout.documentLayout` controls how much of
+the MusicXML engraving vexml uses. Its default, `'ignore'`, applies vexml's
+spacing. Use `'follow'` to read the source page width, margins, staff and system
+distances, measure widths and supported note and marking positions. Distances
+may grow to clear the ink. Use `'strict'` to keep supplied distances and widths
+even if neighboring objects overlap. Missing positions still use the renderer's
+defaults. `honorSystemBreaks` separately controls the written line breaks.
+In standard layout set `honorPageLayout: false` to ignore imported page dimensions and margins while following measure and staff layout.
+
+## Adjust density and line endings
+
+| Setting | When to change it |
+| --- | --- |
+| `noteSpacing` (36) | Increase the overall space per note. |
+| `softmaxFactor` (10) | Change how that space is divided between longer and shorter values. |
+| `systemSpacing` | Set vertical space between stacked systems in pixels. |
+| `maxSystemFill` (0.9) | Lower the threshold to break near-full lines earlier. |
+| `minLastSystemFill` (0.75) | Justify the last line only once it fills this fraction of the reference width. |
+| `stretchSingleSystem` (true) | Turn off to let a short incipit use the last-line rule. |
+
+A fixed `width` or `height` creates a scroll box; `maxWidth` and `maxHeight`
+cap it only on overflow. When an ancestor owns scrolling, pass that element as
+`scrollContainer` so cursor visibility, follow and scroll events use the right box.
+
+In paged layout, following the document also reads page dimensions, margins,
+top-system distance and explicit page breaks. With automatic layout a written
+page break can begin a system without forcing a new page. Material wider than
+a fixed page is clipped at its edge.

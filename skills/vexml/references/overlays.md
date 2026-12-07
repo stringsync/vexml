@@ -14,7 +14,7 @@ background.ctx.fillRect(50, 50, 100, 80);
 const foreground = score.addLayer('content', 1);
 foreground.ctx.fillRect(50, 50, 100, 80);
 
-layer.dispose(); // when done with one layer
+background.dispose(); // remove just this layer
 ```
 
 `addLayer('background')` sits behind the score by default. Omit `zIndex` to take the

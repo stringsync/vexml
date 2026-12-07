@@ -15,6 +15,8 @@ export interface ReadmeSources {
 	songOpening: string;
 	/** Enough of the song to scroll a panoramic line past its opening. */
 	songLong: string;
+	/** A solo violin passage that wraps over several short systems. */
+	violin: string;
 }
 
 declare const vexml: {
@@ -69,6 +71,8 @@ export class ReadmeMedia {
 			await this.sticky();
 			await this.style();
 			await this.gaps();
+			await this.overlays();
+			await this.progressive();
 		} finally {
 			await (await this.browser)?.close();
 		}
@@ -278,6 +282,93 @@ export class ReadmeMedia {
 			{ musicXML: this.sources.songOpening, config: STANDARD },
 		);
 		await this.png(page, 'gaps');
+	}
+
+	private async overlays(): Promise<void> {
+		const page = await this.open(640);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.evaluate(
+			async ({ musicXML, config }) => {
+				const element = document.getElementById('score') as HTMLDivElement;
+				const score = await vexml.render(musicXML, element, config);
+				const measure = score.getParts()[0]?.getMeasures()[0];
+				if (!measure) {
+					throw new Error('Overlay example needs an opening measure');
+				}
+				const box = measure.rect;
+				const layer = score.addLayer('content', -1);
+				layer.ctx.fillStyle = 'rgba(83, 132, 202, 0.18)';
+				layer.ctx.fillRect(box.x, box.y, box.w, box.h);
+				const note = measure
+					.getVoices()[0]
+					?.getNotes()
+					.find((candidate) => !candidate.isRest());
+				if (!note) {
+					throw new Error('Overlay example needs a pitched note');
+				}
+				score.createMarker().show(note.rect, 'rgba(255, 190, 52, 0.45)');
+				score.createLoupe({ width: 120, height: 70 }).show(note.rect);
+			},
+			{ musicXML: this.sources.song, config: STANDARD },
+		);
+		await this.png(page, 'overlays');
+	}
+
+	private async progressive(): Promise<void> {
+		const page = await this.open(640);
+		const images = await page.evaluate(async (musicXML) => {
+			const element = document.getElementById('score') as HTMLDivElement;
+			const score = await vexml.render(musicXML, element, {
+				layout: {
+					type: 'standard',
+					referenceWidth: 420,
+					honorSystemBreaks: false,
+				},
+				maxHeight: 80,
+				progressive: true,
+			});
+			// Copy the first rows at resolution time, before the browser can run an idle slice.
+			const capture = () => {
+				const preview = document.createElement('canvas');
+				preview.width = 840;
+				preview.height = 880;
+				const ctx = preview.getContext('2d');
+				if (!ctx) {
+					throw new Error('Progressive example needs a 2D canvas');
+				}
+				ctx.scale(2, 2);
+				ctx.fillStyle = 'white';
+				ctx.fillRect(0, 0, 420, 440);
+				const origin =
+					element.querySelector('.vexml-canvas')?.getBoundingClientRect() ??
+					element.getBoundingClientRect();
+				for (const tile of element.querySelectorAll('canvas')) {
+					if (!tile.width || !tile.height) {
+						continue;
+					}
+					const bounds = tile.getBoundingClientRect();
+					ctx.drawImage(
+						tile,
+						bounds.x - origin.x,
+						bounds.y - origin.y,
+						bounds.width,
+						bounds.height,
+					);
+				}
+				return preview
+					.toDataURL('image/png')
+					.slice('data:image/png;base64,'.length);
+			};
+			const first = capture();
+			await score.whenComplete();
+			return [first, capture()];
+		}, this.sources.violin);
+		await this.gif(
+			page,
+			images.map((png) => Buffer.from(png, 'base64')),
+			'progressive',
+			1,
+		);
 	}
 
 	private async open(width: number, height = 600): Promise<Page> {

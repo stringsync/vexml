@@ -1,11 +1,28 @@
 ---
 name: vexml
-description: Render MusicXML sheet music in the browser with @stringsync/vexml. Use when installing vexml, rendering a .musicxml or .mxl file into a DOM element, sizing or scaling a score, choosing a layout or overflow mode, printing pages to PNG, customizing fonts and colors, driving a playback cursor or playhead, timing a score with readTimeline, inserting gap measures for media sync, drawing on canvas layers, markers or a loupe over the score, listening to pointer events on notes, editing notes with EditingSession, or caching and server-rendering snapshots.
+description: Render MusicXML sheet music in the browser with @stringsync/vexml. Use when installing vexml, rendering a .musicxml or .mxl file into a DOM element, sizing or scaling a score, choosing a layout or overflow mode, printing pages to PNG, customizing fonts and colors, driving a playback cursor or playhead, timing a score with readTimeline, inserting gap measures for media sync, drawing on canvas layers, markers or a loupe over the score, listening to pointer events on notes, editing notes with EditingSession, focusing voices, inspecting score geometry or markings, following document layout, configuring tablature and score headers, or caching and server-rendering snapshots.
 ---
 
 # vexml
 
 `@stringsync/vexml` renders MusicXML to a `<div>` in the browser. Playground: https://vexml.dev
+
+## Find the right API
+
+| Task | Guide |
+| --- | --- |
+| Reproduce MusicXML positions, fit a panoramic line, paginate or export | [Layout and printing](references/layout.md) |
+| Show credits, harmony, part names, bar numbers or rhythmic tab; load fonts | [Appearance and notation](references/appearance.md) |
+| Inspect a note, marking or measure, convert a click to time, dim other voices | [Score inspection](references/score-inspection.md) |
+| Seek, follow repeats, schedule expressive playback, or align a recording with gaps | [Playback and timing](references/playback.md) |
+| Draw on a staff, track a drag with a marker, or magnify the score | [Layers, markers and loupe](references/overlays.md) |
+| Select notes, bars and markings; use a step-entry caret or live undo | [Editing](references/editing.md) |
+| Restore a cache, engrave on a server, or paint before loading the app | [Snapshots and entry points](references/snapshots.md) |
+
+vexml uses engraving guidance from Elaine Gould’s *Behind Bars* for conventions
+including stems, beams, slurs and accidentals. For a particular MusicXML element,
+use the [coverage table](https://github.com/stringsync/vexml/blob/master/packages/integration/COVERAGE.md)
+to find its status, exceptions and a fixture.
 
 ## Install
 
@@ -53,7 +70,8 @@ cancels the slices left.
 ```ts
 const score = await render(musicXML, element, { progressive: true });
 score.events.on('draw', (e) => e.systems.forEach((s) => refreshOverlay(s)));
-score.events.on('complete', () => enableExport());
+await score.whenComplete(); // also resolves when the score drew in one pass
+enableExport();
 ```
 
 ## Sizing and centering
@@ -80,7 +98,7 @@ For font loading, color configuration and theme changes, read [Appearance](refer
 ## Events
 
 `score.events.on(type, handler)` returns an unsubscribe function; call it when done.
-Types: `pointermove`, `pointerdown`, `pointerup`, `click` (each `{ target, point, native }`),
+Types: `dblclick` and `contextmenu` (mouse), `pointermove`, `pointerdown`, `pointerup`, `click` (each `{ target, point, native }`),
 `hover` (fires once per change of element under the pointer, including while scrolling;
 never for touch), `scroll`, `resize`, and for a progressive render (see Render) `draw`
 (`{ systems: number[] }`, the systems a slice drew) and `complete`. `target` is null on empty space; narrow it with
@@ -117,7 +135,4 @@ For caching, restoring or server-rendering scores, read [Snapshots](references/s
 
 ## Cleanup
 
-```ts
-layer.dispose();
-score.dispose();
-```
+Call `score.dispose()` when removing the score. It releases its stage, cursors, controllers and layers. Dispose a layer or a cursor’s sync/follow resource earlier when that interaction ends. An editor-owned session and its document history have separate lifetimes.

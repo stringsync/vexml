@@ -110,3 +110,18 @@ A timeline also has `getDurationMs()`, `getDurationBeats()`, `beatsToMs(beats)` 
 attacks at its start or holds through it (a tied-in note is held, not struck), and
 `getPedalEvents()` lists unrolled sustain/soft/sostenuto pedal changes. That is
 enough to synthesize a score on a server with no DOM.
+
+### Written measures and repeated steps
+
+`score.getMeasureCount()` counts written measures, including configured gaps.
+`getMeasureIndexAtMs()` and `getMeasureIndexAtBeats()` return the written
+index currently playing. Use the sequence for conversions in either direction
+(`beatsToMs`, `msToBeats`) and to locate a step by beats or milliseconds.
+`getFirstStepOfNote`, `getFirstStepOfMeasure` and `getStepRangeOfMeasure`
+refer to the first occurrence. To stay near the current repeat pass, use
+`getNoteNearMs(timeMs, { note })` or ask for a preferred voice.
+
+Read the cursor's current state with `getTimeMs()`, `getTimeBeats()`, `getIndex()`,
+`getActiveElements()` and `getHighlightedElements()`. Call `scrollIntoView()` for a
+one-time scroll or `cancelScroll()` to stop it. A playhead's `setWidthPx()` and
+`setVisible()` change its presentation without moving the cursor.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1 (2026-12-07)
+
+### Changed
+
+- **Explore vexml’s engraving and interaction features.** The illustrated README introduces the engraving guidance from *Behind Bars* and shows rhythmic tab, harmony analysis, voice focus and overlays. The public skill now guides readers through document layout, score inspection and marking selection.
+
+  ![Voice focus keeps one line at full ink](changelog/media/v1.16.0-voice-dimming.png)
+
 ## 2.1.0 (2026-12-07)
 
 ### Added

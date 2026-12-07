@@ -21,6 +21,7 @@ const FIXTURES = 'packages/integration/__data__';
 const SLICES: Record<keyof ReadmeSources, [fixture: string, measures: string]> =
 	{
 		tab: ['score_amazing_grace', '1-2'],
+		violin: ['score_brahms_violin_concerto', '1-8'],
 		song: ['score_beethoven_an_die_ferne_geliebte', '1-2'],
 		songOpening: ['score_beethoven_an_die_ferne_geliebte', '1'],
 		songLong: ['score_beethoven_an_die_ferne_geliebte', '1-7'],
