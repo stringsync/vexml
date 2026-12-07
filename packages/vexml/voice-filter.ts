@@ -4,17 +4,34 @@ import type { PaintVoice } from './paint-op';
  * notation while keeping inactive stems, beams, and markings legible. */
 export const DEFAULT_VOICE_DIM_OPACITY = 0.28;
 
-/** Which musical voice stays at full ink while other voices in scope dim at paint time. */
-export interface VoiceFocus {
-	/** Limit dimming to this part; when omitted, non-matching voices dim in every part. */
-	readonly partId?: string;
+/** One focused (staff, voiceId) target within a multi-staff {@link VoiceFocus}. */
+export interface VoiceFocusTarget {
 	/** Limit dimming to this 1-based staff; when omitted, applies to all staves in scope. */
 	readonly staff?: number;
-	/** The voice id that stays at full ink. */
+	/** The voice id that stays at full ink on that staff. */
 	readonly voiceId: string;
-	/** Dimmed ink strength in (0, 1]; defaults to {@link DEFAULT_VOICE_DIM_OPACITY}. */
-	readonly opacity?: number;
 }
+
+/** Which musical voice(s) stay at full ink while other voices in scope dim at paint time. */
+export type VoiceFocus =
+	| {
+			/** Limit dimming to this part; when omitted, non-matching voices dim in every part. */
+			readonly partId?: string;
+			/** Limit dimming to this 1-based staff; when omitted, applies to all staves in scope. */
+			readonly staff?: number;
+			/** The voice id that stays at full ink. */
+			readonly voiceId: string;
+			/** Dimmed ink strength in (0, 1]; defaults to {@link DEFAULT_VOICE_DIM_OPACITY}. */
+			readonly opacity?: number;
+	  }
+	| {
+			/** Limit dimming to this part; when omitted, non-matching voices dim in every part. */
+			readonly partId?: string;
+			/** Focused (staff, voiceId) targets; ops on any listed staff dim unless their voiceId matches. */
+			readonly voices: readonly VoiceFocusTarget[];
+			/** Dimmed ink strength in (0, 1]; defaults to {@link DEFAULT_VOICE_DIM_OPACITY}. */
+			readonly opacity?: number;
+	  };
 
 /** Evaluates paint-time voice dimming for recorded ops and blends dimmed ink colors against the
  * score's paper color so overlapping dimmed strokes (stems, beams, noteheads) never double-darken. */
@@ -22,6 +39,8 @@ export class VoiceFilter {
 	static readonly NONE = new VoiceFilter(null);
 
 	readonly opacity: number;
+	private readonly targets: readonly VoiceFocusTarget[];
+	private readonly signature: string;
 	private readonly blended = new Map<string, string | null>();
 
 	constructor(readonly focus: VoiceFocus | null) {
@@ -29,41 +48,72 @@ export class VoiceFilter {
 		this.opacity = Number.isFinite(raw)
 			? Math.min(1, Math.max(0.05, raw))
 			: DEFAULT_VOICE_DIM_OPACITY;
+		if (!focus) {
+			this.targets = [];
+			this.signature = '';
+			return;
+		}
+		this.targets =
+			'voices' in focus
+				? focus.voices.map((target) => ({
+						staff: target.staff,
+						voiceId: target.voiceId,
+					}))
+				: [{ staff: focus.staff, voiceId: focus.voiceId }];
+		const keys = Array.from(
+			new Set(
+				this.targets.map(
+					(target) => `${target.staff ?? '*'}\x1f${target.voiceId}`,
+				),
+			),
+		).sort();
+		this.signature = keys.join('\x1e');
 	}
 
 	get active(): boolean {
-		return this.focus !== null;
+		return this.focus !== null && this.targets.length > 0;
 	}
 
 	/** Whether an op tagged with `voice` should paint dimmed. Untagged structural ops never dim,
 	 * and ops outside a specified part or staff stay at full ink. */
 	isDimmed(voice: PaintVoice | undefined): boolean {
 		const focus = this.focus;
-		if (!focus || !voice) {
+		if (!focus || !voice || this.targets.length === 0) {
 			return false;
 		}
 		if (focus.partId !== undefined && voice.partId !== focus.partId) {
 			return false;
 		}
-		if (focus.staff !== undefined && voice.staff !== focus.staff) {
-			return false;
+		let covered = false;
+		for (const target of this.targets) {
+			if (target.staff === undefined || target.staff === voice.staff) {
+				if (target.voiceId === voice.voiceId) {
+					return false;
+				}
+				covered = true;
+			}
 		}
-		return voice.voiceId !== focus.voiceId;
+		return covered;
 	}
 
-	/** Whether an op belongs to the focused voice (drawn last so active ink sits cleanly on top). */
+	/** Whether an op belongs to a focused voice (drawn last so active ink sits cleanly on top). */
 	isFocused(voice: PaintVoice | undefined): boolean {
 		const focus = this.focus;
-		if (!focus || !voice) {
+		if (!focus || !voice || this.targets.length === 0) {
 			return false;
 		}
 		if (focus.partId !== undefined && voice.partId !== focus.partId) {
 			return false;
 		}
-		if (focus.staff !== undefined && voice.staff !== focus.staff) {
-			return false;
+		for (const target of this.targets) {
+			if (
+				(target.staff === undefined || target.staff === voice.staff) &&
+				target.voiceId === voice.voiceId
+			) {
+				return true;
+			}
 		}
-		return voice.voiceId === focus.voiceId;
+		return false;
 	}
 
 	equals(other: VoiceFilter): boolean {
@@ -77,9 +127,8 @@ export class VoiceFilter {
 		}
 		return (
 			a.partId === b.partId &&
-			a.staff === b.staff &&
-			a.voiceId === b.voiceId &&
-			this.opacity === other.opacity
+			this.opacity === other.opacity &&
+			this.signature === other.signature
 		);
 	}
 

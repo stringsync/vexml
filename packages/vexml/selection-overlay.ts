@@ -52,6 +52,7 @@ export class SelectionOverlay implements EditingView {
 			!this.previousCaret &&
 			!state.marquee &&
 			!state.verticalDrag &&
+			!state.grabbed &&
 			!state.focus &&
 			!state.caret &&
 			state.selected.length === 0 &&
@@ -132,6 +133,7 @@ export class SelectionOverlay implements EditingView {
 		const colored = new Set([
 			...state.selected,
 			...(state.focus ? [state.focus] : []),
+			...(state.grabbed ? [state.grabbed] : []),
 		]);
 		for (const note of colored) {
 			for (const element of [note, note.getTabPosition()]) {

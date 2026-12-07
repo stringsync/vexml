@@ -22,6 +22,11 @@ export interface SelectionOptions {
 	extend?: boolean;
 }
 
+export interface SelectNotesOptions {
+	/** Keep the session's current active voice unchanged instead of adopting the last selected note's voice. */
+	preserveActiveVoice?: boolean;
+}
+
 export type EditingMove = 'next' | 'previous' | 'higher' | 'lower';
 
 export interface EditingVoice {
@@ -192,9 +197,9 @@ export class EditingSession
 		);
 	}
 
-	private selectionChanged(): void {
+	private selectionChanged(preserveActiveVoice = false): void {
 		const focus = this.getFocus();
-		if (focus) {
+		if (focus && !preserveActiveVoice) {
 			this.setActiveVoice({ part: focus.part, voice: focus.voice });
 		}
 		this.dispatcher.dispatch('selectionchange');
@@ -346,7 +351,7 @@ export class EditingSession
 	}
 
 	/** Explicit sets may cross parts/voices. The final supplied note becomes focus and anchor. */
-	selectNotes(notes: readonly MNote[]): void {
+	selectNotes(notes: readonly MNote[], opts: SelectNotesOptions = {}): void {
 		for (const note of notes) {
 			this.requireNote(note);
 		}
@@ -356,7 +361,7 @@ export class EditingSession
 		this.focus = this.selected.at(-1) ?? null;
 		this.anchor = this.focus;
 		this.clearCaret();
-		this.selectionChanged();
+		this.selectionChanged(opts.preserveActiveVoice);
 	}
 
 	toggle(note: MNote): void {

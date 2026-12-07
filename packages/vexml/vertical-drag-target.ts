@@ -80,7 +80,7 @@ export class VerticalDragTarget {
 	}
 
 	private constructor(
-		private readonly note: Note,
+		readonly note: Note,
 		private readonly source: MNote,
 		private readonly staffTop: number,
 		private readonly staffBottom: number,

@@ -1089,7 +1089,6 @@ describe('EditingController', () => {
 		expect(slur.color.active).toBe(false);
 		expect(s.stage.dom.style.cursor).toBe('');
 
-		// Clicking the dynamic selects it in session and presentation.
 		s.click(dynamic.rect);
 		expect(s.editor.getSelectedMarking()?.kind).toBe('dynamic');
 		expect(s.controller.getPresentation().marking).toBe(dynamic);
@@ -1367,6 +1366,338 @@ describe('EditingController', () => {
 		expect(host.dom.style.cursor).toBe('');
 	});
 });
+
+describe('EditingController musical-range drag and grabbed state', () => {
+	it('selects a contiguous cross-system musical range forward and backward without a marquee rect or voice switch', () => {
+		const m = multiSystemFixture();
+		const { host, controller } = m.create({
+			dragSelection: 'musical-range',
+		});
+		const initialVoice = m.editor.getActiveVoice();
+		expect(initialVoice?.voice).toBe('1');
+		const voiceChanges: number[] = [];
+		m.editor.events.on('voicechange', () => voiceChanges.push(1));
+
+		// Forward drag from m0 beat 1 (D4, x=94, y=44) across system break to m2 beat 0 (B4, x=34, y=164).
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 94, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 34, 164));
+		expect(controller.getPresentation().marquee).toBeUndefined();
+		expect(
+			controller.getPresentation().selected.map((note) => note.getSources()[0]),
+		).toEqual([m.d4, m.f3, m.g4, m.a4, m.b4]);
+		expect(m.editor.getSelection()).toEqual([]);
+
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 34, 164));
+		expect(m.editor.getSelection()).toEqual([m.d4, m.f3, m.g4, m.a4, m.b4]);
+		expect(controller.getPresentation().marquee).toBeUndefined();
+		expect(m.editor.getActiveVoice()).toEqual(initialVoice);
+		expect(voiceChanges).toEqual([]);
+
+		// Backward drag from m2 beat 0 (B4, x=34, y=164) back to m0 beat 1 (D4, x=94, y=44).
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 164));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 94, 44));
+		expect(controller.getPresentation().marquee).toBeUndefined();
+		expect(
+			controller.getPresentation().selected.map((note) => note.getSources()[0]),
+		).toEqual([m.d4, m.f3, m.g4, m.a4, m.b4]);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 94, 44));
+		expect(m.editor.getSelection()).toEqual([m.d4, m.f3, m.g4, m.a4, m.b4]);
+		expect(m.editor.getActiveVoice()).toEqual(initialVoice);
+		expect(voiceChanges).toEqual([]);
+	});
+
+	it('handles single-slot drag without switching active voice even when another voice sits at the slot end', () => {
+		const m = multiSystemFixture();
+		const { host, controller } = m.create({
+			dragSelection: 'musical-range',
+		});
+		const initialVoice = m.editor.getActiveVoice();
+		expect(initialVoice?.voice).toBe('1');
+
+		// Drag horizontally past DRAG_THRESHOLD while remaining closest to m0 beat 0 (x=34).
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 42, 44));
+		expect(controller.getPresentation().marquee).toBeUndefined();
+		expect(
+			controller.getPresentation().selected.map((note) => note.getSources()[0]),
+		).toEqual([m.c4, m.e3]);
+
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 42, 44));
+		expect(m.editor.getSelection()).toEqual([m.c4, m.e3]);
+		expect(m.editor.getActiveVoice()).toEqual(initialVoice);
+	});
+
+	it('supports additive musical-range drag and scopes to active voice when inactive voices are dimmed', () => {
+		const m = multiSystemFixture();
+		const { host, controller } = m.create({
+			dragSelection: 'musical-range',
+		});
+		m.editor.select(m.e5);
+
+		host.dom.dispatchEvent(
+			new FakePointerEvent('pointerdown', 34, 44, { ctrlKey: true }),
+		);
+		host.dom.dispatchEvent(
+			new FakePointerEvent('pointermove', 94, 44, { ctrlKey: true }),
+		);
+		expect(controller.getPresentation().marquee).toBeUndefined();
+		expect(
+			controller.getPresentation().selected.map((note) => note.getSources()[0]),
+		).toEqual([m.e5, m.c4, m.e3, m.d4, m.f3]);
+		host.dom.dispatchEvent(
+			new FakePointerEvent('pointerup', 94, 44, { ctrlKey: true }),
+		);
+		expect(m.editor.getSelection()).toEqual([m.e5, m.c4, m.e3, m.d4, m.f3]);
+
+		controller.setDimInactiveVoices(true);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 94, 44));
+		expect(
+			controller.getPresentation().selected.map((note) => note.getSources()[0]),
+		).toEqual([m.c4, m.d4]);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 94, 44));
+		expect(m.editor.getSelection()).toEqual([m.c4, m.d4]);
+	});
+
+	it('exposes grabbed immediately on pointerdown, updates grab/grabbing cursors, and clears on release, cancel, or range takeover while keeping vertical drag', () => {
+		const m = multiSystemFixture();
+		const commits: VerticalDrag[] = [];
+		const { host, controller, score } = m.create({
+			dragSelection: 'musical-range',
+			verticalDrag: true,
+		});
+		controller.events.on('verticaldragcommit', (drag) => commits.push(drag));
+		const c4Note = required(
+			score.getElements().noteLookup.get(m.c4),
+			'c4 note element',
+		);
+
+		// Hover over a draggable note sets grab cursor.
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 34, 44));
+		expect(host.dom.style.cursor).toBe('grab');
+		expect(controller.getPresentation().grabbed).toBeUndefined();
+
+		// Immediate grabbed state and grabbing cursor on pointerdown, cleared on pointerup.
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
+		expect(controller.getPresentation().grabbed).toBe(c4Note);
+		expect(host.dom.style.cursor).toBe('grabbing');
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 34, 44));
+		expect(controller.getPresentation().grabbed).toBeUndefined();
+		expect(host.dom.style.cursor).toBe('');
+
+		// Cleared on pointercancel.
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
+		expect(controller.getPresentation().grabbed).toBe(c4Note);
+		expect(host.dom.style.cursor).toBe('grabbing');
+		host.dom.dispatchEvent(new FakePointerEvent('pointercancel', 34, 44));
+		expect(controller.getPresentation().grabbed).toBeUndefined();
+		expect(host.dom.style.cursor).toBe('');
+
+		// Cleared on Escape.
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
+		expect(controller.getPresentation().grabbed).toBe(c4Note);
+		host.dom.dispatchEvent(new FakeKeyEvent('Escape'));
+		expect(controller.getPresentation().grabbed).toBeUndefined();
+		expect(host.dom.style.cursor).toBe('');
+
+		// Cleared once musical-range drag takes over on horizontal movement.
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
+		expect(controller.getPresentation().grabbed).toBe(c4Note);
+		expect(host.dom.style.cursor).toBe('grabbing');
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 94, 44));
+		expect(controller.getPresentation().grabbed).toBeUndefined();
+		expect(controller.getPresentation().marquee).toBeUndefined();
+		expect(host.dom.style.cursor).toBe('');
+		expect(
+			controller.getPresentation().selected.map((note) => note.getSources()[0]),
+		).toEqual([m.c4, m.e3, m.d4, m.f3]);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 94, 44));
+		expect(commits).toEqual([]);
+
+		// Vertical drag on a grabbed note still pitches and commits cleanly.
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
+		expect(controller.getPresentation().grabbed).toBe(c4Note);
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 35, 34));
+		expect(controller.getPresentation().verticalDrag?.y).toBe(30);
+		expect(controller.getPresentation().grabbed).toBe(c4Note);
+		expect(host.dom.style.cursor).toBe('grabbing');
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 35, 34));
+		expect(controller.getPresentation().verticalDrag).toBeUndefined();
+		expect(controller.getPresentation().grabbed).toBeUndefined();
+		expect(host.dom.style.cursor).toBe('');
+		expect(commits).toEqual([
+			{
+				kind: 'note',
+				source: m.c4,
+				staffSteps: 2,
+				pitch: { step: 'E', octave: 4 },
+			},
+		]);
+	});
+});
+
+function multiSystemFixture() {
+	const document = MDocument.empty();
+	const part = document.score.addPart();
+	const m0 = part.addMeasure();
+	const m0v1 = m0.getOrCreateVoice('1');
+	const c4 = m0v1.addNote({ step: 'C', octave: 4, type: 'quarter' });
+	const d4 = m0v1.addNote({ step: 'D', octave: 4, type: 'quarter' });
+	const m0v2 = m0.getOrCreateVoice('2');
+	const e3 = m0v2.addNote({ step: 'E', octave: 3, type: 'quarter' });
+	const f3 = m0v2.addNote({ step: 'F', octave: 3, type: 'quarter' });
+
+	const m1 = part.addMeasure();
+	const m1v1 = m1.getOrCreateVoice('1');
+	const g4 = m1v1.addNote({ step: 'G', octave: 4, type: 'quarter' });
+	const a4 = m1v1.addNote({ step: 'A', octave: 4, type: 'quarter' });
+
+	const m2 = part.addMeasure();
+	const m2v1 = m2.getOrCreateVoice('1');
+	const b4 = m2v1.addNote({ step: 'B', octave: 4, type: 'quarter' });
+	const c5 = m2v1.addNote({ step: 'C', octave: 5, type: 'quarter' });
+
+	const m3 = part.addMeasure();
+	const m3v1 = m3.getOrCreateVoice('1');
+	const d5 = m3v1.addNote({ step: 'D', octave: 5, type: 'quarter' });
+	const e5 = m3v1.addNote({ step: 'E', octave: 5, type: 'quarter' });
+
+	const editor = new EditingSession(document);
+	const sequence = new Sequence(
+		[],
+		new TempoMap([]),
+		0,
+		1,
+		new Map(),
+		new Map(),
+		new Map(),
+	);
+	const create = (opts: EditingControllerOptions = {}) => {
+		const host = new FakeHost();
+		const decorations = new FakeDecorations();
+		const factory = new ElementFactory();
+		const index = factory.build(
+			factory.model(
+				{
+					bounds: new Rect(0, 0, 400, 220),
+					measures: [
+						{
+							rect: new Rect(0, 0, 200, 100),
+							index: 0,
+							number: '1',
+							systemIndex: 0,
+							staves: [
+								{
+									part: part.id,
+									staff: 1,
+									lines: [40, 50, 60, 70, 80],
+									left: 0,
+									right: 200,
+									noteStartX: 20,
+									keyAccidentals: [],
+								},
+							],
+							barlines: [],
+						},
+						{
+							rect: new Rect(200, 0, 200, 100),
+							index: 1,
+							number: '2',
+							systemIndex: 0,
+							staves: [
+								{
+									part: part.id,
+									staff: 1,
+									lines: [40, 50, 60, 70, 80],
+									left: 200,
+									right: 400,
+									noteStartX: 220,
+									keyAccidentals: [],
+								},
+							],
+							barlines: [],
+						},
+						{
+							rect: new Rect(0, 120, 200, 100),
+							index: 2,
+							number: '3',
+							systemIndex: 1,
+							staves: [
+								{
+									part: part.id,
+									staff: 1,
+									lines: [160, 170, 180, 190, 200],
+									left: 0,
+									right: 200,
+									noteStartX: 20,
+									keyAccidentals: [],
+								},
+							],
+							barlines: [],
+						},
+						{
+							rect: new Rect(200, 120, 200, 100),
+							index: 3,
+							number: '4',
+							systemIndex: 1,
+							staves: [
+								{
+									part: part.id,
+									staff: 1,
+									lines: [160, 170, 180, 190, 200],
+									left: 200,
+									right: 400,
+									noteStartX: 220,
+									keyAccidentals: [],
+								},
+							],
+							barlines: [],
+						},
+					],
+					notes: [
+						{ mnote: c4, x: 30, y: 40, measureIndex: 0 },
+						{ mnote: d4, x: 90, y: 40, measureIndex: 0 },
+						{ mnote: e3, x: 30, y: 60, measureIndex: 0 },
+						{ mnote: f3, x: 90, y: 60, measureIndex: 0 },
+						{ mnote: g4, x: 230, y: 40, measureIndex: 1 },
+						{ mnote: a4, x: 290, y: 40, measureIndex: 1 },
+						{ mnote: b4, x: 30, y: 160, measureIndex: 2 },
+						{ mnote: c5, x: 90, y: 160, measureIndex: 2 },
+						{ mnote: d5, x: 230, y: 160, measureIndex: 3 },
+						{ mnote: e5, x: 290, y: 160, measureIndex: 3 },
+					].map(({ mnote, x, y, measureIndex }) => ({
+						mnote,
+						rect: new Rect(x, y, 8, 8),
+						ink: new Rect(x, y, 8, 8),
+						chord: [mnote],
+						measureIndex,
+						tab: null,
+						glyph: { text: 'q', font: '30px Bravura', x, y },
+					})),
+					chordDiagrams: [],
+				},
+				document.score.parts,
+			),
+			new FakeViewport(),
+			decorations,
+		);
+		const score = new Score(
+			host,
+			index,
+			disposables.noop(),
+			sequence,
+			host.scroller,
+			[],
+		);
+		const view = new FakeEditingView();
+		const controller = score.createEditingController(editor, {
+			view,
+			...opts,
+		});
+		return { host, score, view, controller, decorations };
+	};
+	return { editor, c4, d4, e3, f3, g4, a4, b4, c5, d5, e5, create };
+}
 
 async function structural(
 	input: string | MDocument,

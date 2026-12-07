@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0 (2026-12-07)
+
+### Added
+
+- **Multi-staff voice focus for paired staves.** `score.setVoiceFocus()` now accepts a `voices` array of `{ staff?, voiceId }` targets so paired standard notation and TAB staves dim inactive voices together at paint time while existing single-voice callers continue working unchanged.
+
+  ```ts
+  score.setVoiceFocus({
+    partId: 'P1',
+    voices: [
+      { staff: 1, voiceId: '2' },
+      { staff: 2, voiceId: '6' },
+    ],
+  });
+  ```
+
+- **Musical-range drag selection and grabbed-note state in `EditingController`.** Pass `dragSelection: 'musical-range'` to select contiguous musical passages across system breaks in time order without a geometric marquee rectangle or switching the active voice. When `verticalDrag` is enabled, `EditingPresentation.grabbed` now exposes the held note immediately on `pointerdown` (cleared on release, cancel, or when range selection takes over), with `grab`/`grabbing` cursor feedback on draggable notes.
+
 ## 2.0.9 (2026-12-05)
 
 ### Fixed

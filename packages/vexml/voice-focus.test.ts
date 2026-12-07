@@ -47,6 +47,99 @@ describe('VoiceFilter', () => {
 		expect(oneStaff.isDimmed(p1s2v5)).toBe(false);
 	});
 
+	it('dims inactive voices across multiple paired staves while keeping each staff active voice crisp and unlisted staves untouched', () => {
+		const p1s2v6 = { partId: 'P1', staff: 2, voiceId: '6' };
+		const p1s3v9 = { partId: 'P1', staff: 3, voiceId: '9' };
+		const paired = new VoiceFilter({
+			partId: 'P1',
+			voices: [
+				{ staff: 1, voiceId: '2' },
+				{ staff: 2, voiceId: '6' },
+			],
+		});
+
+		expect(paired.active).toBe(true);
+		expect(paired.isFocused(p1v2)).toBe(true);
+		expect(paired.isDimmed(p1v2)).toBe(false);
+		expect(paired.isFocused(p1s2v6)).toBe(true);
+		expect(paired.isDimmed(p1s2v6)).toBe(false);
+
+		expect(paired.isFocused(p1v1)).toBe(false);
+		expect(paired.isDimmed(p1v1)).toBe(true);
+		expect(paired.isFocused(p1s2v5)).toBe(false);
+		expect(paired.isDimmed(p1s2v5)).toBe(true);
+
+		expect(paired.isFocused(p1s3v9)).toBe(false);
+		expect(paired.isDimmed(p1s3v9)).toBe(false);
+		expect(paired.isFocused(p2v1)).toBe(false);
+		expect(paired.isDimmed(p2v1)).toBe(false);
+		expect(paired.isFocused(undefined)).toBe(false);
+		expect(paired.isDimmed(undefined)).toBe(false);
+	});
+
+	it('treats an empty voices list as inactive', () => {
+		const empty = new VoiceFilter({ partId: 'P1', voices: [] });
+		expect(empty.active).toBe(false);
+		expect(empty.isFocused(p1v1)).toBe(false);
+		expect(empty.isDimmed(p1v1)).toBe(false);
+	});
+
+	it('compares multi-staff VoiceFilter instances accurately in equals', () => {
+		const a = new VoiceFilter({
+			partId: 'P1',
+			voices: [
+				{ staff: 1, voiceId: '2' },
+				{ staff: 2, voiceId: '6' },
+			],
+		});
+		const sameOrder = new VoiceFilter({
+			partId: 'P1',
+			voices: [
+				{ staff: 1, voiceId: '2' },
+				{ staff: 2, voiceId: '6' },
+			],
+		});
+		const swappedOrder = new VoiceFilter({
+			partId: 'P1',
+			voices: [
+				{ staff: 2, voiceId: '6' },
+				{ staff: 1, voiceId: '2' },
+			],
+		});
+		const differentTabVoice = new VoiceFilter({
+			partId: 'P1',
+			voices: [
+				{ staff: 1, voiceId: '2' },
+				{ staff: 2, voiceId: '5' },
+			],
+		});
+		const singleStaffOnly = new VoiceFilter({
+			partId: 'P1',
+			staff: 1,
+			voiceId: '2',
+		});
+		const singleStaffViaList = new VoiceFilter({
+			partId: 'P1',
+			voices: [{ staff: 1, voiceId: '2' }],
+		});
+		const differentOpacity = new VoiceFilter({
+			partId: 'P1',
+			voices: [
+				{ staff: 1, voiceId: '2' },
+				{ staff: 2, voiceId: '6' },
+			],
+			opacity: 0.5,
+		});
+
+		expect(a.equals(sameOrder)).toBe(true);
+		expect(a.equals(swappedOrder)).toBe(true);
+		expect(a.equals(differentTabVoice)).toBe(false);
+		expect(a.equals(singleStaffOnly)).toBe(false);
+		expect(a.equals(differentOpacity)).toBe(false);
+		expect(a.equals(VoiceFilter.NONE)).toBe(false);
+		expect(singleStaffOnly.equals(singleStaffViaList)).toBe(true);
+	});
+
 	it('blends opaque ink colors cleanly against light and dark paper and falls back for translucent colors', () => {
 		const filter = new VoiceFilter({ voiceId: '1', opacity: 0.25 });
 		expect(filter.dimColor('#000000', '#ffffff')).toBe('rgb(191, 191, 191)');
@@ -204,6 +297,97 @@ describe('PaintReplayer voice dimming', () => {
 		expect(calls[0]?.globalAlpha).toBe(DEFAULT_VOICE_DIM_OPACITY);
 		expect(calls[1]?.x).toBe(20);
 		expect(calls[1]?.globalAlpha).toBe(1);
+	});
+
+	it('dims Voice 1 across both paired notation and TAB staves and paints active paired voices on top', () => {
+		const list = new PaintList();
+		const paint = new PaintContext(list, new FakePaintProbe(), null);
+		const s1v1 = { partId: 'P1', staff: 1, voiceId: '1' };
+		const s1v2 = { partId: 'P1', staff: 1, voiceId: '2' };
+		const s2v5 = { partId: 'P1', staff: 2, voiceId: '5' };
+		const s2v6 = { partId: 'P1', staff: 2, voiceId: '6' };
+
+		paint.setProp('fillStyle', Ink.NOTATION);
+		paint.setProp('strokeStyle', Ink.NOTATION);
+		paint.fillRect(1, 0, 50, 1);
+		list.pushVoice(s1v2);
+		paint.fillRect(2, 0, 5, 5);
+		list.popVoice();
+		list.pushVoice(s1v1);
+		paint.fillRect(3, 0, 5, 5);
+		list.popVoice();
+		list.pushVoice(s2v6);
+		paint.fillRect(4, 0, 5, 5);
+		list.popVoice();
+		list.pushVoice(s2v5);
+		paint.fillRect(5, 0, 5, 5);
+		list.popVoice();
+
+		const { ctx, calls } = spyContext();
+		const replayer = new PaintReplayer(
+			ctx,
+			Affine.IDENTITY,
+			{ scale: 1, device: null },
+			{
+				ink: Ink.DEFAULT,
+				voiceFilter: new VoiceFilter({
+					partId: 'P1',
+					voices: [
+						{ staff: 1, voiceId: '2' },
+						{ staff: 2, voiceId: '6' },
+					],
+					opacity: 0.25,
+				}),
+				paperColor: '#ffffff',
+			},
+		);
+		replayer.replayAll(list.ops);
+		replayer.finish();
+
+		// Structural (1), dimmed s1v1 (3), dimmed s2v5 (5), then active s1v2 (2) and s2v6 (4) on top.
+		expect(calls.map((c) => c.x)).toEqual([1, 3, 5, 2, 4]);
+		expect(calls[0]?.fillStyle).toBe('#000000');
+		expect(calls[1]?.fillStyle).toBe('rgb(191, 191, 191)');
+		expect(calls[2]?.fillStyle).toBe('rgb(191, 191, 191)');
+		expect(calls[3]?.fillStyle).toBe('#000000');
+		expect(calls[4]?.fillStyle).toBe('#000000');
+
+		// When Voice 2 has no notes yet on either staff, Voice 1 on both staff 1 and staff 2 still dims together.
+		const voice1Only = new PaintList();
+		const paintOnly = new PaintContext(voice1Only, new FakePaintProbe(), null);
+		paintOnly.setProp('fillStyle', Ink.NOTATION);
+		paintOnly.setProp('strokeStyle', Ink.NOTATION);
+		voice1Only.pushVoice(s1v1);
+		paintOnly.fillRect(10, 0, 5, 5);
+		voice1Only.popVoice();
+		voice1Only.pushVoice(s2v5);
+		paintOnly.fillRect(20, 0, 5, 5);
+		voice1Only.popVoice();
+
+		const emptyV2 = spyContext();
+		const emptyV2Replayer = new PaintReplayer(
+			emptyV2.ctx,
+			Affine.IDENTITY,
+			{ scale: 1, device: null },
+			{
+				ink: Ink.DEFAULT,
+				voiceFilter: new VoiceFilter({
+					partId: 'P1',
+					voices: [
+						{ staff: 1, voiceId: '2' },
+						{ staff: 2, voiceId: '6' },
+					],
+					opacity: 0.25,
+				}),
+				paperColor: '#ffffff',
+			},
+		);
+		emptyV2Replayer.replayAll(voice1Only.ops);
+		emptyV2Replayer.finish();
+
+		expect(emptyV2.calls.map((c) => c.x)).toEqual([10, 20]);
+		expect(emptyV2.calls[0]?.fillStyle).toBe('rgb(191, 191, 191)');
+		expect(emptyV2.calls[1]?.fillStyle).toBe('rgb(191, 191, 191)');
 	});
 });
 

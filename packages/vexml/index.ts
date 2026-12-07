@@ -36,6 +36,7 @@ export type {
 } from './editing-bindings';
 export type { EditingCaret } from './editing-caret';
 export {
+	type DragSelectionMode,
 	EditingController,
 	type EditingControllerDeps,
 	type EditingControllerEvents,
@@ -55,6 +56,7 @@ export {
 	type EditingMove,
 	EditingSession,
 	type SelectionOptions,
+	type SelectNotesOptions,
 } from './editing-session';
 export type { EditingPresentation, EditingView } from './editing-view';
 export {
@@ -144,4 +146,8 @@ export {
 export type { Toggle } from './toggle';
 export type { VerticalDrag, VerticalDragPreview } from './vertical-drag-target';
 export { Voice } from './voice';
-export { DEFAULT_VOICE_DIM_OPACITY, type VoiceFocus } from './voice-filter';
+export {
+	DEFAULT_VOICE_DIM_OPACITY,
+	type VoiceFocus,
+	type VoiceFocusTarget,
+} from './voice-filter';

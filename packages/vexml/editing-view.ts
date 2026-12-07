@@ -10,6 +10,8 @@ export interface EditingPresentation {
 	readonly marquee?: Rect;
 	/** Engraved glyph and snapped position while a note or rest is dragged. */
 	readonly verticalDrag?: VerticalDragPreview;
+	/** Note or rest currently held on pointerdown for a potential vertical drag; cleared on release, cancel, or when range selection takes over. */
+	readonly grabbed?: Note | null;
 	readonly selected: readonly Note[];
 	readonly focus: Note | null;
 	/** Zero-width step-entry caret on its target staff, in score coordinates. */

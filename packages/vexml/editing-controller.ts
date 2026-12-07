@@ -24,6 +24,12 @@ import type { ElementIndex } from './element-index';
 import type { HoverEvent, PointerTargetEvent, ScoreEventMap } from './events';
 import { Marking } from './marking';
 import { Measure } from './measure';
+import {
+	collectMusicalRangeNotes,
+	type MusicalSlot,
+	resolveMusicalSlot,
+} from './musical-range';
+import type { Note } from './note';
 import type { Scroller, ScrollerOptions } from './scroller';
 import type { SelectionOverlayOptions } from './selection-overlay';
 import {
@@ -39,6 +45,8 @@ export interface EditingControllerOptions {
 	enabled?: boolean;
 	keyboard?: boolean;
 	pointer?: boolean;
+	/** Drag selection strategy: geometric rectangle (`'marquee'`, default) or contiguous musical time range across system breaks (`'musical-range'`). */
+	dragSelection?: DragSelectionMode;
 	/** Enable vertical note and rest dragging. Subscribe to the drag events to audition and commit. */
 	verticalDrag?: boolean;
 	/** A plain click on the focused note clears selection when enabled. */
@@ -61,17 +69,6 @@ export interface EditingControllerOptions {
 	hover?: boolean | { readonly color?: string; readonly haloColor?: string };
 	/** A custom view, owned and disposed by the controller. */
 	view?: EditingView;
-}
-
-export interface EditingControllerDeps {
-	elements: ElementIndex;
-	navigator: EditingNavigator;
-	events: Events<ScoreEventMap>;
-	dom: EventTarget;
-	scroller: Scroller;
-	view: EditingView;
-	/** Paint-time voice dimming callback wired by Score when `dimInactiveVoices` is enabled. */
-	setVoiceFocus?: (focus: VoiceFocus | null) => void;
 }
 
 /* Default hover ink color matching SelectionOverlay's accent; halo derives a soft 14% fill. */
@@ -107,8 +104,11 @@ export class EditingController
 		additive: boolean;
 		touch: boolean;
 		target: VerticalDragTarget | null;
+		grabbed: Note | null;
 		vertical: { result: VerticalDrag; preview: VerticalDragPreview } | null;
 		rect: Rect | null;
+		anchor: MusicalSlot | null;
+		rangeActive: boolean;
 		notes: readonly MNote[];
 	} | null = null;
 	private suppressedClick: number | null = null;
@@ -433,6 +433,20 @@ export class EditingController
 		if (touch && !target) {
 			return;
 		}
+		const activeVoice = this.dimInactiveVoices
+			? this.editor.getActiveVoice()
+			: null;
+		const anchor =
+			this.opts.dragSelection === 'musical-range'
+				? resolveMusicalSlot(
+						this.deps.elements,
+						event.point,
+						event.target,
+						null,
+						activeVoice,
+					)
+				: null;
+		const grabbed = target?.note ?? null;
 		this.drag = {
 			pointerId: key.pointerId,
 			start: event.point,
@@ -441,14 +455,22 @@ export class EditingController
 			additive,
 			touch,
 			target,
+			grabbed,
 			vertical: null,
 			rect: null,
+			anchor,
+			rangeActive: false,
 			notes: [],
 		};
 		const dom = this.domElement();
 		dom?.focus({ preventScroll: true });
 		dom?.setPointerCapture(key.pointerId);
 		key.preventDefault();
+		if (grabbed) {
+			this.clearHoverEffects();
+			this.setCursor('grabbing');
+			this.refresh();
+		}
 	}
 
 	private touchMove(event: TouchEvent): void {
@@ -475,15 +497,20 @@ export class EditingController
 		}
 		const dx = event.native.clientX - drag.client.x;
 		const dy = event.native.clientY - drag.client.y;
-		if (!drag.rect && !drag.vertical && Math.hypot(dx, dy) < DRAG_THRESHOLD) {
+		const selectionActive = drag.rect !== null || drag.rangeActive;
+		if (
+			!selectionActive &&
+			!drag.vertical &&
+			Math.hypot(dx, dy) < DRAG_THRESHOLD
+		) {
 			return;
 		}
 		this.suppressedClick = drag.pointerId;
-		this.clearHover();
 		if (
 			drag.target &&
-			(drag.vertical || (!drag.rect && Math.abs(dy) > Math.abs(dx)))
+			(drag.vertical || (!selectionActive && Math.abs(dy) > Math.abs(dx)))
 		) {
+			this.clearHoverEffects();
 			const result = drag.target.snap(drag.start.y - event.point.y);
 			const changed = result.staffSteps !== drag.vertical?.result.staffSteps;
 			if (!changed && !drag.touch) {
@@ -503,35 +530,71 @@ export class EditingController
 			this.endDrag();
 			return;
 		}
-		drag.rect = new Rect(
-			Math.min(drag.start.x, event.point.x),
-			Math.min(drag.start.y, event.point.y),
-			Math.abs(event.point.x - drag.start.x),
-			Math.abs(event.point.y - drag.start.y),
-		);
-		const hits = new Set(
-			this.deps.elements
-				.intersecting(drag.rect)
-				.flatMap((element) =>
-					element
-						.getSources()
-						.filter((source): source is MNote => source instanceof MNote),
-				),
-		);
+		drag.grabbed = null;
+		this.clearHover();
 		const activeVoice = this.dimInactiveVoices
 			? this.editor.getActiveVoice()
 			: null;
-		const notes = this.editor.document.score.parts.flatMap((part) =>
-			part.measures.flatMap((measure) =>
-				measure.notes.filter(
-					(note) =>
-						hits.has(note) &&
-						(!activeVoice ||
-							(note.part === activeVoice.part &&
-								note.voice === activeVoice.voice)),
+		let notes: MNote[];
+		if (this.opts.dragSelection === 'musical-range') {
+			drag.anchor ??=
+				resolveMusicalSlot(
+					this.deps.elements,
+					drag.start,
+					null,
+					null,
+					activeVoice,
+				) ??
+				resolveMusicalSlot(
+					this.deps.elements,
+					event.point,
+					event.target,
+					null,
+					activeVoice,
+				);
+			drag.rangeActive = true;
+			drag.rect = null;
+			const current = drag.anchor
+				? resolveMusicalSlot(
+						this.deps.elements,
+						event.point,
+						event.target,
+						drag.anchor.part,
+						activeVoice,
+					)
+				: null;
+			notes =
+				drag.anchor && current
+					? collectMusicalRangeNotes(drag.anchor, current, activeVoice)
+					: [];
+		} else {
+			drag.rect = new Rect(
+				Math.min(drag.start.x, event.point.x),
+				Math.min(drag.start.y, event.point.y),
+				Math.abs(event.point.x - drag.start.x),
+				Math.abs(event.point.y - drag.start.y),
+			);
+			const hits = new Set(
+				this.deps.elements
+					.intersecting(drag.rect)
+					.flatMap((element) =>
+						element
+							.getSources()
+							.filter((source): source is MNote => source instanceof MNote),
+					),
+			);
+			notes = this.editor.document.score.parts.flatMap((part) =>
+				part.measures.flatMap((measure) =>
+					measure.notes.filter(
+						(note) =>
+							hits.has(note) &&
+							(!activeVoice ||
+								(note.part === activeVoice.part &&
+									note.voice === activeVoice.voice)),
+					),
 				),
-			),
-		);
+			);
+		}
 		drag.notes = [
 			...new Set([...(drag.additive ? drag.initial : []), ...notes]),
 		];
@@ -560,7 +623,9 @@ export class EditingController
 			}
 			return;
 		}
-		if (drag?.rect) {
+		if (drag?.rangeActive) {
+			this.editor.selectNotes(drag.notes, { preserveActiveVoice: true });
+		} else if (drag?.rect) {
 			this.editor.selectNotes(drag.notes);
 		}
 		this.endDrag();
@@ -581,10 +646,14 @@ export class EditingController
 		if (!drag) {
 			return false;
 		}
+		const hadGrabbed = drag.grabbed !== null;
 		this.drag = null;
 		const dom = this.domElement();
 		if (dom?.hasPointerCapture(drag.pointerId)) {
 			dom.releasePointerCapture(drag.pointerId);
+		}
+		if (hadGrabbed) {
+			this.restoreCursor();
 		}
 		return true;
 	}
@@ -702,7 +771,11 @@ export class EditingController
 			event.target && isHighlightable(event.target) ? event.target : null;
 		this.lastHoverTarget = next;
 		if (!this.enabled || this.drag || this.hoverColors === null) {
-			this.clearHover();
+			if (this.drag?.grabbed) {
+				this.clearHoverEffects();
+			} else {
+				this.clearHover();
+			}
 			return;
 		}
 		if (next === this.hovered) {
@@ -712,34 +785,42 @@ export class EditingController
 	}
 
 	private applyHover(next: (Element & Highlightable) | null): void {
-		if (this.hovered) {
-			this.hovered.color.off();
-			this.hovered.halo.off();
-			this.hovered = null;
-		}
+		this.clearHoverEffects();
 		if (next && this.hoverColors !== null) {
 			next.color.on(this.hoverColors.ink);
 			next.halo.on(this.hoverColors.halo);
 			this.hovered = next;
-			const style = cursorStyleOf(this.deps.dom);
-			if (style) {
-				if (this.savedCursor === null) {
-					this.savedCursor = style.cursor;
-				}
-				style.cursor = 'pointer';
-			}
+			const cursor =
+				this.opts.verticalDrag && VerticalDragTarget.from(next) !== null
+					? 'grab'
+					: 'pointer';
+			this.setCursor(cursor);
 		} else {
 			this.restoreCursor();
 		}
 	}
 
 	private clearHover(): void {
+		this.clearHoverEffects();
+		this.restoreCursor();
+	}
+
+	private clearHoverEffects(): void {
 		if (this.hovered) {
 			this.hovered.color.off();
 			this.hovered.halo.off();
 			this.hovered = null;
 		}
-		this.restoreCursor();
+	}
+
+	private setCursor(cursor: string): void {
+		const style = cursorStyleOf(this.deps.dom);
+		if (style) {
+			if (this.savedCursor === null) {
+				this.savedCursor = style.cursor;
+			}
+			style.cursor = cursor;
+		}
 	}
 
 	private restoreCursor(): void {
@@ -854,13 +935,14 @@ export class EditingController
 					.measureBoxes()
 					.find((box) => box.getSources().includes(source.measure))
 			: null;
-		const target = this.drag?.rect ? null : this.editor.getCaret();
+		const selectionActive = Boolean(this.drag?.rect || this.drag?.rangeActive);
+		const target = selectionActive ? null : this.editor.getCaret();
 		const caret = target ? editingCaretRect(this.deps.elements, target) : null;
-		const structural = this.drag?.rect ? null : this.resolveStructural();
-		const resolvedMarking = this.drag?.rect ? null : this.resolveMarking();
+		const structural = selectionActive ? null : this.resolveStructural();
+		const resolvedMarking = selectionActive ? null : this.resolveMarking();
 		return {
-			selected: this.drag?.rect
-				? this.drag.notes.flatMap((note) => {
+			selected: selectionActive
+				? (this.drag?.notes ?? []).flatMap((note) => {
 						const element = this.deps.elements.noteLookup.get(note);
 						return element ? [element] : [];
 					})
@@ -869,7 +951,8 @@ export class EditingController
 			...(this.drag?.vertical
 				? { verticalDrag: this.drag.vertical.preview }
 				: {}),
-			focus,
+			...(this.drag?.grabbed ? { grabbed: this.drag.grabbed } : {}),
+			focus: this.drag?.rangeActive ? null : focus,
 			caret,
 			measures: structural?.measures ?? [],
 			barline: structural?.barline ?? null,
@@ -971,6 +1054,19 @@ export class EditingController
 			measure,
 		};
 	}
+}
+
+export type DragSelectionMode = 'marquee' | 'musical-range';
+
+export interface EditingControllerDeps {
+	elements: ElementIndex;
+	navigator: EditingNavigator;
+	events: Events<ScoreEventMap>;
+	dom: EventTarget;
+	scroller: Scroller;
+	view: EditingView;
+	/** Paint-time voice dimming callback wired by Score when `dimInactiveVoices` is enabled. */
+	setVoiceFocus?: (focus: VoiceFocus | null) => void;
 }
 
 export type EditingControllerEvents = {
