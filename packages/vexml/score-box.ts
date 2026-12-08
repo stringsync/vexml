@@ -66,6 +66,21 @@ export class ScoreBox implements Resource {
 		]);
 	}
 
+	/* CSS px shown per score px: tracks the laid-out box when CSS (e.g. `.vexml-fit`) scales
+	 * the score to fit its container, so tiles rasterize at native display pixels instead of
+	 * bilinearly resampling; falls back to `baseScale` when not yet laid out. */
+	static fittedScale(
+		intrinsicWidth: number,
+		shownWidth: number,
+		baseScale: number,
+	): number {
+		if (intrinsicWidth <= 0 || shownWidth <= 0) {
+			return baseScale;
+		}
+		const ratio = shownWidth / intrinsicWidth;
+		return Math.abs(ratio - baseScale) < 1e-4 ? baseScale : ratio;
+	}
+
 	/* Whether the box is still as `paint` left it, not yet taken over by a render's. */
 	get isPainted(): boolean {
 		return this.base.hasAttribute(PAINT_KEY);

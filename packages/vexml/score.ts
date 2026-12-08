@@ -6,6 +6,7 @@ import {
 	type Unlisten,
 } from 'core/events';
 import { Barline } from './barline';
+import { ColorStyle } from './color-style';
 import { CompleteDrawing } from './complete-drawing';
 import { LOUPE_OPTIONS } from './constants';
 import { CursorController } from './cursor-controller';
@@ -20,6 +21,7 @@ import type { EditingSession } from './editing-session';
 import type { Element } from './element';
 import type { ElementIndex } from './element-index';
 import type { ScoreEventMap } from './events';
+import type { ColoredGlyph } from './glyph-color-overrides';
 import type { Host } from './host';
 import type { Layer, LayerKind } from './layer';
 import { LazyLayer } from './lazy-layer';
@@ -268,6 +270,39 @@ export class Score implements Eventful<ScoreEventMap> {
 		return this.host.getVoiceFocus();
 	}
 
+	/** Recolor engraved elements in a single paint-time pass on the base surface for the
+	 * editing selection channel (layered above `.color` hover/playback toggles, with zero overlay
+	 * anti-aliasing bleed). Pass an empty list to clear selection recoloring. */
+	setSelectionColors(
+		targets: ReadonlyArray<{
+			readonly element: Element;
+			readonly color: string;
+		}>,
+	): void {
+		if (!this.host.setGlyphColors) {
+			return;
+		}
+		const style = new ColorStyle();
+		const entries: ColoredGlyph[] = [];
+		for (const { element, color } of targets) {
+			const glyphs = element.getColorGlyphs?.();
+			if (!glyphs || glyphs.length === 0) {
+				continue;
+			}
+			const bounds = style.bounds(element);
+			for (const glyph of glyphs) {
+				entries.push({
+					text: glyph.text,
+					x: glyph.x,
+					y: glyph.y,
+					bounds,
+					color,
+				});
+			}
+		}
+		this.host.setGlyphColors('selection', entries);
+	}
+
 	/* Add a playback cursor over this score's timeline. Headless by default: sync a view
 	 * (createPlayhead) and/or follow the scroller for visuals. Disposed when the score is. */
 	createCursor(): CursorController {
@@ -304,6 +339,9 @@ export class Score implements Eventful<ScoreEventMap> {
 						new LazyLayer(this.host, 'background'),
 						{
 							paperColor: () => this.host.paperColor?.() ?? '#fff',
+							setGlyphColors: this.host.setGlyphColors
+								? (entries) => this.host.setGlyphColors?.('selection', entries)
+								: undefined,
 							...opts.selection,
 						},
 						// Keep selected glyphs and the cursor outline above hover coloring.
@@ -319,6 +357,7 @@ export class Score implements Eventful<ScoreEventMap> {
 				scroller: this.scroller,
 				view,
 				setVoiceFocus: (focus) => this.setVoiceFocus(focus),
+				getVoiceFocus: () => this.getVoiceFocus(),
 			},
 			opts,
 		);

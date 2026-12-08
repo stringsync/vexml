@@ -4,6 +4,7 @@ import { ColorStyle } from './color-style';
 import { PILL_HALO_RADIUS } from './constants';
 import type { Decoratable } from './decoration';
 import type { EditingPresentation, EditingView } from './editing-view';
+import type { ColoredGlyph } from './glyph-color-overrides';
 import { HaloStyle } from './halo-style';
 import type { Layer } from './layer';
 import type { Measure } from './measure';
@@ -23,6 +24,8 @@ export interface SelectionOverlayOptions {
 	caretWidth?: number;
 	/** Paper under the engraving, used when fading a dragged glyph at its origin. */
 	paperColor?: () => string;
+	/** Optional paint-time glyph color sink on the base surface, avoiding overlay AA bleed. */
+	setGlyphColors?: (entries: readonly ColoredGlyph[]) => void;
 }
 
 /* How far a measure or barline's shading reaches past its staff lines. */
@@ -36,6 +39,7 @@ export class SelectionOverlay implements EditingView {
 	private previous: Rect[] = [];
 	private previousFocus: Rect[] = [];
 	private previousCaret: Rect | null = null;
+	private hadGlyphColors = false;
 	private readonly halo = new HaloStyle();
 	private readonly color = new ColorStyle();
 	constructor(
@@ -50,6 +54,7 @@ export class SelectionOverlay implements EditingView {
 			this.previous.length === 0 &&
 			this.previousFocus.length === 0 &&
 			!this.previousCaret &&
+			!this.hadGlyphColors &&
 			!state.marquee &&
 			!state.verticalDrag &&
 			!state.grabbed &&
@@ -127,9 +132,31 @@ export class SelectionOverlay implements EditingView {
 				}
 			}
 		}
-		const foreground = this.focusLayer.ctx;
-		foreground.save();
-		foreground.globalAlpha = 1;
+		const glyphOverrides: ColoredGlyph[] = [];
+		const paintColor = (element: Decoratable): void => {
+			if (this.opts.setGlyphColors) {
+				const glyphs = element.getColorGlyphs?.();
+				if (glyphs !== undefined && glyphs !== null) {
+					const bounds = this.color.bounds(element);
+					for (const glyph of glyphs) {
+						glyphOverrides.push({
+							text: glyph.text,
+							x: glyph.x,
+							y: glyph.y,
+							bounds,
+							color,
+						});
+					}
+					return;
+				}
+			}
+			const foreground = this.focusLayer.ctx;
+			foreground.save();
+			foreground.globalAlpha = 1;
+			this.color.draw(foreground, element, color);
+			foreground.restore();
+			this.previousFocus.push(this.color.bounds(element));
+		};
 		const colored = new Set([
 			...state.selected,
 			...(state.focus ? [state.focus] : []),
@@ -138,8 +165,7 @@ export class SelectionOverlay implements EditingView {
 		for (const note of colored) {
 			for (const element of [note, note.getTabPosition()]) {
 				if (element && element !== dragged) {
-					this.color.draw(foreground, element, color);
-					this.previousFocus.push(this.color.bounds(element));
+					paintColor(element);
 				}
 			}
 		}
@@ -152,16 +178,55 @@ export class SelectionOverlay implements EditingView {
 				}
 			}
 		}
-		if (state.caret) {
-			foreground.fillStyle =
-				this.opts.caretColor ?? this.opts.focusColor ?? color;
-			foreground.fillRect(
-				state.caret.x - caretWidth / 2,
-				state.caret.y,
-				caretWidth,
-				state.caret.h,
+		const needsForeground =
+			state.caret !== null ||
+			state.structuralFocus !== null ||
+			state.verticalDrag !== undefined ||
+			state.markings.some(
+				(marking) =>
+					marking.hasInkStamp() &&
+					(!this.opts.setGlyphColors || marking.getColorGlyphs() === null),
 			);
-			this.previousCaret = state.caret;
+		for (const marking of state.markings) {
+			ctx.globalAlpha = 0.2;
+			this.halo.draw(ctx, marking, color);
+			this.previous.push(this.halo.bounds(marking));
+			if (marking.hasInkStamp()) {
+				paintColor(marking);
+			}
+		}
+		if (needsForeground) {
+			const foreground = this.focusLayer.ctx;
+			foreground.save();
+			foreground.globalAlpha = 1;
+			if (state.caret) {
+				foreground.fillStyle =
+					this.opts.caretColor ?? this.opts.focusColor ?? color;
+				foreground.fillRect(
+					state.caret.x - caretWidth / 2,
+					state.caret.y,
+					caretWidth,
+					state.caret.h,
+				);
+				this.previousCaret = state.caret;
+			}
+			if (state.structuralFocus) {
+				const rect = this.padded(state.structuralFocus);
+				foreground.fillStyle = this.opts.focusColor ?? color;
+				this.outline(foreground, rect, 2);
+				this.previousFocus.push(rect);
+			}
+			if (state.verticalDrag) {
+				this.previousFocus.push(
+					drawVerticalDrag(
+						foreground,
+						state.verticalDrag,
+						color,
+						this.opts.paperColor?.() ?? '#fff',
+					),
+				);
+			}
+			foreground.restore();
 		}
 		if (state.barline) {
 			const rect = this.padded(state.barline);
@@ -169,33 +234,10 @@ export class SelectionOverlay implements EditingView {
 			ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 			this.previous.push(rect);
 		}
-		if (state.structuralFocus) {
-			const rect = this.padded(state.structuralFocus);
-			foreground.fillStyle = this.opts.focusColor ?? color;
-			this.outline(foreground, rect, 2);
-			this.previousFocus.push(rect);
+		if (this.opts.setGlyphColors) {
+			this.opts.setGlyphColors(glyphOverrides);
+			this.hadGlyphColors = glyphOverrides.length > 0;
 		}
-		for (const marking of state.markings) {
-			ctx.globalAlpha = 0.2;
-			this.halo.draw(ctx, marking, color);
-			this.previous.push(this.halo.bounds(marking));
-			foreground.globalAlpha = 1;
-			if (marking.hasInkStamp()) {
-				this.color.draw(foreground, marking, color);
-				this.previousFocus.push(this.color.bounds(marking));
-			}
-		}
-		if (state.verticalDrag) {
-			this.previousFocus.push(
-				drawVerticalDrag(
-					foreground,
-					state.verticalDrag,
-					color,
-					this.opts.paperColor?.() ?? '#fff',
-				),
-			);
-		}
-		foreground.restore();
 		ctx.globalAlpha = 1;
 		if (state.marquee) {
 			const rect = state.marquee;
@@ -206,6 +248,10 @@ export class SelectionOverlay implements EditingView {
 	}
 
 	dispose(): void {
+		if (this.hadGlyphColors) {
+			this.opts.setGlyphColors?.([]);
+			this.hadGlyphColors = false;
+		}
 		this.layer.dispose();
 		if (this.focusLayer !== this.layer) {
 			this.focusLayer.dispose();

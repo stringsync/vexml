@@ -97,6 +97,11 @@ export abstract class Element implements Decoratable {
 		return { kind: 'circle' };
 	}
 
+	/* Engraved glyphs to recolor directly on the base surface, or null to fall back to drawColor(). */
+	getColorGlyphs(): readonly NoteGlyph[] | null {
+		return null;
+	}
+
 	drawColor(ctx: CanvasRenderingContext2D, color: string): void {
 		const r = this.rect;
 		ctx.save();

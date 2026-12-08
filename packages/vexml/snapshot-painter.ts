@@ -49,7 +49,10 @@ export class SnapshotPainter {
 		);
 		const { width, height, origin, scale } = engraving;
 		box.size(width, height, scale);
-		const dpr = (config.pixelRatio ?? (window.devicePixelRatio || 1)) * scale;
+		const shown = box.renderedSize();
+		const fitScale = ScoreBox.fittedScale(width, shown.width, scale);
+		const dpr =
+			(config.pixelRatio ?? (window.devicePixelRatio || 1)) * fitScale;
 		const surface = new TiledSurface(box.base, {
 			scale: dpr,
 			tileSize: TILE_SIZE,
@@ -69,11 +72,16 @@ export class SnapshotPainter {
 			snapshot.outlines,
 			images,
 		).decode(engraving.ops);
-		surface.load(ops, width, height, {
-			x: Math.round(origin[0] * dpr) / dpr,
-			y: -Math.round(-origin[1] * dpr) / dpr,
-		});
-		const shown = box.renderedSize();
+		surface.load(
+			ops,
+			width,
+			height,
+			{
+				x: Math.round(origin[0] * dpr) / dpr,
+				y: -Math.round(-origin[1] * dpr) / dpr,
+			},
+			{ x: origin[0], y: origin[1] },
+		);
 		surface.fit(shown.width, shown.height);
 		surface.show(this.view(box, width, height));
 		if (pending === 0) {

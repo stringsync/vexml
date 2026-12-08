@@ -1,4 +1,5 @@
 import type { Rect } from 'core/geometry';
+import type { NoteGlyph } from './geometry-collector';
 import type { MarkingCurve, MarkingWedge } from './marking';
 
 /* How HaloStyle draws a target's halo: crisp circle for noteheads and single-digit frets,
@@ -28,6 +29,8 @@ export interface Bounded {
 export interface Decoratable extends Bounded {
 	drawColor(ctx: CanvasRenderingContext2D, color: string): void;
 	getColorBounds?(): Rect;
+	/** Engraved glyphs to recolor directly on the base surface, or null to draw via drawColor(). */
+	getColorGlyphs?(): readonly NoteGlyph[] | null;
 	getHaloShape?(): HaloShape;
 }
 

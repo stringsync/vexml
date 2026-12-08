@@ -11,6 +11,7 @@ const COLOR_PAD = 4;
  * plain box), so the stamping delegates to Decoratable.drawColor. */
 export class ColorStyle implements DecorationStyle {
 	readonly placement = 'content';
+	readonly glyphChannel = 'decoration' as const;
 
 	draw(
 		ctx: CanvasRenderingContext2D,

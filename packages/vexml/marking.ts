@@ -73,6 +73,14 @@ export class Marking extends Element implements Highlightable {
 		return this.curve !== null || this.wedge !== null || this.glyph !== null;
 	}
 
+	/** Single captured glyph for paint-time recoloring; null for curves, wedges, and multi-glyph boxes. */
+	override getColorGlyphs(): readonly NoteGlyph[] | null {
+		if (this.curve || this.wedge || !this.glyph) {
+			return null;
+		}
+		return [this.glyph];
+	}
+
 	getSources(): readonly MElement[] {
 		return this.source ? [this.source] : [];
 	}

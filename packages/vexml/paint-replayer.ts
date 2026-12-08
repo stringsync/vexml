@@ -1,7 +1,9 @@
 import { Affine } from './affine';
+import type { GlyphColorOverrides } from './glyph-color-overrides';
 import { Ink } from './ink';
 import type { PaintOp, PathKind, PathSegment } from './paint-op';
 import { PAINT_PROPS, type PaintProp, type PaintState } from './paint-state';
+import type { GridOrigin } from './tile-grid';
 import { VoiceFilter } from './voice-filter';
 
 /* Where a replay's pixels go: device pixels per recorded CSS pixel, and, for a tile, the device
@@ -18,6 +20,10 @@ export type PaintReplayerOptions = {
 	voiceFilter?: VoiceFilter;
 	/** Opaque paper color behind the score, so dimmed ink blends cleanly without overlap darkening. */
 	paperColor?: string | null;
+	/** Paint-time glyph color overrides (recolored in a single pass, zero overlay bleed). */
+	glyphColors?: GlyphColorOverrides;
+	/** Surface grid origin mapping recorded op space to score space for glyph matching. */
+	origin?: GridOrigin;
 };
 
 /*
@@ -32,6 +38,7 @@ export class PaintReplayer {
 	private applied: PaintState | null = null;
 	private appliedDimmed = false;
 	private appliedAlphaOnly = false;
+	private appliedColorOverride: string | null = null;
 	// What the context's props hold (resolved effective values), or null when unknown (fresh, or just restored).
 	private props: Map<PaintProp, unknown> | null = null;
 	private clips: PaintState['clips'] | null = null;
@@ -41,6 +48,8 @@ export class PaintReplayer {
 	private readonly ink: Ink;
 	private readonly voiceFilter: VoiceFilter;
 	private readonly paperColor: string | null;
+	private readonly glyphColors: GlyphColorOverrides | null;
+	private readonly origin: GridOrigin;
 
 	constructor(
 		private readonly ctx: CanvasRenderingContext2D,
@@ -51,6 +60,8 @@ export class PaintReplayer {
 		this.ink = opts.ink ?? Ink.DEFAULT;
 		this.voiceFilter = opts.voiceFilter ?? VoiceFilter.NONE;
 		this.paperColor = opts.paperColor ?? null;
+		this.glyphColors = opts.glyphColors ?? null;
+		this.origin = opts.origin ?? { x: 0, y: 0 };
 	}
 
 	/** Replay a batch of ops. When a voice filter is active, structural and dimmed ops paint first
@@ -84,9 +95,12 @@ export class PaintReplayer {
 			this.put(call.data, call.args);
 			return;
 		}
+		const colorOverride = this.glyphColors?.resolve(op, this.origin) ?? null;
 		const dimmed =
-			call.kind !== 'clearRect' && this.voiceFilter.isDimmed(op.voice);
-		this.apply(op.state, dimmed, call.kind === 'drawImage');
+			colorOverride === null &&
+			call.kind !== 'clearRect' &&
+			this.voiceFilter.isDimmed(op.voice);
+		this.apply(op.state, dimmed, call.kind === 'drawImage', colorOverride);
 		if (op.path) {
 			this.ctx.beginPath();
 			this.trace(op.path);
@@ -151,23 +165,31 @@ export class PaintReplayer {
 		this.applied = null;
 		this.appliedDimmed = false;
 		this.appliedAlphaOnly = false;
+		this.appliedColorOverride = null;
 		this.props = null;
 		this.clips = null;
 		this.dash = null;
 		this.matrix = null;
 	}
 
-	private apply(state: PaintState, dimmed: boolean, alphaOnly: boolean): void {
+	private apply(
+		state: PaintState,
+		dimmed: boolean,
+		alphaOnly: boolean,
+		colorOverride: string | null,
+	): void {
 		if (
 			state === this.applied &&
 			dimmed === this.appliedDimmed &&
-			alphaOnly === this.appliedAlphaOnly
+			alphaOnly === this.appliedAlphaOnly &&
+			colorOverride === this.appliedColorOverride
 		) {
 			return;
 		}
 		this.applied = state;
 		this.appliedDimmed = dimmed;
 		this.appliedAlphaOnly = alphaOnly;
+		this.appliedColorOverride = colorOverride;
 		const ctx = this.ctx as unknown as Record<PaintProp, unknown>;
 		if (state.clips !== this.clips) {
 			// Back to the save point, which forgets the props and dash set since.
@@ -210,7 +232,12 @@ export class PaintReplayer {
 		const props = this.props ?? new Map<PaintProp, unknown>();
 		for (const prop of PAINT_PROPS) {
 			let effective: unknown;
-			if (dimmed && !useAlpha && prop === 'fillStyle') {
+			if (
+				colorOverride !== null &&
+				(prop === 'fillStyle' || prop === 'strokeStyle')
+			) {
+				effective = colorOverride;
+			} else if (dimmed && !useAlpha && prop === 'fillStyle') {
 				effective = dimFill;
 			} else if (dimmed && !useAlpha && prop === 'strokeStyle') {
 				effective = dimStroke;

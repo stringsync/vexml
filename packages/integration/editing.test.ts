@@ -389,12 +389,12 @@ describe('editing', () => {
 						);
 					});
 
-				// Confirm the selection overlay paints pink pixels directly on bar 4's
-				// notehead and none floating above the staff.
+				// Confirm selection paints opaque pink pixels directly on bar 4's
+				// notehead (on the base surface or overlay) and none floating above the staff.
 				const selected = session.getSelectedElements(score.getElements())[0];
 				const noteRect = selected?.rect;
-				const canvases = layers
-					.flatMap((layer) => [...layer.querySelectorAll('canvas')])
+				const canvases = [base, ...layers]
+					.flatMap((el) => [...el.querySelectorAll('canvas')])
 					.filter((c) => c.width > 0 && c.height > 0);
 				let pinkOnNote = false;
 				let pinkAboveStaff = false;

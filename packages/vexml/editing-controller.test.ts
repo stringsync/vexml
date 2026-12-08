@@ -38,13 +38,14 @@ describe('EditingController selection overlay', () => {
 			const note = required(notes[index], 'note');
 			click(note.rect);
 
-			const layer = required(stage.created[1], 'focus layer').recording;
-			const stamps = layer.ops.filter((op) => op.startsWith('text:'));
-			expect(stamps.map((op) => op.split(':').slice(1, 3))).toEqual([
-				[VexFlow.Glyphs.noteheadBlack, '#123456'],
-				[accidental, '#123456'],
-			]);
-			expect(layer.ops.filter((op) => op.startsWith('stroke:'))).toEqual([]);
+			const selectionColors = stage.glyphColors.get('selection') ?? [];
+			expect(selectionColors.map((entry) => [entry.text, entry.color])).toEqual(
+				[
+					[VexFlow.Glyphs.noteheadBlack, '#123456'],
+					[accidental, '#123456'],
+				],
+			);
+			expect(stage.created.map((layer) => layer.kind)).toEqual(['background']);
 			const haloLayer = required(stage.created[0], 'halo layer').recording;
 			expect(haloLayer.arcs).toEqual([
 				{
@@ -53,18 +54,20 @@ describe('EditingController selection overlay', () => {
 				},
 			]);
 
-			const stamp = required(layer.textPositions[1], 'accidental stamp');
-			expect(stamp.x).toBeLessThan(note.rect.x);
-			const start = layer.ops.length;
-			click(required(notes[3], 'note without an accidental').rect);
+			const accidentalEntry = required(selectionColors[1], 'accidental glyph');
+			expect(accidentalEntry.x).toBeLessThan(note.rect.x);
 			expect(
-				layer.clears.some(({ x, y, w, h }) =>
-					new Rect(x, y, w, h).contains(new Position(stamp.x, stamp.y)),
+				accidentalEntry.bounds.contains(
+					new Position(accidentalEntry.x, accidentalEntry.y),
 				),
 			).toBe(true);
+			click(required(notes[3], 'note without an accidental').rect);
 			expect(
-				layer.ops.slice(start).filter((op) => op.startsWith('text:')),
-			).toEqual(stamps.slice(0, 1));
+				(stage.glyphColors.get('selection') ?? []).map((entry) => [
+					entry.text,
+					entry.color,
+				]),
+			).toEqual([[VexFlow.Glyphs.noteheadBlack, '#123456']]);
 		},
 	);
 
@@ -96,12 +99,13 @@ describe('EditingController selection overlay', () => {
 			expect(editor.getSelection()).toEqual(note.getSources());
 			expect(editor.getSelectedMeasures()).toEqual([]);
 
-			const layer = required(stage.created[1], 'focus layer').recording;
-			const stamps = layer.ops.filter((op) => op.startsWith('text:'));
-			expect(stamps.map((op) => op.split(':').slice(1, 3))).toEqual([
-				[VexFlow.Glyphs.noteheadBlack, '#123456'],
-				[accidental, '#123456'],
-			]);
+			const selectionColors = stage.glyphColors.get('selection') ?? [];
+			expect(selectionColors.map((entry) => [entry.text, entry.color])).toEqual(
+				[
+					[VexFlow.Glyphs.noteheadBlack, '#123456'],
+					[accidental, '#123456'],
+				],
+			);
 			const haloLayer = required(stage.created[0], 'halo layer').recording;
 			expect(haloLayer.arcs).toEqual([
 				{
@@ -268,6 +272,26 @@ describe('EditingController', () => {
 
 		// Disabling dimming restores cross-voice drag selection.
 		controller.setDimInactiveVoices(false);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 10, 30));
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 100, 60));
+		expect(f.editor.getSelection()).toEqual([f.first, f.second, f.other]);
+	});
+
+	it('scopes marquee drag selection to the active voice when score voice focus is set externally', () => {
+		const { host, score, controller } = f.create(0, {
+			dimInactiveVoices: false,
+		});
+		f.editor.select(f.first);
+		score.setVoiceFocus({ partId: f.first.part.id, voiceId: '1' });
+
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 10, 30));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 100, 60));
+		expect(controller.getPresentation().selected).toHaveLength(2);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 100, 60));
+		expect(f.editor.getSelection()).toEqual([f.first, f.second]);
+
+		// Clearing external voice focus restores cross-voice marquee drag selection.
+		score.setVoiceFocus(null);
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 10, 30));
 		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 100, 60));
 		expect(f.editor.getSelection()).toEqual([f.first, f.second, f.other]);
@@ -729,10 +753,9 @@ describe('EditingController', () => {
 		expect(host.created).toHaveLength(0);
 		controller.setEnabled(true);
 		f.editor.select(f.first);
-		expect(host.created.map((layer) => layer.kind)).toEqual([
-			'background',
-			'content',
-		]);
+		// Selected glyph-backed notes recolor at paint time on the base surface, so only
+		// the background halo layer is allocated (no foreground content overlay needed).
+		expect(host.created.map((layer) => layer.kind)).toEqual(['background']);
 	});
 
 	it('colors selected notes, with a region and cursor-only halo and outline', () => {
@@ -742,34 +765,31 @@ describe('EditingController', () => {
 		});
 		f.editor.selectNotes([f.first, f.other]);
 		const layer = host.created[0];
-		const focus = host.created[1];
 		expect(layer?.kind).toBe('background');
-		expect(focus?.kind).toBe('content');
-		expect(focus?.zIndex).toBe(2);
-		expect(focus?.recording.ops.filter((op) => op.startsWith('text:'))).toEqual(
-			[
-				'text:q:#ff3d9e:30px Bravura',
-				'text:3:#ff3d9e:30px Bravura',
-				'text:3:#ff3d9e:30px Bravura',
-			],
-		);
+		expect(host.created).toHaveLength(1);
+		expect(
+			(host.glyphColors.get('selection') ?? []).map((entry) => [
+				entry.text,
+				entry.color,
+			]),
+		).toEqual([
+			['q', '#ff3d9e'],
+			['3', '#ff3d9e'],
+			['3', '#ff3d9e'],
+		]);
 		expect(layer?.recording.ops.filter((op) => op.startsWith('fill:'))).toEqual(
 			['fill:arc:#ff3d9e', 'fill:arc:#ff3d9e', 'fill:arc:#ff3d9e'],
 		);
 		expect(layer?.recording.fills).toHaveLength(0);
 		expect(layer?.recording.roundRects).toHaveLength(0);
-		expect(
-			focus?.recording.ops.filter((op) => op.startsWith('stroke:')),
-		).toEqual([]);
 		const note = score.getElements().noteLookup.get(f.first);
 		expect(note && decorations.color.has(note)).toBe(false);
 		expect(note && decorations.halo.has(note)).toBe(false);
 		f.editor.clearSelection();
 		expect(layer?.recording.clears.length).toBe(3);
-		expect(focus?.recording.clears.length).toBe(3);
+		expect(host.glyphColors.get('selection')).toEqual([]);
 		score.dispose();
 		expect(layer?.disposed).toBe(true);
-		expect(focus?.disposed).toBe(true);
 	});
 
 	it('removes the group region when selection shrinks to one note', () => {
@@ -1457,6 +1477,34 @@ describe('EditingController musical-range drag and grabbed state', () => {
 		).toEqual([m.c4, m.d4]);
 		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 94, 44));
 		expect(m.editor.getSelection()).toEqual([m.c4, m.d4]);
+	});
+
+	it('scopes musical-range drag selection to the active voice when score voice focus is set externally', () => {
+		const m = multiSystemFixture();
+		const { host, score, controller } = m.create({
+			dragSelection: 'musical-range',
+			dimInactiveVoices: false,
+		});
+		m.editor.select(m.c4);
+		score.setVoiceFocus({ partId: m.c4.part.id, voiceId: '1' });
+
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 94, 44));
+		expect(
+			controller.getPresentation().selected.map((note) => note.getSources()[0]),
+		).toEqual([m.c4, m.d4]);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 94, 44));
+		expect(m.editor.getSelection()).toEqual([m.c4, m.d4]);
+
+		// Clearing external voice focus restores cross-voice musical-range drag selection.
+		score.setVoiceFocus(null);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 94, 44));
+		expect(
+			controller.getPresentation().selected.map((note) => note.getSources()[0]),
+		).toEqual([m.c4, m.e3, m.d4, m.f3]);
+		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 94, 44));
+		expect(m.editor.getSelection()).toEqual([m.c4, m.e3, m.d4, m.f3]);
 	});
 
 	it('exposes grabbed immediately on pointerdown, updates grab/grabbing cursors, and clears on release, cancel, or range takeover while keeping vertical drag', () => {

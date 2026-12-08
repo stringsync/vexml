@@ -123,6 +123,7 @@ export class GeometryCollector {
 						getText(): string;
 						getFont(): string;
 						getWidth(): number;
+						getXShift?(): number;
 						getYShift(): number;
 					}[];
 				}
@@ -154,14 +155,13 @@ export class GeometryCollector {
 					tab: { string, fret },
 					// Replay vexflow's own fret glyph for recoloring, the tab analog of the
 					// notehead path: its left-anchored baseline x (drawPositions uses
-					// tabX = absoluteX - width/2) and baseline y (the string line plus the
-					// element's yShift, which is how TabNote vertically centers the digit).
-					// Drawn left/alphabetic, a colored fret overlays the engraved one exactly.
+					// tabX = absoluteX - width/2, plus xShift for harmonic digits shifted past '<')
+					// and baseline y (the string line plus the element's yShift).
 					glyph: el
 						? {
 								text: el.getText(),
 								font: el.getFont(),
-								x: x - el.getWidth() / 2,
+								x: x - el.getWidth() / 2 + (el.getXShift?.() ?? 0),
 								y: y + el.getYShift(),
 							}
 						: null,

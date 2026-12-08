@@ -5,6 +5,7 @@ import { Affine } from './affine';
 import { CanvasPaintProbe } from './canvas-paint-probe';
 import { FOLD_SHADOW_WIDTH, TILE_BUDGET, TILE_SIZE } from './constants';
 import type { Fold } from './fold';
+import type { ColoredGlyph, GlyphColorChannel } from './glyph-color-overrides';
 import type { Host, HostEventMap } from './host';
 import { Ink } from './ink';
 import type { Layer, LayerKind } from './layer';
@@ -254,6 +255,13 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		return this.engraving.getVoiceFocus();
 	}
 
+	setGlyphColors(
+		channel: GlyphColorChannel,
+		entries: readonly ColoredGlyph[],
+	): void {
+		this.engraving.setGlyphColors(channel, entries);
+	}
+
 	clientRectOf(rect: Rect): DOMRect {
 		const { left, top, sx, sy } = this.frame();
 		return new DOMRect(
@@ -463,7 +471,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	): TiledLayer {
 		const surface = new TiledSurface(
 			element,
-			surfaceOptions(this.pixelRatio * this.scale),
+			surfaceOptions(this.tileDensity()),
 		);
 		return new TiledLayer(
 			kind,
@@ -495,7 +503,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		// shown rather than resampled to it.
 		this.box.size(width, height, scale);
 		this.scale = scale;
-		const dpr = this.pixelRatio * scale;
+		const dpr = this.tileDensity(width);
 		this.engraving.rescale(dpr);
 		// A paint of this same engraving left its tiles: keep them rather than paint them again.
 		// Any other paint's go now, when there is an engraving to show in their place.
@@ -514,7 +522,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 			y: -Math.round(-origin.y * dpr) / dpr,
 		};
 		this.originShift = { x: snapped.x - origin.x, y: snapped.y - origin.y };
-		this.engraving.load(ops, width, height, snapped);
+		this.engraving.load(ops, width, height, snapped, origin);
 		this.syncLayers(dpr);
 		this.fitEngraving();
 		this.updateView();
@@ -1018,7 +1026,25 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 
 	private fitEngraving(): void {
 		const { width, height } = this.renderedSize();
+		const dpr = this.tileDensity();
+		if (Math.abs(dpr - this.engraving.scale) > 1e-3) {
+			this.engraving.rescale(dpr);
+			for (const layer of this.layers) {
+				if (layer instanceof TiledLayer && layer.kind !== 'viewport') {
+					layer.surface.rescale(dpr);
+				}
+			}
+		}
 		this.engraving.fit(width, height);
+	}
+
+	// Device px per score px at the box's actual laid-out width (1:1 on screen even under `.vexml-fit`).
+	private tileDensity(intrinsicWidth = this.intrinsicSize().width): number {
+		const shownWidth = this.renderedSize().width;
+		return (
+			this.pixelRatio *
+			ScoreBox.fittedScale(intrinsicWidth, shownWidth, this.scale)
+		);
 	}
 
 	// The base's laid-out size, unrounded (see ScoreBox.renderedSize). Content layers and markers

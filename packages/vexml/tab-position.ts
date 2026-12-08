@@ -66,6 +66,12 @@ export class TabPosition extends Element implements Highlightable {
 		}
 	}
 
+	/* Return [] (not null) when a tie-stop omits its fret so DefaultDecoration does not fall
+	 * back to Element.drawColor's ellipse overlay on an empty string. */
+	override getColorGlyphs(): readonly NoteGlyph[] {
+		return this.glyph ? [this.glyph] : [];
+	}
+
 	override getHaloShape(): HaloShape {
 		// Multi-digit or ornamented frets ("12", "<15>", "(10)") widen past the single-digit
 		// box; wrap them in a compact horizontal pill that stays clear of adjacent tab strings.

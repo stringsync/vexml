@@ -167,7 +167,10 @@ export class ScoreRenderer {
 						images,
 						{ change, previous },
 					),
-				clearDecorations: () => decorations.clear(),
+				clearDecorations: () => {
+					decorations.clear();
+					this.stage.setGlyphColors?.('selection', []);
+				},
 			},
 			first,
 		);

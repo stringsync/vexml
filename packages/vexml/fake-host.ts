@@ -4,6 +4,7 @@ import { FakeLayer } from './fake-layer';
 import { FakeLoupe } from './fake-loupe';
 import { FakeMarker } from './fake-marker';
 import { FakeScroller } from './fake-scroller';
+import type { ColoredGlyph, GlyphColorChannel } from './glyph-color-overrides';
 import type { Host, HostEventMap } from './host';
 import type { Layer, LayerKind } from './layer';
 import type { LoupeOptions } from './loupe';
@@ -40,6 +41,11 @@ export class FakeHost implements Host {
 	maxHeight: number | null = null;
 	voiceFocus: VoiceFocus | null = null;
 	voiceFocusCalls: Array<VoiceFocus | null> = [];
+	glyphColors = new Map<GlyphColorChannel, readonly ColoredGlyph[]>();
+	glyphColorCalls: Array<{
+		channel: GlyphColorChannel;
+		entries: readonly ColoredGlyph[];
+	}> = [];
 	disposed = false;
 
 	private count(type: keyof HostEventMap, delta: number): void {
@@ -108,6 +114,14 @@ export class FakeHost implements Host {
 
 	getVoiceFocus(): VoiceFocus | null {
 		return this.voiceFocus;
+	}
+
+	setGlyphColors(
+		channel: GlyphColorChannel,
+		entries: readonly ColoredGlyph[],
+	): void {
+		this.glyphColors.set(channel, entries);
+		this.glyphColorCalls.push({ channel, entries });
 	}
 
 	dispose(): void {

@@ -1,6 +1,11 @@
 import type { Resource } from 'core/disposable';
 import { Rect } from 'core/geometry';
 import { Affine } from './affine';
+import {
+	type ColoredGlyph,
+	type GlyphColorChannel,
+	GlyphColorOverrides,
+} from './glyph-color-overrides';
 import type { Ink } from './ink';
 import type { PaintOp } from './paint-op';
 import { PaintReplayer } from './paint-replayer';
@@ -49,6 +54,10 @@ export class TiledSurface implements PaintSink, Resource {
 	private adoptable = new Map<number, HTMLCanvasElement>();
 	// Active paint-time voice dimming filter; VoiceFilter.NONE paints every voice at full ink.
 	private voiceFilter = VoiceFilter.NONE;
+	// Active paint-time glyph color overrides, repainted into clipped dirty regions on open tiles.
+	private readonly glyphColors = new GlyphColorOverrides();
+	// Exact unsnapped origin mapping recorded op space to score space (matches NoteGlyph coords at any scale).
+	private scoreOrigin: GridOrigin = { x: 0, y: 0 };
 
 	constructor(
 		readonly host: HTMLElement,
@@ -113,6 +122,34 @@ export class TiledSurface implements PaintSink, Resource {
 		this.discard();
 		for (const [index, tile] of this.tiles) {
 			this.repaintTile(index, tile);
+		}
+	}
+
+	/* Replace paint-time glyph color overrides for `channel` and repaint only the clipped dirty
+	 * regions on currently open tiles that changed, leaving all other pixels untouched. */
+	setGlyphColors(
+		channel: GlyphColorChannel,
+		entries: readonly ColoredGlyph[],
+	): void {
+		const dirty = this.glyphColors.setChannel(channel, entries);
+		if (dirty.length === 0) {
+			return;
+		}
+		this.discard();
+		for (const region of dirty) {
+			this.repaintRegion(region);
+		}
+	}
+
+	/* Clear every paint-time glyph color override and restore the affected dirty regions. */
+	clearGlyphColors(): void {
+		const dirty = this.glyphColors.clear();
+		if (dirty.length === 0) {
+			return;
+		}
+		this.discard();
+		for (const region of dirty) {
+			this.repaintRegion(region);
 		}
 	}
 
@@ -194,7 +231,9 @@ export class TiledSurface implements PaintSink, Resource {
 		width: number,
 		height: number,
 		origin: GridOrigin,
+		scoreOrigin: GridOrigin = origin,
 	): void {
+		this.scoreOrigin = scoreOrigin;
 		const sameFrame =
 			this.tiles.size > 0 &&
 			this.adoptable.size === 0 &&
@@ -453,6 +492,7 @@ export class TiledSurface implements PaintSink, Resource {
 		this.adoptable.delete(index);
 		const painted =
 			!this.voiceFilter.active &&
+			this.glyphColors.isEmpty &&
 			adopted?.width === width &&
 			adopted.height === height;
 		if (adopted && !painted) {
@@ -507,11 +547,80 @@ export class TiledSurface implements PaintSink, Resource {
 		tile.replayer = replayer;
 	}
 
+	private repaintRegion(dirty: Rect): void {
+		const s = this.scale;
+		const { x: ox, y: oy } = this.grid.origin;
+		// Shift from raw score space into the tile's snapped surface space.
+		const shiftX = ox - this.scoreOrigin.x;
+		const shiftY = oy - this.scoreOrigin.y;
+		const surfaceDirty = dirty.translate(shiftX, shiftY);
+		for (const index of this.grid.tilesIn(surfaceDirty)) {
+			const tile = this.tiles.get(index);
+			if (!tile) {
+				continue;
+			}
+			// Snap outward to whole device pixels so clearRect and clip cut cleanly on pixel edges.
+			const dx0 = Math.max(
+				0,
+				Math.floor(surfaceDirty.x * s) - tile.target.device.x - 1,
+			);
+			const dy0 = Math.max(
+				0,
+				Math.floor(surfaceDirty.y * s) - tile.target.device.y - 1,
+			);
+			const dx1 = Math.min(
+				tile.canvas.width,
+				Math.ceil(surfaceDirty.right * s) - tile.target.device.x + 1,
+			);
+			const dy1 = Math.min(
+				tile.canvas.height,
+				Math.ceil(surfaceDirty.bottom * s) - tile.target.device.y + 1,
+			);
+			if (dx1 <= dx0 || dy1 <= dy0) {
+				continue;
+			}
+			const rx0 = (tile.target.device.x + dx0) / s - ox;
+			const ry0 = (tile.target.device.y + dy0) / s - oy;
+			const rx1 = (tile.target.device.x + dx1) / s - ox;
+			const ry1 = (tile.target.device.y + dy1) / s - oy;
+			const recordedDirty = new Rect(rx0, ry0, rx1 - rx0, ry1 - ry0);
+			const ops = this.grid
+				.ops(index)
+				.filter(
+					(op) => op.bounds === null || op.bounds.intersects(recordedDirty),
+				);
+			tile.replayer.finish();
+			tile.ctx.save();
+			tile.ctx.setTransform(1, 0, 0, 1, 0, 0);
+			tile.ctx.beginPath();
+			tile.ctx.rect(dx0, dy0, dx1 - dx0, dy1 - dy0);
+			tile.ctx.clip();
+			tile.ctx.clearRect(dx0, dy0, dx1 - dx0, dy1 - dy0);
+			const replayer = new PaintReplayer(
+				tile.ctx,
+				tile.base,
+				tile.target,
+				this.replayerOptions(),
+			);
+			replayer.replayAll(ops);
+			replayer.finish();
+			tile.ctx.restore();
+			tile.replayer = new PaintReplayer(
+				tile.ctx,
+				tile.base,
+				tile.target,
+				this.replayerOptions(),
+			);
+		}
+	}
+
 	private replayerOptions() {
 		return {
 			ink: this.opts.ink,
 			voiceFilter: this.voiceFilter,
 			paperColor: this.opts.paperColor?.() ?? null,
+			glyphColors: this.glyphColors,
+			origin: this.scoreOrigin,
 		};
 	}
 

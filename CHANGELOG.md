@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.0 (2026-12-08)
+
+### Changed
+
+- **Note fills and fitted scores render crisper.** Recolored noteheads, accidentals, rests, and tab frets now paint in a single pass on the base surface instead of stamping a stroked copy over black ink, and fitted scores rasterize tiles at their displayed pixel density. Adds `Score.setSelectionColors` so custom editing views can use the same single-pass selection channel.
+
+  ![Before: recolored tab frets and noteheads stamped over black ink with stroke bloat and dark edge fringing](changelog/media/sharp-note-recolor-before.png)
+
+  ![After: single-pass paint-time recoloring with crisp tab counters and clean edges](changelog/media/sharp-note-recolor-after.png)
+
+### Fixed
+
+- **Drag selection respects external voice focus.** Marquee and musical-range drags now scope to the active voice whenever paint-time voice focus is active on the score, even when `dimInactiveVoices` is disabled.
+
 ## 2.1.1 (2026-12-07)
 
 ### Changed

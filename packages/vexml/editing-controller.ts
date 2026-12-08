@@ -277,6 +277,12 @@ export class EditingController
 		}
 	}
 
+	private dragActiveVoice(): EditingVoice | null {
+		return this.dimInactiveVoices || this.deps.getVoiceFocus?.() != null
+			? this.editor.getActiveVoice()
+			: null;
+	}
+
 	private renderView(): void {
 		this.deps.view.render(
 			this.enabled
@@ -433,9 +439,7 @@ export class EditingController
 		if (touch && !target) {
 			return;
 		}
-		const activeVoice = this.dimInactiveVoices
-			? this.editor.getActiveVoice()
-			: null;
+		const activeVoice = this.dragActiveVoice();
 		const anchor =
 			this.opts.dragSelection === 'musical-range'
 				? resolveMusicalSlot(
@@ -532,9 +536,7 @@ export class EditingController
 		}
 		drag.grabbed = null;
 		this.clearHover();
-		const activeVoice = this.dimInactiveVoices
-			? this.editor.getActiveVoice()
-			: null;
+		const activeVoice = this.dragActiveVoice();
 		let notes: MNote[];
 		if (this.opts.dragSelection === 'musical-range') {
 			drag.anchor ??=
@@ -1067,6 +1069,8 @@ export interface EditingControllerDeps {
 	view: EditingView;
 	/** Paint-time voice dimming callback wired by Score when `dimInactiveVoices` is enabled. */
 	setVoiceFocus?: (focus: VoiceFocus | null) => void;
+	/** Read the score's active paint-time voice focus, including externally managed dimming. */
+	getVoiceFocus?: () => VoiceFocus | null;
 }
 
 export type EditingControllerEvents = {

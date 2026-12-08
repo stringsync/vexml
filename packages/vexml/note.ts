@@ -130,6 +130,15 @@ export class Note extends Element implements Highlightable, Playable {
 		return this.accidental ? this.rect.union(this.accidental.rect) : this.rect;
 	}
 
+	/* Engraved notehead and accidental glyphs for single-pass paint-time recoloring on the base
+	 * surface. Empty when no head was drawn (a hidden note or omitted tie-stop), so nothing stamps. */
+	override getColorGlyphs(): readonly NoteGlyph[] {
+		if (!this.glyph) {
+			return [];
+		}
+		return this.accidental ? [this.glyph, this.accidental.glyph] : [this.glyph];
+	}
+
 	/* The sounding pitch as a vexflow key ("E/4"), or null for a rest. */
 	getPitch(): string | null {
 		return this.deps.facts.pitch;
