@@ -27,7 +27,7 @@ import {
 	Stem,
 	type StemmableNote,
 	Stroke,
-	type TabNote,
+	TabNote,
 	type TabStave,
 	type Tickable,
 	TickContext,
@@ -69,12 +69,14 @@ import type { PaintVoice } from './paint-op';
 import { PauseMark } from './pause-mark';
 import { RecordingCanvasContext } from './recording-canvas-context';
 import type { ScoreReader } from './score-reader';
+import { SpacedBeam } from './spaced-beam';
 import type { SpannerBuilder } from './spanner-builder';
 import type { SpillTracker } from './spill-tracker';
 import { staveRatio } from './staff-key-signature';
 import { StaveArticulation } from './stave-articulation';
 import { StaveOrnament } from './stave-ornament';
 import type { TabBend } from './tab-bend';
+import { TabTextAnnotation } from './tab-text-annotation';
 import { isTechnicalMark } from './technical-mark';
 import { VexmlGraceNote } from './vexml-grace-note';
 import { VexmlStaveNote } from './vexml-stave-note';
@@ -444,11 +446,11 @@ export class SystemFormatter {
 				);
 				// Marks stacked under the stave sit where the verse hangs: clear their bottom
 				// edge too. Their y comes from format state, so this is exact on pass one.
-				const marksBottom = this.belowMarksBottom(note, p.stave);
+				const marksBottom = this.belowMarksBottom(note, p.stave, p.beams);
 				if (marksBottom !== null) {
 					drop = Math.max(drop, marksBottom + LYRIC_NOTE_CLEARANCE - floorY);
 				}
-				const marksTop = this.aboveMarksTop(note, p.stave);
+				const marksTop = this.aboveMarksTop(note, p.stave, p.beams);
 				if (marksTop !== null) {
 					rise = Math.max(
 						rise,
@@ -480,6 +482,7 @@ export class SystemFormatter {
 				}
 				this.stretchVibratos(tabStave, p.vexVoices);
 				this.stretchBends(tabStave, p.vexVoices);
+				this.pinTabAnnotations(tabStave, p);
 				this.alignTabGraces(p.vexVoices, notationGraceWidths);
 			} else {
 				this.stretchBends(p.stave, p.vexVoices);
@@ -1358,13 +1361,19 @@ export class SystemFormatter {
 	 * and the below column of <technical> labels (as pinTechnicals will stack it). Null when
 	 * the note has none.
 	 */
-	private belowMarksBottom(note: StaveNote, stave: Stave): number | null {
+	private belowMarksBottom(
+		note: StaveNote,
+		stave: Stave,
+		beams: PendingStave['beams'] = [],
+	): number | null {
 		let bottom: number | null = null;
 		let column = 0;
+		let maxHalfWidth = 0;
 		for (const mod of note.getModifiers()) {
 			if (isTechnicalMark(mod)) {
 				if (mod.below) {
 					column += mod.rowHeight();
+					maxHalfWidth = Math.max(maxHalfWidth, mod.getWidth() / 2);
 				}
 			} else if (
 				mod instanceof StaveArticulation &&
@@ -1374,7 +1383,12 @@ export class SystemFormatter {
 			}
 		}
 		if (column > 0) {
-			const edge = Math.max(stave.getBottomLineY(), this.noteBottom(note));
+			const beamExtents = this.beamExtentsForNote(note, beams, maxHalfWidth);
+			const edge = Math.max(
+				stave.getBottomLineY(),
+				this.noteBottom(note),
+				beamExtents.bottom ?? -Infinity,
+			);
 			bottom = Math.max(
 				bottom ?? -Infinity,
 				edge + TECHNICAL_EDGE_GAP + column,
@@ -1385,18 +1399,137 @@ export class SystemFormatter {
 
 	/* Above-stave mirror of {@link belowMarksBottom}: the highest y reached by above
 	 * <technical> labels stacked over `note`. Null when the note has none. */
-	private aboveMarksTop(note: StaveNote, stave: Stave): number | null {
+	private aboveMarksTop(
+		note: StaveNote,
+		stave: Stave,
+		beams: PendingStave['beams'] = [],
+	): number | null {
 		let column = 0;
+		let maxHalfWidth = 0;
 		for (const mod of note.getModifiers()) {
 			if (isTechnicalMark(mod) && !mod.below) {
 				column += mod.rowHeight();
+				maxHalfWidth = Math.max(maxHalfWidth, mod.getWidth() / 2);
 			}
 		}
 		if (column === 0) {
 			return null;
 		}
-		const edge = Math.min(stave.getYForLine(0), this.noteGlyphTop(note));
+		const beamExtents = this.beamExtentsForNote(note, beams, maxHalfWidth);
+		const edge = Math.min(
+			stave.getYForLine(0),
+			this.noteGlyphTop(note),
+			beamExtents.top ?? Infinity,
+		);
 		return edge - TECHNICAL_EDGE_GAP - column;
+	}
+
+	/*
+	 * Highest upward beam and lowest downward beam whose strip horizontally overlaps `note`
+	 * (within `halfWidth`), so technical annotations clear beamed stems and beam bars even
+	 * when the beam extends a note's stem beyond its standalone stem extents.
+	 */
+	private beamExtentsForNote(
+		note: StaveNote,
+		beams: PendingStave['beams'],
+		halfWidth: number,
+	): { top: number | null; bottom: number | null } {
+		let top: number | null = null;
+		let bottom: number | null = null;
+		if (beams.length === 0) {
+			return { top, bottom };
+		}
+		const noteX = note.getAbsoluteX();
+		const stemX = note.getStemX();
+		const left = Math.min(noteX, stemX) - halfWidth;
+		const right = Math.max(noteX, stemX) + halfWidth;
+		for (const beam of beams) {
+			const strips = beam.getStripBounds();
+			const stemDir = beam.getStemDirection();
+			const inBeam = beam.getNotes().includes(note);
+			const overlapsBeam =
+				inBeam ||
+				strips.some(
+					(box) => right > box.getX() && left < box.getX() + box.getW(),
+				);
+			if (!overlapsBeam) {
+				continue;
+			}
+			const edge =
+				beam instanceof SpacedBeam ? beam.outerEdgeAcross(left, right) : null;
+			if (edge !== null) {
+				if (stemDir === Stem.UP) {
+					top = Math.min(top ?? Infinity, edge);
+				} else if (stemDir === Stem.DOWN) {
+					bottom = Math.max(bottom ?? -Infinity, edge);
+				}
+				continue;
+			}
+			for (const box of strips) {
+				const bx = box.getX();
+				const bw = box.getW();
+				if (inBeam || (right > bx && left < bx + bw)) {
+					if (stemDir === Stem.UP) {
+						top = Math.min(top ?? Infinity, box.getY());
+					} else if (stemDir === Stem.DOWN) {
+						bottom = Math.max(bottom ?? -Infinity, box.getY() + box.getH());
+					}
+				}
+			}
+		}
+		return { top, bottom };
+	}
+
+	/*
+	 * Pin TAB <other-technical> annotations ("Slap", "Pop", "P.M.") onto one clean baseline
+	 * above the top TAB line and any top-string fret digits, lifting clear of vibratos and
+	 * bends on the same note, and register them with the collision resolver.
+	 */
+	private pinTabAnnotations(tabStave: TabStave, p: PendingStave): void {
+		const spacing = tabStave.getSpacingBetweenLines();
+		// Top-string fret digits center on line 0 and extend roughly half a line spacing above it.
+		const defaultBaseline =
+			tabStave.getYForLine(0) - spacing * 0.55 - TECHNICAL_EDGE_GAP;
+		for (const vexVoice of p.vexVoices) {
+			for (const tickable of vexVoice.getTickables()) {
+				if (!(tickable instanceof TabNote)) {
+					continue;
+				}
+				const mods = tickable.getModifiers();
+				const annotations = mods.filter(
+					(mod): mod is TabTextAnnotation => mod instanceof TabTextAnnotation,
+				);
+				if (annotations.length === 0) {
+					continue;
+				}
+				let baseline = defaultBaseline;
+				const hasVibrato = mods.some((mod) => mod instanceof Vibrato);
+				const hasBend = mods.some((mod) => mod instanceof Bend);
+				if (hasVibrato) {
+					baseline -= 10;
+				}
+				if (hasBend) {
+					baseline -= 14;
+				}
+				const height = 14;
+				for (const ann of annotations) {
+					ann.setBaselineY(baseline);
+					ann.setStyle({ fillStyle: this.notationColor });
+					const w = ann.getWidth();
+					this.collisionResolver.add({
+						rect: new Rect(
+							tickable.getAbsoluteX() - w / 2,
+							baseline - height,
+							w,
+							height,
+						),
+						kind: 'annotation',
+						band: p.row,
+					});
+					baseline -= height + TECHNICAL_ROW_GAP;
+				}
+			}
+		}
 	}
 
 	/*
@@ -1415,13 +1548,30 @@ export class SystemFormatter {
 	 * column is measured off the note's glyphs alone (noteGlyphTop/noteBottom).
 	 */
 	private pinTechnicals(p: PendingStave): void {
+		const hasTechnicalMarks = p.staveNotes.some((note) =>
+			note.getModifiers().some(isTechnicalMark),
+		);
+		if (!hasTechnicalMarks) {
+			return;
+		}
+		// The stave reaches the notes via Voice.draw, which hasn't run yet; attach it before
+		// building slurs so slur geometry can lift colliding technical marks outside the arc.
+		for (const note of p.staveNotes) {
+			note.setStave(p.stave);
+		}
+		const slurs = p.isTab
+			? []
+			: this.spanners
+					.buildSlurs(
+						p.noteChords.map(({ chord }) => chord),
+						this.byLead,
+					)
+					.filter((slur) => slur.stave === p.stave && !slur.crossStave);
 		for (const note of p.staveNotes) {
 			const marks = note.getModifiers().filter(isTechnicalMark);
 			if (marks.length === 0) {
 				continue;
 			}
-			// The stave reaches the notes via Voice.draw, which hasn't run yet.
-			note.setStave(p.stave);
 			const aboveArticulations = note
 				.getModifiers()
 				.filter(
@@ -1435,14 +1585,62 @@ export class SystemFormatter {
 			const outerAbove = aboveArticulations.filter(
 				(mod) => mod.bowing || mod.fermata,
 			);
+			const maxMarkHalfWidth = marks.reduce(
+				(max, mark) => Math.max(max, mark.getWidth() / 2),
+				0,
+			);
+			const beamExtents = this.beamExtentsForNote(
+				note,
+				p.beams,
+				maxMarkHalfWidth,
+			);
 			let aboveEdge =
-				Math.min(p.stave.getYForLine(0), this.noteGlyphTop(note)) -
-				TECHNICAL_EDGE_GAP;
+				Math.min(
+					p.stave.getYForLine(0),
+					this.noteGlyphTop(note),
+					beamExtents.top ?? Infinity,
+				) - TECHNICAL_EDGE_GAP;
+			let belowEdge =
+				Math.max(
+					p.stave.getBottomLineY(),
+					this.noteBottom(note),
+					beamExtents.bottom ?? -Infinity,
+				) + TECHNICAL_EDGE_GAP;
 			// Behind Bars p. 396 (string-fingering-stack-order): above-stave technical marks
 			// (fingering, string numbers) sit outside articulations and harmonic symbols.
 			for (const art of innerAbove) {
 				const bounds = art.inkBounds();
 				aboveEdge = Math.min(aboveEdge, bounds.y - TECHNICAL_ROW_GAP);
+			}
+			// Slurs stay authoritative; technical marks hug outside any overlapping slur curve.
+			if (slurs.length > 0) {
+				const noteX = note.getAbsoluteX();
+				const pad = Math.max(maxMarkHalfWidth, 4);
+				const left = noteX - pad;
+				const right = noteX + pad;
+				for (const slur of slurs) {
+					if (right > slur.left && left < slur.right) {
+						if (slur.bulgeUp) {
+							const slurY = slur.outerYAt
+								? Math.min(
+										slur.outerYAt(left),
+										slur.outerYAt(noteX),
+										slur.outerYAt(right),
+									)
+								: slur.top;
+							aboveEdge = Math.min(aboveEdge, slurY - TECHNICAL_ROW_GAP);
+						} else {
+							const slurY = slur.outerYAt
+								? Math.max(
+										slur.outerYAt(left),
+										slur.outerYAt(noteX),
+										slur.outerYAt(right),
+									)
+								: slur.bottom;
+							belowEdge = Math.max(belowEdge, slurY + TECHNICAL_ROW_GAP);
+						}
+					}
+				}
 			}
 			const sides = [
 				{
@@ -1451,9 +1649,7 @@ export class SystemFormatter {
 				},
 				{
 					below: true,
-					edge:
-						Math.max(p.stave.getBottomLineY(), this.noteBottom(note)) +
-						TECHNICAL_EDGE_GAP,
+					edge: belowEdge,
 				},
 			];
 			let aboveColumnTop: number | null = null;

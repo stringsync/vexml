@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.0 (2026-12-09)
+
+### Added
+
+- **Show tuplets on tablature.** Set `showTabTuplets: true` to draw tuplet brackets and numbers on TAB. Groups can span fretted notes, held notes and rests.
+
+  ![TAB triplets spanning a fretted note and rests, and a group of three rests](changelog/media/tab-tuplet-brackets.png)
+
+### Fixed
+
+- **Technical text annotations clear beams and TAB lines.** Standard-staff `<other-technical>` annotations now lift clear of upward beams and drop clear of downward beams, and TAB `<other-technical>` labels pin onto a uniform baseline clear of the top TAB line, top-string frets, bends, and vibratos.
+
+  ![Before: Slap and Pop colliding with upward bass beams and stems](changelog/media/technical-annotation-clearance-before.png)
+
+  ![After: Slap and Pop clearing upward bass beams cleanly](changelog/media/technical-annotation-clearance-after.png)
+
 ## 2.2.1 (2026-12-09)
 
 ### Fixed

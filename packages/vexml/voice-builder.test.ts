@@ -778,6 +778,12 @@ describe('VoiceBuilder', () => {
 		expect(spanners.tupletCalls[0]?.map.get(rest)).toBe(ghost);
 		expect(pending.tuplets).toEqual([]);
 		expect(pending.tupletChords).toEqual([]);
+		const withBrackets = makeBuilder({
+			tab,
+			spanners,
+			byTabLead,
+		}).buildTabNotes({} as TabStave, 2, [voice], tuning, true);
+		expect(withBrackets.tuplets).toHaveLength(1);
 	});
 
 	it('wraps every voice at the shared softmax factor', () => {

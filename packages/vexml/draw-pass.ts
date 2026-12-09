@@ -148,6 +148,7 @@ export class DrawPass {
 	private readonly labelIndent: number;
 	private readonly laterLabelIndent: number;
 	// When false, tab staves are dropped: iterate visibleStaffNumbers, not staveCount.
+	private readonly showTabTuplets: boolean;
 	private readonly showTabs: boolean;
 	// When false, notation staves are dropped the same way tab staves are.
 	private readonly showNotation: boolean;
@@ -457,6 +458,7 @@ export class DrawPass {
 		this.labelIndent = labelIndent;
 		this.laterLabelIndent = laterLabelIndent;
 		const { measureNumbering, showTabSlideText } = config;
+		this.showTabTuplets = config.showTabTuplets;
 		this.showTabs = config.showTabs;
 		this.showNotation = config.showNotation;
 		this.notationColor = Ink.NOTATION;
@@ -2271,6 +2273,7 @@ export class DrawPass {
 					this.staveRow,
 					voices,
 					this.staves.tuningAt(part, measure, staffNumber),
+					this.showTabTuplets,
 				),
 			);
 			for (const voice of voices) {

@@ -26,7 +26,7 @@
     },
     "packages/core": {
       "name": "core",
-      "version": "2.2.1",
+      "version": "2.3.0",
       "dependencies": {
         "@standard-schema/spec": "catalog:",
       },
@@ -125,7 +125,7 @@
     },
     "packages/vexml": {
       "name": "@stringsync/vexml",
-      "version": "2.2.1",
+      "version": "2.3.0",
       "dependencies": {
         "@stringsync/mdom": "^0.9.4",
         "core": "workspace:*",

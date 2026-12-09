@@ -633,6 +633,29 @@ export class SpacedBeam extends Beam {
 		}
 	}
 
+	/**
+	 * Outer edge y of the primary beam across `[leftX, rightX]` (top edge for stem-up beams,
+	 * bottom edge for stem-down beams), clamped to the beam's horizontal span.
+	 */
+	outerEdgeAcross(leftX: number, rightX: number): number | null {
+		const first = this.notes[0];
+		const last = this.notes.at(-1);
+		if (!first || !last) {
+			return null;
+		}
+		const minX = Math.min(first.getStemX(), last.getStemX());
+		const maxX = Math.max(first.getStemX(), last.getStemX());
+		const a = Math.max(minX, Math.min(maxX, leftX));
+		const b = Math.max(minX, Math.min(maxX, rightX));
+		const firstX = first.getStemX();
+		const baseY = this.getBeamYToDraw();
+		const ya = this.getSlopeY(a, firstX, baseY, this.slope);
+		const yb = this.getSlopeY(b, firstX, baseY, this.slope);
+		return this.getStemDirection() === Stem.UP
+			? Math.min(ya, yb)
+			: Math.max(ya, yb);
+	}
+
 	protected override drawBeamLines(ctx: RenderContext): void {
 		if (this.crossStaffLayout) {
 			drawCrossStaffBeamLines(

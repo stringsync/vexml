@@ -24,6 +24,7 @@ export function snapshotConfig(config: Config): SnapshotConfig {
 		showHeader: config.showHeader,
 		measureNumbering: config.measureNumbering,
 		showTabSlideText: config.showTabSlideText,
+		...(config.showTabTuplets ? { showTabTuplets: true as const } : {}),
 		tabStemPlacement: config.tabStemPlacement,
 		showTabs: config.showTabs,
 		showNotation: config.showNotation,
@@ -72,6 +73,7 @@ export type SnapshotConfig = {
 	showHeader: boolean;
 	measureNumbering: Config['measureNumbering'];
 	showTabSlideText: boolean;
+	showTabTuplets?: true;
 	tabStemPlacement: Config['tabStemPlacement'];
 	showTabs: boolean;
 	showNotation: boolean;

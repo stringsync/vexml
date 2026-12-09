@@ -723,6 +723,7 @@ export class VoiceBuilder {
 		row: number,
 		voices: StaffVoice[],
 		tuning: number[] | null,
+		showTabTuplets = false,
 	): PendingStave {
 		const tabChords: Array<{ note: TabNote; chord: Chord }> = [];
 		const graceTabChords: Array<{ note: TabNote; chord: Chord }> = [];
@@ -739,29 +740,35 @@ export class VoiceBuilder {
 			for (const chord of chords) {
 				chordByLead.set(chord.lead, chord);
 			}
-			return this.tab.tickables(chords, tuning, (lead, tickable) => {
-				byTabTickable.set(lead, tickable);
-				if (tickable instanceof GhostNote) {
-					return;
-				}
-				const tabNote = tickable as TabNote;
-				this.byTabLead.set(lead, tabNote);
-				recordPaintVoice(this.noteVoices, this.voiceCache, tabNote, lead);
-				const chord = chordByLead.get(lead);
-				if (chord) {
-					(lead.isGrace ? graceTabChords : tabChords).push({
-						note: tabNote,
-						chord,
-					});
-				}
-			});
+			return this.tab.tickables(
+				chords,
+				tuning,
+				(lead, tickable) => {
+					byTabTickable.set(lead, tickable);
+					if (tickable instanceof GhostNote) {
+						return;
+					}
+					const tabNote = tickable as TabNote;
+					this.byTabLead.set(lead, tabNote);
+					recordPaintVoice(this.noteVoices, this.voiceCache, tabNote, lead);
+					const chord = chordByLead.get(lead);
+					if (chord) {
+						(lead.isGrace ? graceTabChords : tabChords).push({
+							note: tabNote,
+							chord,
+						});
+					}
+				},
+				showTabTuplets,
+			);
 		});
-		// Build (but discard) the tab tuplets: their construction rescales the notes'
-		// ticks (Tuplet.attach), which the part's shared formatter needs so a triplet's
-		// tab frets stay aligned under their notation notes. The bracket/number is drawn
-		// on the notation staff, so these aren't kept for drawing.
+		// Constructing a tuplet scales the ticks even when only notation shows its bracket.
+		const tuplets: PendingStave['tuplets'] = [];
 		for (const voice of voices) {
-			this.spanners.buildTuplets(voice.chords, byTabTickable);
+			const built = this.spanners.buildTuplets(voice.chords, byTabTickable);
+			if (showTabTuplets) {
+				tuplets.push(...built);
+			}
 			for (const lead of crossBarlineTupletLeads(voice.chords)) {
 				const note = byTabTickable.get(lead);
 				const tm = lead.timeModification;
@@ -788,7 +795,7 @@ export class VoiceBuilder {
 			voiceTags,
 			beams: [],
 			beamPlans: [],
-			tuplets: [],
+			tuplets,
 			tremolos: [],
 			tupletChords: [],
 			staveNotes: [],

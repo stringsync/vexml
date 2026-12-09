@@ -69,6 +69,8 @@ export type Config = {
 	/** Print the "sl." label on tablature slides (default: false). The slide line always
 	 * draws; this only toggles the label above it. */
 	showTabSlideText: boolean;
+	/** Draw tuplet numbers and brackets on tablature as well as notation (default: false). */
+	showTabTuplets: boolean;
 	/** Draw stems (and flags) on tablature notes (default: 'none'). 'none' gives the usual
 	 * bare fret numbers; 'above' draws a rhythm stem above each fret, 'below' below it. Useful
 	 * for a lone tab stave with no paired notation. Beams are not drawn; short notes get
@@ -450,6 +452,7 @@ export const DEFAULT_CONFIG: Config = {
 	showHeader: false,
 	measureNumbering: 'document',
 	showTabSlideText: false,
+	showTabTuplets: false,
 	tabStemPlacement: 'none',
 	showTabs: true,
 	showNotation: true,

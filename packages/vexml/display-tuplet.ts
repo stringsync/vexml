@@ -8,6 +8,7 @@ import {
 	Ornament,
 	Stem,
 	StemmableNote,
+	TabStave,
 	Tuplet,
 	type TupletOptions,
 } from 'vexflow/core';
@@ -119,6 +120,19 @@ export class DisplayTuplet extends Tuplet {
 				this.textElement.setText('');
 			}
 		}
+	}
+
+	override getYPosition(): number {
+		const y = super.getYPosition();
+		const stave = this.notes[0]?.getStave();
+		// VexFlow's below-staff baseline assumes five lines. A guitar can have six or more.
+		if (
+			stave instanceof TabStave &&
+			this.getLocation() === Tuplet.LOCATION_BOTTOM
+		) {
+			return Math.max(y, stave.getYForLine(stave.getNumLines() + 0.5));
+		}
+		return y;
 	}
 
 	override draw(): void {

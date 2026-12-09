@@ -37,6 +37,8 @@ export type SlurCurve = {
 	bulgeUp: boolean;
 	/* Underlying mdom <slur> element when this arc came from a <slur> rather than a tab technique. */
 	source?: Slur;
+	/** Outer edge y of the slur's cubic bezier at horizontal coordinate `x`. */
+	outerYAt?: (x: number) => number;
 };
 
 /* The ends one curve of a slur is drawn between, and the shape solved for it. */
@@ -212,29 +214,51 @@ export class SlurCurveFactory {
 		// A half-curve (one end wrapped onto another system) bows out to the edge of
 		// the stave it does have; a middle continuation segment sits on its intermediate stave.
 		const curveStave = mid?.stave ?? (curveFrom ?? curveTo)?.getStave();
+		const curveLeft = mid
+			? mid.xL
+			: Math.min(
+					curveFrom?.getAbsoluteX() ?? openX ?? curveStave?.getTieStartX() ?? 0,
+					...controlXs,
+				);
+		const curveRight = mid
+			? mid.xR
+			: Math.max(
+					curveTo?.getAbsoluteX() ?? openX ?? curveStave?.getTieEndX() ?? 0,
+					...controlXs,
+				);
+		const yStart = y0 + bow.dir * yShift;
+		const yEnd = y1 + bow.dir * yShift;
+		const yCp1 =
+			yStart +
+			(bezier && bezier.start.y !== null
+				? -bezier.start.y
+				: bow.dir * cpY + slant);
+		const yCp2 =
+			yEnd +
+			(bezier && bezier.end.y !== null ? -bezier.end.y : bow.dir * cpY - slant);
+		const spanX = curveRight - curveLeft;
+		const outerYAt = (x: number): number => {
+			const t =
+				spanX > 0 ? Math.max(0, Math.min(1, (x - curveLeft) / spanX)) : 0.5;
+			const u = 1 - t;
+			const y =
+				u * u * u * yStart +
+				3 * u * u * t * yCp1 +
+				3 * u * t * t * yCp2 +
+				t * t * t * yEnd;
+			return y + bow.dir * thickness;
+		};
 		return {
 			curve,
 			anchor: only,
 			stave: curveStave,
 			top: Math.min(endTop, apex, ...controlYs.map((y) => y - thickness)),
 			bottom: Math.max(endBottom, apex, ...controlYs.map((y) => y + thickness)),
-			left: mid
-				? mid.xL
-				: Math.min(
-						curveFrom?.getAbsoluteX() ??
-							openX ??
-							curveStave?.getTieStartX() ??
-							0,
-						...controlXs,
-					),
-			right: mid
-				? mid.xR
-				: Math.max(
-						curveTo?.getAbsoluteX() ?? openX ?? curveStave?.getTieEndX() ?? 0,
-						...controlXs,
-					),
+			left: curveLeft,
+			right: curveRight,
 			crossStave: bow.crossStave && !bow.ghost,
 			bulgeUp: bow.bulgeUp,
+			outerYAt,
 			...(slur.source ? { source: slur.source } : {}),
 		};
 	}
