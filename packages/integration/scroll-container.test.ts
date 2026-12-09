@@ -18,12 +18,6 @@ const PANORAMIC: ConfigInput = { layout: { type: 'panoramic' } };
 // SCROLL_TOP_PADDING_PX / SCROLL_SIDE_PADDING_PX: where scrollIntoView parks a bar it brought in.
 const PADDING = 16;
 
-// Every test here starts at once and waits its turn for a tab from the renderer pool, so on a slow
-// CI runner the last few spend most of the default 5s queued. Time the wait, not just the work.
-const TIMEOUT_MS = 15_000;
-const test = (name: string, fn: () => Promise<void>) =>
-	it.concurrent(name, fn, TIMEOUT_MS);
-
 type Case = {
 	xml: string;
 	config: ConfigInput;
@@ -41,7 +35,7 @@ type Probe = Awaited<ReturnType<typeof probe>>;
 
 describe('scrollContainer', () => {
 	// standard layout (scaled to fit)
-	test('just right: nothing scrolls and the bar is always visible', async () => {
+	it.concurrent('just right: nothing scrolls and the bar is always visible', async () => {
 		const r = await run(STANDARD, 1, 1);
 		// The box is exactly as tall as the engraving (no inline line gap), so nothing overflows.
 		expect(r.boxGap).toBeCloseTo(0, 0);
@@ -54,7 +48,7 @@ describe('scrollContainer', () => {
 		expectLayersAligned(r);
 	});
 
-	test('too big: nothing scrolls, the score stays centered at full size', async () => {
+	it.concurrent('too big: nothing scrolls, the score stays centered at full size', async () => {
 		const r = await run(STANDARD, 1.3, 1.3);
 		expect(r.overflow).toEqual({ x: false, y: false });
 		expect(r.scale).toBeCloseTo(1);
@@ -69,13 +63,13 @@ describe('scrollContainer', () => {
 
 	// Pre-existing: visibility compares the bar to the scroller's box only, not the browser
 	// window. A scroller taller than the window calls a bar below the window's fold visible.
-	test('too big: a bar below the window fold still reads as visible', async () => {
+	it.concurrent('too big: a bar below the window fold still reads as visible', async () => {
 		const r = await run(STANDARD, 1.3, 1.3, { at: 0.999 });
 		expect(r.windowHeight).toBeLessThan(r.after.bar.bottom);
 		expect(r.visibleAtSeek).toBe(true);
 	});
 
-	test('too short: scrolls vertically only', async () => {
+	it.concurrent('too short: scrolls vertically only', async () => {
 		const r = await run(STANDARD, 1, 0.3);
 		expect(r.overflow).toEqual({ x: false, y: true });
 		expect(r.visibleAtStart).toBe(true);
@@ -89,7 +83,7 @@ describe('scrollContainer', () => {
 		expectLayersAligned(r);
 	});
 
-	test('too narrow: the score shrinks to fit and nothing scrolls', async () => {
+	it.concurrent('too narrow: the score shrinks to fit and nothing scrolls', async () => {
 		const r = await run(STANDARD, 0.6, 1);
 		expect(r.scale).toBeCloseTo(0.6, 2);
 		// Shrunk proportionally, so a height sized for the full score has room to spare.
@@ -100,7 +94,7 @@ describe('scrollContainer', () => {
 		expectLayersAligned(r);
 	});
 
-	test('too narrow and too short: shrinks, then scrolls vertically', async () => {
+	it.concurrent('too narrow and too short: shrinks, then scrolls vertically', async () => {
 		// Shorter than the other cases: the shrunk score is only ~1800px, so a 0.3 scroller would
 		// either show the midpoint already or clamp at its max scroll before the padding.
 		const r = await run(STANDARD, 0.6, 0.15);
@@ -114,7 +108,7 @@ describe('scrollContainer', () => {
 		expectLayersAligned(r);
 	});
 
-	test('too wide but too short: scrolls vertically over a centered score', async () => {
+	it.concurrent('too wide but too short: scrolls vertically over a centered score', async () => {
 		const r = await run(STANDARD, 1.3, 0.3);
 		expect(r.scale).toBeCloseTo(1);
 		expect(r.overflow).toEqual({ x: false, y: true });
@@ -126,7 +120,7 @@ describe('scrollContainer', () => {
 		expectLayersAligned(r);
 	});
 
-	test('too narrow but too tall: shrinks and nothing scrolls', async () => {
+	it.concurrent('too narrow but too tall: shrinks and nothing scrolls', async () => {
 		const r = await run(STANDARD, 0.6, 1.3);
 		expect(r.scale).toBeCloseTo(0.6, 2);
 		expect(r.overflow).toEqual({ x: false, y: false });
@@ -137,7 +131,7 @@ describe('scrollContainer', () => {
 
 	// A system taller than the scroller can never fit: scrollIntoView shows its top, holds
 	// there on a repeat call, and visibility never reports true.
-	test('shorter than one system: shows the system top and holds', async () => {
+	it.concurrent('shorter than one system: shows the system top and holds', async () => {
 		const r = await run(STANDARD, 1, 0.08);
 		expect(r.overflow).toEqual({ x: false, y: true });
 		expect(r.after.bar.height).toBeGreaterThan(r.clientSize.height);
@@ -148,7 +142,7 @@ describe('scrollContainer', () => {
 	});
 
 	// panoramic layout (no fit)
-	test('too narrow: scrolls horizontally only', async () => {
+	it.concurrent('too narrow: scrolls horizontally only', async () => {
 		const r = await run(PANORAMIC, 0.3, 1);
 		expect(r.scale).toBeCloseTo(1);
 		expect(r.overflow).toEqual({ x: true, y: false });
@@ -162,7 +156,7 @@ describe('scrollContainer', () => {
 		expectLayersAligned(r);
 	});
 
-	test('too narrow but too tall: scrolls horizontally only', async () => {
+	it.concurrent('too narrow but too tall: scrolls horizontally only', async () => {
 		const r = await run(PANORAMIC, 0.3, 1.5);
 		expect(r.overflow).toEqual({ x: true, y: false });
 		expect(r.after.scroll.top).toBe(0);
@@ -173,7 +167,7 @@ describe('scrollContainer', () => {
 
 	// The system is taller than the scroller, so the bar can't fully fit: both axes move in the
 	// one call, the vertical one to the system's top.
-	test('too narrow and too short: scrolls both axes at once', async () => {
+	it.concurrent('too narrow and too short: scrolls both axes at once', async () => {
 		const r = await run(PANORAMIC, 0.3, 0.6);
 		expect(r.overflow).toEqual({ x: true, y: true });
 		expect(r.after.scroll.left).toBeGreaterThan(0);
@@ -183,7 +177,7 @@ describe('scrollContainer', () => {
 		expectLayersAligned(r);
 	});
 
-	test('too wide: nothing scrolls', async () => {
+	it.concurrent('too wide: nothing scrolls', async () => {
 		const r = await run(PANORAMIC, 1.3, 1);
 		expect(r.overflow).toEqual({ x: false, y: false });
 		expect(r.visibleAtSeek).toBe(true);
@@ -191,24 +185,24 @@ describe('scrollContainer', () => {
 		expectLayersAligned(r);
 	});
 
-	test('a halo stays on its note after the scroller moves', async () => {
+	it.concurrent('a halo stays on its note after the scroller moves', async () => {
 		const { image } = await shoot(STANDARD, 1, 0.3);
 		expect(image).toMatchScreenshot('scroll_container_short_halo.png');
 	});
 
-	test('a narrow scroller shrinks the score and its halo together', async () => {
+	it.concurrent('a narrow scroller shrinks the score and its halo together', async () => {
 		const { image } = await shoot(STANDARD, 0.6, 0.15);
 		expect(image).toMatchScreenshot('scroll_container_narrow_halo.png');
 	});
 
-	test('a panoramic score scrolls sideways under its halo', async () => {
+	it.concurrent('a panoramic score scrolls sideways under its halo', async () => {
 		const { image } = await shoot(PANORAMIC, 0.3, 1.2);
 		expect(image).toMatchScreenshot('scroll_container_panoramic_halo.png');
 	});
 
 	// A viewport layer covers the scroller's visible box, not the (much taller) render box, and
 	// stays over it after the scroller moves.
-	test('a viewport layer spans the scroller’s visible box after scrolling', async () => {
+	it.concurrent('a viewport layer spans the scroller’s visible box after scrolling', async () => {
 		const r = await run(STANDARD, 1, 0.3, { viewportLayer: true });
 		expect(r.after.scroll.top).toBeGreaterThan(0);
 		expect(r.viewportLayer).toEqual({ ...r.clientSize, left: 0, top: 0 });
@@ -221,7 +215,9 @@ async function run(
 	h: number,
 	extra: Partial<Case> = {},
 ): Promise<Probe> {
-	return (await shoot(config, w, h, extra)).result;
+	return testing.inspect(FIXTURE, config, probe, {
+		arg: await makeCase(config, w, h, extra),
+	});
 }
 
 async function shoot(
@@ -230,17 +226,25 @@ async function shoot(
 	h: number,
 	extra: Partial<Case> = {},
 ) {
-	const xml = await testing.fixture(FIXTURE);
 	return testing.eval(FIXTURE, config, probe, {
-		arg: {
-			xml,
-			config,
-			w,
-			h,
-			at: 0.5,
-			...extra,
-		} satisfies Case,
+		arg: await makeCase(config, w, h, extra),
 	});
+}
+
+async function makeCase(
+	config: ConfigInput,
+	w: number,
+	h: number,
+	extra: Partial<Case> = {},
+): Promise<Case> {
+	return {
+		xml: await testing.fixture(FIXTURE),
+		config,
+		w,
+		h,
+		at: 0.5,
+		...extra,
+	};
 }
 
 // The halo sits on the note under the bar, and pointing at that note hovers it.

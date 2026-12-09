@@ -299,7 +299,7 @@ await score.whenComplete();
 
 ## Development
 
-Pull requests are welcome; see [CONTRIBUTING.md](https://github.com/stringsync/vexml/blob/master/CONTRIBUTING.md) for how they land.
+Pull requests are welcome; see [CONTRIBUTING.md](https://github.com/stringsync/vexml/blob/master/CONTRIBUTING.md) for how they land, and [ARCHITECTURE.md](ARCHITECTURE.md) for the rendering pipeline map and live-editing walkthrough.
 
 Needs [bun](https://bun.sh) and [docker](https://docs.docker.com/desktop/). The library is
 [`packages/vexml`](https://github.com/stringsync/vexml/tree/master/packages/vexml); the rest of the repo builds, tests and demos it.

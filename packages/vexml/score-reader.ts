@@ -5255,14 +5255,18 @@ export class ScoreReader {
 
 	/*
 	 * The <degree>s a harmony prints after its kind suffix, in order, each as its type ("add",
-	 * or nothing for an alteration, unless <degree-type text> says otherwise), its
+	 * "no", or nothing for an alteration, unless <degree-type text> says otherwise), its
 	 * <degree-alter> sign (+/- when plus-minus="yes") and its <degree-value> (or that
 	 * value's text), behind the <degree-value symbol> glyph when there is one ("Δ7"). A
 	 * degree with print-object="no" is already spelled by the kind text, which is how most
-	 * exporters write it, so it adds nothing. A subtracted degree adds nothing either unless
-	 * its <degree-type text> spells it: the chord diagram shows what is left out.
+	 * exporters write it, so it adds nothing. When a visible <frame> chord diagram is
+	 * present, an unspelled subtracted degree adds nothing either: the diagram shows what is
+	 * left out.
 	 */
 	private degreeTexts(harmony: Harmony): string[] {
+		const hasFrame = Boolean(
+			harmony.frame && harmony.getAttribute('print-frame') !== 'no',
+		);
 		return harmony
 			.childrenNamed('degree')
 			.filter((degree) => degree.getAttribute('print-object') !== 'no')
@@ -5272,7 +5276,7 @@ export class ScoreReader {
 				const typeEl = degree.child('degree-type');
 				const type = typeEl?.text?.trim() ?? 'alter';
 				const spelled = typeEl?.getAttribute('text') ?? null;
-				if (type === 'subtract' && spelled === null) {
+				if (type === 'subtract' && spelled === null && hasFrame) {
 					return '';
 				}
 				const typeText = spelled ?? DEGREE_TYPE_TEXT[type] ?? '';
@@ -5951,10 +5955,10 @@ const HARMONY_ALTER: Record<string, string> = {
 };
 
 // <degree-type> value -> the word printed before the degree when <degree-type text> is
-// absent: "Cadd9", and an alteration prints just its sign ("C7♭5"). A subtraction has no
-// default word: it prints nothing unless the file spells it.
+// absent: "Cadd9", "C7no3", and an alteration prints just its sign ("C7♭5").
 const DEGREE_TYPE_TEXT: Record<string, string> = {
 	add: 'add',
+	subtract: 'no',
 	alter: '',
 };
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.1 (2026-12-09)
+
+### Fixed
+
+- **Subtracted chord degrees print without diagrams.** Single-chord harmonies without a chord diagram now print unspelled `<degree-type>subtract</degree-type>` degrees with `no` (such as `Cno3♭5` and `C7no3`), while harmonies carrying a visible `<frame>` diagram continue to omit them.
+
+  ![Before: subtracted degrees omitted on diagram-free harmonies](changelog/media/chord-degree-subtract-before.png)
+
+  ![After: subtracted degrees printed with no on diagram-free harmonies](changelog/media/chord-degree-subtract-after.png)
+
 ## 2.2.0 (2026-12-08)
 
 ### Changed

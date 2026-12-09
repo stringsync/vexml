@@ -1306,13 +1306,30 @@ describe('ScoreReader', () => {
 		);
 	});
 
-	it('prints nothing for a subtracted degree unless its type text spells it', async () => {
-		expect(await textOf(`<kind>minor</kind>${degree(5, 0, 'subtract')}`)).toBe(
-			'Cm',
-		);
+	it('prints subtracted degrees with no unless a chord diagram shows them', async () => {
+		expect(
+			await textOf(`<kind>dominant</kind>${degree(3, 0, 'subtract')}`),
+		).toBe('C7no3');
 		expect(
 			await textOf(
-				'<kind>dominant</kind><degree><degree-value>3</degree-value><degree-alter>0</degree-alter><degree-type text="omit">subtract</degree-type></degree>',
+				`<kind>major</kind>${degree(3, 0, 'subtract')}${degree(5, -1, 'alter')}`,
+			),
+		).toBe('Cno3♭5');
+		expect(
+			await textOf(
+				`<kind>major</kind>${degree(1, 0, 'subtract')}${degree(6, -1, 'add')}`,
+			),
+		).toBe('Cno1add♭6');
+		// With a visible <frame> diagram, an unspelled subtraction stays hidden.
+		expect(
+			await textOf(
+				`<kind>minor</kind>${degree(5, 0, 'subtract')}<frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets></frame>`,
+			),
+		).toBe('Cm');
+		// An explicit degree-type text still prints even with a chord diagram.
+		expect(
+			await textOf(
+				'<kind>dominant</kind><degree><degree-value>3</degree-value><degree-alter>0</degree-alter><degree-type text="omit">subtract</degree-type></degree><frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets></frame>',
 			),
 		).toBe('C7omit3');
 	});
