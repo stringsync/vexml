@@ -1,6 +1,8 @@
 import {
 	type Config,
 	DEFAULT_FONT_CONFIG,
+	type GapAppearance,
+	type GapHatchStyle,
 	type Layout,
 	type PagedLayout,
 	type PanoramicLayout,
@@ -39,20 +41,41 @@ export function snapshotConfig(config: Config): SnapshotConfig {
 			text: font(config.fonts.text, DEFAULT_FONT_CONFIG.text.family),
 		},
 		documentFonts: config.documentFonts,
+		...(config.gapStyle ? { gapStyle: config.gapStyle } : {}),
 		gaps: config.gaps.map((gap) => ({
 			beforeMeasureIndex: gap.beforeMeasureIndex ?? null,
 			beforeBarIndex: gap.beforeBarIndex ?? null,
 			measureIndex: gap.measure?.index ?? null,
 			durationMs: gap.durationMs,
+			...(gap.appearance !== undefined ? { appearance: gap.appearance } : {}),
 			label: gap.label ?? null,
+			...(gap.sublabel !== undefined ? { sublabel: gap.sublabel } : {}),
+			...(gap.showDuration !== undefined
+				? { showDuration: gap.showDuration }
+				: {}),
 			minWidth: gap.minWidth ?? null,
 			style: gap.style
 				? {
 						fontFamily: gap.style.fontFamily ?? null,
 						fontSize: gap.style.fontSize ?? null,
+						...(gap.style.fontWeight !== undefined
+							? { fontWeight: gap.style.fontWeight }
+							: {}),
 						fontColor: gap.style.fontColor ?? null,
+						...(gap.style.sublabelColor !== undefined
+							? { sublabelColor: gap.style.sublabelColor }
+							: {}),
 						fill: gap.style.fill ?? null,
 						border: gap.style.border ?? null,
+						...(gap.style.borderRadius !== undefined
+							? { borderRadius: gap.style.borderRadius }
+							: {}),
+						...(gap.style.hatch !== undefined
+							? { hatch: gap.style.hatch }
+							: {}),
+						...(gap.style.staffOpacity !== undefined
+							? { staffOpacity: gap.style.staffOpacity }
+							: {}),
 					}
 				: null,
 		})),
@@ -82,6 +105,7 @@ export type SnapshotConfig = {
 	maxSystemFill: number;
 	fonts: { notation: SnapshotFont; text: SnapshotFont };
 	documentFonts: boolean;
+	gapStyle?: Config['gapStyle'];
 	gaps: SnapshotGap[];
 };
 
@@ -107,14 +131,22 @@ type SnapshotGap = {
 	beforeBarIndex: number | null;
 	measureIndex: number | null;
 	durationMs: number;
+	appearance?: GapAppearance;
 	label: string | null;
+	sublabel?: string;
+	showDuration?: boolean;
 	minWidth: number | null;
 	style: {
 		fontFamily: string | null;
 		fontSize: number | null;
+		fontWeight?: string | number;
 		fontColor: string | null;
+		sublabelColor?: string;
 		fill: string | null;
 		border: string | null;
+		borderRadius?: number;
+		hatch?: GapHatchStyle | false;
+		staffOpacity?: number;
 	} | null;
 };
 

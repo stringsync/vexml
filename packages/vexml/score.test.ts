@@ -130,7 +130,6 @@ describe('Score', () => {
 				native: obscuredNative,
 			});
 
-			// Unsubscribed: detaches listener.
 			unlisten();
 			host.obscured = false;
 			host.dom.dispatchEvent(new FakePointerEvent(eventType, 70, 80));
@@ -148,7 +147,6 @@ describe('Score', () => {
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 1, 1));
 		unlisten();
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 2, 2));
-		// Only the dispatch made while subscribed reached the hit tester.
 		expect(index.probes).toEqual([{ x: 1, y: 1 }]);
 	});
 
@@ -168,7 +166,7 @@ describe('Score', () => {
 		expect(index.probes).toEqual([{ x: 5, y: 5 }]); // still bound for b
 		b();
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 6, 6));
-		expect(index.probes).toEqual([{ x: 5, y: 5 }]); // now detached
+		expect(index.probes).toEqual([{ x: 5, y: 5 }]);
 	});
 
 	it('scroll events carry the offset', () => {
@@ -412,6 +410,11 @@ describe('Score', () => {
 		expect(decorations.color.has(target)).toBe(false); // decorations.dispose() ran
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 9, 9));
 		expect(index.probes).toHaveLength(0); // pointer handler detached
+	});
+
+	it('forwards flush() to the host', () => {
+		score.flush();
+		expect(host.flushCalls).toBe(1);
 	});
 });
 

@@ -1,3 +1,4 @@
+import type { Rect } from 'core/geometry';
 import type { Bounded } from './decoration';
 import type { DrawEvent } from './drawing';
 import type { Element } from './element';
@@ -73,17 +74,28 @@ export type ScoreEventMap = {
 	render: ScoreRenderEvent;
 };
 
+/* Playback state inside a non-musical gap measure: the gap's written measure index, the visual
+ * card bounds and corner radius in score px, and elapsed progress across the gap clamped to [0, 1]. */
+export interface CursorGap {
+	readonly measureIndex: number;
+	readonly rect: Rect;
+	readonly radius: number;
+	readonly progress: number;
+}
+
 /* What changed entering the current cursor position. `started` are (re)attacks (a re-struck pitch
  * shows in both `started` and `stopped`); `sustained` are notes held or tied through (do not
  * re-press); `stopped` are releases (a note tied into this step is excluded: it keeps ringing).
  * `active` is the full sounding set (onset-based: use for audio). `highlighted` is `active` plus any
  * notes tied into them, so a tie chain stays lit until it releases: use for visual highlighting.
- * `position` is the bar in score space, mappable to the page. */
+ * `position` is the bar in score space, mappable to the page. `gap` is non-null while the cursor
+ * is inside a non-musical gap measure. */
 export interface CursorChangeEvent {
 	readonly timeMs: number;
 	readonly timeBeats: number;
 	readonly index: number;
 	readonly position: Bounded;
+	readonly gap: CursorGap | null;
 	readonly active: readonly Note[];
 	readonly highlighted: readonly Note[];
 	readonly started: readonly Note[];

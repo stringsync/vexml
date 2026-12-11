@@ -239,11 +239,13 @@ export class CursorController implements Eventful<CursorEventMap>, Resource {
 			from,
 			this.index,
 		);
+		const rect = this.barRect();
 		return {
 			timeMs: this.ms,
 			timeBeats: this.sequence.msToBeats(this.ms),
 			index: this.index,
-			position: new CursorPosition(this.barRect(), this.host),
+			position: new CursorPosition(rect, this.host),
+			gap: this.sequence.gapAt(this.ms),
 			active: this.getActiveElements(),
 			highlighted: this.getHighlightedElements(),
 			started,

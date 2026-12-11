@@ -1,4 +1,5 @@
 import { Rect } from 'core/geometry';
+import { gapCardRadius } from './gap-card';
 import type { Note, NoteKey } from './note';
 import type { PedalEvent } from './playback-expression';
 import type { RawGeometry } from './score-drawer';
@@ -13,6 +14,8 @@ import type { TempoMap } from './tempo-map';
 /* Where the engraving put what a step stands on: a measure's box and a note's x. */
 export interface StepGeometry {
 	systemRectOf(measureIndex: number): Rect;
+	/* Visual rounded card box for a gap measure, when known from draw-pass geometry. */
+	gapCardOf?(measureIndex: number): { rect: Rect; radius: number } | null;
 	/* The leftmost x a note was drawn at, or null for a note the geometry lacks. */
 	xOf(note: Note): number | null;
 }
@@ -57,8 +60,12 @@ export class SequencePlacer {
 	/* The timeline placed on `geometry`, the engraving's raw geometry. */
 	place(geometry: RawGeometry): Sequence {
 		const rects = new Map<number, Rect>();
+		const gapCards = new Map<number, { rect: Rect; radius: number }>();
 		for (const m of geometry.measures) {
 			rects.set(m.index, m.rect);
+			if (m.gapCard) {
+				gapCards.set(m.index, m.gapCard);
+			}
 		}
 		const xs = new Map<Note, number>();
 		for (const rn of geometry.notes) {
@@ -69,6 +76,7 @@ export class SequencePlacer {
 		}
 		return this.placeOn({
 			systemRectOf: (m) => rects.get(m) ?? EMPTY,
+			gapCardOf: (m) => gapCards.get(m) ?? null,
 			xOf: (note) => xs.get(note) ?? null,
 		});
 	}
@@ -80,6 +88,7 @@ export class SequencePlacer {
 		}
 		return this.placeOn({
 			systemRectOf: (m) => input.measures[m]?.systemRect ?? EMPTY,
+			gapCardOf: (m) => input.measures[m]?.gapCard ?? null,
 			xOf: (note) => xs.get(note) ?? null,
 		});
 	}
@@ -160,6 +169,13 @@ export class SequencePlacer {
 				nextX > x;
 			const glideToX =
 				s.kind !== 'gap' && sameSystem && nextX !== null ? nextX : box.right;
+			const gap =
+				s.kind === 'gap'
+					? (geometry.gapCardOf?.(s.measureIndex) ?? {
+							rect: box,
+							radius: gapCardRadius(box.h),
+						})
+					: undefined;
 			steps.push({
 				index: i,
 				measureIndex: s.measureIndex,
@@ -170,6 +186,7 @@ export class SequencePlacer {
 				x,
 				glideToX,
 				systemRect: box,
+				...(gap ? { gap } : {}),
 				active: [...s.active],
 			});
 			for (const note of s.active) {

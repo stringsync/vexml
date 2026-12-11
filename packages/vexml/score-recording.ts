@@ -202,6 +202,9 @@ export class ScoreRecording implements SnapshotSource {
 					x: step.x,
 					glideToX: step.glideToX,
 					systemRect: rect(step.systemRect),
+					...(step.gap
+						? { gap: { rect: rect(step.gap.rect), radius: step.gap.radius } }
+						: {}),
 					active: step.active,
 				})),
 				segments: model.segments.map((segment) => ({ ...segment })),

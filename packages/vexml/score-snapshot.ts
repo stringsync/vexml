@@ -165,6 +165,7 @@ export interface SnapshotSequence {
 		x: number;
 		glideToX: number;
 		systemRect: SnapshotRect;
+		gap?: { rect: SnapshotRect; radius: number };
 		active: number[];
 	}>;
 	segments: TempoSegment[];

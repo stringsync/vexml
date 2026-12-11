@@ -3,55 +3,6 @@ import type { LayoutForecast, LayoutPlan } from './layout-plan';
 import type { MeasureBox, NoteArea, ScoreLayout } from './layout-planner';
 
 /*
- * What the planner decided about the music and the page before any system is broken (see
- * LayoutPlanner.begin): every width a measure or a system takes, read per measure so the plan
- * can leave the measures it has not reached unmeasured. `areaOf` builds vexflow tickables and
- * is the cost of the plan; `estimateOf` reads the beats alone and stands in for it in the
- * forecast.
- */
-export interface LayoutRules {
-	readonly layoutMode: 'standard' | 'panoramic';
-	readonly overflow: 'wrap' | 'allow' | 'widen';
-	// Following the document strictly: its widths hold even where notes would collide.
-	readonly strict: boolean;
-	readonly maxSystemFill: number;
-	readonly minLastSystemFill: number;
-	readonly stretchSingleSystem: boolean;
-	/* The page width systems break at: the reference width, raised by the planner under
-	 * overflow: 'widen'. */
-	readonly width: number;
-	readonly measureCount: number;
-	/* Measures a <multiple-rest> swallows: no box, no width, no break. */
-	readonly hidden: ReadonlySet<number>;
-	/* The page's side margins. */
-	readonly left: number;
-	readonly right: number;
-	/* The last leading edge gap, which butts against what opens the first system; -1 for none. */
-	readonly lastLeading: number;
-	readonly labelIndent: number;
-	readonly systemOverhang: number;
-	/* The layout's fields that are known before any system is placed. */
-	readonly base: Omit<ScoreLayout, 'boxes' | 'width' | 'systemStaveOffsets'>;
-	/* What the document's <print> asks at measure `m`: a break before it, or that it stays on
-	 * its line (both false when system breaks are not honored). */
-	printOf(m: number): { forcedBreak: boolean; keepsLine: boolean };
-	isMusic(m: number): boolean;
-	edgeOf(m: number): MeasureBox['edge'];
-	edgeWidthOf(m: number): number;
-	/* `systemStart` when the measure opens its system: a width the document fixed loses the
-	 * lead drawn there. */
-	areaOf(m: number, systemStart?: boolean): NoteArea;
-	estimateOf(m: number): NoteArea;
-	leadOf(m: number, systemStart: boolean, systemEnd?: boolean): number;
-	padOf(m: number): number;
-	leadingPadOf(m: number, systemStart: boolean): number;
-	indentOf(systemIndex: number, first: number): number;
-	rightIndentOf(first: number): number;
-	usableOf(systemIndex: number, first: number): number;
-	measureDistanceOf?(m: number): number;
-}
-
-/*
  * A layout planned a system at a time, so a progressive render draws its first screen before
  * the rest of the score is measured. Measures are packed greedily into systems in order, each
  * measured (its vexflow tickables built) only when the breaker reaches it. A system is placed,
@@ -537,11 +488,7 @@ export class LazyLayoutPlan implements LayoutPlan {
 				hasLeadingGap: gap > 0,
 				edge,
 			};
-			cx +=
-				w +
-				(m === rules.lastLeading
-					? Math.max(rules.labelIndent, rules.systemOverhang)
-					: 0);
+			cx += w + (m === rules.lastLeading ? rules.leadingGapClearance : 0);
 		});
 		return cx + rules.right + rules.rightIndentOf(first);
 	}
@@ -553,4 +500,55 @@ interface PlacementOptions {
 	isLast: boolean;
 	lone: boolean;
 	areaOf: (m: number, systemStart: boolean) => NoteArea;
+}
+
+/*
+ * What the planner decided about the music and the page before any system is broken (see
+ * LayoutPlanner.begin): every width a measure or a system takes, read per measure so the plan
+ * can leave the measures it has not reached unmeasured. `areaOf` builds vexflow tickables and
+ * is the cost of the plan; `estimateOf` reads the beats alone and stands in for it in the
+ * forecast.
+ */
+export interface LayoutRules {
+	readonly layoutMode: 'standard' | 'panoramic';
+	readonly overflow: 'wrap' | 'allow' | 'widen';
+	// Following the document strictly: its widths hold even where notes would collide.
+	readonly strict: boolean;
+	readonly maxSystemFill: number;
+	readonly minLastSystemFill: number;
+	readonly stretchSingleSystem: boolean;
+	/* The page width systems break at: the reference width, raised by the planner under
+	 * overflow: 'widen'. */
+	readonly width: number;
+	readonly measureCount: number;
+	/* Measures a <multiple-rest> swallows: no box, no width, no break. */
+	readonly hidden: ReadonlySet<number>;
+	/* The page's side margins. */
+	readonly left: number;
+	readonly right: number;
+	/* The last leading edge gap, which sits left of what opens the first system; -1 for none. */
+	readonly lastLeading: number;
+	readonly labelIndent: number;
+	readonly systemOverhang: number;
+	/* Clearance between the last leading edge gap card and the first musical measure. */
+	readonly leadingGapClearance: number;
+	/* The layout's fields that are known before any system is placed. */
+	readonly base: Omit<ScoreLayout, 'boxes' | 'width' | 'systemStaveOffsets'>;
+	/* What the document's <print> asks at measure `m`: a break before it, or that it stays on
+	 * its line (both false when system breaks are not honored). */
+	printOf(m: number): { forcedBreak: boolean; keepsLine: boolean };
+	isMusic(m: number): boolean;
+	edgeOf(m: number): MeasureBox['edge'];
+	edgeWidthOf(m: number): number;
+	/* `systemStart` when the measure opens its system: a width the document fixed loses the
+	 * lead drawn there. */
+	areaOf(m: number, systemStart?: boolean): NoteArea;
+	estimateOf(m: number): NoteArea;
+	leadOf(m: number, systemStart: boolean, systemEnd?: boolean): number;
+	padOf(m: number): number;
+	leadingPadOf(m: number, systemStart: boolean): number;
+	indentOf(systemIndex: number, first: number): number;
+	rightIndentOf(first: number): number;
+	usableOf(systemIndex: number, first: number): number;
+	measureDistanceOf?(m: number): number;
 }

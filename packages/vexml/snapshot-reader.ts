@@ -177,9 +177,10 @@ export class SnapshotReader {
 			},
 			sequence: {
 				...sequence,
-				steps: sequence.steps.map((step) => ({
+				steps: sequence.steps.map(({ gap, ...step }) => ({
 					...step,
 					systemRect: rect(step.systemRect),
+					...(gap ? { gap: { rect: rect(gap.rect), radius: gap.radius } } : {}),
 				})),
 				pedals: sequence.pedals ?? [],
 			},

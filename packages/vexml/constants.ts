@@ -195,9 +195,9 @@ export const LABEL_FONT_SIZE = 13;
 /** Line-height multiplier for stacked multiline part/group labels (relative to font size). */
 export const LABEL_LINE_HEIGHT = 1.45;
 
-/** Default gap-measure label font size (overridable per gap via GapStyle.fontSize).
+/** Default gap-measure label font size in CSS px (overridable per gap via GapStyle.fontSize).
  * Shared by layout (width estimate) and draw (drawn size) so they agree. */
-export const GAP_LABEL_FONT_SIZE = 16;
+export const GAP_LABEL_FONT_SIZE = 12;
 
 /** Minimum width per tab note. Floors each note's share so dense tab measures still
  * breathe past vexflow's cramped fret-digit packing. */

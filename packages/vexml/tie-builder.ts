@@ -1,9 +1,10 @@
 import type { Chord, Note } from '@stringsync/mdom';
-import type { StaveNote, StaveTie, TieNotes } from 'vexflow/core';
+import type { StaveNote, StaveTie, TabNote, TieNotes } from 'vexflow/core';
 import type { Appearance } from './appearance';
 import type { CurveConnectors } from './curve-connectors';
 import {
 	DashedTie,
+	TAB_LV_LENGTH,
 	TIE_LV_LENGTH,
 	TIE_OFF_DISPLACED,
 	TIE_OFF_LINE,
@@ -561,6 +562,120 @@ export class TieBuilder {
 					if (direction !== null) {
 						staveTie.setDirection(direction);
 					}
+					if (tie.color) {
+						staveTie.setStyle({
+							fillStyle: tie.color,
+							strokeStyle: tie.color,
+						});
+					}
+					ties.push(staveTie);
+				}
+			}
+		}
+		return ties;
+	}
+
+	/*
+	 * Open laissez-vibrer ties (<tied type="let-ring"/>) on a tablature stave: one short arc
+	 * extending to the right of each ringing fret, bowing outward by string position in a chord
+	 * (upper strings up, lower/middle strings down) and down by default on a single note.
+	 */
+	buildTabLetRing(
+		chords: Chord[],
+		byTabLead: Map<Note, TabNote>,
+		scope: SpanScope = WHOLE_SCORE,
+	): DashedTie[] {
+		const ties: DashedTie[] = [];
+		const tipWidth = this.appearance.lineWidth('tie tip');
+		const middleWidth = this.appearance.lineWidth('tie middle');
+		const fit = tipWidth === null && middleWidth === null;
+
+		for (const chord of chords) {
+			const tabNote = byTabLead.get(chord.lead);
+			if (!tabNote) {
+				continue;
+			}
+			const positions = tabNote.getPositions();
+			if (positions.length === 0) {
+				continue;
+			}
+			// Rank positions from top string (smallest str) to bottom string (largest str) so
+			// chord l.v. ties mirror standard notation: upper half bows up, lower half down.
+			const order = Array.from({ length: positions.length }, (_, i) => i).sort(
+				(a, b) =>
+					Number(positions[a]?.str ?? a) - Number(positions[b]?.str ?? b),
+			);
+			const stringRank = new Array<number>(positions.length);
+			order.forEach((posIndex, rank) => {
+				stringRank[posIndex] = rank;
+			});
+			const struckNotes = chord.notes.filter(
+				(n) => !n.ties.some((tie) => tie.tieType === 'stop'),
+			);
+			const mappedNotes = struckNotes.length > 0 ? struckNotes : chord.notes;
+			const space = tabNote.getStave()?.getSpacingBetweenLines() ?? 13;
+
+			for (const note of chord.notes) {
+				const letRingTies = this.connectors
+					.tiesOf(note)
+					.filter((tie) => tie.letRing);
+				if (letRingTies.length === 0 || !scope.ownsOpen(note)) {
+					continue;
+				}
+				const byString =
+					note.string != null
+						? positions.findIndex((pos) => Number(pos.str) === note.string)
+						: -1;
+				const fallbackIndex = mappedNotes.indexOf(note);
+				let posIndex = byString;
+				if (
+					posIndex < 0 &&
+					fallbackIndex >= 0 &&
+					fallbackIndex < positions.length
+				) {
+					posIndex = fallbackIndex;
+				}
+				if (posIndex < 0) {
+					continue;
+				}
+				let defaultDir = 1;
+				if (
+					positions.length > 1 &&
+					(stringRank[posIndex] ?? posIndex) < (positions.length - 1) / 2
+				) {
+					defaultDir = -1;
+				}
+
+				for (const tie of letRingTies) {
+					let direction = defaultDir;
+					if (tie.orientation === 'over') {
+						direction = -1;
+					} else if (tie.orientation === 'under') {
+						direction = 1;
+					} else if (tie.placement === 'above') {
+						direction = -1;
+					} else if (tie.placement === 'below') {
+						direction = 1;
+					}
+					const staveTie = new DashedTie(
+						{
+							firstNote: tabNote,
+							firstIndexes: [posIndex],
+							lastIndexes: [posIndex],
+							laissezVibrer: TAB_LV_LENGTH * space,
+						},
+						{
+							dash: tie.dash,
+							tip: tipWidth,
+							fit,
+						},
+					);
+					if (middleWidth !== null) {
+						const options = staveTie.renderOptions;
+						options.cp1 = options.cp2 - 2 * middleWidth;
+						options.cp1Short = options.cp2Short - 2 * middleWidth;
+					}
+					staveTie.setDirection(direction);
 					if (tie.color) {
 						staveTie.setStyle({
 							fillStyle: tie.color,

@@ -92,6 +92,9 @@ export interface SpannerReporter {
 	growPageTop(top: number): void;
 	/** Ink that reached `bottom`: keeps the page crop below it. */
 	growPageBottom(bottom: number): void;
+	/** Ink that reached `bottom` on the current system: grows both the page crop and the
+	 * system's content bottom so the following system starts clear of it. */
+	growSystemBottom?(bottom: number): void;
 }
 
 /*
@@ -656,7 +659,7 @@ export class SpannerResolver {
 				this.reporter.growPageBottom(slur.bottom);
 			}
 		}
-		// Tablature hammer-ons/pull-offs and slides, likewise resolved over the whole score.
+		// Tablature hammer-ons/pull-offs, laissez-vibrer ties, and slides, likewise resolved over the whole score.
 		for (const tie of this.spanners.buildHammerPulls(
 			pool.tabChords,
 			anchors.byTabLead,
@@ -667,6 +670,27 @@ export class SpannerResolver {
 			RecordingCanvasContext.withVoice(
 				this.context,
 				this.voiceOfNote(notes?.firstNote ?? notes?.lastNote),
+				() => {
+					this.context.openGroup('vexml-tie');
+					const bound = tie.setContext(this.context);
+					if (typeof bound.drawWithStyle === 'function') {
+						bound.drawWithStyle();
+					} else {
+						bound.draw();
+					}
+					this.context.closeGroup();
+				},
+			);
+		}
+		for (const tie of this.spanners.buildTabLetRingTies(
+			pool.tabChords,
+			anchors.byTabLead,
+			scope,
+		)) {
+			const { firstNote, lastNote } = tie.getNotes();
+			RecordingCanvasContext.withVoice(
+				this.context,
+				this.voiceOfNote(firstNote ?? lastNote),
 				() => {
 					this.context.openGroup('vexml-tie');
 					const bound = tie.setContext(this.context);
@@ -843,7 +867,11 @@ export class SpannerResolver {
 						}
 						const bottomY = bracket.getBottomY();
 						if (bottomY !== undefined) {
-							this.reporter.growPageBottom(bottomY);
+							if (bracket.below && this.reporter.growSystemBottom) {
+								this.reporter.growSystemBottom(bottomY);
+							} else {
+								this.reporter.growPageBottom(bottomY);
+							}
 						}
 					}
 				},
@@ -1490,7 +1518,11 @@ export class SpannerResolver {
 			if (drop > 0.5) {
 				line.setDrop(drop);
 			}
-			this.reporter.growPageBottom(placed.bottom);
+			if (this.reporter.growSystemBottom) {
+				this.reporter.growSystemBottom(placed.bottom);
+			} else {
+				this.reporter.growPageBottom(placed.bottom);
+			}
 			if (placement) {
 				this.spill.recordDrop(placement.system, placement.row, stave, placed);
 			}

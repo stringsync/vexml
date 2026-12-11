@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.4.0 (2026-12-11)
+
+### Added
+
+- **Synchronous view flush on Score.** Call `score.flush()` after a programmatic scroll to paint newly visible tiles, update the sticky fold, and reposition viewport layers immediately without waiting for `requestAnimationFrame`.
+
+- **Laissez-vibrer ties render on TAB staves.** Open `<tied type="let-ring"/>` marks now draw beside each ringing fret on tablature staves, curving outward on chords to mirror standard notation.
+
+  ![Before: no let-ring ties on the TAB staff](changelog/media/tab-let-ring-before.png)
+
+  ![After: open let-ring ties beside each ringing TAB fret](changelog/media/tab-let-ring-after.png)
+
+### Changed
+
+- **Polished non-musical gap measures with configurable crosshatch overlays, haloed typography, presets, and gap cursor modes.** Mid-score gap measures now preserve the musical system's continuous staves and crisp barlines with a configurable 45° diagonal or crosshatch overlay (`gapStyle.hatch`: `pattern: 'diagonal' | 'reverse' | 'cross'`, `spacing`, `lineWidth`, `color`, `opacity`, or `false`) over softened staff lines (`gapStyle.staffOpacity`), matching solid-hairline-border hatched edge blocks before bar 1 or after the final barline, true-pixel borderless haloed sans typography that wraps and ellipsizes cleanly, and automatic `m:ss` duration labels (customizable via `sublabel`, `gapStyle.showDuration`, and per-gap overrides). Score-wide `config.gapStyle` lets apps choose between `'hatch'` (default), `'veil'`, `'card'`, `'pill'`, and `'legacy'` classic visuals. During playback, `Playhead` defaults to keeping the full per-system-height vertical caret paired with a configurable soft sweep wash clipped inside the gap card (`gapMode: 'caret-wash'`, `gapWash: true`, toggleable live via `setGapWash()`), and also supports `'caret'`, `'fill'`, `'rail'`, and `'highlight'` modes (switchable live via `setGapMode()`), while `CursorChangeEvent.gap` exposes gap geometry and progress for custom cursor views.
+
+  ![Before: sharp rectangular edge slabs and oversized labels](changelog/media/gap-cards-before.png)
+
+  ![After: crosshatched gap measures preserving continuous staves with borderless haloed typography and progress wash](changelog/media/gap-cards-after.png)
+
+  ![Playback transitioning cleanly from vertical caret on music to progress wash and bottom rail inside gaps](changelog/media/gap-playback-rail.gif)
+
+  ![Configurable gap appearance presets: hatch, veil, card, pill, and legacy](changelog/media/gap-presets.png)
+
+### Fixed
+
+- **Wavy lines clear the next system, and ornament accidentals stack with brackets.** Below-staff wavy lines and above-staff ornaments now reserve full cross-system headroom, and repeated or bracketed `<accidental-mark>` elements stay on their declared side with editorial brackets or parentheses.
+
+  ![Before: below-staff wavy line colliding with the next system's sharp and unbracketed double-sharp below the turn](changelog/media/w3c-32a-notations-before.png)
+
+  ![After: clear inter-system spacing and bracketed double-sharp stacked above the sharp on the turn](changelog/media/w3c-32a-notations-after.png)
+
 ## 2.3.0 (2026-12-09)
 
 ### Added

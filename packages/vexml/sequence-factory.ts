@@ -98,6 +98,7 @@ export class SequenceFactory {
 				x: step.x,
 				glideToX: step.glideToX,
 				systemRect: step.systemRect,
+				...(step.gap ? { gap: step.gap } : {}),
 				active,
 			});
 			for (const note of active) {
@@ -570,8 +571,12 @@ export class SequenceFactory {
 		expressions?: ExpressionResolver,
 	): SequenceInput {
 		const systemRectByIndex = new Map<number, Rect>();
+		const gapCardByIndex = new Map<number, { rect: Rect; radius: number }>();
 		for (const measure of geometry.measures) {
 			systemRectByIndex.set(measure.index, measure.rect);
+			if (measure.gapCard) {
+				gapCardByIndex.set(measure.index, measure.gapCard);
+			}
 		}
 
 		const gaps = this.gaps.byMeasureIndex();
@@ -814,6 +819,7 @@ export class SequenceFactory {
 				jumps: measureJumps,
 				systemRect: systemRectByIndex.get(i) ?? new Rect(0, 0, 0, 0),
 				...(gap ? { gapMs: gap.durationMs } : {}),
+				...(gapCardByIndex.has(i) ? { gapCard: gapCardByIndex.get(i) } : {}),
 			});
 		}
 

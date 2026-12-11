@@ -803,6 +803,14 @@ export class SystemDraw {
 						...barline,
 						rect: toScore(barline.rect, mm.systemIndex),
 					})),
+					...(mm.gapCard
+						? {
+								gapCard: {
+									...mm.gapCard,
+									rect: toScore(mm.gapCard.rect, mm.systemIndex),
+								},
+							}
+						: {}),
 				};
 			}),
 			chordDiagrams: pass.rawChordDiagrams.map((d) => ({

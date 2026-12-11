@@ -35,6 +35,10 @@ export type Config = {
 	 * the last. Gaps between measures sit on the staves. Retrieve their timing with
 	 * `Score.getGaps()`. */
 	gaps: Gap[];
+	/** Score-wide defaults for non-musical gap measures: appearance preset (`'card'`, `'pill'`,
+	 * `'veil'`, or `'legacy'`), automatic duration toggle, and base style overrides. Per-gap
+	 * options override these defaults. */
+	gapStyle?: GapDefaults;
 	/** How measures are placed across systems (default: standard at 8.5in / 816px), and for
 	 * a standard layout, how it resolves a document line that won't fit that width. */
 	layout: Layout;
@@ -173,20 +177,68 @@ export interface FontConfig {
 	text?: FontOverride;
 }
 
-/** How a gap's overlay is drawn over its measure. */
+/** Visual preset for non-musical gap measures.
+ * - `'hatch'` (default): 45° architectural diagonal hairline hatch over softened continuous staves
+ *   mid-score (preserving barlines and clefs), solid-border hatched edge blocks before bar 1 or
+ *   after the final barline, and borderless haloed sans typography
+ * - `'veil'`: flush soft wash over faint continuous staff lines
+ * - `'card'`: solid rounded cutaway card that breaks mid-score staff lines
+ * - `'pill'`: compact centered capsule on an open staff break
+ * - `'legacy'`: classic sharp box / continuous full-ink staves rendering */
+export type GapAppearance = 'hatch' | 'veil' | 'card' | 'pill' | 'legacy';
+
+/** Line geometry for the hatching inside `'hatch'` gap measures.
+ * - `'diagonal'` (default): 45° upward-right hairline hatching (`/`)
+ * - `'reverse'`: 45° downward-right hairline hatching (`\`)
+ * - `'cross'`: double-diagonal crosshatch (`×`) */
+export type GapHatchPattern = 'diagonal' | 'reverse' | 'cross';
+
+/** Configuration for the hatching lines inside `'hatch'` gap measures. */
+export type GapHatchStyle = {
+	/** Hatch geometry (default: `'diagonal'`). */
+	pattern?: GapHatchPattern;
+	/** Distance between parallel hatch lines in px (default: 8, minimum: 2). */
+	spacing?: number;
+	/** Stroke width of each hatch line in px (default: 1). */
+	lineWidth?: number;
+	/** Stroke color of hatch lines (default: the score's text ink). */
+	color?: string;
+	/** Opacity from 0 to 1 for hatch lines (default: 0.1 with default ink, 1 with a custom `color`). */
+	opacity?: number;
+};
+
+/** How a gap card is drawn over its measure. */
 export type GapStyle = {
 	/** CSS font family for the label (default: the text font). */
 	fontFamily?: string;
-	/** Label font size in px (default: 16). */
+	/** Label font size in CSS px (default: 14 on multi-staff systems, 12 on a compact single staff). */
 	fontSize?: number;
-	/** CSS color for the label (default: the text font color, i.e. black unless
-	 * `fonts.text.color` is set). */
+	/** CSS font weight for the primary label (default: '500'). */
+	fontWeight?: string | number;
+	/** CSS color for the primary label (default: muted text ink). */
 	fontColor?: string;
-	/** CSS color painted over the gap's note area, e.g. to dim the staff lines
-	 * (`'rgba(255, 255, 255, 0.8)'`). Omit for none. */
+	/** CSS color for the muted duration or secondary sublabel (default: softer text ink). */
+	sublabelColor?: string;
+	/** CSS background fill for the gap surface (default: subtle tint on card/pill/veil). */
 	fill?: string;
-	/** CSS color of a 1px outline around that area (`'#e5e5e5'`). Omit for none. */
+	/** CSS color of the 1px hairline border around the gap (pass `'none'` to omit). */
 	border?: string;
+	/** Corner radius in px (default: 5 on hatch/veil edge blocks, 8 on multi-staff cards, 11 on pills). */
+	borderRadius?: number;
+	/** Configure crosshatching on `'hatch'` gaps, or `false` to disable hatch lines. */
+	hatch?: GapHatchStyle | false;
+	/** Opacity (0–1) for the continuous staff lines behind mid-score `'hatch'` (default: 0.24)
+	 * and `'veil'` (default: 0.18) gaps. Pass `0` to hide them or `1` for full-ink staves. */
+	staffOpacity?: number;
+};
+
+/** Score-wide defaults for non-musical gap measures (overridable per gap). */
+export type GapDefaults = GapStyle & {
+	/** Visual preset for gaps in the score (default: `'hatch'`). */
+	appearance?: GapAppearance;
+	/** Show formatted `durationMs` (`m:ss`) automatically when `sublabel` is omitted
+	 * (default: true for `'hatch'`, `'veil'`, `'card'`, and `'pill'`; false for `'legacy'`). */
+	showDuration?: boolean;
 };
 
 /** A non-musical measure in the score: it occupies horizontal space and a fixed playback
@@ -195,12 +247,20 @@ export type GapStyle = {
 export type Gap = GapPlacement & {
 	/** Playback time the gap occupies, in ms. Fixed: tempo marks don't affect it. */
 	durationMs: number;
-	/** Text printed centered in the gap (e.g. "What are pitches?"). Omit for a silent
-	 * spacer. */
+	/** Visual preset for this gap, overriding `Config.gapStyle.appearance`. */
+	appearance?: GapAppearance;
+	/** Primary text printed inside the gap card (e.g. "Chord breakdown"). Wraps cleanly across
+	 * up to two lines on multi-staff systems and ellipsizes if space runs short. */
 	label?: string;
-	/** Minimum width in px of the gap's empty note area. The gap can stretch wider
-	 * when its system justifies, like any measure (default: a typical empty-measure
-	 * width, grown to fit the label). */
+	/** Secondary muted line printed under `label`, or centered alone when `label` is omitted
+	 * (e.g. "0:18"). Defaults to the formatted `durationMs` unless `showDuration` is false;
+	 * pass `''` to suppress it for this gap. */
+	sublabel?: string;
+	/** Show formatted `durationMs` (`m:ss`) automatically when `sublabel` is omitted,
+	 * overriding `Config.gapStyle.showDuration`. Set to false for a quiet pause mark. */
+	showDuration?: boolean;
+	/** Minimum inner width in px of the gap card. Mid-score gaps can still stretch wider when
+	 * their system justifies (default: 86px on multi-staff systems, 68px on single staves). */
 	minWidth?: number;
 	style?: GapStyle;
 };

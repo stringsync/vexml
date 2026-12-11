@@ -122,6 +122,7 @@ describe('SpannerResolver', () => {
 			buildTies: () => [],
 			buildSlurs: () => [],
 			buildHammerPulls: () => [],
+			buildTabLetRingTies: () => [],
 			buildSlides: () => [],
 			buildGlissandos: () => [],
 			buildWavyLines: () => [],

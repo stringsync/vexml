@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import type { Rect } from 'core/geometry';
 import { ScrollController } from './scroll-controller';
 import { Stage } from './stage';
 import { TileGrid } from './tile-grid';
@@ -267,12 +268,10 @@ describe('Stage', () => {
 			expect(canvas.height).toBe(400);
 			expect(element.style.visibility).toBeUndefined();
 
-			// Just before fold.left (10 score px = 20 local px): stays hidden.
 			scrollLeft = 19;
 			(stage as unknown as { updateFold(): void }).updateFold();
 			expect(element.style.visibility).toBeUndefined();
 
-			// Past fold.left to 25 local px: shows and indexes at the fold's right edge.
 			scrollLeft = 25;
 			(stage as unknown as { updateFold(): void }).updateFold();
 			expect(element.style.visibility).toBe('visible');
@@ -282,6 +281,184 @@ describe('Stage', () => {
 			expect(inset).toBeCloseTo((pad + 40 * localScale) * zoom, 6);
 		},
 	);
+
+	it('flushes visible tiles, sticky fold, and viewport layers synchronously and cancels pending rAF', () => {
+		const scheduled = new Map<number, FrameRequestCallback>();
+		const cancelled: number[] = [];
+		let nextId = 1;
+		class FakeDOMRect {
+			readonly right: number;
+			readonly bottom: number;
+			constructor(
+				readonly left: number,
+				readonly top: number,
+				readonly width: number,
+				readonly height: number,
+			) {
+				this.right = left + width;
+				this.bottom = top + height;
+			}
+		}
+		const ownerDocument = {
+			defaultView: {
+				innerWidth: 800,
+				innerHeight: 600,
+				DOMRect: FakeDOMRect,
+				requestAnimationFrame: (cb: FrameRequestCallback) => {
+					const id = nextId++;
+					scheduled.set(id, cb);
+					return id;
+				},
+				cancelAnimationFrame: (id: number) => {
+					cancelled.push(id);
+					scheduled.delete(id);
+				},
+			},
+		};
+
+		let scrollLeft = 0;
+		let scrollTop = 0;
+		const scrollElement = {
+			clientLeft: 0,
+			clientTop: 0,
+			clientWidth: 300,
+			clientHeight: 200,
+			ownerDocument,
+			get scrollLeft() {
+				return scrollLeft;
+			},
+			get scrollTop() {
+				return scrollTop;
+			},
+			getBoundingClientRect: () => ({
+				left: 0,
+				top: 0,
+				right: 300,
+				bottom: 200,
+				width: 300,
+				height: 200,
+			}),
+		};
+		const container = {
+			clientLeft: 0,
+			clientTop: 0,
+			scrollLeft: 0,
+			scrollTop: 0,
+			ownerDocument,
+			getBoundingClientRect: () => ({
+				left: -scrollLeft,
+				top: -scrollTop,
+				right: 2000 - scrollLeft,
+				bottom: 1000 - scrollTop,
+				width: 2000,
+				height: 1000,
+			}),
+		};
+
+		const engravingViews: Rect[] = [];
+		const contentViews: Rect[] = [];
+		const viewportPlacements: number[][] = [];
+		const contentPlacements: number[][] = [];
+		const foldIndices: number[] = [];
+
+		const contentLayer = Object.create(TiledLayer.prototype) as {
+			kind: string;
+			surface: { show(view: Rect): void };
+			place(l: number, t: number, w: number, h: number): void;
+		};
+		contentLayer.kind = 'content';
+		contentLayer.surface = {
+			show: (view: Rect) => contentViews.push(view),
+		};
+		contentLayer.place = (l, t, w, h) => contentPlacements.push([l, t, w, h]);
+
+		const viewportLayer = {
+			kind: 'viewport',
+			place: (l: number, t: number, w: number, h: number) =>
+				viewportPlacements.push([l, t, w, h]),
+		};
+
+		const foldElement = { style: {} as Record<string, string> };
+		const stage = Object.create(Stage.prototype) as unknown as Record<
+			string,
+			unknown
+		>;
+		stage.disposer = { disposed: false };
+		stage.viewRequest = null;
+		stage.container = container;
+		stage.scrollElement = scrollElement;
+		stage.engraving = {
+			show: (view: Rect) => engravingViews.push(view),
+		};
+		stage.layers = new Set([contentLayer, viewportLayer]);
+		stage.box = { renderedSize: () => ({ width: 2000, height: 1000 }) };
+		stage.base = {
+			style: {
+				getPropertyValue: (p: string) =>
+					p === '--vexml-width' ? '2000px' : '1000px',
+			},
+			getBoundingClientRect: () => ({
+				left: -scrollLeft,
+				top: -scrollTop,
+				width: 2000,
+				height: 1000,
+			}),
+		};
+		stage.fold = {
+			fold: {
+				left: 10,
+				width: 40,
+				height: 100,
+				indexAt: (x: number) => {
+					foldIndices.push(x);
+					return 0;
+				},
+			},
+			element: foldElement,
+			canvas: { width: 80, height: 200, getContext: () => null },
+			index: -1,
+			shown: false,
+			pad: 0,
+		};
+
+		// Scrolling again after the rAF is queued proves flush reads the latest scroll offsets, not the queued ones.
+		scrollLeft = 100;
+		scrollTop = 50;
+		(stage as unknown as { requestView(): void }).requestView();
+		expect(scheduled.size).toBe(1);
+		expect(engravingViews).toHaveLength(0);
+
+		scrollLeft = 400;
+		scrollTop = 120;
+		(stage as unknown as Stage).flush();
+
+		expect(cancelled).toEqual([1]);
+		expect(scheduled.size).toBe(0);
+		expect(stage.viewRequest).toBeNull();
+		expect(engravingViews).toHaveLength(1);
+		expect(contentViews).toHaveLength(1);
+		// Viewport rect is inset by the sticky fold width (40px), so x0 = 40, w = 260;
+		// updateView pads by 1 viewport width/height on each side: x = (40 - 260 - (-400)) = 180.
+		expect(engravingViews[0]).toEqual(contentViews[0]);
+		expect(engravingViews[0]?.x).toBe(180);
+		expect(engravingViews[0]?.y).toBe(-80);
+		expect(engravingViews[0]?.w).toBe(780);
+		expect(engravingViews[0]?.h).toBe(600);
+		expect(foldElement.style.visibility).toBe('visible');
+		expect(foldIndices).toEqual([440]);
+		expect(viewportPlacements).toEqual([[400, 120, 300, 200]]);
+		expect(contentPlacements).toEqual([]);
+
+		// Advancing any remaining rAF callbacks must not run updateView a second time.
+		for (const cb of [...scheduled.values()]) {
+			cb(16);
+		}
+		expect(engravingViews).toHaveLength(1);
+
+		stage.disposer = { disposed: true };
+		(stage as unknown as Stage).flush();
+		expect(engravingViews).toHaveLength(1);
+	});
 });
 
 describe('TiledSurface.sync', () => {
@@ -294,7 +471,6 @@ describe('TiledSurface.sync', () => {
 			unknown
 		>;
 		surface.grid = new TileGrid(100, 150, 50);
-		// 2 cols x 3 rows: row 0 = [0,1], row 1 = [2,3], row 2 = [4,5]
 		surface.tiles = new Map([
 			[0, {}],
 			[2, {}],
@@ -311,7 +487,6 @@ describe('TiledSurface.sync', () => {
 			refreshed++;
 		};
 
-		// Shrink from 150px (3 rows) to 90px (2 rows): row 0 survives, rows 1 and 2 close.
 		(surface as unknown as TiledSurface).sync(100, 90);
 
 		expect((surface.grid as TileGrid).height).toBe(90);

@@ -58,22 +58,47 @@ import {
 
 ## Gap measures
 
-A gap is a non-musical measure: an empty stretch of stave with an optional label and
-fill that occupies a fixed playback time regardless of tempo. Use gaps to sync notation
-to media where the music pauses.
+A gap is a non-musical measure that occupies a fixed playback time regardless of tempo,
+for syncing notation to media where the music pauses. By default (`appearance: 'hatch'`),
+mid-score gaps preserve the continuous staff lines (softened behind a 45° diagonal hairline
+hatch, keeping clefs and barlines crisp) while edge gaps before bar 1 or after the final
+barline render as matching solid-border hatched blocks, with borderless haloed sans
+typography. During playback, `score.createPlayhead()` keeps the full per-system-height vertical
+caret inside gaps paired with a configurable soft accent sweep wash (`gapMode: 'caret-wash'`,
+`gapWash: true`, with no bottom rail), and also supports `'caret'`, `'fill'`, `'rail'`, and
+`'highlight'` modes (switchable live via `playhead.setGapMode()` and `playhead.setGapWash()`); custom
+`CursorView` implementations can read `event.gap` (`{ measureIndex, rect, radius, progress }`).
 
 ```ts
 const score = await render(musicXML, element, {
+  gapStyle: {
+    appearance: 'hatch',           // 'hatch' (default) | 'veil' | 'card' | 'pill' | 'legacy'
+    showDuration: true,            // false shows a quiet pause mark on unlabeled gaps
+    staffOpacity: 0.24,            // 0–1 opacity for softened staves behind 'hatch' / 'veil'
+    hatch: {                       // or false to disable hatch lines
+      pattern: 'diagonal',         // 'diagonal' ('/') | 'reverse' ('\') | 'cross' ('×')
+      spacing: 8,                  // line pitch in px (minimum 2)
+      lineWidth: 1,                // stroke width in px
+      color: undefined,            // CSS color (default: score text ink)
+      opacity: 0.1,                // 0–1 opacity
+    },
+  },
   gaps: [
     {
-      beforeMeasureIndex: 0,      // a source-document measure index
-      durationMs: 8000,           // plays for exactly 8s
-      label: 'What are pitches?', // optional centered text
-      minWidth: 250,              // optional width floor in px
-      style: { fill: 'rgba(255, 255, 255, 0.65)' }, // optional overlay
+      beforeMeasureIndex: 0,       // a source-document measure index
+      durationMs: 8000,            // plays for exactly 8s (auto-formatted as 0:08)
+      label: 'Chord breakdown',    // optional wrapped label (up to 2 lines)
+      sublabel: '0:08',            // optional secondary line (defaults to durationMs; '' hides)
+      appearance: 'hatch',         // optional per-gap override of gapStyle.appearance
+      showDuration: true,          // optional per-gap override of gapStyle.showDuration
+      minWidth: 120,               // optional inner width floor in px (default 68 / 86 multi-staff)
+      style: { borderRadius: 5 },  // optional fill, border, hatch, staffOpacity, fontSize (px), fontColor
     },
   ],
 });
+const playhead = score.createPlayhead({ gapWash: true });
+playhead.setGapWash(false);        // toggle the soft elapsed sweep wash behind the gap caret
+playhead.setGapMode('fill');       // switch live between 'caret-wash' (default) | 'caret' | 'fill' | 'rail' | 'highlight'
 ```
 
 Place a gap with `beforeMeasureIndex` (document order; plays on every pass of a repeat)
@@ -123,5 +148,4 @@ refer to the first occurrence. To stay near the current repeat pass, use
 
 Read the cursor's current state with `getTimeMs()`, `getTimeBeats()`, `getIndex()`,
 `getActiveElements()` and `getHighlightedElements()`. Call `scrollIntoView()` for a
-one-time scroll or `cancelScroll()` to stop it. A playhead's `setWidthPx()` and
-`setVisible()` change its presentation without moving the cursor.
+one-time scroll or `cancelScroll()` to stop it. A playhead's `setWidthPx()`, `setGapMode()`, `setGapWash()`, and `setVisible()` change its presentation without moving the cursor.

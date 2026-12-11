@@ -14,6 +14,10 @@ export type {
 	FontFile,
 	FontOverride,
 	Gap,
+	GapAppearance,
+	GapDefaults,
+	GapHatchPattern,
+	GapHatchStyle,
 	GapPlacement,
 	GapPosition,
 	GapStyle,
@@ -70,6 +74,7 @@ export type { ElementIndex } from './element-index';
 export type {
 	CursorChangeEvent,
 	CursorEventMap,
+	CursorGap,
 	CursorVisibilityEvent,
 	HoverEvent,
 	MouseTargetEvent,
@@ -83,7 +88,13 @@ export { insertGaps } from './insert-gaps';
 export type { Layer, LayerKind } from './layer';
 export { LIVE_RENDER_CAPACITY } from './live-renders';
 export type { Loupe, LoupeOptions } from './loupe';
-export type { Marker, MarkerOptions, MarkerRect } from './marker';
+export type {
+	Marker,
+	MarkerClip,
+	MarkerOptions,
+	MarkerRadius,
+	MarkerRect,
+} from './marker';
 export {
 	Marking,
 	type MarkingCurve,
@@ -112,7 +123,9 @@ export {
 	type VibratoSpec,
 } from './playback-expression';
 export {
+	type GapCursorMode,
 	Playhead,
+	type PlayheadGapMarkers,
 	type PlayheadOptions,
 } from './playhead';
 export { readTimeline } from './read-timeline';

@@ -561,6 +561,8 @@ export interface RawMeasure {
 	staves: RawStave[];
 	/* Every visible barline in the column, keyed back to its part and mdom source when explicit. */
 	barlines: RawBarline[];
+	/* Visual rounded card box for gap measures, matching what draw-pass painted. */
+	gapCard?: { rect: Rect; radius: number };
 }
 
 export type BarlineLocation = 'left' | 'right' | 'middle';

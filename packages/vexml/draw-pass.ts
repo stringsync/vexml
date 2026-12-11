@@ -30,7 +30,7 @@ import { BarlineWidths } from './barline-widths';
 import { BeforeBarlineCancel } from './before-barline-cancel';
 import type { ChordTranslator } from './chord-translator';
 import { CollisionResolver } from './collision-resolver';
-import type { Config, Gap } from './config';
+import type { Config, Gap, GapAppearance } from './config';
 import {
 	type ConnectorColumn,
 	ConnectorDrawer,
@@ -40,7 +40,6 @@ import {
 	DEFAULT_BEAM_WIDTH,
 	DEFAULT_STEM_WIDTH,
 	FOOTER_GAP,
-	GAP_LABEL_FONT_SIZE,
 	HEADER_GAP,
 	LABEL_FONT_SIZE,
 	LABEL_GAP,
@@ -67,6 +66,13 @@ import {
 } from './direction-placer';
 import { FontFamilies } from './font-families';
 import { FormattedText } from './formatted-text';
+import {
+	type GapCardGeometry,
+	gapCardBox,
+	resolveGapOptions,
+	resolveGapText,
+} from './gap-card';
+import { drawGapCard as paintGapCard } from './gap-card-painter';
 import type { Gaps } from './gaps';
 import {
 	GeometryCollector,
@@ -271,6 +277,11 @@ export class DrawPass {
 	private isLastMeasure = false;
 	private opensScore = false;
 	private edge: MeasureBox['edge'] = null;
+	private isGap = false;
+	private gapAppearance: GapAppearance | null = null;
+	private suppressGapStaves = false;
+	private currentGapCard: GapCardGeometry | null = null;
+	private readonly gapDefaults: Config['gapStyle'];
 	// This measure's right <bar-style>, or null when it declares none. See BAR_STYLE_TYPES
 	// for which values vexflow draws itself and drawCustomBarline for the rest.
 	private barStyle: string | null = null;
@@ -461,6 +472,7 @@ export class DrawPass {
 		this.showTabTuplets = config.showTabTuplets;
 		this.showTabs = config.showTabs;
 		this.showNotation = config.showNotation;
+		this.gapDefaults = config.gapStyle;
 		this.notationColor = Ink.NOTATION;
 		this.textColor = Ink.TEXT;
 		this.documentFonts = config.documentFonts;
@@ -687,6 +699,10 @@ export class DrawPass {
 				},
 				growPageBottom: (bottom) => {
 					this.growPageBottom(bottom);
+				},
+				growSystemBottom: (bottom) => {
+					this.growPageBottom(bottom);
+					this.systemContentBottom = Math.max(this.systemContentBottom, bottom);
 				},
 			},
 			octaveShiftSpans,
@@ -1118,8 +1134,29 @@ export class DrawPass {
 		this.measureLeadingPad = box.leadingPad;
 		this.systemIndex = box.systemIndex;
 		this.isSystemStart = box.isSystemStart;
-		this.hasLeadingGap = box.hasLeadingGap === true;
+		const prevBox = this.boxes[m - 1];
+		const prevGap = this.gaps.get(m - 1);
+		const prevAppearance = prevGap
+			? resolveGapOptions(prevGap, this.gapDefaults).appearance
+			: null;
+		const prevSuppressedGap =
+			prevBox !== undefined &&
+			prevBox.systemIndex === box.systemIndex &&
+			!prevBox.edge &&
+			!prevBox.isSystemStart &&
+			(prevAppearance === 'card' || prevAppearance === 'pill');
+		this.hasLeadingGap = box.hasLeadingGap === true || prevSuppressedGap;
 		this.edge = box.edge;
+		const currentGap = this.gaps.get(m);
+		this.isGap = currentGap !== undefined;
+		this.gapAppearance = currentGap
+			? resolveGapOptions(currentGap, this.gapDefaults).appearance
+			: null;
+		const breaksStaves =
+			this.gapAppearance === 'card' || this.gapAppearance === 'pill';
+		this.suppressGapStaves =
+			box.edge !== null || (this.isGap && breaksStaves && !box.isSystemStart);
+		this.currentGapCard = null;
 		// The last measure DRAWN, not the last in the document: a <multiple-rest> run reaching
 		// the end of the score leaves the measures after its lead boxless, and the thin-thick
 		// end barline belongs on the lead. A trailing gap's box stands outside the staves, so
@@ -1764,8 +1801,7 @@ export class DrawPass {
 		this.begRepeatX = this.systemFormatter.alignBegModifiers(this.columnStaves);
 		const column = this.connectorColumn();
 		this.connectorDrawer.alignBarlines(column, this.columnStaves);
-		// An edge gap's staves only place its box (see drawEdgeGap); none of them prints.
-		for (const stave of this.edge ? [] : this.columnStaves) {
+		for (const stave of this.suppressGapStaves ? [] : this.columnStaves) {
 			stave.setContext(this.context).draw();
 			const owner = this.columnStaveOwners.get(stave);
 			const partIndex = owner
@@ -1775,7 +1811,7 @@ export class DrawPass {
 				this.connectorDrawer.drawCustomBarline(stave, column);
 			}
 		}
-		if (!this.edge) {
+		if (!this.suppressGapStaves) {
 			this.drawRepeatWings(m);
 		}
 		// The consolidated multi-bar rests, over the staves that just landed; they paint
@@ -1829,11 +1865,10 @@ export class DrawPass {
 		this.growPageTop(noteExtent.top);
 
 		this.collectGeometry(m, noteExtent.top);
-		if (this.edge) {
-			this.drawEdgeGap(m);
+		if (this.suppressGapStaves) {
+			this.drawGapCard(m, false);
 			return;
 		}
-		this.drawGapOverlay(m);
 
 		if (noteExtent.top < Infinity) {
 			this.spill.growHighestTop(this.systemIndex, noteExtent.top);
@@ -1841,6 +1876,14 @@ export class DrawPass {
 		this.directionPlacer.placeColumn(this.directionColumn(m));
 		this.observeVoltaLift();
 		this.connectorDrawer.drawConnectors(this.connectorColumn());
+		if (this.isGap) {
+			const clearBehind =
+				this.gapAppearance === 'hatch' ||
+				this.gapAppearance === 'veil' ||
+				(this.isSystemStart &&
+					(this.gapAppearance === 'card' || this.gapAppearance === 'pill'));
+			this.drawGapCard(m, clearBehind);
+		}
 	}
 
 	/*
@@ -2345,19 +2388,21 @@ export class DrawPass {
 				);
 			}
 		}
-		if (!this.edge) {
+		if (!this.suppressGapStaves) {
 			this.collectSignatureMarkings(m);
 		}
 		if (this.systemTop && this.systemBottom) {
+			const gapCard = this.isGap ? this.computeGapCard(m) : null;
+			this.currentGapCard = gapCard;
 			// The box spans the staff column, then grows to enclose whatever escapes it: notes
 			// that rise above the top staff line (contentTop) and, at a system start, the stave
 			// connector, which draws left of the staves and (for a bracket) overhangs them top
 			// and bottom. Otherwise a high note or the bracket clips out of the measure's box,
 			// and so out of the playback cursor that rides it. contentTop is Infinity when the measure has
 			// no notes, so it never shrinks the box.
-			const connector = this.connectorDrawer.connectorExtent(
-				this.connectorColumn(),
-			);
+			const connector = this.suppressGapStaves
+				? null
+				: this.connectorDrawer.connectorExtent(this.connectorColumn());
 			const left = Math.min(this.measureX, connector?.left ?? Infinity);
 			const right = this.measureX + this.measureWidth;
 			const top = Math.min(
@@ -2369,7 +2414,7 @@ export class DrawPass {
 				this.systemContentBottom,
 				connector?.bottom ?? -Infinity,
 			);
-			const staves = this.edge ? [] : this.rawStaves();
+			const staves = this.suppressGapStaves ? [] : this.rawStaves();
 			this.geometry.addMeasure({
 				rect: new Rect(left, top, right - left, Math.max(0, bottom - top)),
 				index: m,
@@ -2377,6 +2422,9 @@ export class DrawPass {
 				systemIndex: this.systemIndex,
 				staves,
 				barlines: this.rawBarlines(m, staves),
+				...(gapCard
+					? { gapCard: { rect: gapCard.rect, radius: gapCard.radius } }
+					: {}),
 			});
 		}
 	}
@@ -2696,109 +2744,101 @@ export class DrawPass {
 		});
 	}
 
-	/*
-	 * Draw a gap measure's overlay: the optional fill painted over its (empty) note area
-	 * after the staves (so it dims the staff lines under it) and the optional label
-	 * centered in that area, vertically centered on the system's staves. The area starts
-	 * at the stave's note-start x so the fill never covers a clef/key/time the gap's
-	 * stave prints at a system start.
-	 */
-	private drawGapOverlay(m: number): void {
+	private computeGapCard(m: number): GapCardGeometry | null {
 		const gap = this.gaps.get(m);
 		if (!gap || !this.systemTop || !this.systemBottom) {
-			return;
+			return null;
 		}
-		const startX = this.systemTop.getNoteStartX();
-		const endX = this.measureX + this.measureWidth;
-		const top = this.systemTop.getYForLine(0);
-		// vexflow's getBottomLineY sits a space below the last line; the box stops on it.
-		const bottom = this.systemBottom.getYForLine(
-			this.systemBottom.getNumLines() - 1,
-		);
-		this.context.save();
-		if (gap.style?.fill) {
-			this.context.setFillStyle(gap.style.fill);
-			this.context.fillRect(
-				startX,
-				top,
-				Math.max(0, endX - startX),
-				bottom - top,
-			);
-		}
-		this.context.restore();
-		this.drawGapLabel(gap, startX, endX, top, bottom);
-	}
-
-	private drawGapLabel(
-		gap: Gap,
-		left: number,
-		right: number,
-		top: number,
-		bottom: number,
-	): void {
-		if (!gap.label) {
-			return;
-		}
-		const fontSize = gap.style?.fontSize ?? GAP_LABEL_FONT_SIZE;
-		this.context.save();
-		this.context.setFont(gap.style?.fontFamily ?? this.labelFont, fontSize);
-		this.context.setFillStyle(gap.style?.fontColor ?? this.textColor);
-		const tw = this.context.measureText(gap.label).width;
-		// Baseline sits ~0.35em below the vertical center, landing the cap-height
-		// visual center on the midline (the part-label +1.5px trick, size-relative).
-		this.context.fillText(
-			gap.label,
-			(left + right) / 2 - tw / 2,
-			(top + bottom) / 2 + fontSize * 0.35,
-		);
-		this.context.restore();
-	}
-
-	/*
-	 * Draw a gap before the first measure of music or after the last (see MeasureBox.edge):
-	 * a box spanning the whole measure box, from the top line of the system's top stave to
-	 * the bottom line of its bottom stave, with no staff lines, barlines or connectors of
-	 * its own. Fill first, then the outline, then the label centered over both.
-	 */
-	private drawEdgeGap(m: number): void {
-		const gap = this.gaps.get(m);
-		if (!gap || !this.systemTop || !this.systemBottom) {
-			return;
-		}
-		const left = this.measureX;
+		const opts = resolveGapOptions(gap, this.gapDefaults);
+		const text = resolveGapText(gap, this.gapDefaults);
+		const placement = this.edge ?? (this.isSystemStart ? 'mid-start' : 'mid');
+		const left =
+			placement === 'mid-start' || (opts.appearance === 'legacy' && !this.edge)
+				? this.systemTop.getNoteStartX()
+				: this.measureX;
 		const right = this.measureX + this.measureWidth;
 		const top = this.systemTop.getYForLine(0);
-		// vexflow's getBottomLineY sits a space below the last line; the box stops on it.
 		const bottom = this.systemBottom.getYForLine(
 			this.systemBottom.getNumLines() - 1,
 		);
-		this.context.save();
-		if (gap.style?.fill) {
-			this.context.setFillStyle(gap.style.fill);
-			this.context.fillRect(left, top, right - left, bottom - top);
+		return gapCardBox({ left, right, top, bottom }, placement, {
+			appearance: opts.appearance,
+			radiusOverride: opts.style.borderRadius,
+			hasLabel: text.label !== null,
+			hasSublabel: text.sublabel !== null,
+			multiLine: Boolean(text.label && text.label.length > 14),
+		});
+	}
+
+	private drawGapCard(m: number, clearBehind: boolean): void {
+		const gap = this.gaps.get(m);
+		const card = this.currentGapCard ?? this.computeGapCard(m);
+		if (!gap || !card) {
+			return;
 		}
-		if (gap.style?.border) {
-			// Inset half the line width so the 1px outline lands inside the box. A leading box
-			// is open on its right, the side facing the bracket and staves it leads into.
-			const l = left + 0.5;
-			const t = top + 0.5;
-			const r = right - 0.5;
-			const b = bottom - 0.5;
-			this.context.setStrokeStyle(gap.style.border);
-			this.context.setLineWidth(1);
-			this.context.beginPath();
-			if (this.edge === 'leading') {
-				this.context.moveTo(r, t);
-				this.context.lineTo(l, t);
-				this.context.lineTo(l, b);
-				this.context.lineTo(r, b);
-			} else {
-				this.context.rect(l, t, r - l, b - t);
+		if (clearBehind && this.systemTop && this.systemBottom) {
+			const top = this.systemTop.getYForLine(0);
+			const bottom = this.systemBottom.getYForLine(
+				this.systemBottom.getNumLines() - 1,
+			);
+			const clearLeft = this.isSystemStart
+				? this.systemTop.getNoteStartX()
+				: this.measureX + 0.5;
+			const clearRight = this.measureX + this.measureWidth - 0.5;
+			this.paint.clearRect(
+				clearLeft,
+				top - 1,
+				Math.max(0, clearRight - clearLeft),
+				bottom - top + 2,
+			);
+			if (
+				(this.gapAppearance === 'hatch' || this.gapAppearance === 'veil') &&
+				clearRight > clearLeft
+			) {
+				const opts = resolveGapOptions(gap, this.gapDefaults);
+				const defaultStaffAlpha = this.gapAppearance === 'hatch' ? 0.24 : 0.18;
+				const staffAlpha =
+					opts.style.staffOpacity !== undefined
+						? Math.max(0, Math.min(1, opts.style.staffOpacity))
+						: defaultStaffAlpha;
+				if (staffAlpha > 0) {
+					this.context.save();
+					this.context.setStrokeStyle(this.notationColor);
+					if (staffAlpha < 1) {
+						this.paint.setProp('globalAlpha', staffAlpha);
+					}
+					this.context.setLineWidth(1);
+					this.context.beginPath();
+					for (const stave of this.columnStaves) {
+						for (let line = 0; line < stave.getNumLines(); line++) {
+							const ly = stave.getYForLine(line);
+							this.context.moveTo(clearLeft, ly);
+							this.context.lineTo(clearRight, ly);
+						}
+					}
+					this.context.stroke();
+					this.context.restore();
+				}
 			}
-			this.context.stroke();
 		}
-		this.context.restore();
-		this.drawGapLabel(gap, left, right, top, bottom);
+		paintGapCard(
+			gap,
+			card,
+			{
+				context: this.context,
+				setAlpha: (alpha) => this.paint.setProp('globalAlpha', alpha),
+				setLineCap: (cap) => this.paint.setProp('lineCap', cap),
+				setLineJoin: (join) => this.paint.setProp('lineJoin', join),
+				setLineDash: (segments) => this.paint.setLineDash(segments),
+				setComposite: (op) =>
+					this.paint.setProp('globalCompositeOperation', op),
+				clip: () => this.paint.clip(),
+				strokeText: (text, tx, ty) => this.paint.strokeText(text, tx, ty),
+				labelFont: this.labelFont,
+				textColor: this.textColor,
+			},
+			this.gapDefaults,
+		);
 	}
 
 	/* After the last system: draw the footer, and hand back the page extents and the hit-index

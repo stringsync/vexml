@@ -8,7 +8,6 @@ import {
 	type Technical,
 } from '@stringsync/mdom';
 import {
-	Accidental,
 	Metrics,
 	Modifier,
 	Ornament,
@@ -32,7 +31,7 @@ import { PauseMark } from './pause-mark';
 import { colorOf, type ScoreReader } from './score-reader';
 import { smuflGlyph } from './smufl';
 import { StaveArticulation, type TieClearance } from './stave-articulation';
-import { StaveOrnament } from './stave-ornament';
+import { formatAccidentalMarkText, StaveOrnament } from './stave-ornament';
 import { StaveTremolo } from './stave-tremolo';
 import { StringNumberAnnotation } from './string-number-annotation';
 import { bendLabel, TabBend } from './tab-bend';
@@ -440,7 +439,7 @@ export class NotationTranslator {
 		let hasTremolo = false;
 		const isBeamed = chord.notes.some((n) => n.beams.length > 0);
 		for (const note of chord.notes) {
-			let last: Ornament | undefined;
+			let last: StaveOrnament | undefined;
 			let lastType: MOrnament['ornamentType'] | undefined;
 			let hasUpper = false;
 			let hasLower = false;
@@ -450,17 +449,27 @@ export class NotationTranslator {
 			for (const ornament of this.reader.ornamentsOf(note)) {
 				if (ornament.ornamentType === 'accidental-mark') {
 					if (last) {
-						const code = ACCIDENTAL_CODES[ornament.accidentalMark ?? ''];
+						const value = ornament.accidentalMark ?? '';
+						const code =
+							value === 'other'
+								? smuflGlyph(ornament.getAttribute('smufl'))
+								: ACCIDENTAL_CODES[value];
 						if (code) {
-							const preferredBelow =
-								ornament.placement === 'below' ||
-								(ornament.placement === null && lastType === 'mordent');
-							const below = preferredBelow ? !hasLower : hasUpper;
+							const text = formatAccidentalMarkText(code, ornament);
+							let below: boolean;
+							if (ornament.placement === 'below') {
+								below = true;
+							} else if (ornament.placement === 'above') {
+								below = false;
+							} else {
+								const preferredBelow = lastType === 'mordent';
+								below = preferredBelow ? !hasLower : hasUpper;
+							}
 							if (below) {
-								last.setLowerAccidental(code);
+								last.addLowerAccidental(code, text);
 								hasLower = true;
 							} else {
-								last.setUpperAccidental(code);
+								last.addUpperAccidental(code, text);
 								hasUpper = true;
 							}
 						}
@@ -544,7 +553,7 @@ export class NotationTranslator {
 		if (!code) {
 			return;
 		}
-		const ornament = new Ornament(new Accidental(code).getText());
+		const ornament = new Ornament(formatAccidentalMarkText(code, mark));
 		ornament.setFontSize(Metrics.get('Accidental.grace.fontSize'));
 		if (mark.getAttribute('placement') === 'below') {
 			ornament.setPosition(Modifier.Position.BELOW);

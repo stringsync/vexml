@@ -23,13 +23,10 @@ import {
 	CONNECTOR_LEFT_PADDING,
 	DEFAULT_WIDTH,
 	EPSILON,
-	GAP_LABEL_FONT_SIZE,
 	GRACE_SPACING,
 	HEADER_GAP,
 	INTER_PART_SPACING,
 	INTRA_PART_SPACING,
-	LABEL_CHAR_WIDTH,
-	LABEL_FONT_SIZE,
 	LABEL_GAP,
 	LEAD_BARLINE,
 	LEAD_CLEF,
@@ -56,6 +53,12 @@ import {
 import type { DocumentLayout, DocumentPage, PageSize } from './document-layout';
 import { ExtendedTimeSignature } from './extended-time-signature';
 import { FontFamilies } from './font-families';
+import {
+	estimateGapCardWidth,
+	GAP_CARD_EDGE_INSET,
+	GAP_CARD_MID_INSET,
+	resolveGapOptions,
+} from './gap-card';
 import type { Gaps } from './gaps';
 import { HeaderPlan } from './header-plan';
 import { measureLabelSpansWidth } from './label-spans';
@@ -366,18 +369,13 @@ export class LayoutPlanner {
 		);
 	}
 
-	// The width a gap's label needs, padded on both sides; 0 for an unlabeled gap.
-	// ponytail: estimated from the part-label ~7.5px/char@13px ratio, scaled to the gap's
-	// font size; measure exactly if a font change drifts.
-	private gapLabelWidth(gap: Gap): number {
-		if (!gap.label) {
-			return 0;
-		}
-		const fontSize = gap.style?.fontSize ?? GAP_LABEL_FONT_SIZE;
-		return (
-			gap.label.length * LABEL_CHAR_WIDTH * (fontSize / LABEL_FONT_SIZE) +
-			2 * LABEL_GAP
-		);
+	// The inner card width a gap needs for its label and optional duration, scaled for staff height.
+	private gapCardInnerWidth(
+		gap: Gap,
+		defaults: Config['gapStyle'],
+		multiStaff: boolean,
+	): number {
+		return estimateGapCardWidth(gap, defaults, multiStaff);
 	}
 
 	/*
@@ -914,19 +912,40 @@ export class LayoutPlanner {
 			return m > lastMusic ? 'trailing' : null;
 		};
 		const isMusic = (m: number) => edgeOf(m) === null;
-		// The edge box's width: the label has to fit, and the caller's minWidth is honored
-		// exactly, since an edge box never stretches or squeezes with the music.
+		// The edge box's width: fits the card's label/duration and honors minWidth. A trailing
+		// edge box adds its left breathing inset (except in legacy mode) to clear the final barline.
+		const gapDefaults = config.gapStyle;
+		const multiStaff = totalStaves > 1;
 		const edgeWidthOf = (m: number) => {
 			const gap = gaps.get(m);
-			return gap ? Math.max(this.gapLabelWidth(gap), gap.minWidth ?? 0) : 0;
+			if (!gap) {
+				return 0;
+			}
+			const { appearance } = resolveGapOptions(gap, gapDefaults);
+			const inner = Math.max(
+				this.gapCardInnerWidth(gap, gapDefaults, multiStaff),
+				gap.minWidth ?? 0,
+			);
+			const trailingInset =
+				edgeOf(m) === 'trailing' && appearance !== 'legacy'
+					? GAP_CARD_EDGE_INSET
+					: 0;
+			return inner + trailingInset;
 		};
-		// The last leading box butts against whatever opens the system: the part labels, or
-		// the bracket/brace reaching left of the staves, whichever is wider. That room replaces
-		// the first system's label indent, so it counts here only by what it adds to it.
+		// Clearance between the last leading card and the first musical measure: clears part
+		// labels, brackets/braces plus breathing air (legacy stays flush against the overhang).
 		const lastLeading = firstMusic === undefined ? -1 : firstMusic - 1;
+		const lastLeadingGap = lastLeading >= 0 ? gaps.get(lastLeading) : undefined;
+		const lastLeadingLegacy =
+			lastLeadingGap !== undefined &&
+			resolveGapOptions(lastLeadingGap, gapDefaults).appearance === 'legacy';
+		const leadingGapClearance = Math.max(
+			labelIndent,
+			lastLeadingLegacy ? systemOverhang : systemOverhang + GAP_CARD_EDGE_INSET,
+		);
 		const edgeLeadOf = (m: number) =>
 			edgeWidthOf(m) +
-			(m === lastLeading ? Math.max(0, systemOverhang - labelIndent) : 0);
+			(m === lastLeading ? Math.max(0, leadingGapClearance - labelIndent) : 0);
 		// Index of a system's first and last measure of music, which open and close it.
 		const _musicStartOf = (measures: number[]) =>
 			Math.max(0, measures.findIndex(isMusic));
@@ -946,14 +965,18 @@ export class LayoutPlanner {
 		// them (see ScoreReader.multiRestsOf).
 		const { leads: multiRestLeads, hidden: multiRestHidden } =
 			this.reader.multiRestsOf(parts);
-		// A gap has no notes to size it: floor its (empty) note area at the caller's minWidth and
-		// at the label's estimated width so the text fits. It stretches with its system like any
-		// measure: minWidth is a floor, not an exact width. The label has to fit, so it sets the
-		// gap's hard minimum; the caller's minWidth is a preference, so it only raises the ideal
-		// and squeezes away like note spacing.
+		// A mid-score gap has no notes to size it: floor its inner width at the label/floor
+		// estimate plus breathing insets for cutaway cards/pills (flush presets stay un-inset).
 		const gapAreaOf = (gap: Gap): NoteArea => {
-			const min = Math.max(BASE_VOICE_WIDTH, this.gapLabelWidth(gap));
-			return { min, ideal: Math.max(min, gap.minWidth ?? 0) };
+			const { appearance } = resolveGapOptions(gap, gapDefaults);
+			const insets =
+				appearance === 'card' || appearance === 'pill'
+					? GAP_CARD_MID_INSET * 2
+					: 0;
+			const innerMin = this.gapCardInnerWidth(gap, gapDefaults, multiStaff);
+			const min = Math.max(BASE_VOICE_WIDTH, innerMin + insets);
+			const ideal = Math.max(min, (gap.minWidth ?? 0) + insets);
+			return { min, ideal };
 		};
 		const staveSpecsOf = (m: number): StaveSpec[] => {
 			const staves: StaveSpec[] = [];
@@ -1523,6 +1546,7 @@ export class LayoutPlanner {
 			lastLeading,
 			labelIndent,
 			systemOverhang,
+			leadingGapClearance,
 			base: {
 				measureCount,
 				totalStaves,

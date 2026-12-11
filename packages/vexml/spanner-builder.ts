@@ -133,6 +133,19 @@ export class SpannerBuilder {
 		);
 	}
 
+	/* Open laissez-vibrer (<tied type="let-ring"/>) ties on a tab stave. */
+	buildTabLetRingTies(
+		chords: Chord[],
+		byTabLead: Map<Note, TabNote>,
+		scope: SpanScope = WHOLE_SCORE,
+	): StaveTie[] {
+		return new TieBuilder(this.connectors, this.appearance).buildTabLetRing(
+			chords,
+			byTabLead,
+			scope,
+		);
+	}
+
 	/* Slide lines and ticks on a tab stave. */
 	buildSlides(
 		chords: Chord[],

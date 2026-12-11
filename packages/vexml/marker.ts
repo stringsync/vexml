@@ -8,10 +8,25 @@ export interface MarkerRect {
 	h: number;
 }
 
+/** Corner radius in score px: one value for all four corners, or [topLeft, topRight, bottomRight, bottomLeft]. */
+export type MarkerRadius = number | readonly [number, number, number, number];
+
+/** Rounded clip region in score px, keeping a marker's fill inside a rounded host box. */
+export interface MarkerClip {
+	readonly rect: MarkerRect;
+	readonly radius: number;
+}
+
 /** How a marker's box is drawn beyond its rect and color. */
 export interface MarkerOptions {
 	/** Corner radius in score px; `w / 2` on a square draws a circle. Defaults to 0 (square). */
-	radius?: number;
+	radius?: MarkerRadius;
+	/** Optional CSS color of an inset border drawn inside the box. */
+	borderColor?: string;
+	/** Width in score px of the inset border when `borderColor` is set (default: 1). */
+	borderWidth?: number;
+	/** Optional rounded clip region in score px so a progress rail or wash hugs rounded corners. */
+	clip?: MarkerClip;
 }
 
 /* A solid box over the score, placed in score space. Unlike a Layer it owns no bitmap: moving it

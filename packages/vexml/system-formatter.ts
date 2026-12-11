@@ -731,6 +731,23 @@ export class SystemFormatter {
 							kind: 'note',
 							band: p.row,
 						});
+					} else if (
+						mod.getCategory() === 'Ornament' &&
+						mod.getPosition() === Modifier.Position.ABOVE
+					) {
+						// Above-stave ornaments (and any stacked accidentals they carry) reach
+						// above the notehead/stem; report their top and stave spill so the system
+						// reserves upward headroom against the system above and opens intra-system
+						// gaps when needed.
+						const mbox = mod.getBoundingBox();
+						const mrect = new Rect(
+							mbox.getX(),
+							mbox.getY(),
+							mbox.getW(),
+							mbox.getH(),
+						);
+						top = Math.min(top, mrect.y);
+						this.recordStaveSpill(p, mrect);
 					} else if (mod instanceof PauseMark) {
 						const mbox = mod.getBoundingBox();
 						const mrect = new Rect(

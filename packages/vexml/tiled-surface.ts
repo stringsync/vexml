@@ -367,7 +367,13 @@ export class TiledSurface implements PaintSink, Resource {
 		scale = this.scale,
 	): void {
 		const ops = this.grid.opsIn(region);
-		if (ops.some((op) => op.call.kind === 'clearRect')) {
+		if (
+			ops.some(
+				(op) =>
+					op.call.kind === 'clearRect' ||
+					op.state.props.globalCompositeOperation === 'destination-out',
+			)
+		) {
 			this.composite(ctx, region, ops, scale);
 		} else {
 			this.replay(ctx, region, ops, scale);

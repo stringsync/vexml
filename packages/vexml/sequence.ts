@@ -1,6 +1,7 @@
 import type { Note as MNote } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import { BAR_WIDTH } from './constants';
+import type { CursorGap } from './events';
 import type { Note } from './note';
 import type { MeasurePedalMark } from './part-directions';
 import type { PedalEvent, PedalKind } from './playback-expression';
@@ -67,6 +68,7 @@ export class Sequence {
 					x: step.x,
 					glideToX: step.glideToX,
 					systemRect: step.systemRect,
+					...(step.gap ? { gap: step.gap } : {}),
 				};
 			}
 		}
@@ -84,6 +86,7 @@ export class Sequence {
 				x: step.x,
 				glideToX: step.glideToX,
 				systemRect: step.systemRect,
+				...(step.gap ? { gap: step.gap } : {}),
 				active: step.active.map(index),
 			})),
 			segments: this.tempo.segments,
@@ -221,6 +224,25 @@ export class Sequence {
 			span > 0 ? Math.min(1, Math.max(0, (beat - step.startBeat) / span)) : 0;
 		const x = step.x + (step.glideToX - step.x) * frac;
 		return new Rect(x, step.systemRect.y, BAR_WIDTH, step.systemRect.h);
+	}
+
+	/* Active gap card metadata at an exact playback time, or null when on a musical measure. */
+	gapAt(ms: number): CursorGap | null {
+		const beat = this.msToBeats(ms);
+		const index = this.getStepIndexAtBeats(beat) ?? 0;
+		const step = this.steps[index];
+		if (!step?.gap) {
+			return null;
+		}
+		const span = step.endBeat - step.startBeat;
+		const progress =
+			span > 0 ? Math.min(1, Math.max(0, (beat - step.startBeat) / span)) : 0;
+		return {
+			measureIndex: step.measureIndex,
+			rect: step.gap.rect,
+			radius: step.gap.radius,
+			progress,
+		};
 	}
 
 	/* Inverse of positionAt over a step range: the step whose `[x, glideToX]` segment contains the
@@ -423,6 +445,8 @@ export interface MeasureInfo {
 	 * (its `beats` are nominal: the factory maps them to gapMs via a dedicated tempo
 	 * segment) and gets a synthesized silent step spanning it. */
 	gapMs?: number;
+	/** Visual rounded card bounds for a gap measure, matching what draw-pass painted. */
+	gapCard?: StepGap;
 }
 
 /* A rendered, time-bearing note (a notation notehead or rest). A grace note appears here with the
@@ -452,6 +476,11 @@ export interface SequenceInput {
  * step's end (the next onset on the same system, or the measure box's right edge at a line break
  * and for a gap);
  * `systemRect` is its vertical span. */
+export interface StepGap {
+	readonly rect: Rect;
+	readonly radius: number;
+}
+
 export interface Step {
 	readonly index: number;
 	readonly measureIndex: number;
@@ -462,6 +491,7 @@ export interface Step {
 	readonly x: number;
 	readonly glideToX: number;
 	readonly systemRect: Rect;
+	readonly gap?: StepGap;
 	readonly active: readonly Note[];
 }
 

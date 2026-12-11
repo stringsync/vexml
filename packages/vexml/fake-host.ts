@@ -38,6 +38,7 @@ export class FakeHost implements Host {
 	readonly scroller = new FakeScroller();
 	scroll = { left: 0, top: 0 };
 	relayoutLayersCalls = 0;
+	flushCalls = 0;
 	maxHeight: number | null = null;
 	voiceFocus: VoiceFocus | null = null;
 	voiceFocusCalls: Array<VoiceFocus | null> = [];
@@ -101,6 +102,10 @@ export class FakeHost implements Host {
 
 	relayoutLayers(): void {
 		this.relayoutLayersCalls++;
+	}
+
+	flush(): void {
+		this.flushCalls++;
 	}
 
 	setMaxHeight(px: number | null): void {

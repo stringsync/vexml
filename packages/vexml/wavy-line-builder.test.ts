@@ -344,6 +344,102 @@ describe('WavyLineBuilder and TrillLine', () => {
 		);
 		expect(overlappingLyrics).toEqual([]);
 	});
+
+	it('clears a below-staff wavy-line from tall above-staff ornaments on the next system', async () => {
+		const document =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type><notations><ornaments><wavy-line placement="below" type="start"/></ornaments></notations><lyric number="1"><text>wavy</text></lyric></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type><notations><ornaments><wavy-line placement="below" type="stop"/></ornaments></notations><lyric number="1"><text>line</text></lyric></note>
+    </measure>
+    <measure number="2">
+      <print new-system="yes"/>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>half</type>
+        <notations><ornaments><turn/><accidental-mark placement="above">sharp</accidental-mark><accidental-mark placement="below">three-quarters-flat</accidental-mark></ornaments></notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>5</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>half</type>
+        <notations><ornaments><turn/><accidental-mark placement="above">sharp</accidental-mark><accidental-mark placement="above" bracket="yes">double-sharp</accidental-mark></ornaments></notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const { stage } = await renderedScore(document);
+		const engraving = stage.engravings.at(-1);
+		const ops = engraving?.ops ?? [];
+		const originY = engraving?.origin.y ?? 0;
+		const trillLineBounds = ops
+			.filter(
+				(op): op is typeof op & { bounds: NonNullable<typeof op.bounds> } =>
+					op.element?.kind === 'trill-line' && op.bounds !== null,
+			)
+			.map((op) => op.bounds);
+		const ornamentBounds = ops
+			.filter(
+				(op): op is typeof op & { bounds: NonNullable<typeof op.bounds> } =>
+					op.element?.kind === 'ornament' && op.bounds !== null,
+			)
+			.map((op) => op.bounds);
+		expect(trillLineBounds.length).toBeGreaterThan(0);
+		expect(ornamentBounds.length).toBeGreaterThan(0);
+
+		const wavyBottom =
+			Math.max(...trillLineBounds.map((b) => b.bottom)) + originY;
+		const nextOrnamentTop =
+			Math.min(...ornamentBounds.map((b) => b.top)) + originY;
+		expect(nextOrnamentTop).toBeGreaterThan(wavyBottom + 4);
+	});
+
+	it('wraps mid-trill wavy-line accidental-marks in brackets or parentheses when requested', async () => {
+		const { chords, connectors } =
+			await buildFixture(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>3</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><type>quarter</type><notations><ornaments><trill-mark/><wavy-line number="1" type="start"/></ornaments></notations></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><type>quarter</type><notations><ornaments><wavy-line number="1" type="continue"/><accidental-mark placement="above" bracket="yes">natural</accidental-mark></ornaments></notations></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><type>quarter</type><notations><ornaments><wavy-line number="1" type="continue"/><accidental-mark placement="above" parentheses="yes">sharp</accidental-mark></ornaments></notations></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>3</duration><type>quarter</type><notations><ornaments><wavy-line number="1" type="stop"/></ornaments></notations></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const stave = new Stave(0, 40, 320);
+		const first = makeStaveNote(stave, 40, { key: 'b/4', trill: true });
+		const second = makeStaveNote(stave, 110, { key: 'b/4' });
+		const third = makeStaveNote(stave, 180, { key: 'b/4' });
+		const fourth = makeStaveNote(stave, 250, { key: 'b/4' });
+		const [c0, c1, c2, c3] = chords;
+		if (!c0 || !c1 || !c2 || !c3) {
+			throw new Error('expected 4 chords');
+		}
+		const [line] = new WavyLineBuilder(connectors).build(
+			chords,
+			new Map([
+				[c0.lead, first],
+				[c1.lead, second],
+				[c2.lead, third],
+				[c3.lead, fourth],
+			]),
+		);
+		expect(line).toBeInstanceOf(TrillLine);
+		const trillLine = line as TrillLine;
+		expect(trillLine.accidentals.map((a) => a.text)).toEqual([
+			'\uE26C\uE261\uE26D',
+			'\uE26A\uE262\uE26B',
+		]);
+		const { calls } = recordDrawnText(trillLine);
+		expect(calls.some((c) => c.text === '\uE26C\uE261\uE26D')).toBe(true);
+		expect(calls.some((c) => c.text === '\uE26A\uE262\uE26B')).toBe(true);
+	});
 });
 
 interface StaveNoteOptions {

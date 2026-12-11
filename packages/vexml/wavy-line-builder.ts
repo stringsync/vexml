@@ -5,6 +5,7 @@ import type { CurveConnectors } from './curve-connectors';
 import { colorOf } from './score-reader';
 import { smuflGlyph } from './smufl';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
+import { formatAccidentalMarkText } from './stave-ornament';
 import {
 	TrillLine,
 	type TrillLineAccidental,
@@ -160,6 +161,7 @@ export class WavyLineBuilder {
 								accidentals.push({
 									note,
 									code,
+									text: formatAccidentalMarkText(code, ornament),
 									color: colorOf(ornament) ?? undefined,
 								});
 							}
@@ -228,7 +230,6 @@ export class WavyLineBuilder {
 		return { kind: 'before-note', note: stopNote };
 	}
 
-	/* True when any chord in [fromIndex, stopIndex) ties into `stopChord`. */
 	private isTiedWithinSpan(
 		chords: Chord[],
 		fromIndex: number,

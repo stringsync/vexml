@@ -1,5 +1,5 @@
 import { Rect } from 'core/geometry';
-import { Dot, StaveNote, StaveTie, type TieNotes } from 'vexflow/core';
+import { Dot, StaveNote, StaveTie, TabNote, type TieNotes } from 'vexflow/core';
 import type { DocumentBezier } from './score-reader';
 
 export type DashedTieOptions = {
@@ -70,6 +70,31 @@ export class DashedTie extends StaveTie {
 		this.bezier = opts.bezier ?? null;
 		this.fit = opts.fit ?? false;
 		this.extraOff = opts.extraOff ?? 0;
+	}
+
+	override setNotes(notes: TieNotes): this {
+		if (
+			notes.laissezVibrer !== undefined &&
+			notes.firstNote instanceof TabNote
+		) {
+			const index = notes.firstIndexes?.[0] ?? 0;
+			if (
+				!Number.isFinite(notes.laissezVibrer) ||
+				notes.laissezVibrer <= 0 ||
+				notes.lastNote ||
+				(notes.firstIndexes && notes.firstIndexes.length !== 1) ||
+				!Number.isInteger(index) ||
+				index < 0 ||
+				index >= notes.firstNote.getPositions().length
+			) {
+				return super.setNotes(notes);
+			}
+			notes.firstIndexes ??= [0];
+			notes.lastIndexes ??= [0];
+			this.notes = notes;
+			return this;
+		}
+		return super.setNotes(notes);
 	}
 
 	override getLastX(): number {
@@ -271,12 +296,14 @@ export class DashedTie extends StaveTie {
 			let firstY = firstHead + dir * firstOff * space;
 			let lastY = lastHead + dir * lastOff * space;
 			const length = Math.abs(lastX - firstX);
+			const isTab = first instanceof TabNote;
+			const maxRise = isTab ? TAB_LV_MAX_RISE : TIE_MAX_RISE;
 			const rise =
-				space * Math.min(TIE_MAX_RISE, TIE_RISE * Math.sqrt(length / space));
+				space * Math.min(maxRise, TIE_RISE * Math.sqrt(length / space));
 			// A cubic reaches three quarters of its controls' lift at its middle. Each edge starts
 			// half the tip off the centreline and reaches half the middle off it.
-			const tip = (TIE_TIP * space) / 2;
-			const middle = (TIE_MIDDLE * space) / 2;
+			const tip = ((isTab ? TAB_LV_TIP : TIE_TIP) * space) / 2;
+			const middle = ((isTab ? TAB_LV_MIDDLE : TIE_MIDDLE) * space) / 2;
 			const nearLift = (rise - middle + tip) / 0.75;
 			const farLift = (rise + middle - tip) / 0.75;
 			if (!first && last instanceof StaveNote) {
@@ -341,6 +368,9 @@ export class DashedTie extends StaveTie {
 			getSpacingBetweenLines(): number;
 		},
 	): number {
+		if (note instanceof TabNote) {
+			return TAB_LV_OFF_HEAD;
+		}
 		if (!(note instanceof StaveNote) || note.getKeys().length < 2) {
 			return TIE_OFF_HEAD;
 		}
@@ -481,6 +511,9 @@ export class DashedTie extends StaveTie {
 		fallback: number,
 		space: number,
 	): number {
+		if (note instanceof TabNote) {
+			return fallback + TAB_LV_X_GAP * space;
+		}
 		if (!(note instanceof StaveNote)) {
 			return fallback;
 		}
@@ -516,6 +549,9 @@ export class DashedTie extends StaveTie {
 		fallback: number,
 		space: number,
 	): number {
+		if (note instanceof TabNote) {
+			return fallback + TAB_LV_X_GAP * space;
+		}
 		if (!(note instanceof StaveNote)) {
 			return fallback;
 		}
@@ -625,6 +661,15 @@ export class DashedTie extends StaveTie {
 		}
 	}
 }
+
+/* TAB laissez-vibrer tie proportions in TAB staff spaces (typically ~13px vs 10px on standard
+ * staves): shorter rise and standoff keep each arc cleanly inside the gap between string lines. */
+export const TAB_LV_LENGTH = 1.55;
+const TAB_LV_X_GAP = 0.2;
+const TAB_LV_OFF_HEAD = 0.22;
+const TAB_LV_MAX_RISE = 0.36;
+const TAB_LV_TIP = 0.095;
+const TAB_LV_MIDDLE = 0.165;
 
 /* Vertical staff-line span [min, max] a fitted tie's ink covers on `line` curving in `dir`. */
 export function tieLineBand(

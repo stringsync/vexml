@@ -29,6 +29,7 @@ import { DynamicGlyphs } from './dynamic-glyphs';
 import { NotationTranslator } from './notation-translator';
 import { ScoreReader } from './score-reader';
 import { SpannerBuilder } from './spanner-builder';
+import { StaveOrnament } from './stave-ornament';
 import { TabVoiceTranslator } from './tab-voice-translator';
 import { VexmlStaveNote } from './vexml-stave-note';
 import { VoiceBuilder } from './voice-builder';
@@ -503,7 +504,7 @@ describe('ChordTranslator', () => {
       <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><ornaments><inverted-mordent/><accidental-mark>sharp</accidental-mark></ornaments></notations></note>
       <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><ornaments><mordent/><accidental-mark placement="above">sharp</accidental-mark></ornaments></notations></note>
       <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><notations><ornaments><trill-mark/><accidental-mark placement="below">flat</accidental-mark></ornaments></notations></note>
-      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><notations><ornaments><turn/><accidental-mark placement="above">sharp</accidental-mark><accidental-mark placement="above">flat</accidental-mark></ornaments></notations></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><notations><ornaments><turn/><accidental-mark>sharp</accidental-mark><accidental-mark>flat</accidental-mark></ornaments></notations></note>
     </measure>
   </part>
 </score-partwise>`);
@@ -531,8 +532,57 @@ describe('ChordTranslator', () => {
 			{ upper: '\uE262', lower: null }, // inverted-mordent default -> above
 			{ upper: '\uE262', lower: null }, // mordent explicit above
 			{ upper: null, lower: '\uE260' }, // trill explicit below
-			{ upper: '\uE262', lower: '\uE260' }, // turn with two marks keeps both slots
+			{ upper: '\uE262', lower: '\uE260' }, // turn with two unplaced marks splits across both slots
 		]);
+	});
+
+	it('stacks repeated explicit placement accidental-marks on the declared side and wraps brackets/parentheses', () => {
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const durations = new DurationTranslator(reader);
+		const chords = new ChordTranslator(
+			durations,
+			new NotationTranslator(reader),
+			reader,
+		);
+		const measure = parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><notations><ornaments><turn/><accidental-mark placement="above">sharp</accidental-mark><accidental-mark placement="above" bracket="yes">double-sharp</accidental-mark></ornaments></notations></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><notations><ornaments><turn/><accidental-mark placement="below">flat</accidental-mark><accidental-mark placement="below" parentheses="yes">natural</accidental-mark></ornaments></notations></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><notations><accidental-mark bracket="yes">sharp</accidental-mark></notations></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const [aboveNote, belowNote, standaloneNote] = measure.notes.map((n) =>
+			chords.staveNote(
+				{ lead: n, notes: [n], measureBeat: null },
+				'treble',
+				{},
+			),
+		);
+		const aboveOrn = aboveNote
+			?.getModifiers()
+			.find((m): m is StaveOrnament => m instanceof StaveOrnament);
+		const belowOrn = belowNote
+			?.getModifiers()
+			.find((m): m is StaveOrnament => m instanceof StaveOrnament);
+		const standaloneOrn = standaloneNote
+			?.getModifiers()
+			.find((m): m is Ornament => m instanceof Ornament);
+		expect(aboveOrn?.upperAccidentalTexts).toEqual([
+			'\uE262',
+			'\uE26C\uE263\uE26D',
+		]);
+		expect(aboveOrn?.lowerAccidentalTexts).toEqual([]);
+		expect(belowOrn?.upperAccidentalTexts).toEqual([]);
+		expect(belowOrn?.lowerAccidentalTexts).toEqual([
+			'\uE260',
+			'\uE26A\uE261\uE26B',
+		]);
+		expect(standaloneOrn?.getText()).toBe('\uE26C\uE262\uE26D');
 	});
 
 	it('stems single-voice grace notes up and lower-voice grace notes down on a two-voice stave', () => {

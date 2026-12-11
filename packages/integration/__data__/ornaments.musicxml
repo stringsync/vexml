@@ -948,5 +948,51 @@
         </lyric>
       </note>
     </measure>
+    <measure number="20">
+      <note>
+        <pitch>
+          <step>C</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <notations>
+          <ornaments>
+            <turn/>
+            <accidental-mark placement="above">sharp</accidental-mark>
+            <accidental-mark placement="above" bracket="yes">double-sharp</accidental-mark>
+          </ornaments>
+        </notations>
+        <lyric number="1">
+          <text>turn+↑[↑]</text>
+        </lyric>
+      </note>
+      <note>
+        <pitch>
+          <step>C</step>
+          <octave>5</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <notations>
+          <ornaments>
+            <turn/>
+            <accidental-mark placement="below">flat</accidental-mark>
+            <accidental-mark placement="below" parentheses="yes">natural</accidental-mark>
+          </ornaments>
+        </notations>
+        <lyric number="1">
+          <text>turn+↓(↓)</text>
+        </lyric>
+      </note>
+      <note>
+        <rest/>
+        <duration>8</duration>
+        <voice>1</voice>
+        <type>half</type>
+      </note>
+    </measure>
   </part>
 </score-partwise>

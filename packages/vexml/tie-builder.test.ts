@@ -5,6 +5,8 @@ import {
 	CanvasContext,
 	Stave,
 	StaveNote,
+	TabNote,
+	TabStave,
 	TickContext,
 } from 'vexflow/core';
 import { Appearance } from './appearance';
@@ -432,6 +434,112 @@ describe('TieBuilder laissez vibrer (open) ties', () => {
 		const built = await buildLv(
 			`<note><pitch><step>A</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><staff>1</staff><type>half</type><notations><tied type="let-ring"/></notations></note>`,
 			[{ keys: ['a/4'], stemDirection: 1 }],
+			false,
+		);
+		expect(built).toHaveLength(0);
+	});
+});
+
+describe('TieBuilder TAB laissez-vibrer ties', () => {
+	const parser = new DefaultScoreParser();
+
+	const buildTabLv = async (
+		notesXml: string,
+		positionsList: Array<Array<{ str: number; fret: number }>>,
+		ownsOpen = true,
+	) => {
+		const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>4</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>TAB</sign><line>5</line></clef>
+        <staff-details><staff-lines>6</staff-lines></staff-details>
+      </attributes>
+      ${notesXml}
+    </measure>
+  </part>
+</score-partwise>`;
+		const doc = await parser.parse(xml);
+		const measure = doc.score.parts[0]?.measures[0];
+		if (!measure) {
+			throw new Error('Expected parsed measure');
+		}
+		const chords = measure.chords;
+		const stave = new TabStave(0, 40, 400);
+		const byTabLead = new Map<Note, TabNote>();
+		chords.forEach((chord, i) => {
+			const positions = positionsList[i];
+			if (!positions) {
+				return;
+			}
+			const tabNote = new TabNote({
+				positions,
+				duration: 'h',
+			});
+			tabNote.setStave(stave);
+			new TickContext()
+				.addTickable(tabNote)
+				.preFormat()
+				.setX(80 + i * 80);
+			byTabLead.set(chord.lead, tabNote);
+		});
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const builder = new TieBuilder(
+			new CurveConnectors(reader),
+			Appearance.NONE,
+		);
+		return builder.buildTabLetRing(chords, byTabLead, {
+			owns: () => true,
+			ownsOpen: () => ownsOpen,
+		});
+	};
+
+	it('builds open ties on every string of a TAB chord with upper strings bowing up and lower strings down', async () => {
+		const built = await buildTabLv(
+			`<note><pitch><step>D</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><technical><string>5</string><fret>5</fret></technical><tied type="let-ring"/></notations></note>
+			<note><chord/><pitch><step>F</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><technical><string>4</string><fret>3</fret></technical><tied type="let-ring"/></notations></note>
+			<note><chord/><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><technical><string>3</string><fret>5</fret></technical><tied type="let-ring"/></notations></note>
+			<note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><technical><string>2</string><fret>5</fret></technical><tied type="let-ring"/></notations></note>`,
+			[
+				[
+					{ str: 5, fret: 5 },
+					{ str: 4, fret: 3 },
+					{ str: 3, fret: 5 },
+					{ str: 2, fret: 5 },
+				],
+			],
+		);
+		expect(built).toHaveLength(4);
+		expect(built.map((t) => t.getNotes().firstIndexes)).toEqual([
+			[0],
+			[1],
+			[2],
+			[3],
+		]);
+		// Strings 5 & 4 are the lower half (+1 down); strings 3 & 2 are the upper half (-1 up).
+		expect(built.map((t) => t.getDirection())).toEqual([1, 1, -1, -1]);
+		expect(built.every((t) => (t.getNotes().laissezVibrer ?? 0) > 0)).toBe(
+			true,
+		);
+	});
+
+	it('bows down on a single TAB note by default and respects explicit orientation', async () => {
+		const built = await buildTabLv(
+			`<note><pitch><step>D</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><technical><string>5</string><fret>5</fret></technical><tied type="let-ring"/></notations></note>
+			<note><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><technical><string>2</string><fret>5</fret></technical><tied type="let-ring" orientation="over"/></notations></note>`,
+			[[{ str: 5, fret: 5 }], [{ str: 2, fret: 5 }]],
+		);
+		expect(built.map((t) => t.getDirection())).toEqual([1, -1]);
+	});
+
+	it('skips TAB open ties when the span scope does not own them', async () => {
+		const built = await buildTabLv(
+			`<note><pitch><step>D</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><technical><string>5</string><fret>5</fret></technical><tied type="let-ring"/></notations></note>`,
+			[[{ str: 5, fret: 5 }]],
 			false,
 		);
 		expect(built).toHaveLength(0);

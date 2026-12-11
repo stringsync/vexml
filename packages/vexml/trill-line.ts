@@ -34,6 +34,7 @@ export type TrillLineEnd =
 export interface TrillLineAccidental {
 	readonly note: StaveNote;
 	readonly code: string;
+	readonly text?: string;
 	readonly color?: string;
 }
 
@@ -156,7 +157,9 @@ export class TrillLine extends VibratoBracket {
 		this.topY = wavyInk.y;
 		this.bottomY = wavyInk.y + wavyInk.h;
 		for (const mark of this.accidentals) {
-			const acc = new Element().setText(new Accidental(mark.code).getText());
+			const acc = new Element().setText(
+				mark.text ?? new Accidental(mark.code).getText(),
+			);
 			acc.setFontSize(Metrics.get('Accidental.grace.fontSize'));
 			if (mark.color) {
 				acc.setStyle({ fillStyle: mark.color, strokeStyle: mark.color });

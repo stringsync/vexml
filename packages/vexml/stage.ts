@@ -86,15 +86,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	private readonly resizeObserver: ResizeObserver;
 	// The window scroll listener behind the `scroll` event, removed on dispose.
 	private readonly onWindowScroll = () => {
-		// A viewport layer over a caller's scroller tracks its visible box, which slides across the
-		// container as the scroller moves (a container that scrolls itself keeps it where it is).
-		if (this.scrollElement !== this.container) {
-			for (const layer of this.layers) {
-				if (layer.kind === 'viewport') {
-					this.placeLayer(layer);
-				}
-			}
-		}
+		this.placeViewportLayers();
 		this.updateFold();
 		this.requestView();
 		this.dispatcher.dispatch('scroll');
@@ -127,7 +119,6 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	} | null = null;
 	// The paper color a fold is painted on when the config sets no backgroundColor.
 	private readonly backgroundColor: string | null;
-	// The configured pixel ratio, or null to follow the screen's.
 	private readonly fixedPixelRatio: number | null;
 	private readonly ink: Ink;
 	// CSS px each score px is shown at, from the engraving (see engrave).
@@ -229,12 +220,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 			});
 			window.removeEventListener('resize', this.onWindowResize);
 		});
-		this.disposer.defer(() => {
-			if (this.viewRequest !== null) {
-				cancelAnimationFrame(this.viewRequest);
-				this.viewRequest = null;
-			}
-		});
+		this.disposer.defer(() => this.cancelViewRequest());
 	}
 
 	// The cap is pure container CSS (the engraving doesn't depend on it), so this is a style write,
@@ -302,7 +288,8 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		const inset = this.fold
 			? this.scrollElement.clientLeft * this.zoomX() + this.leftInset()
 			: 0;
-		return new DOMRect(
+		const win = this.viewWindow();
+		return new win.DOMRect(
 			box.left + inset,
 			box.top,
 			Math.max(0, box.width - inset),
@@ -655,7 +642,6 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		}
 	}
 
-	/* Paint the engraving alone, no overlays, over `region` (see PagePainter). */
 	paintEngraving(
 		ctx: CanvasRenderingContext2D,
 		region: Rect,
@@ -686,6 +672,28 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 			this.placeLayer(layer);
 		}
 		this.updateView();
+	}
+
+	flush(): void {
+		if (this.disposer?.disposed) {
+			return;
+		}
+		this.cancelViewRequest();
+		this.placeViewportLayers();
+		this.updateFold();
+		this.updateView();
+	}
+
+	private placeViewportLayers(): void {
+		// A viewport layer over a caller's scroller tracks its visible box, which slides across the
+		// container as the scroller moves (a container that scrolls itself keeps it where it is).
+		if (this.scrollElement !== this.container) {
+			for (const layer of this.layers) {
+				if (layer.kind === 'viewport') {
+					this.placeLayer(layer);
+				}
+			}
+		}
 	}
 
 	// Only a layer's own dispose calls this; callers dispose the layer instead.
@@ -972,10 +980,11 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	private updateView(): void {
 		const { left, top, sx, sy } = this.frame();
 		const port = this.viewportRect();
+		const win = this.viewWindow();
 		const x0 = Math.max(port.left, 0);
 		const y0 = Math.max(port.top, 0);
-		const w = Math.max(0, Math.min(port.right, window.innerWidth) - x0);
-		const h = Math.max(0, Math.min(port.bottom, window.innerHeight) - y0);
+		const w = Math.max(0, Math.min(port.right, win.innerWidth) - x0);
+		const h = Math.max(0, Math.min(port.bottom, win.innerHeight) - y0);
 		this.view =
 			sx > 0 && sy > 0
 				? new Rect(
@@ -1057,8 +1066,20 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		return this.box.renderedSize();
 	}
 
+	private viewWindow(): Window & typeof globalThis {
+		return (this.container.ownerDocument?.defaultView ??
+			globalThis) as unknown as Window & typeof globalThis;
+	}
+
+	private cancelViewRequest(): void {
+		if (this.viewRequest !== null) {
+			this.viewWindow().cancelAnimationFrame(this.viewRequest);
+			this.viewRequest = null;
+		}
+	}
+
 	private requestView(): void {
-		this.viewRequest ??= requestAnimationFrame(() => {
+		this.viewRequest ??= this.viewWindow().requestAnimationFrame(() => {
 			this.viewRequest = null;
 			this.updateView();
 		});

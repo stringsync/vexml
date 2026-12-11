@@ -69,6 +69,14 @@ export class PaintTranslator {
 				...barline,
 				rect: barline.rect.translate(0, dy),
 			})),
+			...(measure.gapCard
+				? {
+						gapCard: {
+							...measure.gapCard,
+							rect: measure.gapCard.rect.translate(0, dy),
+						},
+					}
+				: {}),
 		}));
 	}
 

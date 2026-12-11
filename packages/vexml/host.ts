@@ -50,11 +50,14 @@ export interface Host
 	 * score-resolution bitmap (no clear) but re-track the base canvas's rendered box, so they stay
 	 * aligned however the caller's CSS has scaled the score. Markers re-place against that box. */
 	relayoutLayers(): void;
-	/* Change the container's vertical cap live (px, or null to remove it). */
+	/** Cancel any queued view animation frame and synchronously update viewport layers, the sticky
+	 * fold, and visible tiled surfaces for the current scroll position. */
+	flush(): void;
+	/** Change the container's vertical cap live (px, or null to remove it). */
 	setMaxHeight(px: number | null): void;
 	/* Dim non-active voices at paint time without re-engraving, or null to restore full ink. */
 	setVoiceFocus(focus: VoiceFocus | null): void;
-	/* The current paint-time voice focus, or null when every voice paints at full ink. */
+	/** The current paint-time voice focus, or null when every voice paints at full ink. */
 	getVoiceFocus(): VoiceFocus | null;
 	/* Paper beneath the transparent score ink, if the host can resolve it. */
 	paperColor?(): string;

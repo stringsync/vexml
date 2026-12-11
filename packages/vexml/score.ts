@@ -258,6 +258,14 @@ export class Score implements Eventful<ScoreEventMap> {
 		this.host.setMaxHeight(px);
 	}
 
+	/** Cancel any pending view animation frame and synchronously paint visible tiles, update the
+	 * sticky fold, and reposition viewport layers for the current scroll offset. Call this after
+	 * programmatic scrolling during headless frame stepping so the new frame can be captured
+	 * without waiting for `requestAnimationFrame`. */
+	flush(): void {
+		this.host.flush();
+	}
+
 	/* Dim every voice other than `focus` at paint time by repainting visible tiles in place,
 	 * with zero re-layout or re-engrave, while shared structural ink (staff lines, clefs,
 	 * signatures, barlines, connectors) stays crisp. Pass null to restore every voice. */
@@ -366,11 +374,19 @@ export class Score implements Eventful<ScoreEventMap> {
 		return controller;
 	}
 
-	/* vexml's default cursor visual: a vertical bar, moved as a DOM box rather than repainted.
-	 * Hand it to a cursor with cursor.sync(playhead). Style it with `color`/`widthPx`, or implement
-	 * CursorView for your own. */
+	/* vexml's default cursor visual: a full per-system-height vertical bar on music and inside gap
+	 * measures (paired with a configurable soft sweep wash inside gaps), moved as DOM boxes rather
+	 * than repainted. Hand it to a cursor with cursor.sync(playhead). Style it with
+	 * `color`/`widthPx`/`gapWash`/`gapMode`, or implement CursorView for your own. */
 	createPlayhead(opts?: PlayheadOptions): Playhead {
-		return new Playhead(this.host.createMarker(), opts);
+		return new Playhead(this.host.createMarker(1), {
+			...opts,
+			gapMarkers: () => ({
+				tint: this.host.createMarker(0),
+				track: this.host.createMarker(0),
+				rail: this.host.createMarker(0),
+			}),
+		});
 	}
 
 	/** A recording of this score that `render` turns back into the same Score, without parsing,
@@ -424,7 +440,7 @@ export class Score implements Eventful<ScoreEventMap> {
 		return this.sequence.getMeasureIndexAtBeats(beats);
 	}
 
-	/* The playback timeline, for callers that schedule audio themselves. */
+	/** The playback timeline, for callers that schedule audio themselves. */
 	getSequence(): Sequence {
 		return this.sequence;
 	}
@@ -543,7 +559,6 @@ export class Score implements Eventful<ScoreEventMap> {
 		}
 	}
 
-	// Remove every DOM listener the lazily bound events hold, and hover's host-scroll subscription.
 	private unbindAll(): void {
 		for (const handlers of this.bound.values()) {
 			for (const [domType, handler] of handlers) {
