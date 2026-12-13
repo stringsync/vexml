@@ -78,7 +78,7 @@ export function renderLive(
 		return { reader, gaps: new Gaps(resolved.gaps, new GapInserter(reader)) };
 	};
 	const { reader, gaps } = pipeline();
-	gaps.check(document);
+	gaps.checkLive();
 	// Each engraving of the edited document reads it afresh: a reader caches what it read.
 	return renderer(resolved, reader, gaps, container).renderLive(
 		document,

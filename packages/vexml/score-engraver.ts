@@ -260,9 +260,10 @@ export class ScoreEngraver {
 		images: LoadedImages = LoadedImages.EMPTY,
 		opts: LiveEngraveOptions = {},
 	): LiveEngravedScore {
-		if (document.score.parts.length > 0) {
-			this.configuredGaps.resolve(document);
-		}
+		const score =
+			document.score.parts.length > 0
+				? this.configuredGaps.resolveLive(document)
+				: document.score;
 		new ProbeTextCanvas(probe).install();
 		const live = new LiveEngraver(
 			this.config,
@@ -274,14 +275,8 @@ export class ScoreEngraver {
 		);
 		const outcome: LiveDrawOutcome =
 			opts.previous && opts.change
-				? live.engraveUpdate(
-						document.score,
-						probe,
-						opts.previous,
-						opts.change,
-						images,
-					)
-				: live.engraveFull(document.score, probe, images);
+				? live.engraveUpdate(score, probe, opts.previous, opts.change, images)
+				: live.engraveFull(score, probe, images);
 		return {
 			...this.assembleEngraved(
 				document,
@@ -290,6 +285,7 @@ export class ScoreEngraver {
 				viewport,
 				decorations,
 				images,
+				score.parts,
 			),
 			state: outcome.state,
 			opChunks: outcome.opChunks,
@@ -304,13 +300,14 @@ export class ScoreEngraver {
 		viewport: Viewport,
 		decorations: Decorations,
 		images: LoadedImages,
+		parts: typeof document.score.parts = document.score.parts,
 	): EngravedScore {
-		const parts = document.score.parts;
+		const sourceParts = document.score.parts;
 		const { geometry } = drawn;
 		// The viewport is the score<->client transform the elements map through, and the
 		// decorations are what their color/halo toggles delegate to. Both feed the factory, which
 		// links the elements and indexes them.
-		const model = this.elementFactory.model(geometry, parts);
+		const model = this.elementFactory.model(geometry, parts, sourceParts);
 		const elements = this.elementFactory.build(model, viewport, decorations);
 		// The playback timeline: the parsed parts give onsets/meter/tempo/repeats/ties, the
 		// geometry gives note x and system boxes, and noteLookup ties active notes to the same

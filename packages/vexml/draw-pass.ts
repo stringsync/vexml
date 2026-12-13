@@ -709,7 +709,8 @@ export class DrawPass {
 			directionLineSpans,
 			showTabSlideText,
 			scratchViewport: this.scratchViewport,
-			systemOfMeasure: (m) => this.systemOfMeasure(m),
+			systemOfMeasure: (m) =>
+				this.systemOfMeasure(configuredGaps.displayIndex(m)),
 			appearance: layout.appearance,
 			notationFont,
 			noteVoices: this.noteVoices,

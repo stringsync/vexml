@@ -43,13 +43,15 @@ export class PartDirections {
 
 		const measureOffsets: number[] = [];
 		const directionPos = new Map<MElement, number>();
+		const measureIndexOf = new Map<(typeof part.measures)[number], number>();
 		const scans: MeasureScan[] = [];
 		let divisions = 1;
 		let timeBeats = 4;
 		let timeBeatType = 4;
 		let cursor = 0;
 
-		for (const measure of part.measures) {
+		for (const [mIdx, measure] of part.measures.entries()) {
+			measureIndexOf.set(measure, mIdx);
 			measureOffsets.push(cursor);
 			const scan = scanMeasure(measure, divisions, timeBeats, timeBeatType);
 			divisions = scan.divisions;
@@ -69,7 +71,9 @@ export class PartDirections {
 
 		const posOfDirection = (dir: Direction): number => {
 			const base =
-				directionPos.get(dir) ?? measureOffsets[dir.measure.index] ?? 0;
+				directionPos.get(dir) ??
+				measureOffsets[measureIndexOf.get(dir.measure) ?? dir.measure.index] ??
+				0;
 			const offset = dir.offset;
 			return offset?.sound && offset.beats !== null
 				? base + offset.beats

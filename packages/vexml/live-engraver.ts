@@ -143,13 +143,13 @@ export class LiveEngraver {
 
 		const dirtyMeasures = new Set<number>();
 		for (const affected of change.affectedMeasures) {
-			if (
-				affected.measureIndex < 0 ||
-				affected.measureIndex >= previous.measureCount
-			) {
+			const displayIndex = this.configuredGaps.displayIndex(
+				affected.measureIndex,
+			);
+			if (displayIndex < 0 || displayIndex >= previous.measureCount) {
 				return this.engraveFull(score, probe, images);
 			}
-			dirtyMeasures.add(affected.measureIndex);
+			dirtyMeasures.add(displayIndex);
 		}
 
 		const firstMusic = this.firstMusicIndex(previous.measureCount);

@@ -754,6 +754,12 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		const dpr = this.pixelRatio;
 		canvas.width = Math.round(fold.width * sx * dpr);
 		canvas.height = Math.round(fold.height * sy * dpr);
+		// Match TiledSurface's unstretched 1/dpr CSS height per bitmap pixel so rounding canvas.height
+		// never scales the fold's staff lines off the base engraving's vertical grid.
+		if (canvas.style) {
+			canvas.style.height =
+				canvas.height > 0 ? `${canvas.height / dpr}px` : '100%';
+		}
 		this.fold.index = -1;
 		this.updateFold();
 	}
@@ -793,8 +799,11 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		context.setTransform(1, 0, 0, 1, 0, 0);
 		context.clearRect(0, 0, canvas.width, canvas.height);
 		// Score space onto the bitmap: device px per score px, with the strip's left edge at 0.
+		// Use the unrounded vertical scale and the engraving's snapped crop residual so staff lines
+		// land on the exact same bitmap rows as the scrolling base tiles.
+		const { sy: localSy } = this.localScale();
 		const kx = canvas.width / fold.width;
-		const ky = canvas.height / fold.height;
+		const ky = localSy * this.pixelRatio;
 		// Recorded first, so the strip's ink roles paint in this score's colors.
 		const strip = new PaintList();
 		fold.paint(
@@ -807,7 +816,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		);
 		const replayer = new PaintReplayer(
 			context,
-			new Affine(kx, 0, 0, ky, -fold.left * kx, 0),
+			new Affine(kx, 0, 0, ky, -fold.left * kx, this.originShift.y * ky),
 			{ scale: kx, device: null },
 			{ ink: this.ink },
 		);

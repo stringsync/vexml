@@ -126,7 +126,7 @@ function harness(
 		reader,
 	);
 	const translator = new VoiceTranslator(chords, durations, barlines, reader);
-	const gaps = new Gaps([], new GapInserter(reader));
+	const gaps = new Gaps(config.gaps, new GapInserter(reader));
 	const elements = new ElementFactory();
 	const sequences = new SequenceFactory(reader, gaps);
 	const parser = new DefaultScoreParser();

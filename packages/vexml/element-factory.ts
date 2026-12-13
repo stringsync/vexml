@@ -57,7 +57,11 @@ import { Voice } from './voice';
  */
 export class ElementFactory {
 	/* Read the draw's geometry and the parsed parts into the plain model build() takes. */
-	model(geometry: RawGeometry, parts: MPart[]): ElementModel {
+	model(
+		geometry: RawGeometry,
+		parts: MPart[],
+		sourceParts: MPart[] = parts,
+	): ElementModel {
 		// One box per measure column; a repeated index keeps its first place and its last rect,
 		// as the boxes are keyed by index.
 		const boxByIndex = new Map<number, ElementModel['boxes'][number]>();
@@ -98,14 +102,19 @@ export class ElementFactory {
 				);
 				measures.push({
 					rect: rectOfStaves(staves) ?? box.rect,
-					index: mmeasure.index,
+					index: box.index,
 					number: mmeasure.number,
 					voices: [],
 					staves,
 					source: mmeasure,
 				});
 			}
-			return { id: mpart.id, label: mpart.label, measures, source: mpart };
+			return {
+				id: mpart.id,
+				label: mpart.label,
+				measures,
+				source: sourceParts[part] ?? mpart,
+			};
 		});
 		const barlines: BarlineModel[] = boxes.flatMap((box) =>
 			(barlinesByIndex.get(box.index) ?? []).flatMap((raw) => {

@@ -1,4 +1,4 @@
-import { MDocument } from '@stringsync/mdom';
+import { MDocument, type Score } from '@stringsync/mdom';
 import type { Gap, GapPosition } from './config';
 import type { GapInserter } from './gap-inserter';
 
@@ -14,6 +14,8 @@ import type { GapInserter } from './gap-inserter';
 export class Gaps {
 	/* Each gap's document measure index, in config order; set by resolve. */
 	private indexes: readonly number[] | null = null;
+	/* Maps original document measure index -> display measure index when virtual gaps are active. */
+	private docToDisplay: readonly number[] | null = null;
 
 	constructor(
 		private readonly gaps: readonly Gap[],
@@ -45,6 +47,44 @@ export class Gaps {
 					: 'render: a gap naming a measure needs its MDocument as input',
 			);
 		}
+	}
+
+	/* Maps a real document measure index to its engraved display index (identity when non-virtual). */
+	displayIndex(docMeasureIndex: number): number {
+		return this.docToDisplay?.[docMeasureIndex] ?? docMeasureIndex;
+	}
+
+	/* Validate gaps for renderLive, which accepts both named measures and positioned virtual gaps
+	 * (not mixed in the same render, since virtual splicing shifts indices). */
+	checkLive(): void {
+		if (this.inserts() && this.names()) {
+			throw new Error(
+				'renderLive: gaps cannot mix measure references with positioned gaps',
+			);
+		}
+	}
+
+	/* Resolve gaps for renderLive without mutating `document`: positioned gaps return a read-only
+	 * virtual Score with synthetic gap measures spliced in; named gaps resolve in place. */
+	resolveLive(document: MDocument): Score {
+		if (!this.inserts()) {
+			this.resolve(document);
+			return document.score;
+		}
+		for (const gap of this.gaps) {
+			if (!(gap.durationMs > 0)) {
+				throw new RangeError(
+					`render: gap durationMs must be positive, got ${gap.durationMs}`,
+				);
+			}
+		}
+		const view = this.inserter.createVirtual(
+			document,
+			this.gaps as readonly GapPosition[],
+		);
+		this.indexes = view.gapIndexes;
+		this.docToDisplay = view.docToDisplay;
+		return view.score;
 	}
 
 	/*

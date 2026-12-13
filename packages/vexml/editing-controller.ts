@@ -741,7 +741,9 @@ export class EditingController
 		}
 		const measure = target.getMeasure().getSources()[0];
 		const source = target.getSources()[0];
-		return measure && source
+		return measure &&
+			source &&
+			measure.part.score === this.editor.document.score
 			? {
 					kind: target.getKind(),
 					measure,
@@ -840,11 +842,14 @@ export class EditingController
 		target: Element | null,
 	): EditingStructuralTarget | null {
 		if (target instanceof Measure) {
-			return target.getSources()[0] ?? null;
+			const measure = target.getSources()[0] ?? null;
+			return measure && measure.part.score === this.editor.document.score
+				? measure
+				: null;
 		}
 		if (target instanceof Barline) {
 			const measure = target.getMeasure().getSources()[0];
-			return measure
+			return measure && measure.part.score === this.editor.document.score
 				? {
 						measure,
 						location: target.getLocation(),

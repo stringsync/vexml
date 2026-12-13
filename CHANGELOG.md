@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.5.0 (2026-12-13)
+
+### Added
+
+- **Live scores can render positioned musical gaps without mutating the document.** `renderLive` now accepts positioned `gaps` (`beforeBarIndex` / `beforeMeasureIndex`) via a read-only virtual score view, keeping `MDocument`, `MHistory`, and `EditingSession` untouched while laying out gap cards and playback timing inline.
+
+### Fixed
+
+- **Sticky signatures align vertically with scrolling staves.** Panoramic sticky clef and key folds now apply the engraving's snapped crop-origin residual and unstretched vertical pixel scale so pinned staff lines meet the scrolling staff lines pixel-for-pixel.
+
+  ![Before: pinned clef staff lines sitting slightly lower than the scrolling staff lines at the seam](changelog/media/sticky-fold-align-before.png)
+
+  ![After: pinned clef staff lines aligned pixel-for-pixel with the scrolling staff lines](changelog/media/sticky-fold-align-after.png)
+
 ## 2.4.0 (2026-12-11)
 
 ### Added

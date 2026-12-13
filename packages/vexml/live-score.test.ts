@@ -434,6 +434,45 @@ describe('renderLive', () => {
 		score.dispose();
 		fresh.score.dispose();
 	});
+
+	it('renders positioned gaps without mutating the document and keeps live editing working', async () => {
+		const initialMeasureCount = document.score.parts[0]?.measures.length ?? 0;
+		const { score } = await liveRenderedScore(document, {
+			gaps: [
+				{ beforeBarIndex: 0, durationMs: 3000, label: '0:03' },
+				{ beforeBarIndex: 2, durationMs: 2000, label: '0:02' },
+			],
+		});
+
+		// Caller's MDocument is untouched: no synthetic gap measures were inserted.
+		expect(document.score.parts[0]?.measures.length).toBe(initialMeasureCount);
+		expect(
+			score.getGaps().map((g) => ({ index: g.measureIndex, label: g.label })),
+		).toEqual([
+			{ index: 0, label: '0:03' },
+			{ index: 3, label: '0:02' },
+		]);
+		expect(score.getSequence().gapAt(1500)?.progress).toBeCloseTo(0.5, 2);
+
+		// Live editing on a real note still works and updates the live score.
+		const view = new FakeEditingView();
+		const controller = score.createEditingController(editor, { view });
+		editor.select(note(5));
+		const beforeFocus = controller.getPresentation().focus;
+		editor.setPitch({ step: 'A', octave: 5 });
+		const afterFocus = controller.getPresentation().focus;
+
+		expect(document.score.parts[0]?.measures.length).toBe(initialMeasureCount);
+		expect(afterFocus).not.toBeNull();
+		expect(afterFocus).not.toBe(beforeFocus);
+		expect(afterFocus?.getSources()).toContain(note(5));
+		expect(score.getGaps()).toHaveLength(2);
+
+		editor.undo();
+		expect(controller.getPresentation().focus).toBe(beforeFocus);
+		expect(score.getGaps()).toHaveLength(2);
+		score.dispose();
+	});
 });
 
 function multiSystemDoc(measureCount: number) {

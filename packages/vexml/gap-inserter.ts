@@ -1,7 +1,22 @@
-import type { MDocument, Measure } from '@stringsync/mdom';
+import {
+	type MDocument,
+	MElement,
+	Measure,
+	type Part,
+	type Score,
+} from '@stringsync/mdom';
 import type { GapPosition } from './config';
 import { MeasureSequenceIterator } from './measure-sequence-iterator';
 import type { ScoreReader } from './score-reader';
+
+/* A non-mutating view of an MDocument's score with synthetic gap measures spliced in. */
+export interface VirtualGapView {
+	readonly score: Score;
+	/* Display measure index of each gap in `positions` order. */
+	readonly gapIndexes: readonly number[];
+	/* Maps each original document measure index to its display measure index. */
+	readonly docToDisplay: readonly number[];
+}
 
 /* A run of source measures [lo, hi] that playback enters once, at lo from lo - 1, and leaves
  * once, after hi (playing positions [p0, p1] of the unrolled order in between). A repeat with
@@ -48,6 +63,129 @@ export class GapInserter {
 			}
 		});
 		return inserted;
+	}
+
+	/* Non-mutating equivalent of insert() for renderLive: builds a read-only proxy over
+	 * `document.score` with synthetic gap measures spliced into each part's `measures` array,
+	 * keeping real measures' object identities and `document` completely untouched. */
+	createVirtual(
+		document: MDocument,
+		positions: readonly GapPosition[],
+	): VirtualGapView {
+		const parts = document.score.parts;
+		const baseMeasures = parts[0]?.measures ?? [];
+		const indexes = this.indexesOf(baseMeasures, positions);
+		const order = positions
+			.map((_, i) => i)
+			.sort((a, b) => (indexes[a] ?? 0) - (indexes[b] ?? 0));
+		const gapIndexes: number[] = new Array(positions.length);
+		const insertSlots = new Map<number, number[]>();
+		order.forEach((original, k) => {
+			const baseAt = indexes[original] ?? 0;
+			gapIndexes[original] = baseAt + k;
+			const bucket = insertSlots.get(baseAt);
+			if (bucket) {
+				bucket.push(original);
+			} else {
+				insertSlots.set(baseAt, [original]);
+			}
+		});
+		const docToDisplay: number[] = new Array(baseMeasures.length);
+		let displayCursor = 0;
+		for (let i = 0; i < baseMeasures.length; i++) {
+			displayCursor += insertSlots.get(i)?.length ?? 0;
+			docToDisplay[i] = displayCursor++;
+		}
+		// Build read-only synthetic gap measures without mutating any mdom tree (which is
+		// forbidden during synchronous MHistory change notifications). Each gap delegates only
+		// carried signature attributes to its right neighbor and keeps `part.score` pointed at
+		// `virtualScore` (distinct from `document.score` so EditingController ignores it).
+		let virtualScore!: Score;
+		const virtualParts: Part[] = parts.map((part) => {
+			const combined: Measure[] = [];
+			const virtualPart = new Proxy(part, {
+				get(target, prop) {
+					if (prop === 'measures') {
+						return combined;
+					}
+					if (prop === 'score') {
+						return virtualScore;
+					}
+					const value = Reflect.get(target, prop, target);
+					return typeof value === 'function' ? value.bind(target) : value;
+				},
+			});
+			const makeGapMeasure = (
+				displayIndex: number,
+				ref: Measure | undefined,
+			): Measure => {
+				const base = new Measure();
+				const refAttrs = ref
+					? ref.children.filter(
+							(c): c is MElement =>
+								c instanceof MElement && c.tag === 'attributes',
+						)
+					: [];
+				return new Proxy(base, {
+					get(target, prop) {
+						if (prop === 'number') {
+							return '';
+						}
+						if (prop === 'part') {
+							return virtualPart;
+						}
+						if (prop === 'index') {
+							return displayIndex;
+						}
+						if (prop === 'children') {
+							return refAttrs;
+						}
+						if (prop === 'attributes') {
+							return refAttrs;
+						}
+						if (prop === 'childrenOfType') {
+							return <T>(ctor: new (...args: never[]) => T): T[] =>
+								refAttrs.filter((c): c is T & MElement => c instanceof ctor);
+						}
+						if (
+							ref &&
+							(prop === 'getClef' ||
+								prop === 'getKey' ||
+								prop === 'getTime' ||
+								prop === 'getStaffDetails' ||
+								prop === 'staveCount')
+						) {
+							const refVal = Reflect.get(ref, prop, ref);
+							return typeof refVal === 'function' ? refVal.bind(ref) : refVal;
+						}
+						const value = Reflect.get(target, prop, target);
+						return typeof value === 'function' ? value.bind(target) : value;
+					},
+				});
+			};
+			const addGapsAt = (slot: number, ref: Measure | undefined) => {
+				const count = insertSlots.get(slot)?.length ?? 0;
+				for (let g = 0; g < count; g++) {
+					combined.push(makeGapMeasure(combined.length, ref));
+				}
+			};
+			for (const [i, measure] of part.measures.entries()) {
+				addGapsAt(i, measure);
+				combined.push(measure);
+			}
+			addGapsAt(part.measures.length, undefined);
+			return virtualPart;
+		});
+		virtualScore = new Proxy(document.score, {
+			get(target, prop) {
+				if (prop === 'parts') {
+					return virtualParts;
+				}
+				const value = Reflect.get(target, prop, target);
+				return typeof value === 'function' ? value.bind(target) : value;
+			},
+		});
+		return { score: virtualScore, gapIndexes, docToDisplay };
 	}
 
 	/* Each position's measure index in the document as it stands (before any insertion). */
