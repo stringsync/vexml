@@ -88,7 +88,13 @@ export class SlurShape {
 			SLUR_BOW_MIN + SLUR_BOW_GROWTH * Math.max(0, width - SLUR_BOW_FLAT_WIDTH),
 			width * SLUR_BOW_ASPECT,
 		);
-		const floor = bow.isGrace ? SLUR_GRACE_CP_Y : bowDepth / 0.75;
+		const chordScale =
+			bow.outerBeam && width > 0
+				? Math.min(Math.hypot(width, yR - yL) / width, 2)
+				: 1;
+		const floor = bow.isGrace
+			? SLUR_GRACE_CP_Y
+			: (bowDepth / 0.75) * chordScale;
 		const margin = bow.isGrace ? SLUR_GRACE_MARGIN : SLUR_MARGIN;
 		// How far above the base chord (the line joining the two lifted ends) each
 		// note the curve passes over reaches, plus its margin. Only the overshoot
@@ -258,12 +264,19 @@ export class SlurShape {
 	}
 }
 
-/* The notes of a span whose clearance shapes the bow. */
 function clearanceOf(bow: SlurBow, spanNotes: StaveNote[]): StaveNote[] {
 	const sharedBeam =
 		bow.from.getBeam() !== null &&
 		bow.from.getBeam() !== undefined &&
 		bow.from.getBeam() === bow.to.getBeam();
+	// A simultaneous melody sits outside the arpeggio. Including its stems
+	// here sends the bow through the melody instead of keeping it between parts.
+	const beam = bow.outerBeam;
+	if (beam) {
+		return spanNotes.filter(
+			(n) => n !== bow.from && n !== bow.to && n.getBeam() === beam,
+		);
+	}
 	if (bow.crossStave && bow.bulgeUp && !bow.mayGhost && !sharedBeam) {
 		return [];
 	}

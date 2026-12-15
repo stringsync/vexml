@@ -1,4 +1,4 @@
-import { type Chord, MElement, type Note } from '@stringsync/mdom';
+import { type Chord, MElement, Measure, type Note } from '@stringsync/mdom';
 import {
 	Accidental,
 	Dot,
@@ -38,6 +38,7 @@ import type { NoteStyle, ScoreReader } from './score-reader';
 import { UnisonAccidental } from './unison-accidental';
 import { VexmlGraceNote } from './vexml-grace-note';
 import { VexmlStaveNote } from './vexml-stave-note';
+import { wedgeRoomOf } from './wedge-room';
 
 type VexmlNote = VexmlStaveNote | VexmlGraceNote;
 
@@ -50,6 +51,10 @@ type VexmlNote = VexmlStaveNote | VexmlGraceNote;
 export class ChordTranslator {
 	// Each note's vexflow key, spelled once: the layout and both draw passes build every note.
 	private readonly keys = new Map<Note, string>();
+	private readonly wedgeRooms = new WeakMap<
+		Measure,
+		ReadonlyMap<Note, number>
+	>();
 	// Each clef's middle-line key (see middleKey).
 	private readonly middleKeys = new Map<string, string>();
 
@@ -63,6 +68,19 @@ export class ChordTranslator {
 
 	useAppearance(appearance: Appearance): void {
 		this.appearance = appearance;
+	}
+
+	private reserveWedgeRoom(note: StaveNote, lead: Note): void {
+		const measure = lead.closest(Measure);
+		if (!(note instanceof VexmlStaveNote) || !measure) {
+			return;
+		}
+		let rooms = this.wedgeRooms.get(measure);
+		if (!rooms) {
+			rooms = wedgeRoomOf(this.reader, measure);
+			this.wedgeRooms.set(measure, rooms);
+		}
+		note.wedgeRoom = rooms.get(lead) ?? 0;
 	}
 
 	/* The held tail of a tie: the note sounds on, but nothing about it is struck again. */
@@ -107,6 +125,7 @@ export class ChordTranslator {
 				}
 			}
 			this.hideSpacing(rest, lead);
+			this.reserveWedgeRoom(rest, lead);
 			this.attachSign(rest, opts);
 			this.addParentheses(rest, chord);
 			if (!lead.isMeasureRest) {
@@ -173,6 +192,7 @@ export class ChordTranslator {
 			staveNote.doubleStem = true;
 		}
 		this.hideSpacing(staveNote, lead);
+		this.reserveWedgeRoom(staveNote, lead);
 		this.attachSign(staveNote, opts);
 		if (opts.slashed) {
 			// Rhythmic slash notation: one slash on the middle line, carrying no pitch to spell.
@@ -826,7 +846,6 @@ export class ChordTranslator {
 		});
 	}
 
-	/* print-leger="no": the notehead sits off the stave without its ledger lines. */
 	private hideLedgerLines(staveNote: VexmlNote, note: Note): void {
 		if (note.getAttribute('print-leger') === 'no') {
 			staveNote.ledgerLinesShown = false;
@@ -1035,7 +1054,6 @@ export class ChordTranslator {
 		staveNote.getStem()?.setExtension(staveNote.getStemExtension());
 	}
 
-	/* Whether any note of `chord` starts a tie that bows on the same side as its stem/flag. */
 	private hasStemSideTieStart(chord: Chord, stemDirection: number): boolean {
 		const heads = chord.notes.length;
 		const middle = (heads - 1) / 2;

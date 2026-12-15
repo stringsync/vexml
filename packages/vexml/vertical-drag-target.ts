@@ -19,6 +19,9 @@ export type VerticalDrag =
 			readonly line: number;
 	  };
 
+/** Host-supplied label for a snapped drag. Return null to keep vexml's default text. */
+export type VerticalDragLabel = (drag: VerticalDrag) => string | null;
+
 export interface VerticalDragPreview {
 	readonly note: Note;
 	readonly staffTop: number;
@@ -112,15 +115,20 @@ export class VerticalDragTarget {
 		};
 	}
 
-	preview(drag: VerticalDrag, fingerY: number | null): VerticalDragPreview {
+	preview(
+		drag: VerticalDrag,
+		fingerY: number | null,
+		formatLabel?: VerticalDragLabel,
+	): VerticalDragPreview {
 		const y =
 			drag.kind === 'rest' && drag.staffSteps !== 0
 				? this.staffBottom - (drag.line - 1) * this.lineSpace
 				: this.originY - (drag.staffSteps * this.lineSpace) / 2;
 		const label =
-			drag.kind === 'note'
+			formatLabel?.(drag) ??
+			(drag.kind === 'note'
 				? `${drag.pitch.step}${drag.pitch.octave}`
-				: restLineLabel(drag.line, this.lineCount);
+				: restLineLabel(drag.line, this.lineCount));
 		return {
 			note: this.note,
 			staffTop: this.staffTop,

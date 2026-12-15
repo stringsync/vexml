@@ -15,12 +15,7 @@ import {
 	type BarlineDecoration,
 	type VoltaDecoration,
 } from './barline-translator';
-import {
-	drawsFinalBarline,
-	finalBarlineInset,
-	repeatEndInset,
-	thinDoubleInset,
-} from './barline-widths';
+import { closingBarlineInset, repeatEndInset } from './barline-widths';
 import type { CollisionResolver } from './collision-resolver';
 import type { Gap, MeasureNumbering } from './config';
 import {
@@ -374,21 +369,15 @@ export class StaveBuilder {
 				? this.cautionaryKeyOf(nextMeasure, measure, staffNumber)
 				: null;
 		if (cautionary) {
-			const spacing = stave.getSpacingBetweenLines();
-			let endBarInset = 0;
-			if (column.repeatBoth || column.decoration.repeatEnd) {
-				endBarInset = repeatEndInset(spacing, this.appearance);
-			} else if (
-				drawsFinalBarline(
-					column.barStyle ?? null,
-					column.isLastMeasure,
-					column.decoration.repeatEnd,
-				)
-			) {
-				endBarInset = finalBarlineInset(spacing, this.appearance);
-			} else if (column.barStyle === 'light-light') {
-				endBarInset = thinDoubleInset(spacing, this.appearance);
-			}
+			const endBarInset = closingBarlineInset(
+				{
+					barStyle: column.barStyle ?? null,
+					isLastMeasure: column.isLastMeasure,
+					repeatEnd: column.repeatBoth || column.decoration.repeatEnd,
+				},
+				stave.getSpacingBetweenLines(),
+				this.appearance,
+			);
 			this.factory.addEndKey(
 				stave,
 				cautionary.key,

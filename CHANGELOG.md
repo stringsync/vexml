@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.7.0 (2026-12-15)
+
+### Added
+
+- **Host-spelled drag labels.** `EditingController` accepts `verticalDragLabel`, a function that receives the snapped drag and returns the text for the floating label, so a host can spell pitches in the bar's key or note a transposition. Returning `null` keeps the default label.
+
+### Fixed
+
+- **Bar-closing words clear the barline.** Text written at the end of a bar between two staves, such as "D.S. al Coda" under the treble of a grand staff, now ends just before the closing barline instead of running into a double, final or repeat barline. Above or below the system it still ends on the barline.
+
+  ![Before: The closing double barline runs through the last letters of "D.S. al Coda" on a grand staff.](changelog/media/closing-words-barline-before.png)
+
+  ![After: "D.S. al Coda" ends a little before the double barline.](changelog/media/closing-words-barline-after.png)
+
+- **Imported notes stay inside their measures.** When MusicXML note positions would push a note past the closing barline in follow mode, vexml spaces that measure automatically across all staves. Strict mode still uses the supplied positions.
+
+  ![Before: Piano notes extend past the closing barline in Schubert’s Gute Nacht.](changelog/media/imported-note-overflow-before.png)
+
+  ![After: The piano notes fit within their measures on both systems.](changelog/media/imported-note-overflow-after.png)
+
+  Excerpt engraved from the [Schubert Winterreise Dataset](https://doi.org/10.5281/zenodo.5139893) by Weiss et al. (2021), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+- **Cross-staff piano phrases stay distinct.** With outer beams, the melody slur clears the crossing arpeggio. When stems block the gap between staves, the hairpin moves outside the pair and keeps its original beats.
+
+  ![Before: the slurs cross and the crescendo runs through stems](changelog/media/outer-beam-phrases-before.png)
+
+  ![After: separate slurs and a crescendo above the pedal](changelog/media/outer-beam-phrases-after.png)
+
+- **Short hairpins between dynamics stay readable.** When a crescendo or diminuendo runs between dynamics on neighbouring notes, or within one note, vexml opens room after the note so the wedge keeps about three staff spaces between the markings. Bars that already have room keep their spacing.
+
+  ![Before: mp and p sit side by side with a sliver of wedge between them.](changelog/media/short-hairpin-room-before.png)
+
+  ![After: a readable diminuendo runs between mp and p.](changelog/media/short-hairpin-room-after.png)
+
 ## 2.6.0 (2026-12-15)
 
 ### Added

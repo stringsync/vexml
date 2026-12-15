@@ -317,20 +317,21 @@ export class SystemFormatter {
 		});
 		this.closeHiddenGaps(allVoices);
 		if (this.opts.documentPositions) {
-			const placements: { note: VexNote; x: number; formatted: number }[] = [];
+			const placements: {
+				note: VexNote;
+				x: number;
+				formatted: number;
+				target: number;
+			}[] = [];
 			for (const p of pending) {
 				for (const { note, chord } of [...p.noteChords, ...p.tabChords]) {
 					const position = this.opts.reader.positionOf(chord.lead);
 					if (position?.x !== null && position?.x !== undefined) {
 						const formatted = note.getTickContext().getX();
+						const target = p.stave.getX() + position.x + position.dx;
 						const x =
-							formatted +
-							p.stave.getX() +
-							position.x +
-							position.dx -
-							note.getAbsoluteX() -
-							note.getXShift();
-						placements.push({ note, x, formatted });
+							formatted + target - note.getAbsoluteX() - note.getXShift();
+						placements.push({ note, x, formatted, target });
 					}
 				}
 			}
@@ -349,11 +350,25 @@ export class SystemFormatter {
 								.filter((p) => p.formatted === firstFormatted)
 								.map((p) => p.formatted - p.x),
 						);
-			for (const { note, x } of placements) {
-				// Give this note its own context: changing the shared one would move
-				// unpositioned notes at the same tick on other staves too.
-				const context = new TickContext().addTickable(note).preFormat();
-				context.setX(x + shift);
+			// Keep the formatter's shared beat positions for the entire column if
+			// clearing the opening would push any imported note through the barline.
+			const fits =
+				this.opts.documentPositions === 'strict' ||
+				placements.every(({ note, target }) => {
+					const { notePx, rightDisplacedHeadPx, modRightPx } =
+						note.getMetrics();
+					return (
+						target + shift + notePx + rightDisplacedHeadPx + modRightPx <=
+						rightLimit
+					);
+				});
+			if (fits) {
+				for (const { note, x } of placements) {
+					// Give this note its own context: changing the shared one would move
+					// unpositioned notes at the same tick on other staves too.
+					const context = new TickContext().addTickable(note).preFormat();
+					context.setX(x + shift);
+				}
 			}
 		}
 		this.pushAfterGraces(allVoices, noteEndX);
@@ -880,6 +895,39 @@ export class SystemFormatter {
 					) {
 						this.lyricPlacer.requestRise(column.systemIndex, p.row, rise);
 					}
+				}
+			}
+		}
+		// Register cross-staff slur curves as tight slices along the bezier so inter-staff
+		// dynamics avoid them without blocking the entire gap with one bounding rectangle.
+		if (pending.length > 1) {
+			const rowOf = new Map(pending.map((p) => [p.stave, p.row]));
+			const allChords = pending.flatMap((p) =>
+				p.noteChords.map(({ chord }) => chord),
+			);
+			for (const slur of this.spanners.buildSlurs(allChords, this.byLead)) {
+				if (
+					!slur.crossStave ||
+					!slur.stave ||
+					!slur.endStave ||
+					!slur.curveSlices
+				) {
+					continue;
+				}
+				const fromRow = rowOf.get(slur.stave);
+				const toRow = rowOf.get(slur.endStave);
+				if (fromRow === undefined || toRow === undefined || fromRow === toRow) {
+					continue;
+				}
+				const band = slur.bulgeUp
+					? Math.max(fromRow, toRow)
+					: Math.min(fromRow, toRow);
+				for (const slice of slur.curveSlices()) {
+					this.collisionResolver.add({
+						rect: new Rect(slice.x, slice.y, slice.w, slice.h),
+						kind: 'cross-slur',
+						band,
+					});
 				}
 			}
 		}

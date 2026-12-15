@@ -456,6 +456,13 @@ export const HAIRPIN_CHAIN_GAP = 4;
 /** Air between a dynamic and the hairpin that starts past it. */
 export const HAIRPIN_DYNAMIC_GAP = 3;
 
+/** The shortest hairpin, in staff spaces, a bar is widened to hold between its dynamics. */
+export const HAIRPIN_MIN_SPACES = 3;
+
+/** Estimated px per dynamic letter at DYNAMICS_FONT_SIZE, for reserving room where glyphs
+ * can't be measured. Over Bravura's widest letter (m) so the estimate errs toward room. */
+export const DYNAMIC_LETTER_WIDTH = 14;
+
 /** Furthest a downbeat note may sit past its barline (in staff spaces) for an incoming
  * crescendo resolving into a dynamic there to stop at the barline instead of crossing it. */
 export const HAIRPIN_BARLINE_STOP_MAX_SPACES = 3;

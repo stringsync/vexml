@@ -229,6 +229,32 @@ export class SlurBuilder {
 							n.getAbsoluteX() >= from.getAbsoluteX() &&
 							n.getAbsoluteX() <= to.getAbsoluteX(),
 					);
+				// A beam from the other hand can overlap the melody before its
+				// first head reaches this stave. Keep the melody on its stem side.
+				const crossingVoice =
+					sameRow &&
+					!isGrace &&
+					!slur.placement &&
+					notesOnStave(fromStave).some(({ note }) => {
+						const beam = note.getBeam();
+						if (!beam || voiceOf.get(note) === voiceOf.get(from)) {
+							return false;
+						}
+						const group = beam.getNotes();
+						return (
+							group.some((n) => n.getStave()?.getY() !== fromStave.getY()) &&
+							group.every(
+								(n) =>
+									n.isRest() ||
+									n.getStemDirection() === note.getStemDirection(),
+							) &&
+							group.some(
+								(n) =>
+									n.getAbsoluteX() >= from.getAbsoluteX() &&
+									n.getAbsoluteX() <= to.getAbsoluteX(),
+							)
+						);
+					});
 				let bulgeUp: boolean;
 				// Only a side the score leaves free is scored: a written placement, a grace and
 				// a cross-stave slur keep theirs.
@@ -236,6 +262,7 @@ export class SlurBuilder {
 				// (a rest included): those have rules of their own (Gould) that the score
 				// cannot see.
 				const sideIsFree =
+					!crossingVoice &&
 					!isGrace &&
 					!crossStave &&
 					!slur.placement &&
@@ -266,7 +293,8 @@ export class SlurBuilder {
 				} else if (
 					(from.getStemDirection() === to.getStemDirection() ||
 						voiceOf.get(from) !== voiceOf.get(to)) &&
-					(restedOver ||
+					(crossingVoice ||
+						restedOver ||
 						span.some(
 							(n) =>
 								n !== to &&

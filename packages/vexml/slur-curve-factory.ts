@@ -12,51 +12,6 @@ import { HeadCurve } from './head-curve';
 import type { SlurBow } from './slur-bow';
 import type { SlurShape } from './slur-shape';
 
-/*
- * A built slur, with the vertical extent it will be drawn at. A slur is not movable: it's
- * pinned to its two noteheads, so the only way it can stop printing through a neighbouring
- * part's lyrics is for the draw pass to reserve the room its bow needs (it feeds this to
- * recordStaveSpill).
- */
-export type SlurCurve = {
-	curve: Curve;
-	/* One of the slur's endpoint notes, for voice attribution at paint time. */
-	anchor?: StaveNote;
-	/* The stave the bow is drawn over; absent only if an endpoint lost its stave. */
-	stave: Stave | undefined;
-	top: number;
-	bottom: number;
-	left: number;
-	right: number;
-	/* Whether the bow joins two staves of the same system. Such a curve LIVES in the gap
-	 * between them, so it doesn't report spill: it would ask the gap to widen to hold a
-	 * curve whose height that same gap sets, and the two would chase each other. It takes
-	 * whatever room the notes leave. */
-	crossStave: boolean;
-	/* Whether the slur bows above its notes (true) or below them (false). */
-	bulgeUp: boolean;
-	/* Underlying mdom <slur> element when this arc came from a <slur> rather than a tab technique. */
-	source?: Slur;
-	/** Outer edge y of the slur's cubic bezier at horizontal coordinate `x`. */
-	outerYAt?: (x: number) => number;
-};
-
-/* The ends one curve of a slur is drawn between, and the shape solved for it. */
-export type SlurCurveEnds = {
-	from: StaveNote | undefined;
-	to: StaveNote | undefined;
-	openX: number | undefined;
-	/** Geometry for a both-ends-open middle continuation segment on an intermediate system. */
-	middle?: {
-		stave: Stave;
-		anchor: StaveNote;
-		xL: number;
-		xR: number;
-		y: number;
-	};
-	shape: SlurShape;
-};
-
 /* Draws a solved slur bow as a curve, to the document's slur widths. */
 export class SlurCurveFactory {
 	constructor(private readonly appearance: Appearance) {}
@@ -95,7 +50,7 @@ export class SlurCurveFactory {
 		// offset clamped to half the horizontal span.
 		const dy = y1 - y0;
 		let lean = 0;
-		if (width > 0) {
+		if (width > 0 && !bow.outerBeam) {
 			if (bow.crossStave && Math.abs(dy) > width) {
 				const chordLen = Math.hypot(width, dy);
 				const rawLean = (-bow.dir * dy * cpY) / chordLen;
@@ -189,21 +144,48 @@ export class SlurCurveFactory {
 		const endBottom = Math.max(y0, y1) + bow.dir * yShift;
 		const apex = (y0 + y1) / 2 + bow.dir * (yShift + 0.75 * cpY + thickness);
 		const stave = mid?.stave ?? only.checkStave();
+		const reachedX = (
+			note: StaveNote | undefined,
+			mode: CurveReach,
+			sign: -1 | 1,
+			fallback: number,
+		): number => {
+			if (!note || mode === 'edge') {
+				return fallback;
+			}
+			if (mode === 'stem') {
+				return note.getStemX() + sign * 2;
+			}
+			return note.getNoteHeadBeginX() + note.getGlyphWidth() / 2 + sign * 0.7;
+		};
 		const firstX =
 			(mid
 				? mid.xL
-				: (curveFrom?.getTieRightX() ?? openX ?? stave.getTieStartX())) +
-			curve.renderOptions.xShift;
+				: reachedX(
+						curveFrom,
+						reach.start,
+						-1,
+						curveFrom?.getTieRightX() ?? openX ?? stave.getTieStartX(),
+					)) + curve.renderOptions.xShift;
 		const lastX =
-			(mid ? mid.xR : (curveTo?.getTieLeftX() ?? openX ?? stave.getTieEndX())) -
-			curve.renderOptions.xShift;
+			(mid
+				? mid.xR
+				: reachedX(
+						curveTo,
+						reach.end,
+						1,
+						curveTo?.getTieLeftX() ?? openX ?? stave.getTieEndX(),
+					)) - curve.renderOptions.xShift;
 		const spacing = (lastX - firstX) / 4;
-		const controlXs = bezier
-			? [
-					firstX + (bezier.start.x ?? spacing + pull + lean),
-					lastX + (bezier.end.x ?? -spacing - pull + lean),
-				]
-			: [];
+		const xCp1 =
+			firstX +
+			(bezier && bezier.start.x !== null
+				? bezier.start.x
+				: spacing + pull + lean);
+		const xCp2 =
+			lastX +
+			(bezier && bezier.end.x !== null ? bezier.end.x : -spacing - pull + lean);
+		const controlXs = bezier ? [xCp1, xCp2] : [];
 		const controlYs = bezier
 			? [
 					y0 +
@@ -264,10 +246,47 @@ export class SlurCurveFactory {
 				t * t * t * yEnd;
 			return y + bow.dir * thickness;
 		};
+		const curveSlices = () => {
+			const steps = 12;
+			const slices: { x: number; y: number; w: number; h: number }[] = [];
+			const evalAt = (t: number) => {
+				const u = 1 - t;
+				return {
+					x:
+						u * u * u * firstX +
+						3 * u * u * t * xCp1 +
+						3 * u * t * t * xCp2 +
+						t * t * t * lastX,
+					y:
+						u * u * u * yStart +
+						3 * u * u * t * yCp1 +
+						3 * u * t * t * yCp2 +
+						t * t * t * yEnd,
+				};
+			};
+			let prev = evalAt(0);
+			for (let i = 1; i <= steps; i++) {
+				const next = evalAt(i / steps);
+				const left = Math.min(prev.x, next.x);
+				const right = Math.max(prev.x, next.x);
+				const top = Math.min(prev.y, next.y) - thickness;
+				const bottom = Math.max(prev.y, next.y) + thickness;
+				slices.push({
+					x: left,
+					y: top,
+					w: Math.max(1, right - left),
+					h: Math.max(1, bottom - top),
+				});
+				prev = next;
+			}
+			return slices;
+		};
+		const endStave = curveTo?.getStave();
 		return {
 			curve,
 			anchor: only,
 			stave: curveStave,
+			...(endStave && endStave !== curveStave ? { endStave } : {}),
 			top: Math.min(endTop, apex, ...controlYs.map((y) => y - thickness)),
 			bottom: Math.max(endBottom, apex, ...controlYs.map((y) => y + thickness)),
 			left: curveLeft,
@@ -275,7 +294,57 @@ export class SlurCurveFactory {
 			crossStave: bow.crossStave && !bow.ghost,
 			bulgeUp: bow.bulgeUp,
 			outerYAt,
+			curveSlices,
 			...(slur.source ? { source: slur.source } : {}),
 		};
 	}
 }
+
+/*
+ * A built slur, with the vertical extent it will be drawn at. A slur is not movable: it's
+ * pinned to its two noteheads, so the only way it can stop printing through a neighbouring
+ * part's lyrics is for the draw pass to reserve the room its bow needs (it feeds this to
+ * recordStaveSpill).
+ */
+export type SlurCurve = {
+	curve: Curve;
+	/* One of the slur's endpoint notes, for voice attribution at paint time. */
+	anchor?: StaveNote;
+	/* The stave the bow is drawn over; absent only if an endpoint lost its stave. */
+	stave: Stave | undefined;
+	/* The stop note's stave when different from `stave` (a cross-staff slur). */
+	endStave?: Stave;
+	top: number;
+	bottom: number;
+	left: number;
+	right: number;
+	/* Whether the bow joins two staves of the same system. Such a curve LIVES in the gap
+	 * between them, so it doesn't report spill: it would ask the gap to widen to hold a
+	 * curve whose height that same gap sets, and the two would chase each other. It takes
+	 * whatever room the notes leave. */
+	crossStave: boolean;
+	/* Whether the slur bows above its notes (true) or below them (false). */
+	bulgeUp: boolean;
+	/* Underlying mdom <slur> element when this arc came from a <slur> rather than a tab technique. */
+	source?: Slur;
+	/** Outer edge y of the slur's cubic bezier at horizontal coordinate `x`. */
+	outerYAt?: (x: number) => number;
+	/** Tight bounding boxes sampled along the cubic bezier for fine collision checks. */
+	curveSlices?: () => { x: number; y: number; w: number; h: number }[];
+};
+
+/* The ends one curve of a slur is drawn between, and the shape solved for it. */
+export type SlurCurveEnds = {
+	from: StaveNote | undefined;
+	to: StaveNote | undefined;
+	openX: number | undefined;
+	/** Geometry for a both-ends-open middle continuation segment on an intermediate system. */
+	middle?: {
+		stave: Stave;
+		anchor: StaveNote;
+		xL: number;
+		xR: number;
+		y: number;
+	};
+	shape: SlurShape;
+};

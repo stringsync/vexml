@@ -198,6 +198,46 @@ describe('SystemFormatter', () => {
 		},
 	);
 
+	it.each(['up', 'down'])(
+		'respaces the whole bar when a notehead straddles the barline (stem %s)',
+		async (stem) => {
+			const body = [110, 315]
+				.map(
+					(x) =>
+						`<note default-x="${x}"><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><type>half</type><stem>${stem}</stem></note>`,
+				)
+				.join('');
+			const automatic = await horizontalGeometry('follow', 320, {
+				body: body.replaceAll(/ default-x="\d+"/g, ''),
+			});
+			const follow = await horizontalGeometry('follow', 320, { body });
+			const strict = await horizontalGeometry('strict', 320, { body });
+			expect(follow.notes.map((n) => n.rect.x)).toEqual(
+				automatic.notes.map((n) => n.rect.x),
+			);
+			expect(follow.notes[1]?.rect.right).toBeLessThan(
+				follow.measures[0]?.rect.right ?? 0,
+			);
+			expect(strict.notes[1]?.rect.x).toBeCloseTo(
+				(strict.measures[0]?.rect.x ?? 0) + 315,
+			);
+		},
+	);
+
+	it('checks the final position after moving notes clear of a system opening', async () => {
+		const following = `<measure number="2" width="320"><print new-system="yes"/>
+		<note default-x="10"><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+		<note default-x="300"><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note></measure>`;
+		const follow = await horizontalGeometry('follow', 320, { following });
+		expect(follow.measures[1]?.systemIndex).toBe(1);
+		expect(follow.notes[3]?.rect.right).toBeLessThan(
+			follow.measures[1]?.rect.right ?? 0,
+		);
+		expect(follow.notes[1]?.rect.x).toBeCloseTo(
+			(follow.measures[0]?.rect.x ?? 0) + 240,
+		);
+	});
+
 	it('ignores supplied measure widths and note x by default', async () => {
 		const geometry = await horizontalGeometry('ignore', 320);
 		const box = geometry.measures[0]?.rect;

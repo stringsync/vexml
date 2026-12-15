@@ -20,7 +20,11 @@ import {
 } from 'vexflow/core';
 import { AccordionRegistrationGlyph } from './accordion-registration-glyph';
 import { Appearance } from './appearance';
-import { openingRepeatLeftOffset } from './barline-widths';
+import {
+	type ClosingBar,
+	closingBarlineInset,
+	openingRepeatLeftOffset,
+} from './barline-widths';
 import { ChordDiagramGlyph, type ChordFrame } from './chord-diagram-glyph';
 import { type CollisionKind, CollisionResolver } from './collision-resolver';
 import {
@@ -115,6 +119,8 @@ type PlaceBesideOptions = {
 	pinned?: boolean;
 	pinnedX?: boolean;
 	registerKind?: CollisionKind;
+	inkTopOffset?: number;
+	inkBottomOffset?: number;
 };
 
 type OpenFiguredBassExtend = {
@@ -134,6 +140,8 @@ const FIGURED_BASS_EXTEND_GAP = 3;
 const FIGURED_BASS_EXTEND_MIN_LENGTH = 4;
 const FIGURED_BASS_EXTEND_HALF_FALLBACK = 6;
 const FIGURED_BASS_EXTEND_BASELINE_LIFT = 2;
+// Staff spaces between bar-closing words and the barline's ink, as for a cautionary key.
+const CLOSING_WORDS_BARLINE_GAP = 0.6;
 
 /*
  * Places and draws the text a score types beside its staves: rehearsal marks, tempo
@@ -1920,21 +1928,29 @@ export class DirectionPlacer {
 	 */
 	private wordsAnchor(
 		task: WordsTask,
-		isSystemStart: boolean,
+		column: DirectionColumn,
 	): StaveNote | TabNote | number | undefined {
 		const { anchor, stave } = task;
 		if (task.directive) {
 			return this.directiveX(stave);
 		}
 		if (task.closesBar) {
-			return stave.getX() + stave.getWidth();
+			const barlineX = stave.getX() + stave.getWidth();
+			if (!this.barlineCrosses(stave, task.placement, column)) {
+				return barlineX;
+			}
+			const spacing = stave.getSpacingBetweenLines();
+			const inset = task.closingBar
+				? closingBarlineInset(task.closingBar, spacing, this.appearance)
+				: 0;
+			return barlineX - inset - spacing * CLOSING_WORDS_BARLINE_GAP;
 		}
 		const interpolated = this.interpolateAnchorX(stave, anchor, task.subBeat);
 		if (interpolated !== undefined) {
 			return interpolated;
 		}
 		if (task.tempo && task.opensBar) {
-			const anchorX = this.openingTempoAnchorX(stave, isSystemStart);
+			const anchorX = this.openingTempoAnchorX(stave, column.isSystemStart);
 			if (anchorX !== undefined) {
 				return anchorX;
 			}
@@ -1942,6 +1958,20 @@ export class DirectionPlacer {
 		return task.opensBar && anchor?.isCenterAligned()
 			? stave.getNoteStartX()
 			: anchor;
+	}
+
+	/* Whether the closing barline runs through the gap `placement` puts text in: another
+	 * stave of the column lies on that side. Clear of the staves, words end on the barline
+	 * as engraved; between them, the barline's ink would cross their last letters. */
+	private barlineCrosses(
+		stave: Stave,
+		placement: Placement,
+		column: DirectionColumn,
+	): boolean {
+		const others = [...(column.staveByStaffKey?.values() ?? [])];
+		return placement === 'below'
+			? others.some((other) => other.getYForLine(0) > stave.getBottomLineY())
+			: others.some((other) => other.getBottomLineY() < stave.getYForLine(0));
 	}
 
 	/*
@@ -2010,7 +2040,7 @@ export class DirectionPlacer {
 		return this.openingTimeSignatureX(stave) ?? stave.getNoteStartX();
 	}
 
-	/* Right-aligned on the barline for text closing the bar (the way a "D.S. al Coda" is
+	/* Right-aligned just before the barline for text closing the bar (the way a "D.S. al Coda" is
 	 * engraved, ending where the jump happens), centered over a tab fret (see placeColumn), and
 	 * left-anchored at a notehead otherwise. */
 	private wordsAlign(task: WordsTask): SideTextStyle['align'] {
@@ -2499,7 +2529,7 @@ export class DirectionPlacer {
 		const { placed, results } = this.drawCompoundRuns(
 			first.stave,
 			runs,
-			this.wordsAnchor(first, column.isSystemStart),
+			this.wordsAnchor(first, column),
 			placement,
 			{
 				align: first.format?.align ?? this.wordsAlign(first) ?? 'left',
@@ -2796,7 +2826,7 @@ export class DirectionPlacer {
 				this.drawWords(
 					w.stave,
 					w.text,
-					this.wordsAnchor(w, column.isSystemStart),
+					this.wordsAnchor(w, column),
 					placement,
 					w.glyph
 						? {
@@ -2953,6 +2983,7 @@ export class DirectionPlacer {
 			} else if (underVolta) {
 				clearBase = UNDER_VOLTA_CLEAR_KINDS;
 			}
+			const naturalInk = formatted.inkRect(natural);
 			const placed = this.placeBeside(
 				stave,
 				natural,
@@ -2967,6 +2998,8 @@ export class DirectionPlacer {
 					pinned: this.pins(doc),
 					pinnedX: this.pins(doc) && doc?.x != null,
 					registerKind: underVolta ? 'tempo' : 'annotation',
+					inkTopOffset: Math.max(0, naturalInk.y - natural.y),
+					inkBottomOffset: Math.max(0, natural.bottom - naturalInk.bottom),
 				},
 			);
 			formatted.draw(placed);
@@ -3400,6 +3433,126 @@ export class DirectionPlacer {
 					);
 					if (targetY < cleared.y) {
 						cleared = cleared.translate(0, targetY - cleared.y);
+					}
+				}
+				const inkTop = opts.inkTopOffset ?? 0;
+				const inkBottom = opts.inkBottomOffset ?? 0;
+				const pad = 6;
+				const slurProbe = new Rect(
+					cleared.x - pad,
+					cleared.y + inkTop - pad,
+					cleared.w + 2 * pad,
+					Math.max(1, cleared.h - inkTop - inkBottom) + 2 * pad,
+				);
+				const risingHits = this.collisionResolver
+					.query(slurProbe)
+					.filter(
+						(c) => c.other.kind === 'cross-slur' && c.other.band === band + 1,
+					);
+				if (risingHits.length > 0) {
+					const slurTop = Math.min(...risingHits.map((c) => c.other.rect.y));
+					const staffBottom = stave.getYForLine(stave.getNumLines() - 1);
+					const ownColumn = this.collisionResolver
+						.query(
+							new Rect(
+								cleared.x - (opts.sideGap ?? 0),
+								staffBottom,
+								cleared.w + 2 * (opts.sideGap ?? 0),
+								Math.max(0, cleared.y + inkTop - staffBottom),
+							),
+						)
+						.filter(
+							(c) =>
+								(c.other.band === undefined || c.other.band === band) &&
+								(!kinds || kinds.includes(c.other.kind)),
+						);
+					const ownFloor = ownColumn.reduce(
+						(max, c) => Math.max(max, c.other.rect.bottom),
+						staffBottom,
+					);
+					const ceiling = ownFloor + 8 - inkTop;
+					const targetY = Math.max(
+						ceiling,
+						slurTop - pad - (cleared.h - inkBottom),
+					);
+					if (targetY < cleared.y) {
+						cleared = cleared.translate(0, targetY - cleared.y);
+					}
+				} else {
+					const fallingHits = this.collisionResolver
+						.query(slurProbe)
+						.filter(
+							(c) => c.other.kind === 'cross-slur' && c.other.band === band,
+						);
+					if (fallingHits.length > 0) {
+						const slurBottom = Math.max(
+							...fallingHits.map((c) => c.other.rect.bottom),
+						);
+						const targetY = slurBottom + pad - inkTop;
+						if (targetY > cleared.y) {
+							cleared = cleared.translate(0, targetY - cleared.y);
+						}
+					}
+				}
+			} else if (!below && band !== undefined) {
+				const inkTop = opts.inkTopOffset ?? 0;
+				const inkBottom = opts.inkBottomOffset ?? 0;
+				const pad = 6;
+				const slurProbe = new Rect(
+					cleared.x - pad,
+					cleared.y + inkTop - pad,
+					cleared.w + 2 * pad,
+					Math.max(1, cleared.h - inkTop - inkBottom) + 2 * pad,
+				);
+				const fallingHits =
+					band > 0
+						? this.collisionResolver
+								.query(slurProbe)
+								.filter(
+									(c) =>
+										c.other.kind === 'cross-slur' && c.other.band === band - 1,
+								)
+						: [];
+				if (fallingHits.length > 0) {
+					const slurBottom = Math.max(
+						...fallingHits.map((c) => c.other.rect.bottom),
+					);
+					const staffTop = stave.getYForLine(0);
+					const ownColumn = this.collisionResolver
+						.query(
+							new Rect(
+								cleared.x - (opts.sideGap ?? 0),
+								cleared.bottom - inkBottom,
+								cleared.w + 2 * (opts.sideGap ?? 0),
+								Math.max(0, staffTop - (cleared.bottom - inkBottom)),
+							),
+						)
+						.filter(
+							(c) =>
+								(c.other.band === undefined || c.other.band === band) &&
+								(!kinds || kinds.includes(c.other.kind)),
+						);
+					const ownCeiling = ownColumn.reduce(
+						(min, c) => Math.min(min, c.other.rect.y),
+						staffTop,
+					);
+					const floorY = ownCeiling - 8 - (cleared.h - inkBottom);
+					const targetY = Math.min(floorY, slurBottom + pad - inkTop);
+					if (targetY > cleared.y) {
+						cleared = cleared.translate(0, targetY - cleared.y);
+					}
+				} else {
+					const risingHits = this.collisionResolver
+						.query(slurProbe)
+						.filter(
+							(c) => c.other.kind === 'cross-slur' && c.other.band === band,
+						);
+					if (risingHits.length > 0) {
+						const slurTop = Math.min(...risingHits.map((c) => c.other.rect.y));
+						const targetY = slurTop - pad - (cleared.h - inkBottom);
+						if (targetY < cleared.y) {
+							cleared = cleared.translate(0, targetY - cleared.y);
+						}
 					}
 				}
 			}
@@ -3938,6 +4091,8 @@ export type WordsTask = {
 	/* The direction falls at the bar's end, so it ends at the right barline. Absent means it
 	 * doesn't. */
 	closesBar?: boolean;
+	/* The barline closing words end before, so they clear its ink. Absent means a plain line. */
+	closingBar?: ClosingBar;
 	/* The words are a directive (an <attributes><directive> or direction@directive="yes"), so
 	 * they sit left of the first note, aligned with the time signature. Absent means they don't. */
 	directive?: boolean;

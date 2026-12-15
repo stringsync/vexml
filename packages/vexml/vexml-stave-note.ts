@@ -64,7 +64,10 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 	/* Shift already reflected in xShift, trimmed from modRightPx so VexFlow's formatter doesn't double-count it. */
 	formatterRightShiftOverlap = 0;
 
-	/* True for `<stem>double</stem>`: draw a second stem (and flag when unbeamed) in the opposite direction. */
+	/* Least px from this note's left edge to the next onset, for a hairpin that needs the room (see wedgeRoomOf). */
+	wedgeRoom = 0;
+
+	/* `<stem>double</stem>`: vexflow draws one stem per note, so the opposite stem (and its flag when unbeamed) is drawn here. */
 	doubleStem = false;
 
 	/* True on non-tip halves of an unbeamed cross-staff chord: the tip note draws the one shared stem and flag. */
@@ -329,10 +332,16 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 	}
 
 	override getMetrics() {
-		return trimFormatterRightShiftOverlap(
+		const metrics = trimFormatterRightShiftOverlap(
 			super.getMetrics(),
 			this.formatterRightShiftOverlap,
 		);
+		const short =
+			this.wedgeRoom -
+			(metrics.notePx + metrics.rightDisplacedHeadPx + metrics.modRightPx);
+		return short > 0
+			? { ...metrics, modRightPx: metrics.modRightPx + short }
+			: metrics;
 	}
 
 	override drawLedgerLines(): void {

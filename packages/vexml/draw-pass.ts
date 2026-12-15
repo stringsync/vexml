@@ -26,7 +26,7 @@ import {
 	NO_DECORATION,
 	type VoltaDecoration,
 } from './barline-translator';
-import { BarlineWidths } from './barline-widths';
+import { BarlineWidths, type ClosingBar } from './barline-widths';
 import { BeforeBarlineCancel } from './before-barline-cancel';
 import type { ChordTranslator } from './chord-translator';
 import { CollisionResolver } from './collision-resolver';
@@ -1383,6 +1383,9 @@ export class DrawPass {
 						placement: 'above',
 						opensBar: mark.location === 'left',
 						closesBar: mark.location === 'right',
+						...(mark.location === 'right'
+							? { closingBar: this.closingBar() }
+							: {}),
 						format: {
 							valign: null,
 							family: mark.format?.family ?? null,
@@ -1471,6 +1474,7 @@ export class DrawPass {
 						placement,
 						opensBar,
 						closesBar,
+						...(closesBar ? { closingBar: this.closingBar() } : {}),
 						directive,
 						tempo,
 						explicitSize,
@@ -1965,6 +1969,15 @@ export class DrawPass {
 			}
 		}
 		return map;
+	}
+
+	/* The barline closing the current measure, which its bar-closing words end before. */
+	private closingBar(): ClosingBar {
+		return {
+			barStyle: this.barStyle,
+			isLastMeasure: this.isLastMeasure,
+			repeatEnd: this.decoration.repeatEnd || this.repeatBoth,
+		};
 	}
 
 	/* The measure loop's locals the direction placer reads, snapshotted at the call:

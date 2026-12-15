@@ -53,6 +53,21 @@ export class SlurBow {
 	// afterwards, and it never takes the stem tips.
 	private readonly useStemTips: boolean;
 
+	get outerBeam() {
+		const beam = this.crossStave && this.from.getBeam();
+		return beam &&
+			beam === this.to.getBeam() &&
+			beam
+				.getNotes()
+				.every(
+					(note) =>
+						note.isRest() ||
+						note.getStemDirection() === this.from.getStemDirection(),
+				)
+			? beam
+			: null;
+	}
+
 	constructor(
 		readonly obstacles: SlurObstacles,
 		opts: SlurBowOptions,

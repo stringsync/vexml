@@ -34,6 +34,7 @@ import type { Scroller, ScrollerOptions } from './scroller';
 import type { SelectionOverlayOptions } from './selection-overlay';
 import {
 	type VerticalDrag,
+	type VerticalDragLabel,
 	type VerticalDragPreview,
 	VerticalDragTarget,
 } from './vertical-drag-target';
@@ -49,6 +50,8 @@ export interface EditingControllerOptions {
 	dragSelection?: DragSelectionMode;
 	/** Enable vertical note and rest dragging. Subscribe to the drag events to audition and commit. */
 	verticalDrag?: boolean;
+	/** Spell the floating drag label, for example in the bar's key or with a transposition note. Return null for the default text. */
+	verticalDragLabel?: VerticalDragLabel;
 	/** A plain click on the focused note clears selection when enabled. */
 	toggleOnClick?: boolean;
 	/** When false, dismissing selection retains focus and toggling cannot remove its final note. */
@@ -522,7 +525,11 @@ export class EditingController
 			}
 			drag.vertical = {
 				result,
-				preview: drag.target.preview(result, drag.touch ? event.point.y : null),
+				preview: drag.target.preview(
+					result,
+					drag.touch ? event.point.y : null,
+					this.opts.verticalDragLabel,
+				),
 			};
 			this.refresh();
 			if (changed && this.drag === drag) {

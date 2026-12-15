@@ -199,6 +199,17 @@ describe('EditingController', () => {
 		]);
 	});
 
+	it('spells the drag label with the host formatter and falls back on null', () => {
+		const { host, controller } = f.create(0, {
+			verticalDrag: true,
+			verticalDragLabel: (drag) =>
+				drag.kind === 'note' ? `${drag.pitch.step}b${drag.pitch.octave}` : null,
+		});
+		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 24, 44));
+		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 35));
+		expect(controller.getPresentation().verticalDrag?.label).toBe('Eb4');
+	});
+
 	it('keeps horizontal note drags as marquees and cancels vertical edits on Escape', () => {
 		const commits: VerticalDrag[] = [];
 		const { host, controller } = f.create(0, { verticalDrag: true });

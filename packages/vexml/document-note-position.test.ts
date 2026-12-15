@@ -6,6 +6,34 @@ import { DefaultScoreParser } from './default-score-parser';
 import { renderedScore } from './render-harness';
 
 describe('document note positions under follow', () => {
+	it('keeps every Winterreise note inside its own bar across system breaks', async () => {
+		const { score } = await renderedScore(
+			'score_schubert_gute_nacht.musicxml',
+			{
+				layout: {
+					...DEFAULT_STANDARD_LAYOUT,
+					referenceWidth: 900,
+					documentLayout: 'follow',
+					honorPageLayout: false,
+				},
+				crossStaffBeaming: 'outer',
+				progressive: false,
+			},
+		);
+		const notes = score
+			.getElements()
+			.notes()
+			.filter((note) => !note.isRest());
+		expect(notes.length).toBeGreaterThan(100);
+		const outside = notes.filter((note) => {
+			const bar = note.getMeasure().getBox().rect;
+			return note.rect.x < bar.x || note.rect.right > bar.right;
+		});
+		expect([
+			...new Set(outside.map((note) => note.getMeasure().getNumber())),
+		]).toEqual([]);
+	});
+
 	it('keeps the authored spacing when the opening matches the document', async () => {
 		const curve = await openingGraceSlur(0);
 		expect(curve.p0.x).toBeCloseTo(178.5, 0);

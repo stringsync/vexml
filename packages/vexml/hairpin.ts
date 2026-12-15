@@ -97,6 +97,9 @@ export class Hairpin {
 	 * direction the hairpin sits: positive is further from the staff.
 	 */
 	private offset = 0;
+	/** Override the vertical reference for a wedge outside a cross-staff beam. */
+	layoutStave?: Stave;
+
 	private startInset = 0;
 	private endInset = 0;
 	/* The wedge's stroke width (`<line-width type="wedge">`); null strokes at the context's. */
@@ -168,7 +171,7 @@ export class Hairpin {
 	}
 	/** The band the wedge occupies, for the caller's page crop and clearance check. */
 	get bounds(): { top: number; bottom: number } {
-		const stave = this.stave;
+		const stave = this.layoutStave ?? this.stave;
 		const center =
 			this.placement === 'above'
 				? stave.getYForLine(0) -
@@ -200,8 +203,6 @@ export class Hairpin {
 		}
 		const { top, bottom } = this.bounds;
 		const mid = (top + bottom) / 2;
-		// The wedge spans notehead to notehead. A crescendo opens rightward (its point sits
-		// at the first note), a diminuendo closes rightward (its point sits at the last).
 		const [x1, x2] = this.span();
 		const [pointX, mouthX] = this.crescendo ? [x1, x2] : [x2, x1];
 		// A system-break continuation leaves the broken point end open at a partial spread

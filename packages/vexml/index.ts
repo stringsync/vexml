@@ -162,7 +162,11 @@ export {
 	type TimelineStep,
 } from './timeline';
 export type { Toggle } from './toggle';
-export type { VerticalDrag, VerticalDragPreview } from './vertical-drag-target';
+export type {
+	VerticalDrag,
+	VerticalDragLabel,
+	VerticalDragPreview,
+} from './vertical-drag-target';
 export { Voice } from './voice';
 export {
 	DEFAULT_VOICE_DIM_OPACITY,

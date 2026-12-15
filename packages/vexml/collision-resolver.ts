@@ -41,7 +41,6 @@ export class CollisionResolver {
 		this.registered.length = 0;
 	}
 
-	/* Every registered obstacle the candidate strictly overlaps, with kind + overlap + MTV. */
 	query(candidate: Rect): Collision[] {
 		const out: Collision[] = [];
 		for (const other of this.tree.query(candidate)) {
@@ -226,6 +225,7 @@ export type CollisionKind =
 	| 'note'
 	| 'stem'
 	| 'tie'
+	| 'cross-slur'
 	| 'annotation'
 	| 'tempo'
 	| 'volta'

@@ -205,6 +205,34 @@ export function repeatEndInset(
 	);
 }
 
+/* What closes a measure, as far as the width of its right barline's ink goes. */
+export interface ClosingBar {
+	readonly barStyle: string | null;
+	readonly isLastMeasure: boolean;
+	readonly repeatEnd: boolean;
+}
+
+/*
+ * How far left of its x the ink of `bar`'s right barline reaches, for marks that must clear
+ * it. A plain line counts as none, so marks keep vexflow's own spacing before it.
+ */
+export function closingBarlineInset(
+	bar: ClosingBar,
+	spacing: number,
+	appearance: Appearance,
+): number {
+	if (bar.repeatEnd) {
+		return repeatEndInset(spacing, appearance);
+	}
+	if (drawsFinalBarline(bar.barStyle, bar.isLastMeasure, bar.repeatEnd)) {
+		return finalBarlineInset(spacing, appearance);
+	}
+	if (bar.barStyle === 'light-light') {
+		return thinDoubleInset(spacing, appearance);
+	}
+	return 0;
+}
+
 export function repeatEndPadding(
 	spacing: number,
 	appearance: Appearance,

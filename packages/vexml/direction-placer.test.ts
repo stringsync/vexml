@@ -73,6 +73,7 @@ describe('DirectionPlacer', () => {
 			getYForLine: () => 100,
 			getBottomLineY: () => 140,
 			getNoteStartX: () => 60,
+			getSpacingBetweenLines: () => 10,
 			getYForTopText: () => 80,
 			getYForBottomText: () => 160,
 			getModifiers: (position?: StaveModifierPosition, category?: string) =>
@@ -917,7 +918,6 @@ describe('DirectionPlacer', () => {
 		placer.drawDirectionLines([
 			{ span, start: note(100, stave()), stop: note(200, stave()) },
 		]);
-		// Down the start hook, along the line at the top-text y, down the stop hook.
 		expect(segments).toEqual([
 			{ x1: 100, y1: 80 + DIRECTION_LINE_HOOK, x2: 100, y2: 80 },
 			{ x1: 100, y1: 80, x2: 210, y2: 80 },
@@ -1521,7 +1521,6 @@ describe('DirectionPlacer', () => {
 				],
 			}),
 		);
-		// System-start beat-unit equation: stays aligned with the opening time signature (92).
 		placer.placeColumn(
 			column({
 				isSystemStart: true,
@@ -1712,7 +1711,6 @@ describe('DirectionPlacer', () => {
 			getBottomLineY: () => 240,
 		} as unknown as Stave;
 
-		// Beat-2 <damp-all/> between staves, centered on its anchor.
 		const midBar = makePlacer();
 		midBar.placer.placeColumn(
 			column({

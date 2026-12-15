@@ -241,7 +241,6 @@ export class SpannerResolver {
 		}
 	}
 
-	/* Mark where `system`'s chords and markers start, before any of them is recorded. */
 	beginSystem(system: number): void {
 		this.systemStarts.set(system, {
 			chords: this.allChords.length,
@@ -652,6 +651,9 @@ export class SpannerResolver {
 			if (slur.stave) {
 				this.reportBow(slur.stave, rect, slur.crossStave);
 				this.addBow(slur.stave, rect);
+				if (slur.crossStave && slur.endStave && slur.endStave !== slur.stave) {
+					this.addBow(slur.endStave, rect);
+				}
 				this.clearLyricsOfBow(slur.stave, rect, slur.crossStave);
 				this.observeStackedSlur(slur.stave, rect, slur.crossStave);
 			} else {
@@ -923,6 +925,7 @@ export class SpannerResolver {
 			wraps: (from, to) => this.systemOfNote(to) > this.systemOfNote(from),
 		});
 		for (const wedge of wedges) {
+			this.placeOutsideCrossingStems(wedge, anchors.byLead.values());
 			this.clearWedge(wedge, anchors.byLead.values());
 			this.startPastDynamic(wedge);
 			if (!this.stopAtBarlineBeforeDynamic(wedge)) {
@@ -968,14 +971,16 @@ export class SpannerResolver {
 					});
 				}
 			}
-			if (placement) {
+			const layoutStave = wedge.layoutStave ?? wedge.stave;
+			const layout = this.staveRows.get(layoutStave);
+			if (layout) {
 				this.spill.recordStave(
-					placement.system,
-					placement.row,
-					wedge.stave,
+					layout.system,
+					layout.row,
+					layoutStave,
 					wedge.rect,
 				);
-				this.spill.growHighestTop(placement.system, wedge.bounds.top);
+				this.spill.growHighestTop(layout.system, wedge.bounds.top);
 			}
 		}
 		this.observeStackedWords(wedges);
@@ -1051,9 +1056,13 @@ export class SpannerResolver {
 			scoped.add({ rect: this.reporter.noteObstacle(note), kind: 'note' });
 		}
 		// A below hairpin on the stave fills the same band, so the pedal drops under it.
+		let hasMovedWedge = false;
 		for (const wedge of wedges) {
-			if (wedge.stave === stave && !wedge.above) {
+			if ((wedge.layoutStave ?? wedge.stave) === stave && !wedge.above) {
 				scoped.add({ rect: wedge.rect, kind: 'note' });
+				if (wedge.layoutStave === stave) {
+					hasMovedWedge = true;
+				}
 			}
 		}
 		// Below-stave ottava brackets (e.g. 8vb) sit closer to the stave than piano pedals
@@ -1085,7 +1094,63 @@ export class SpannerResolver {
 		});
 		this.addPlacedPedal(stave, placed);
 		marking.setLine((placed.y - natural.y) / stave.getSpacingBetweenLines());
-		this.reporter.growPageBottom(placed.bottom + PEDAL_BOTTOM_MARGIN);
+		const pedalBottom = placed.bottom + PEDAL_BOTTOM_MARGIN;
+		if (
+			hasMovedWedge &&
+			placed.y > natural.y &&
+			this.reporter.growSystemBottom
+		) {
+			this.reporter.growSystemBottom(pedalBottom);
+		} else {
+			this.reporter.growPageBottom(pedalBottom);
+		}
+	}
+
+	// An outer beam's stems can close the entire inter-staff gap. Moving the
+	// staves apart only lengthens those stems, so use the far staff's outside edge.
+	private placeOutsideCrossingStems(
+		wedge: Hairpin,
+		notes: Iterable<StaveNote>,
+	): void {
+		const own = this.staveRows.get(wedge.stave);
+		if (!own || own.part === undefined) {
+			return;
+		}
+		const band = wedge.rect;
+		for (const note of notes) {
+			const stave = note.getStave();
+			const row = stave && this.staveRows.get(stave);
+			if (
+				!stave ||
+				!row ||
+				row.system !== own.system ||
+				row.part !== own.part ||
+				row.row !== own.row + (wedge.above ? -1 : 1)
+			) {
+				continue;
+			}
+			const beam = note.getBeam?.();
+			if (
+				!beam
+					?.getNotes()
+					.some((n) => n.getStave()?.getY() === wedge.stave.getY())
+			) {
+				continue;
+			}
+			const x = note.getStemX();
+			if (x < band.left || x > band.right) {
+				continue;
+			}
+			const { topY, baseY } = note.getStemExtents();
+			if (
+				wedge.above
+					? topY >= wedge.stave.getBottomLineY() && baseY < band.bottom
+					: topY <= wedge.stave.getYForLine(0) && baseY > band.top
+			) {
+				wedge.layoutStave = stave;
+				return;
+			}
+		}
 	}
 
 	/*
@@ -1099,10 +1164,11 @@ export class SpannerResolver {
 	 * after the last one, so this indexes only what was drawn along this wedge's stave row.
 	 */
 	private clearWedge(wedge: Hairpin, notes: Iterable<StaveNote>): void {
+		const layoutStave = wedge.layoutStave ?? wedge.stave;
 		const natural = wedge.rect;
-		const placement = this.staveRows.get(wedge.stave);
+		const placement = this.staveRows.get(layoutStave);
 		const scoped = new CollisionResolver(this.scratchViewport, {});
-		for (const rect of this.bowsOnRowOf(wedge.stave)) {
+		for (const rect of this.bowsOnRowOf(layoutStave)) {
 			scoped.add({ rect, kind: 'tie' });
 		}
 		const tuplets = new Set<Tuplet>();
@@ -1124,14 +1190,14 @@ export class SpannerResolver {
 				}
 				if (notePlacement.row !== placement.row) {
 					const adjacentSide = wedge.above
-						? noteStave.getBottomLineY() < wedge.stave.getYForLine(0)
-						: noteStave.getYForLine(0) > wedge.stave.getBottomLineY();
+						? noteStave.getBottomLineY() < layoutStave.getYForLine(0)
+						: noteStave.getYForLine(0) > layoutStave.getBottomLineY();
 					if (notePlacement.row !== adjRow || !adjacentSide) {
 						continue;
 					}
 					isAdjacent = true;
 				}
-			} else if (noteStave !== wedge.stave) {
+			} else if (noteStave !== layoutStave) {
 				continue;
 			}
 			const rect = this.reporter.noteObstacle(note);
@@ -1179,7 +1245,7 @@ export class SpannerResolver {
 			scoped.add({ rect: tupletRect, kind: 'note' });
 			sameRowObstacles.push(tupletRect);
 		}
-		for (const rect of this.lyricObstaclesOnRowOf(wedge.stave)) {
+		for (const rect of this.lyricObstaclesOnRowOf(layoutStave)) {
 			scoped.add({ rect, kind: 'annotation' });
 			sameRowObstacles.push(rect);
 		}
@@ -1213,7 +1279,7 @@ export class SpannerResolver {
 					const ownFloor = sameRowObstacles.reduce(
 						(max, r) =>
 							r.bottom <= placed.y + 1 ? Math.max(max, r.bottom) : max,
-						wedge.stave.getBottomLineY(),
+						layoutStave.getBottomLineY(),
 					);
 					const ceiling = ownFloor + WORDS_NOTE_CLEARANCE;
 					const targetY = Math.max(
@@ -1246,7 +1312,7 @@ export class SpannerResolver {
 				) {
 					const ownCeiling = sameRowObstacles.reduce(
 						(min, r) => (r.y >= placed.bottom - 1 ? Math.min(min, r.y) : min),
-						wedge.stave.getYForLine(0),
+						layoutStave.getYForLine(0),
 					);
 					const floorY = ownCeiling - WORDS_NOTE_CLEARANCE;
 					const targetY = Math.min(
@@ -1376,7 +1442,8 @@ export class SpannerResolver {
 	 */
 	private observeStackedWords(wedges: readonly Hairpin[]): void {
 		for (const wedge of wedges) {
-			const placement = this.staveRows.get(wedge.stave);
+			const layoutStave = wedge.layoutStave ?? wedge.stave;
+			const placement = this.staveRows.get(layoutStave);
 			if (!placement) {
 				continue;
 			}
@@ -1385,7 +1452,7 @@ export class SpannerResolver {
 			scoped.add({ rect, kind: 'hairpin' });
 			let stacked = false;
 			if (wedge.above) {
-				for (const words of this.directionPlacer.aboveWordsOn(wedge.stave)) {
+				for (const words of this.directionPlacer.aboveWordsOn(layoutStave)) {
 					const lifted = scoped.liftClear(words, WORDS_NOTE_CLEARANCE, {});
 					if (lifted.y === words.y) {
 						continue;
@@ -1395,13 +1462,13 @@ export class SpannerResolver {
 					this.spill.recordRise(
 						placement.system,
 						placement.row,
-						wedge.stave,
+						layoutStave,
 						lifted,
 					);
 					this.spill.growHighestTop(placement.system, lifted.top);
 				}
 			} else {
-				for (const words of this.directionPlacer.belowWordsOn(wedge.stave)) {
+				for (const words of this.directionPlacer.belowWordsOn(layoutStave)) {
 					const dropped = scoped.dropClear(words, WORDS_NOTE_CLEARANCE, {});
 					if (dropped.y === words.y) {
 						continue;
@@ -1411,7 +1478,7 @@ export class SpannerResolver {
 					this.spill.recordDrop(
 						placement.system,
 						placement.row,
-						wedge.stave,
+						layoutStave,
 						dropped,
 					);
 				}
@@ -1419,7 +1486,7 @@ export class SpannerResolver {
 			if (!stacked) {
 				continue;
 			}
-			const lineTop = wedge.stave.getYForLine(0);
+			const lineTop = layoutStave.getYForLine(0);
 			const band: HairpinBand = {
 				row: placement.row,
 				rect: rect.translate(0, -lineTop),
@@ -1560,8 +1627,6 @@ export class SpannerResolver {
 		}
 	}
 
-	/* Per system, the above-stave slurs words ran into this pass, each relative to its
-	 * stave's top line. */
 	observedSlurBands(): Map<number, HairpinBand[]> {
 		return this.stackedSlurs;
 	}
@@ -1706,6 +1771,7 @@ export class SpannerResolver {
 					!chained.has(next) &&
 					next !== tail &&
 					next.stave === tail.stave &&
+					next.layoutStave === tail.layoutStave &&
 					next.above === tail.above &&
 					Math.abs(next.rect.left - tail.rect.right) <= touch
 				) {
@@ -1929,7 +1995,6 @@ export class SpannerResolver {
 		);
 	}
 
-	/* Partition a span's drawn notes into contiguous runs on the same system. */
 	private splitBySystem(notes: readonly StaveNote[]): StaveNote[][] {
 		const segments: StaveNote[][] = [];
 		let currentSystem: number | undefined;
@@ -2018,7 +2083,6 @@ export class SpannerResolver {
 		return tasks;
 	}
 
-	/* The right barline x of the system row `stave` sits on. */
 	private systemEndX(stave: Stave): number {
 		const placement = this.staveRows.get(stave);
 		let right = stave.getX() + stave.getWidth();
