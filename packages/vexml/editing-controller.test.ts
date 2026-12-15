@@ -249,14 +249,12 @@ describe('EditingController', () => {
 
 	it('selects every notehead touched by a horizontal drag or partial marquee overlap', () => {
 		const { host, controller } = f.create();
-		// Flat horizontal drag (dy = 0) starting on note 1 center (24, 44) to note 3 center (84, 44).
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 24, 44));
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 84, 44));
 		expect(controller.getPresentation().selected).toHaveLength(3);
 		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 84, 44));
 		expect(f.editor.getSelection()).toEqual([f.first, f.second, f.other]);
 
-		// Tight marquee that only clips the edges of notes 1 and 2 (x: 26..52, y: 42..46).
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 26, 42));
 		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 52, 46));
 		expect(f.editor.getSelection()).toEqual([f.first, f.second]);
@@ -274,14 +272,12 @@ describe('EditingController', () => {
 		expect(f.editor.getSelection()).toEqual([f.first, f.second]);
 		expect(f.editor.getActiveVoice()?.voice).toBe('1');
 
-		// Switching active voice to voice 2 scopes drag selection to voice 2.
 		f.editor.setActiveVoice({ part: f.other.part, voice: '2' });
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 10, 30));
 		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 100, 60));
 		expect(f.editor.getSelection()).toEqual([f.other]);
 		expect(f.editor.getActiveVoice()?.voice).toBe('2');
 
-		// Disabling dimming restores cross-voice drag selection.
 		controller.setDimInactiveVoices(false);
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 10, 30));
 		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 100, 60));
@@ -301,7 +297,6 @@ describe('EditingController', () => {
 		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 100, 60));
 		expect(f.editor.getSelection()).toEqual([f.first, f.second]);
 
-		// Clearing external voice focus restores cross-voice marquee drag selection.
 		score.setVoiceFocus(null);
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 10, 30));
 		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 100, 60));
@@ -1092,7 +1087,6 @@ describe('EditingController', () => {
 			y: 0.125 * (curve.p0.y + 3 * curve.cp1.y + 3 * curve.cp2.y + curve.p1.y),
 		};
 
-		// Desktop pointer hover turns on shape-aware halo, ink recolor, and pointer cursor for highlightable markings.
 		s.stage.dom.dispatchEvent(
 			new FakePointerEvent(
 				'pointermove',
@@ -1104,7 +1098,6 @@ describe('EditingController', () => {
 		expect(dynamic.color.active).toBe(true);
 		expect(s.stage.dom.style.cursor).toBe('pointer');
 
-		// Moving pointer onto the slur transfers hover halo and ink color cleanly.
 		s.stage.dom.dispatchEvent(
 			new FakePointerEvent('pointermove', slurMid.x, slurMid.y),
 		);
@@ -1114,7 +1107,6 @@ describe('EditingController', () => {
 		expect(slur.color.active).toBe(true);
 		expect(s.stage.dom.style.cursor).toBe('pointer');
 
-		// Leaving the score clears hover halo, ink color, and restores the cursor.
 		s.stage.dom.dispatchEvent(new FakePointerEvent('pointerleave', 0, 0));
 		expect(slur.halo.active).toBe(false);
 		expect(slur.color.active).toBe(false);
@@ -1126,19 +1118,16 @@ describe('EditingController', () => {
 		expect(s.controller.getPresentation().markings).toEqual([dynamic]);
 		expect(s.controller.getPresentation().position).toEqual(dynamic.rect);
 
-		// Clicking again with toggleOnClick clears selection.
 		s.click(dynamic.rect);
 		expect(s.editor.getSelectedMarking()).toBeNull();
 		expect(s.controller.getPresentation().marking).toBeNull();
 
-		// Clicking the slur arc selects the slur; Escape clears it.
 		s.stage.dom.dispatchEvent(new FakeClickEvent(slurMid.x, slurMid.y));
 		expect(s.editor.getSelectedMarking()?.kind).toBe('slur');
 		expect(s.controller.getPresentation().marking).toBe(slur);
 		s.key('Escape');
 		expect(s.editor.getSelectedMarking()).toBeNull();
 
-		// Disabling hover leaves hover halos off.
 		s.controller.dispose();
 		const quiet = s.score.createEditingController(s.editor, { hover: false });
 		s.stage.dom.dispatchEvent(
@@ -1338,7 +1327,6 @@ describe('EditingController', () => {
 		);
 		host.dom.style.cursor = 'grab';
 
-		// Hovering a highlightable note sets pointer cursor and activates ink color + translucent halo.
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 44));
 		expect(host.dom.style.cursor).toBe('pointer');
 		expect(first.color.active).toBe(true);
@@ -1346,7 +1334,6 @@ describe('EditingController', () => {
 		expect(decorations.color.active.get(first)).toBe('#ff3d9e');
 		expect(decorations.halo.active.get(first)).toBe('rgba(255, 61, 158, 0.14)');
 
-		// Moving directly to another highlightable note transfers ink + halo without losing the saved cursor.
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 54, 44));
 		expect(host.dom.style.cursor).toBe('pointer');
 		expect(first.color.active).toBe(false);
@@ -1354,13 +1341,11 @@ describe('EditingController', () => {
 		expect(second.color.active).toBe(true);
 		expect(second.halo.active).toBe(true);
 
-		// Leaving the score clears color + halo and restores the previous cursor.
 		host.dom.dispatchEvent(new FakePointerEvent('pointerleave', 0, 0));
 		expect(second.color.active).toBe(false);
 		expect(second.halo.active).toBe(false);
 		expect(host.dom.style.cursor).toBe('grab');
 
-		// Disabling clears hover color + halo and restores the previous cursor.
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 44));
 		expect(host.dom.style.cursor).toBe('pointer');
 		expect(first.color.active).toBe(true);
@@ -1369,7 +1354,6 @@ describe('EditingController', () => {
 		expect(first.halo.active).toBe(false);
 		expect(host.dom.style.cursor).toBe('grab');
 
-		// Re-enabling and disposing clears hover color + halo and restores the previous cursor.
 		controller.setEnabled(true);
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 24, 44));
 		expect(host.dom.style.cursor).toBe('pointer');
@@ -1409,7 +1393,6 @@ describe('EditingController musical-range drag and grabbed state', () => {
 		const voiceChanges: number[] = [];
 		m.editor.events.on('voicechange', () => voiceChanges.push(1));
 
-		// Forward drag from m0 beat 1 (D4, x=94, y=44) across system break to m2 beat 0 (B4, x=34, y=164).
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 94, 44));
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 34, 164));
 		expect(controller.getPresentation().marquee).toBeUndefined();
@@ -1424,7 +1407,6 @@ describe('EditingController musical-range drag and grabbed state', () => {
 		expect(m.editor.getActiveVoice()).toEqual(initialVoice);
 		expect(voiceChanges).toEqual([]);
 
-		// Backward drag from m2 beat 0 (B4, x=34, y=164) back to m0 beat 1 (D4, x=94, y=44).
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 164));
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 94, 44));
 		expect(controller.getPresentation().marquee).toBeUndefined();
@@ -1445,7 +1427,6 @@ describe('EditingController musical-range drag and grabbed state', () => {
 		const initialVoice = m.editor.getActiveVoice();
 		expect(initialVoice?.voice).toBe('1');
 
-		// Drag horizontally past DRAG_THRESHOLD while remaining closest to m0 beat 0 (x=34).
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 42, 44));
 		expect(controller.getPresentation().marquee).toBeUndefined();
@@ -1507,7 +1488,6 @@ describe('EditingController musical-range drag and grabbed state', () => {
 		host.dom.dispatchEvent(new FakePointerEvent('pointerup', 94, 44));
 		expect(m.editor.getSelection()).toEqual([m.c4, m.d4]);
 
-		// Clearing external voice focus restores cross-voice musical-range drag selection.
 		score.setVoiceFocus(null);
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 94, 44));
@@ -1531,12 +1511,10 @@ describe('EditingController musical-range drag and grabbed state', () => {
 			'c4 note element',
 		);
 
-		// Hover over a draggable note sets grab cursor.
 		host.dom.dispatchEvent(new FakePointerEvent('pointermove', 34, 44));
 		expect(host.dom.style.cursor).toBe('grab');
 		expect(controller.getPresentation().grabbed).toBeUndefined();
 
-		// Immediate grabbed state and grabbing cursor on pointerdown, cleared on pointerup.
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
 		expect(controller.getPresentation().grabbed).toBe(c4Note);
 		expect(host.dom.style.cursor).toBe('grabbing');
@@ -1544,7 +1522,6 @@ describe('EditingController musical-range drag and grabbed state', () => {
 		expect(controller.getPresentation().grabbed).toBeUndefined();
 		expect(host.dom.style.cursor).toBe('');
 
-		// Cleared on pointercancel.
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
 		expect(controller.getPresentation().grabbed).toBe(c4Note);
 		expect(host.dom.style.cursor).toBe('grabbing');
@@ -1552,14 +1529,12 @@ describe('EditingController musical-range drag and grabbed state', () => {
 		expect(controller.getPresentation().grabbed).toBeUndefined();
 		expect(host.dom.style.cursor).toBe('');
 
-		// Cleared on Escape.
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
 		expect(controller.getPresentation().grabbed).toBe(c4Note);
 		host.dom.dispatchEvent(new FakeKeyEvent('Escape'));
 		expect(controller.getPresentation().grabbed).toBeUndefined();
 		expect(host.dom.style.cursor).toBe('');
 
-		// Cleared once musical-range drag takes over on horizontal movement.
 		host.dom.dispatchEvent(new FakePointerEvent('pointerdown', 34, 44));
 		expect(controller.getPresentation().grabbed).toBe(c4Note);
 		expect(host.dom.style.cursor).toBe('grabbing');

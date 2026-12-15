@@ -34,5 +34,5 @@
 		"@types/react": "catalog:",
 		"react": "catalog:"
 	},
-	"version": "2.7.0"
+	"version": "2.8.0"
 }

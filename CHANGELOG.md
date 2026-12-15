@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.8.0 (2026-12-15)
+
+Maintenance release.
+
 ## 2.7.0 (2026-12-15)
 
 ### Added
