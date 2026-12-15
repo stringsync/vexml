@@ -116,6 +116,8 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		shown: boolean;
 		// The scroller's left padding, which the fold's paper reaches back over (see placeFold).
 		pad: number;
+		// Placed bitmap DPR so updateFold stays proportional if window.devicePixelRatio changes before relayout.
+		dpr: number;
 	} | null = null;
 	// The paper color a fold is painted on when the config sets no backgroundColor.
 	private readonly backgroundColor: string | null;
@@ -373,6 +375,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 			index: -1,
 			shown: false,
 			pad: 0,
+			dpr: 1,
 		};
 		this.placeFold();
 	}
@@ -752,6 +755,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		element.style.marginLeft = `${fold.left * sx - pad}px`;
 		element.style.marginRight = `${-(fold.left + fold.width) * sx}px`;
 		const dpr = this.pixelRatio;
+		this.fold.dpr = dpr;
 		canvas.width = Math.round(fold.width * sx * dpr);
 		canvas.height = Math.round(fold.height * sy * dpr);
 		// Match TiledSurface's unstretched 1/dpr CSS height per bitmap pixel so rounding canvas.height
@@ -803,7 +807,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		// land on the exact same bitmap rows as the scrolling base tiles.
 		const { sy: localSy } = this.localScale();
 		const kx = canvas.width / fold.width;
-		const ky = localSy * this.pixelRatio;
+		const ky = localSy * this.fold.dpr;
 		// Recorded first, so the strip's ink roles paint in this score's colors.
 		const strip = new PaintList();
 		fold.paint(

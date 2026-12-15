@@ -38,15 +38,23 @@ describe('EditingNavigator', () => {
 			getSystems: () => [[first], [second]],
 		});
 		editor.select(bottomLast);
-		expect(navigation.move({ unit: 'voice', direction: 1 })).toBe(true);
+		expect(
+			navigation.move({ unit: 'voice', direction: 1, boundary: 'score' }),
+		).toBe(true);
 		expect(editor.getFocus()).toBe(nextTop);
-		expect(navigation.move({ unit: 'voice', direction: -1 })).toBe(true);
+		expect(
+			navigation.move({ unit: 'voice', direction: -1, boundary: 'score' }),
+		).toBe(true);
 		expect(editor.getFocus()).toBe(bottomLast);
 		editor.select(top);
-		expect(navigation.move({ unit: 'voice', direction: -1 })).toBe(false);
+		expect(
+			navigation.move({ unit: 'voice', direction: -1, boundary: 'score' }),
+		).toBe(false);
 		expect(editor.getFocus()).toBe(top);
 		editor.select(nextBottom);
-		expect(navigation.move({ unit: 'voice', direction: 1 })).toBe(false);
+		expect(
+			navigation.move({ unit: 'voice', direction: 1, boundary: 'score' }),
+		).toBe(false);
 		expect(editor.getFocus()).toBe(nextBottom);
 	});
 
@@ -70,12 +78,16 @@ describe('EditingNavigator', () => {
 			getSystems: () => [[first], [second], [third]],
 		});
 		editor.select(start);
-		expect(stacked.move({ unit: 'voice', direction: 1 })).toBe(true);
+		expect(
+			stacked.move({ unit: 'voice', direction: 1, boundary: 'score' }),
+		).toBe(true);
 		expect(editor.getFocus()).toBe(next);
 		const panorama = new EditingNavigator(editor, {
 			getSystems: () => [[first, second, third]],
 		});
-		expect(panorama.move({ unit: 'voice', direction: 1 })).toBe(true);
+		expect(
+			panorama.move({ unit: 'voice', direction: 1, boundary: 'score' }),
+		).toBe(true);
 		expect(editor.getFocus()).toBe(last);
 	});
 
@@ -288,9 +300,9 @@ describe('EditingNavigator', () => {
 			getSystems: () => [[first], [second]],
 		});
 		editor.select(required(last.notes[1]));
-		navigator.move({ unit: 'vertical', direction: 1 });
+		navigator.move({ unit: 'vertical', direction: 1, boundary: 'score' });
 		expect(editor.getFocus()).toBe(required(next.notes[1]));
-		navigator.move({ unit: 'vertical', direction: -1 });
+		navigator.move({ unit: 'vertical', direction: -1, boundary: 'score' });
 		expect(editor.getFocus()).toBe(required(last.notes[1]));
 	});
 
@@ -363,6 +375,135 @@ describe('EditingNavigator', () => {
 		expect(navigator.move({ unit: 'vertical', direction: 1 })).toBe(true);
 		expect(editor.getSelectedMeasures()).toEqual([below]);
 		expect(editor.getFocus()).toBeNull();
+	});
+
+	it('orders late-appearing Treble voice 2 above Bass voice 5 in vertical navigation', () => {
+		const piano = document.score.addPart();
+		const bar1 = piano.addMeasure();
+		bar1
+			.getOrCreateVoice('1', { staff: '1' })
+			.addNote({ step: 'C', octave: 5, type: 'whole' });
+		bar1
+			.getOrCreateVoice('5', { staff: '2' })
+			.addNote({ step: 'C', octave: 3, type: 'whole' });
+		const bar2 = piano.addMeasure();
+		bar2
+			.getOrCreateVoice('1', { staff: '1' })
+			.addNote({ step: 'D', octave: 5, type: 'whole' });
+		bar2
+			.getOrCreateVoice('5', { staff: '2' })
+			.addNote({ step: 'D', octave: 3, type: 'whole' });
+		const bar3 = piano.addMeasure();
+		const treble1 = bar3
+			.getOrCreateVoice('1', { staff: '1' })
+			.addNote({ step: 'E', octave: 5, type: 'whole' });
+		const bass5 = bar3
+			.getOrCreateVoice('5', { staff: '2' })
+			.addNote({ step: 'E', octave: 3, type: 'whole' });
+		const treble2 = bar3
+			.getOrCreateVoice('2', { staff: '1' })
+			.addNote({ step: 'A', octave: 4, type: 'whole' });
+
+		const editor = new EditingSession(document);
+		const navigator = new EditingNavigator(editor, {
+			getSystems: () => [[bar1, bar2, bar3]],
+		});
+		editor.select(treble1);
+		expect(navigator.move({ unit: 'vertical', direction: 1 })).toBe(true);
+		expect(editor.getFocus()).toBe(treble2);
+		expect(navigator.move({ unit: 'vertical', direction: 1 })).toBe(true);
+		expect(editor.getFocus()).toBe(bass5);
+		expect(navigator.move({ unit: 'vertical', direction: 1 })).toBe(false);
+		expect(navigator.move({ unit: 'vertical', direction: -1 })).toBe(true);
+		expect(editor.getFocus()).toBe(treble2);
+		expect(navigator.move({ unit: 'vertical', direction: -1 })).toBe(true);
+		expect(editor.getFocus()).toBe(treble1);
+		expect(navigator.move({ unit: 'vertical', direction: -1 })).toBe(false);
+	});
+
+	it('anchors Bass-to-Treble ArrowUp to a same-bar whole-bar rest instead of an earlier-bar voice', () => {
+		const piano = document.score.addPart();
+		const bar3 = piano.addMeasure();
+		bar3
+			.getOrCreateVoice('1', { staff: '1' })
+			.addNote({ step: 'E', octave: 5, type: 'quarter', onset: 2 });
+		bar3
+			.getOrCreateVoice('2', { staff: '1' })
+			.addNote({ step: 'A', octave: 4, type: 'quarter', onset: 2 });
+		bar3
+			.getOrCreateVoice('5', { staff: '2' })
+			.addNote({ step: 'E', octave: 3, type: 'quarter', onset: 2 });
+		const bar5 = piano.addMeasure();
+		const trebleRest = bar5
+			.getOrCreateVoice('1', { staff: '1' })
+			.addNote({ step: 'C', octave: 5, type: 'whole' });
+		trebleRest.convertToRest();
+		const bassNote = bar5
+			.getOrCreateVoice('5', { staff: '2' })
+			.addNote({ step: 'C', octave: 3, type: 'quarter', onset: 2 });
+
+		const editor = new EditingSession(document);
+		const navigator = new EditingNavigator(editor, {
+			getSystems: () => [[bar3, bar5]],
+		});
+		editor.select(bassNote);
+		expect(navigator.move({ unit: 'vertical', direction: -1 })).toBe(true);
+		expect(editor.getFocus()).toBe(trebleRest);
+		expect(navigator.move({ unit: 'vertical', direction: 1 })).toBe(true);
+		expect(editor.getFocus()).toBe(bassNote);
+	});
+
+	it('clamps plain vertical navigation at part and system boundaries by default', () => {
+		const guitar = document.score.addPart();
+		const g1 = guitar.addMeasure();
+		g1.getOrCreateVoice('1').addNote({ step: 'E', octave: 3, type: 'whole' });
+		const g2 = guitar.addMeasure();
+		const guitarBar2 = g2
+			.getOrCreateVoice('1')
+			.addNote({ step: 'G', octave: 3, type: 'whole' });
+
+		const piano = document.score.addPart();
+		const p1 = piano.addMeasure();
+		p1.getOrCreateVoice('1', { staff: '1' }).addNote({
+			step: 'C',
+			octave: 5,
+			type: 'whole',
+		});
+		const pianoBar1Bass = p1
+			.getOrCreateVoice('5', { staff: '2' })
+			.addNote({ step: 'C', octave: 3, type: 'whole' });
+		const p2 = piano.addMeasure();
+		const pianoBar2Treble = p2
+			.getOrCreateVoice('1', { staff: '1' })
+			.addNote({ step: 'D', octave: 5, type: 'whole' });
+		p2.getOrCreateVoice('5', { staff: '2' }).addNote({
+			step: 'D',
+			octave: 3,
+			type: 'whole',
+		});
+
+		const editor = new EditingSession(document);
+		const navigator = new EditingNavigator(editor, {
+			getSystems: () => [
+				[g1, p1],
+				[g2, p2],
+			],
+		});
+
+		// Piano Treble ArrowUp does not jump across instruments into Guitar.
+		editor.select(pianoBar2Treble);
+		expect(navigator.move({ unit: 'vertical', direction: -1 })).toBe(false);
+		expect(editor.getFocus()).toBe(pianoBar2Treble);
+
+		// Guitar in System 2 ArrowUp does not wrap backwards into System 1.
+		editor.select(guitarBar2);
+		expect(navigator.move({ unit: 'vertical', direction: -1 })).toBe(false);
+		expect(editor.getFocus()).toBe(guitarBar2);
+
+		// Piano Bass in System 1 ArrowDown does not wrap forward into System 2.
+		editor.select(pianoBar1Bass);
+		expect(navigator.move({ unit: 'vertical', direction: 1 })).toBe(false);
+		expect(editor.getFocus()).toBe(pianoBar1Bass);
 	});
 
 	it('steps a barline focus through its part in written order', () => {

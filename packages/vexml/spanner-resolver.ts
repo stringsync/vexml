@@ -1070,7 +1070,19 @@ export class SpannerResolver {
 		for (const rect of this.lyricObstaclesOnRowOf(stave)) {
 			scoped.add({ rect, kind: 'lyric' });
 		}
-		const placed = scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
+		// When the span contains a notehead on or below a lower ledger line (e.g. E2/D2;
+		// vexflow's getBottomLineY() sits at the first ledger line below line 4),
+		// include yMargin so tall SMuFL Ped. ascenders drop to full clearance instead
+		// of sitting tight against the ledger line, without shifting pedals under
+		// ordinary in-staff downward stems.
+		const ledgerThreshold = stave.getBottomLineY();
+		const hasLowLedgerNote = notes.some(
+			(note) =>
+				(note.getNoteHeadBounds?.().yBottom ?? -Infinity) >= ledgerThreshold,
+		);
+		const placed = scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {
+			yMargin: hasLowLedgerNote ? WORDS_NOTE_CLEARANCE : 0,
+		});
 		this.addPlacedPedal(stave, placed);
 		marking.setLine((placed.y - natural.y) / stave.getSpacingBetweenLines());
 		this.reporter.growPageBottom(placed.bottom + PEDAL_BOTTOM_MARGIN);
@@ -1094,18 +1106,30 @@ export class SpannerResolver {
 			scoped.add({ rect, kind: 'tie' });
 		}
 		const tuplets = new Set<Tuplet>();
+		const adjRow = placement
+			? placement.row + (wedge.above ? -1 : 1)
+			: undefined;
+		const adjObstacles: { stave: Stave; rect: Rect }[] = [];
+		const sameRowObstacles: Rect[] = [];
 		for (const note of notes) {
 			const noteStave = note.getStave();
 			if (!noteStave) {
 				continue;
 			}
+			let isAdjacent = false;
 			if (placement) {
 				const notePlacement = this.staveRows.get(noteStave);
-				if (
-					notePlacement?.system !== placement.system ||
-					notePlacement.row !== placement.row
-				) {
+				if (notePlacement?.system !== placement.system) {
 					continue;
+				}
+				if (notePlacement.row !== placement.row) {
+					const adjacentSide = wedge.above
+						? noteStave.getBottomLineY() < wedge.stave.getYForLine(0)
+						: noteStave.getYForLine(0) > wedge.stave.getBottomLineY();
+					if (notePlacement.row !== adjRow || !adjacentSide) {
+						continue;
+					}
+					isAdjacent = true;
 				}
 			} else if (noteStave !== wedge.stave) {
 				continue;
@@ -1114,7 +1138,12 @@ export class SpannerResolver {
 			if (rect.right < natural.left || rect.left > natural.right) {
 				continue;
 			}
+			if (isAdjacent) {
+				adjObstacles.push({ stave: noteStave, rect });
+				continue;
+			}
 			scoped.add({ rect, kind: 'note' });
+			sameRowObstacles.push(rect);
 			for (const mod of note.getModifiers?.() ?? []) {
 				if (mod.getCategory() !== 'Articulation') {
 					continue;
@@ -1132,10 +1161,12 @@ export class SpannerResolver {
 								};
 							})();
 				if (box.w > 0 && box.h > 0) {
+					const modRect = new Rect(box.x, box.y, box.w, box.h);
 					scoped.add({
-						rect: new Rect(box.x, box.y, box.w, box.h),
+						rect: modRect,
 						kind: 'note',
 					});
+					sameRowObstacles.push(modRect);
 				}
 			}
 			const tuplet = note.getTuplet();
@@ -1144,14 +1175,90 @@ export class SpannerResolver {
 			}
 		}
 		for (const tuplet of tuplets) {
-			scoped.add({ rect: this.translator.tupletRect(tuplet), kind: 'note' });
+			const tupletRect = this.translator.tupletRect(tuplet);
+			scoped.add({ rect: tupletRect, kind: 'note' });
+			sameRowObstacles.push(tupletRect);
 		}
 		for (const rect of this.lyricObstaclesOnRowOf(wedge.stave)) {
 			scoped.add({ rect, kind: 'annotation' });
+			sameRowObstacles.push(rect);
 		}
-		const placed = wedge.above
+		let placed = wedge.above
 			? scoped.liftClear(natural, WORDS_NOTE_CLEARANCE, {})
 			: scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
+		// Keep an inter-stave wedge clear of noteheads reaching up/down from the
+		// adjacent row (e.g. Bass G3/A3 or crossed-down Staff 2 notes under a Treble
+		// crescendo) without jumping across to the far side of that adjacent staff.
+		if (placement && adjRow !== undefined && adjObstacles.length > 0) {
+			if (!wedge.above) {
+				let adjTop = Infinity;
+				for (const adj of adjObstacles) {
+					if (
+						adj.rect.y < placed.bottom + WORDS_NOTE_CLEARANCE &&
+						adj.rect.bottom > placed.y
+					) {
+						adjTop = Math.min(adjTop, adj.rect.y);
+						this.spill.recordRise(
+							placement.system,
+							adjRow,
+							adj.stave,
+							adj.rect,
+						);
+					}
+				}
+				if (
+					adjTop < Infinity &&
+					placed.bottom > adjTop - WORDS_NOTE_CLEARANCE
+				) {
+					const ownFloor = sameRowObstacles.reduce(
+						(max, r) =>
+							r.bottom <= placed.y + 1 ? Math.max(max, r.bottom) : max,
+						wedge.stave.getBottomLineY(),
+					);
+					const ceiling = ownFloor + WORDS_NOTE_CLEARANCE;
+					const targetY = Math.max(
+						ceiling,
+						adjTop - WORDS_NOTE_CLEARANCE - placed.h,
+					);
+					if (targetY < placed.y) {
+						placed = placed.translate(0, targetY - placed.y);
+					}
+				}
+			} else {
+				let adjBottom = -Infinity;
+				for (const adj of adjObstacles) {
+					if (
+						adj.rect.bottom > placed.y - WORDS_NOTE_CLEARANCE &&
+						adj.rect.y < placed.bottom
+					) {
+						adjBottom = Math.max(adjBottom, adj.rect.bottom);
+						this.spill.recordDrop(
+							placement.system,
+							adjRow,
+							adj.stave,
+							adj.rect,
+						);
+					}
+				}
+				if (
+					adjBottom > -Infinity &&
+					placed.y < adjBottom + WORDS_NOTE_CLEARANCE
+				) {
+					const ownCeiling = sameRowObstacles.reduce(
+						(min, r) => (r.y >= placed.bottom - 1 ? Math.min(min, r.y) : min),
+						wedge.stave.getYForLine(0),
+					);
+					const floorY = ownCeiling - WORDS_NOTE_CLEARANCE;
+					const targetY = Math.min(
+						floorY - placed.h,
+						adjBottom + WORDS_NOTE_CLEARANCE,
+					);
+					if (targetY > placed.y) {
+						placed = placed.translate(0, targetY - placed.y);
+					}
+				}
+			}
+		}
 		wedge.setOffset(wedge.above ? natural.y - placed.y : placed.y - natural.y);
 	}
 

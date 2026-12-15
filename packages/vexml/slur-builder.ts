@@ -785,6 +785,12 @@ function crossStaffSlurBulgeUp(
 	const beam = from.getBeam();
 	if (beam && beam === to.getBeam()) {
 		const beamNotes = span.filter((n) => n.getBeam() === beam);
+		const stemDirs = new Set(beamNotes.map((n) => n.getStemDirection()));
+		// A single-sided outer cross-staff beam keeps its beam on the stem side; bow on the
+		// opposite (notehead) side so the slur never slashes across the outer beam.
+		if (stemDirs.size === 1) {
+			return from.getStemDirection() !== 1;
+		}
 		const upperY = Math.min(fromStave.getY(), toStave.getY());
 		const lowerY = Math.max(fromStave.getY(), toStave.getY());
 		let upper = 0;
@@ -799,10 +805,6 @@ function crossStaffSlurBulgeUp(
 		}
 		if (upper !== lower) {
 			return upper > lower;
-		}
-		const stemDirs = new Set(beamNotes.map((n) => n.getStemDirection()));
-		if (stemDirs.size === 1) {
-			return from.getStemDirection() !== 1;
 		}
 		return true;
 	}

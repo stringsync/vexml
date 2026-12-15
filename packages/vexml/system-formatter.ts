@@ -577,26 +577,58 @@ export class SystemFormatter {
 				// reports the beam's span there, so the lyrics hanging over that stave would
 				// sit on it; report the beam itself to the stave it stands outside of.
 				if (notes.some((note) => this.crossStaveNotes.has(note))) {
-					const tips = notes.map((note) => note.getStemExtents().topY);
 					const left = notes[0]?.getStemX() ?? 0;
 					const right = notes[notes.length - 1]?.getStemX() ?? left;
-					const rect = new Rect(
-						left,
-						Math.min(...tips),
-						right - left,
-						Math.max(...tips) - Math.min(...tips),
-					);
-					this.recordStaveSpill(this.spillHost(rect, notes, pending, p), rect);
-					// Register the cross-staff beam as an obstacle on each stave it spans so
-					// inter-staff dynamics and words clear the beam instead of printing over it.
-					const beamStaves = new Set(notes.map((note) => note.getStave()));
-					for (const candidate of pending) {
-						if (beamStaves.has(candidate.stave)) {
-							this.collisionResolver.add({
-								rect,
-								kind: 'note',
-								band: candidate.row,
-							});
+					const singleSided =
+						new Set(notes.map((note) => note.getStemDirection())).size === 1;
+					let rect: Rect;
+					if (singleSided) {
+						// A single-sided outer cross-staff beam sits outside one stave; measure
+						// the beam bar itself (not the un-extended stem tips across both staves,
+						// which would form a tall wall across the inter-staff gap).
+						const y0 = beam.getBeamYToDraw();
+						const y1 = beam.getSlopeY(right, left, y0, beam.slope);
+						const dir = beam.getStemDirection();
+						const levelDist =
+							beam instanceof SpacedBeam
+								? beam.levelDistance()
+								: beam.renderOptions.beamWidth * 1.5;
+						const depth =
+							beam.renderOptions.beamWidth +
+							Math.max(beam.getBeamCount() - 1, 0) * levelDist;
+						const topY = Math.min(y0, y1, y0 + depth * dir, y1 + depth * dir);
+						const botY = Math.max(y0, y1, y0 + depth * dir, y1 + depth * dir);
+						rect = new Rect(left, topY, right - left, botY - topY);
+					} else {
+						const tips = notes.map((note) => note.getStemExtents().topY);
+						rect = new Rect(
+							left,
+							Math.min(...tips),
+							right - left,
+							Math.max(...tips) - Math.min(...tips),
+						);
+					}
+					const host = this.spillHost(rect, notes, pending, p);
+					this.recordStaveSpill(host, rect);
+					// Register the cross-staff beam as an obstacle so dynamics and words clear
+					// it. An outer beam sits beside its host stave only; a between-staves beam
+					// spans the gap and is registered on every stave it connects.
+					if (singleSided) {
+						this.collisionResolver.add({
+							rect,
+							kind: 'note',
+							band: host.row,
+						});
+					} else {
+						const beamStaves = new Set(notes.map((note) => note.getStave()));
+						for (const candidate of pending) {
+							if (beamStaves.has(candidate.stave)) {
+								this.collisionResolver.add({
+									rect,
+									kind: 'note',
+									band: candidate.row,
+								});
+							}
 						}
 					}
 				}
@@ -1533,16 +1565,20 @@ export class SystemFormatter {
 					ann.setBaselineY(baseline);
 					ann.setStyle({ fillStyle: this.notationColor });
 					const w = ann.getWidth();
+					const annRect = new Rect(
+						tickable.getAbsoluteX() - w / 2,
+						baseline - height,
+						w,
+						height,
+					);
 					this.collisionResolver.add({
-						rect: new Rect(
-							tickable.getAbsoluteX() - w / 2,
-							baseline - height,
-							w,
-							height,
-						),
+						rect: annRect,
 						kind: 'annotation',
 						band: p.row,
 					});
+					// Report the annotation's rise so pass two opens the inter-stave gap
+					// above TAB for below-stave dynamics/hairpins on the notation staff.
+					this.recordStaveSpill(p, annRect);
 					baseline -= height + TECHNICAL_ROW_GAP;
 				}
 			}

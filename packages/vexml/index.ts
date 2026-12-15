@@ -9,6 +9,7 @@ export { ChordNoteOrder } from './chord-note-order';
 export type {
 	Config,
 	ConfigInput,
+	CrossStaffBeaming,
 	DocumentLayoutMode,
 	FontConfig,
 	FontFile,
@@ -47,7 +48,11 @@ export {
 	type EditingControllerOptions,
 } from './editing-controller';
 export type { EditingLayout } from './editing-layout';
-export { type EditingNavigation, EditingNavigator } from './editing-navigator';
+export {
+	type EditingNavigation,
+	EditingNavigator,
+	type EditingVerticalBoundary,
+} from './editing-navigator';
 export type {
 	BarlineLocation,
 	EditingBarline,

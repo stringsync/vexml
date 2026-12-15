@@ -73,6 +73,62 @@ describe('technical annotation collision clearance', () => {
 		expect(pop.top).toBeGreaterThan(beamBottom);
 	});
 
+	it('separates a below-staff dynamic on a notation staff from above-staff P.M. on the TAB staff below', async () => {
+		const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <staves>2</staves>
+        <clef number="1"><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>
+        <clef number="2"><sign>TAB</sign><line>5</line></clef>
+        <staff-details number="2">
+          <staff-lines>6</staff-lines>
+          <staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="5"><tuning-step>B</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="6"><tuning-step>E</tuning-step><tuning-octave>4</tuning-octave></staff-tuning>
+        </staff-details>
+      </attributes>
+      <direction placement="below">
+        <direction-type><dynamics><f/></dynamics></direction-type>
+        <staff>1</staff>
+      </direction>
+      <note><pitch><step>E</step><octave>2</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+      <backup><duration>8</duration></backup>
+      <note><pitch><step>E</step><octave>2</octave></pitch><duration>4</duration><voice>2</voice><type>half</type><staff>2</staff><notations><technical><string>6</string><fret>0</fret><other-technical>P.M.</other-technical></technical></notations></note>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>4</duration><voice>2</voice><type>half</type><staff>2</staff><notations><technical><string>6</string><fret>3</fret><other-technical>P.M.</other-technical></technical></notations></note>
+    </measure>
+  </part>
+</score-partwise>`;
+		const doc = new MDOMParser().parseFromString(xml);
+		const { stage } = await renderedScore(doc, { width: 620 });
+		const ops = stage.engravings.at(-1)?.ops ?? [];
+		const pm = must(findTextOps(ops, 'P.M.')[0]);
+		const dyn = must(
+			ops.flatMap((op) =>
+				op.call.kind === 'fillText' &&
+				op.call.text === '\uE522' &&
+				op.bounds !== null
+					? [
+							{
+								top: op.bounds.y,
+								bottom: op.bounds.y + op.bounds.h,
+							},
+						]
+					: [],
+			)[0],
+		);
+		expect(dyn.bottom).toBeLessThan(pm.top);
+	});
+
 	it('pins TAB Slap/Pop annotations onto one uniform baseline clearly above the top TAB line and string-1 frets', async () => {
 		const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="4.0">

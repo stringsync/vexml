@@ -15,6 +15,8 @@ export type BeamOptions = {
 	staffLines?: number;
 	/** Keep each note's already-settled stem direction (e.g. double-stemmed cross-staff beams). */
 	preserveStems?: boolean;
+	/** Force a horizontal outer beam when a single-sided cross-staff beam is rendered in `'outer'` mode. */
+	flatCrossStaff?: boolean;
 	/* Overrides what a lead resolves to, for a chord split across two staves: it drew one
 	 * StaveNote per staff and only one of them is reachable through `byLead`, so the caller
 	 * supplies the whole set, already ordered the way the beam should run through them. */
@@ -43,6 +45,7 @@ export class BeamBuilder {
 		const {
 			defaultStem,
 			preserveStems,
+			flatCrossStaff,
 			notesByLead,
 			rowOf,
 			staffLines = 5,
@@ -163,7 +166,10 @@ export class BeamBuilder {
 				const opposed = notes.some(
 					(note) => note.getStemDirection() !== notes[0]?.getStemDirection(),
 				);
-				if (!opposed && this.isFlatBeam(group, byLead, notesByLead, rowOf)) {
+				if (
+					!opposed &&
+					(flatCrossStaff || this.isFlatBeam(group, byLead, notesByLead, rowOf))
+				) {
 					beam.renderOptions.flatBeams = true;
 					// vexflow parks a flat beam at the group's *average* stem tip, so a group
 					// spanning a wide range leaves the note closest to the beam with a stub of

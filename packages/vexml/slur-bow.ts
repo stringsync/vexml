@@ -174,9 +174,15 @@ export class SlurBow {
 	}
 
 	// Where vexflow's Curve puts an end on its own: the anchor `metric` picked.
+	// On a cross-staff shared-beam stem-tip anchor, tuck the anchor 6px back toward
+	// the stem so after SLUR_Y_SHIFT (10px) the slur starts 4px past the beam edge
+	// instead of floating 10px away from it.
 	noteEndY(note: StaveNote): number {
 		const { topY, baseY } = note.getStemExtents();
-		return this.metric(note) === Curve.Position.NEAR_TOP ? topY : baseY;
+		if (this.metric(note) !== Curve.Position.NEAR_TOP) {
+			return baseY;
+		}
+		return this.crossStave ? topY - this.dir * 6 : topY;
 	}
 
 	// How much further out an end has to start to clear its own note's marks on the
@@ -267,7 +273,26 @@ export class SlurBow {
 			? Math.abs(this.to.getAbsoluteX() - this.from.getAbsoluteX()) *
 				SLUR_STEM_TIP_SLANT
 			: 0;
-		// A cross-stave slur takes the noteheads whatever that comparison says. Its two
+		// On a steep cross-staff slur sharing a center beam (|dy| > width), an endpoint
+		// whose stem points toward the bow reaches right to the inter-stave beam:
+		// anchoring there cuts the vertical drop nearly in half and avoids cutting
+		// across the beam and the far staff.
+		const sharedBeam =
+			this.crossStave &&
+			this.from.getBeam() !== null &&
+			this.from.getBeam() !== undefined &&
+			this.from.getBeam() === this.to.getBeam();
+		if (sharedBeam) {
+			const dx = Math.abs(this.to.getAbsoluteX() - this.from.getAbsoluteX());
+			const rawDy = Math.abs(headAnchorY(this.to) - headAnchorY(this.from));
+			if (
+				rawDy > dx &&
+				(this.towardBulge(this.from) || this.towardBulge(this.to))
+			) {
+				return true;
+			}
+		}
+		// A cross-stave slur otherwise takes the noteheads whatever that comparison says. Its two
 		// ends are a stave apart, so neither anchor makes them level and the test is
 		// really measuring the gap between the staves; meanwhile the stem tip of a note
 		// beamed WITHIN its own stave is the beam's outer edge, which leaves the curve

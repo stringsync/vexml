@@ -201,7 +201,9 @@ export class SlurShape {
 			bow.from.getBeam() !== null &&
 			bow.from.getBeam() !== undefined &&
 			bow.from.getBeam() === bow.to.getBeam();
-		const reachSpan = sharedBeam ? Math.hypot(width, yR - yL) : width;
+		const reachSpan = sharedBeam
+			? Math.min(Math.hypot(width, yR - yL), width * 2)
+			: width;
 		const reach = reachSpan * SLUR_MAX_ASPECT;
 		const maxCpY = bow.isGrace ? Infinity : SLUR_MAX_CP_Y;
 		const cpY = Math.max(

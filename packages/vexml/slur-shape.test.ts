@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import {
 	Accidental,
+	Beam,
 	CanvasContext,
 	Formatter,
 	Modifier,
@@ -8,6 +9,7 @@ import {
 	StaveNote,
 	Voice,
 } from 'vexflow/core';
+import { Appearance } from './appearance';
 import {
 	SLUR_ACCIDENTAL_GAP,
 	SLUR_FERMATA_GAP,
@@ -18,6 +20,7 @@ import { PaintContext } from './paint-context';
 import { PaintList } from './paint-list';
 import { ProbeTextCanvas } from './probe-text-canvas';
 import { SlurBow } from './slur-bow';
+import { SlurCurveFactory } from './slur-curve-factory';
 import { SlurObstacles } from './slur-obstacles';
 import { SlurShape } from './slur-shape';
 import { StaveArticulation } from './stave-articulation';
@@ -435,5 +438,201 @@ describe('SlurShape interior accidental clearance', () => {
 		const shape = new SlurShape(bow, [n1, n2, n3], chord);
 		expect(shape.yShift).toBe(bow.baseYShift);
 		expect(shape.blocked).toBe(false);
+	});
+});
+
+describe('compressed cross-staff slur geometry', () => {
+	let ctx: CanvasContext;
+
+	beforeEach(() => {
+		new ProbeTextCanvas(new FakePaintProbe()).install();
+		ctx = new CanvasContext(
+			new PaintContext(
+				new PaintList(),
+				new FakePaintProbe(),
+				null,
+			) as unknown as CanvasRenderingContext2D,
+		);
+	});
+
+	it('bounds cpY and control-point horizontal lean on compressed cross-staff beamed slurs in both orientations', () => {
+		const treble = new Stave(10, 40, 120).addClef('treble');
+		const bass = new Stave(10, 155, 120).addClef('bass');
+		treble.setContext(ctx).draw();
+		bass.setContext(ctx).draw();
+
+		const makeCrossNote = (
+			stave: Stave,
+			key: string,
+			clef: string,
+			stemDirection: number,
+		) =>
+			new StaveNote({
+				keys: [key],
+				clef,
+				duration: '8',
+				stemDirection,
+			}).setStave(stave);
+
+		const n1 = makeCrossNote(treble, 'c/5', 'treble', -1);
+		const n2 = makeCrossNote(bass, 'g/3', 'bass', 1);
+		const n3 = makeCrossNote(bass, 'c/3', 'bass', 1);
+		const beam = new Beam([n1, n2, n3]);
+		const voice = new Voice({ numBeats: 3, beatValue: 8 }).addTickables([
+			n1,
+			n2,
+			n3,
+		]);
+		// Compress horizontally to ~35px across a ~115px vertical cross-staff drop.
+		new Formatter().joinVoices([voice]).format([voice], 35);
+		voice.draw(ctx, treble);
+		n2.setStave(bass);
+		n3.setStave(bass);
+		beam.setContext(ctx);
+
+		const factory = new SlurCurveFactory(Appearance.NONE);
+		const obstacles = new SlurObstacles();
+
+		const measure = (bulgeUp: boolean) => {
+			const from = bulgeUp ? n3 : n1;
+			const to = bulgeUp ? n1 : n3;
+			const bow = new SlurBow(obstacles, {
+				from,
+				to,
+				isGrace: false,
+				crossStave: true,
+				mayGhost: false,
+				bulgeUp,
+				ghost: false,
+				tiedFrom: false,
+				tiedTo: false,
+			});
+			const chord = {
+				xL: Math.min(from.getAbsoluteX(), to.getAbsoluteX()),
+				xR: Math.max(from.getAbsoluteX(), to.getAbsoluteX()),
+				yL: bow.endpointY(from),
+				yR: bow.endpointY(to),
+			};
+			const width = chord.xR - chord.xL;
+			const shape = new SlurShape(bow, [n1, n2, n3], chord);
+			const built = factory.create(bow, {} as never, {
+				from,
+				to,
+				openX: undefined,
+				shape,
+			});
+			const cps = built.curve.renderOptions.cps;
+			return {
+				width,
+				cpY: shape.cpY,
+				cp0x: Math.abs(cps[0]?.x ?? Infinity),
+				cp1x: Math.abs(cps[1]?.x ?? Infinity),
+			};
+		};
+
+		const down = measure(false);
+		const up = measure(true);
+		// Cross-staff cpY stays bounded relative to horizontal width rather than growing with full hypot.
+		expect(down.cpY).toBeLessThanOrEqual(down.width * 0.5 + 0.01);
+		expect(up.cpY).toBeLessThanOrEqual(up.width * 0.5 + 0.01);
+		// Unit-normal clamped lean prevents sideways circular loops (previously ~150px).
+		expect(down.cp0x).toBeLessThanOrEqual(down.width * 0.75 + 0.01);
+		expect(down.cp1x).toBeLessThanOrEqual(down.width * 0.75 + 0.01);
+		expect(up.cp0x).toBeLessThanOrEqual(up.width * 0.75 + 0.01);
+		expect(up.cp1x).toBeLessThanOrEqual(up.width * 0.75 + 0.01);
+	});
+
+	it('falls back to the bulge-side stem tip with tight beam attachment on steep cross-staff shared-beam slurs in both orientations, while keeping wide slurs on noteheads', () => {
+		const buildPair = (formatWidth: number) => {
+			const treble = new Stave(10, 40, Math.max(120, formatWidth + 80)).addClef(
+				'treble',
+			);
+			const bass = new Stave(10, 155, Math.max(120, formatWidth + 80)).addClef(
+				'bass',
+			);
+			treble.setContext(ctx).draw();
+			bass.setContext(ctx).draw();
+			const n1 = new StaveNote({
+				keys: ['c/5'],
+				clef: 'treble',
+				duration: '8',
+				stemDirection: -1,
+			}).setStave(treble);
+			const n2 = new StaveNote({
+				keys: ['g/3'],
+				clef: 'bass',
+				duration: '8',
+				stemDirection: 1,
+			}).setStave(bass);
+			const n3 = new StaveNote({
+				keys: ['c/3'],
+				clef: 'bass',
+				duration: '8',
+				stemDirection: 1,
+			}).setStave(bass);
+			const beam = new Beam([n1, n2, n3]);
+			const voice = new Voice({ numBeats: 3, beatValue: 8 }).addTickables([
+				n1,
+				n2,
+				n3,
+			]);
+			new Formatter().joinVoices([voice]).format([voice], formatWidth);
+			voice.draw(ctx, treble);
+			n2.setStave(bass);
+			n3.setStave(bass);
+			beam.setContext(ctx);
+			return { n1, n3 };
+		};
+
+		const obstacles = new SlurObstacles();
+		const steep = buildPair(35);
+		// Descending steep cross-staff beam (bulgeUp=false): n1 has down-stem toward bow.
+		const downBow = new SlurBow(obstacles, {
+			from: steep.n1,
+			to: steep.n3,
+			isGrace: false,
+			crossStave: true,
+			mayGhost: false,
+			bulgeUp: false,
+			ghost: false,
+			tiedFrom: false,
+			tiedTo: false,
+		});
+		expect(downBow.atStemTip(steep.n1)).toBe(true);
+		expect(downBow.atStemTip(steep.n3)).toBe(false);
+		expect(downBow.endpointY(steep.n1)).toBe(
+			steep.n1.getStemExtents().topY - 6,
+		);
+
+		const upBow = new SlurBow(obstacles, {
+			from: steep.n3,
+			to: steep.n1,
+			isGrace: false,
+			crossStave: true,
+			mayGhost: false,
+			bulgeUp: true,
+			ghost: false,
+			tiedFrom: false,
+			tiedTo: false,
+		});
+		expect(upBow.atStemTip(steep.n3)).toBe(true);
+		expect(upBow.atStemTip(steep.n1)).toBe(false);
+		expect(upBow.endpointY(steep.n3)).toBe(steep.n3.getStemExtents().topY + 6);
+
+		// Control: wide cross-staff shared-beam slur (width >= |dy|) keeps notehead anchors.
+		const wide = buildPair(260);
+		const wideBow = new SlurBow(obstacles, {
+			from: wide.n1,
+			to: wide.n3,
+			isGrace: false,
+			crossStave: true,
+			mayGhost: false,
+			bulgeUp: false,
+			ghost: false,
+			tiedFrom: false,
+			tiedTo: false,
+		});
+		expect(wideBow.atStemTip(wide.n1)).toBe(false);
+		expect(wideBow.atStemTip(wide.n3)).toBe(false);
 	});
 });

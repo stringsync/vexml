@@ -990,7 +990,12 @@ export class LayoutPlanner {
 				// forecast uses beat counts and never builds any tickables.
 				let stems: ReturnType<typeof crossStaffStems> | undefined;
 				const stemOf: NonNullable<VoiceTickablesOptions['stemOf']> = (lead) => {
-					stems ??= crossStaffStems(this.reader, measure, staffNumbers);
+					stems ??= crossStaffStems(
+						this.reader,
+						measure,
+						staffNumbers,
+						config.crossStaffBeaming,
+					);
 					return stems.get(lead);
 				};
 				for (const staffNumber of staffNumbers) {

@@ -3363,6 +3363,46 @@ export class DirectionPlacer {
 						...clear,
 						yMargin: opts.keepsGap ? WORDS_NOTE_CLEARANCE : 0,
 					});
+			// A below-staff mark (e.g. a dynamic) shares the inter-stave gap with
+			// above-staff technical annotations (such as TAB "P.M.") on row + 1.
+			// If it still overlaps one, lift it into any spare room above without
+			// crossing its own stave's obstacles.
+			if (below && band !== undefined) {
+				const adjHits = this.collisionResolver
+					.query(cleared)
+					.filter(
+						(c) => c.other.kind === 'annotation' && c.other.band === band + 1,
+					);
+				if (adjHits.length > 0) {
+					const adjTop = Math.min(...adjHits.map((c) => c.other.rect.y));
+					const ownColumn = this.collisionResolver
+						.query(
+							new Rect(
+								cleared.x - (opts.sideGap ?? 0),
+								stave.getBottomLineY(),
+								cleared.w + 2 * (opts.sideGap ?? 0),
+								Math.max(0, cleared.y - stave.getBottomLineY()),
+							),
+						)
+						.filter(
+							(c) =>
+								(c.other.band === undefined || c.other.band === band) &&
+								(!kinds || kinds.includes(c.other.kind)),
+						);
+					const ownFloor = ownColumn.reduce(
+						(max, c) => Math.max(max, c.other.rect.bottom),
+						stave.getBottomLineY(),
+					);
+					const ceiling = ownFloor + WORDS_NOTE_CLEARANCE;
+					const targetY = Math.max(
+						ceiling,
+						adjTop - WORDS_NOTE_CLEARANCE - cleared.h,
+					);
+					if (targetY < cleared.y) {
+						cleared = cleared.translate(0, targetY - cleared.y);
+					}
+				}
+			}
 		}
 		// The stave's opening modifiers own everything left of the note start x: clef, key,
 		// time, and a begin-repeat's bars, which on a multi-stave system a connector carries

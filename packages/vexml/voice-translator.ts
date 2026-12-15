@@ -535,7 +535,7 @@ export class VoiceTranslator {
 			}
 			const explicit =
 				lead.stem === 'up' || lead.stem === 'down' ? lead.stem : undefined;
-			const fixed = explicit ?? opts.stemOf(lead) ?? opts.beamStems.get(lead);
+			const fixed = opts.stemOf(lead) ?? explicit ?? opts.beamStems.get(lead);
 			if (fixed) {
 				entries.push({
 					key: lead,

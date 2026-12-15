@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.6.0 (2026-12-15)
+
+### Added
+
+- **Configurable outer cross-staff beaming mode.** Pass `crossStaffBeaming: 'outer'` in `Config` to draw cross-staff beamed groups with unified horizontal outer beams above the upper staff or below the lower staff instead of the default `'between'` kneebeam style, while preserving multi-voice separation and honoring explicit unified written stems.
+
+  ![Before: default between-staves cross-staff kneebeams](changelog/media/cross-staff-beaming-between.png)
+
+  ![After: outer cross-staff beaming with crossStaffBeaming set to outer](changelog/media/cross-staff-beaming-outer.png)
+
+### Fixed
+
+- **Cross-staff slurs, hairpins, dynamics, and pedals keep clear.** Compressed cross-staff slurs no longer swing into circular loops, inter-stave hairpins and dynamics clear adjacent-staff noteheads and TAB `P.M.` labels, and narrow-bar `Ped.` and `*` signs keep horizontal separation and full ledger-line clearance.
+
+  ![Before: compressed cross-staff slur loop and overlapping narrow-bar Ped. and * signs](changelog/media/cross-staff-slur-pedal-before.png)
+
+  ![After: compact cross-staff slur and separated Ped. and * signs clear of low D2](changelog/media/cross-staff-slur-pedal-after.png)
+
+  ![Before: below-staff dynamic colliding with TAB P.M. label](changelog/media/tab-dynamic-pm-before.png)
+
+  ![After: below-staff dynamic cleanly separated from TAB P.M. label](changelog/media/tab-dynamic-pm-after.png)
+
+- **Vertical navigation follows visual staff order and boundaries.** `EditingSession.getVoices()` now orders grand-staff voices top-to-bottom by part, home staff, and numeric voice ID, and `EditingNavigator` anchors vertical moves to the current measure while clamping at part and system boundaries by default (with opt-in `boundary: 'score'` for cross-part and cross-system traversal).
+
 ## 2.5.0 (2026-12-13)
 
 ### Added

@@ -406,6 +406,143 @@ describe('Stage', () => {
 		expect(replayTransform?.[5]).toBeCloseTo(-0.35 * sy * dpr, 6);
 	});
 
+	it('keeps sticky fold vertical scale locked to the placed canvas DPR across a DPR change', () => {
+		const initialDpr = 2;
+		const nextDpr = 1;
+		const sy = 1.5;
+		const sx = 1.5;
+		const intrinsic = { width: 1000, height: 100.3 };
+		const rendered = {
+			width: intrinsic.width * sx,
+			height: intrinsic.height * sy,
+		};
+		const transforms: Array<readonly number[]> = [];
+		const ctx = {
+			setTransform: (
+				a: number,
+				b: number,
+				c: number,
+				d: number,
+				e: number,
+				f: number,
+			) => {
+				transforms.push([a, b, c, d, e, f]);
+			},
+			clearRect: () => {},
+			beginPath: () => {},
+			moveTo: () => {},
+			lineTo: () => {},
+			stroke: () => {},
+			save: () => {},
+			restore: () => {},
+			setLineDash: () => {},
+			strokeStyle: '',
+			fillStyle: '',
+			lineWidth: 1,
+		};
+		const element = { style: {} as Record<string, string> };
+		const canvas = {
+			width: 0,
+			height: 0,
+			style: {} as Record<string, string>,
+			getContext: () => ctx,
+		};
+		const ownerDocument = {
+			defaultView: {
+				getComputedStyle: () => ({
+					paddingLeft: '0px',
+					paddingTop: '0px',
+					paddingBottom: '0px',
+				}),
+			},
+		};
+		const scrollElement = {
+			clientLeft: 0,
+			ownerDocument,
+			getBoundingClientRect: () => ({ left: 100 }),
+		};
+		const container = {
+			clientHeight: rendered.height,
+			ownerDocument,
+		};
+		let stripIndex = 0;
+
+		const stage = Object.create(Stage.prototype) as unknown as Record<
+			string,
+			unknown
+		>;
+		stage.fixedPixelRatio = initialDpr;
+		stage.scrollElement = scrollElement;
+		stage.container = container;
+		stage.originShift = { x: 0, y: -0.35 };
+		stage.ink = undefined;
+		stage.probe = {
+			measureText: () => ({
+				width: 0,
+				actualBoundingBoxLeft: 0,
+				actualBoundingBoxRight: 0,
+				actualBoundingBoxAscent: 0,
+				actualBoundingBoxDescent: 0,
+			}),
+		};
+		stage.base = {
+			style: {
+				getPropertyValue: (p: string) =>
+					p === '--vexml-width'
+						? `${intrinsic.width}px`
+						: `${intrinsic.height}px`,
+			},
+			getBoundingClientRect: () => ({
+				left: 40,
+				top: 0,
+				width: rendered.width,
+				height: rendered.height,
+			}),
+		};
+		stage.box = { renderedSize: () => rendered };
+		stage.fold = {
+			fold: {
+				left: 10,
+				width: 40,
+				height: intrinsic.height,
+				indexAt: () => stripIndex,
+				paint: (paintCtx: CanvasRenderingContext2D) => {
+					paintCtx.beginPath();
+					paintCtx.moveTo(10, 40);
+					paintCtx.lineTo(50, 40);
+					paintCtx.stroke();
+				},
+			},
+			element,
+			canvas,
+			index: -1,
+			shown: false,
+			pad: 0,
+		};
+
+		(stage as unknown as { placeFold(): void }).placeFold();
+
+		// Simulate devicePixelRatio changing without a relayout before the next strip repaint.
+		stage.fixedPixelRatio = nextDpr;
+		stripIndex = 1;
+		transforms.length = 0;
+		(stage as unknown as { updateFold(): void }).updateFold();
+
+		const repainted = transforms.at(-1);
+		expect(repainted).toBeDefined();
+		expect(repainted?.[0]).toBeCloseTo(sx * initialDpr, 6);
+		expect(repainted?.[3]).toBeCloseTo(sy * initialDpr, 6);
+		expect(repainted?.[5]).toBeCloseTo(-0.35 * sy * initialDpr, 6);
+
+		transforms.length = 0;
+		(stage as unknown as { placeFold(): void }).placeFold();
+		const relaidOut = transforms.at(-1);
+		expect(canvas.height).toBe(Math.round(intrinsic.height * sy * nextDpr));
+		expect(relaidOut?.[0]).toBeCloseTo(sx * nextDpr, 6);
+		expect(relaidOut?.[3]).toBeCloseTo(sy * nextDpr, 6);
+		expect(relaidOut?.[5]).toBeCloseTo(-0.35 * sy * nextDpr, 6);
+	});
+
 	it('flushes visible tiles, sticky fold, and viewport layers synchronously and cancels pending rAF', () => {
 		const scheduled = new Map<number, FrameRequestCallback>();
 		const cancelled: number[] = [];

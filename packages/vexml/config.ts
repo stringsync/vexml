@@ -80,6 +80,15 @@ export type Config = {
 	 * for a lone tab stave with no paired notation. Beams are not drawn; short notes get
 	 * individual flags. */
 	tabStemPlacement: TabStemPlacement;
+	/** How cross-staff beamed groups are beamed (default: 'between').
+	 * - `'between'`: stems point inward toward a centered beam between the staves
+	 *   (Behind Bars pp. 314–315).
+	 * - `'outer'`: all stems in a cross-staff beamed group unify onto one outer side
+	 *   (above the upper staff or below the lower staff) with a horizontal outer beam,
+	 *   decided by each note's position relative to its own staff's middle line while
+	 *   preserving multi-voice stem separation. Written inward-opposing `<stem>` tags are
+	 *   unified onto one outer side, while explicit all-up or all-down `<stem>` tags stand. */
+	crossStaffBeaming: CrossStaffBeaming;
 	/** Render tablature staves (default: true). When false, every TAB stave is dropped: a
 	 * notation+tab guitar part collapses to its notation staff alone (no bracket), and a
 	 * tab-only part disappears entirely. Notation staves are unaffected. */
@@ -433,6 +442,9 @@ export type Layout = StandardLayout | PanoramicLayout | PagedLayout;
 /** Whether and where to draw stems on tablature notes. */
 export type TabStemPlacement = 'none' | 'above' | 'below';
 
+/** How cross-staff beamed groups are beamed. */
+export type CrossStaffBeaming = 'between' | 'outer';
+
 /** When to print measure numbers above the staff. */
 export type MeasureNumbering =
 	| 'document'
@@ -514,6 +526,7 @@ export const DEFAULT_CONFIG: Config = {
 	showTabSlideText: false,
 	showTabTuplets: false,
 	tabStemPlacement: 'none',
+	crossStaffBeaming: 'between',
 	showTabs: true,
 	showNotation: true,
 	stretchSingleSystem: true,

@@ -1152,4 +1152,132 @@ describe('SpannerResolver', () => {
 		expect(bands).toEqual([{ row: 0, rect: new Rect(20, -36, 340, 16) }]);
 		expect(page.top).toBe(64 - WORDS_NOTE_CLEARANCE - 14);
 	});
+
+	it('clears an adjacent lower-row notehead under a below-staff wedge without jumping past the lower staff', () => {
+		const treble = stave({ y: 90, lineTop: 100, lineBottom: 140 });
+		const bass = stave({ y: 190, lineTop: 200, lineBottom: 240 });
+		const bassNote = {
+			getStave: () => bass,
+			getTuplet: () => undefined,
+			getAbsoluteX: () => 100,
+		} as unknown as StaveNote;
+		let wedgeOffset = 0;
+		// Natural wedge sits at y=166..176 in the inter-stave gap (140..200).
+		const belowWedge = {
+			stave: treble,
+			above: false,
+			rect: new Rect(20, 166, 160, 10),
+			bounds: { top: 166, bottom: 176 },
+			setOffset: (o: number) => {
+				wedgeOffset = o;
+			},
+			getOffset: () => wedgeOffset,
+			setContext() {
+				return this;
+			},
+			draw() {},
+		} as unknown as Hairpin;
+		const { resolver, obstacles } = resolverOf({
+			buildWedges: () => [belowWedge],
+		} as unknown as Partial<SpannerBuilder>);
+		resolver.registerStave(treble, 0, 0);
+		resolver.registerStave(bass, 1, 0);
+		// Bass high/crossed-down A3 notehead reaches up to y=172, colliding with the wedge (166..176).
+		obstacles.set(bassNote, new Rect(95, 172, 10, 32));
+		resolver.resolve(anchors(new Map([[{} as Note, bassNote]])));
+		// Shifts UP toward treble (negative offset) to clear y=172 by WORDS_NOTE_CLEARANCE (clamped at treble bottom + clearance).
+		expect(wedgeOffset).toBeLessThan(0);
+		expect(166 + wedgeOffset).toBeGreaterThanOrEqual(
+			treble.getBottomLineY() + WORDS_NOTE_CLEARANCE,
+		);
+	});
+
+	it('clears an adjacent upper-row notehead over an above-staff wedge in the opposite orientation', () => {
+		const treble = stave({ y: 90, lineTop: 100, lineBottom: 140 });
+		const bass = stave({ y: 210, lineTop: 220, lineBottom: 260 });
+		const trebleNote = {
+			getStave: () => treble,
+			getTuplet: () => undefined,
+			getAbsoluteX: () => 100,
+		} as unknown as StaveNote;
+		let wedgeOffset = 0;
+		// Natural above-bass wedge sits at y=178..188.
+		const aboveWedge = {
+			stave: bass,
+			above: true,
+			rect: new Rect(20, 178, 160, 10),
+			bounds: { top: 178, bottom: 188 },
+			setOffset: (o: number) => {
+				wedgeOffset = o;
+			},
+			getOffset: () => wedgeOffset,
+			setContext() {
+				return this;
+			},
+			draw() {},
+		} as unknown as Hairpin;
+		const { resolver, obstacles } = resolverOf({
+			buildWedges: () => [aboveWedge],
+		} as unknown as Partial<SpannerBuilder>);
+		resolver.registerStave(treble, 0, 0);
+		resolver.registerStave(bass, 1, 0);
+		// Low treble note reaches down to y=184, overlapping the above-bass wedge.
+		obstacles.set(trebleNote, new Rect(95, 140, 10, 44));
+		resolver.resolve(anchors(new Map([[{} as Note, trebleNote]])));
+		// Shifts DOWN toward bass (negative above offset) without crossing bass top line.
+		expect(wedgeOffset).toBeLessThan(0);
+		expect(188 - wedgeOffset).toBeLessThanOrEqual(
+			bass.getYForLine(0) - WORDS_NOTE_CLEARANCE,
+		);
+	});
+
+	it('drops a pedal band clear of a low ledger-line note sitting just above natural.y, while leaving higher notes untouched', () => {
+		let droppedLine: number | undefined;
+		let controlLine: number | undefined;
+		const makeMarking = (cb: (l: number) => void) => ({
+			setLine: cb,
+			setContext() {
+				return this;
+			},
+			draw() {},
+		});
+		const lowNote = {
+			getStave: () => s,
+			getTuplet: () => undefined,
+			getAbsoluteX: () => 100,
+			getNoteHeadBounds: () => ({ yTop: 140, yBottom: 150 }),
+		} as unknown as StaveNote;
+		const controlNote = {
+			getStave: () => s,
+			getTuplet: () => undefined,
+			getAbsoluteX: () => 220,
+			getNoteHeadBounds: () => ({ yTop: 100, yBottom: 115 }),
+		} as unknown as StaveNote;
+		const { resolver, obstacles } = resolverOf({
+			buildPedals: () => [
+				{
+					marking: makeMarking((l) => {
+						droppedLine = l;
+					}),
+					notes: [lowNote],
+				},
+				{
+					marking: makeMarking((l) => {
+						controlLine = l;
+					}),
+					notes: [controlNote],
+				},
+			],
+		} as unknown as Partial<SpannerBuilder>);
+		// Pedal natural.y = 160 - 24 = 136.
+		// Low ledger-line note ends at 134 (2px above natural.y, inside WORDS_NOTE_CLEARANCE=14).
+		obstacles.set(lowNote, new Rect(95, 110, 10, 24));
+		// Control note sits well inside the staff (bottom=115 < 136 - 14).
+		obstacles.set(controlNote, new Rect(215, 100, 10, 15));
+		resolver.resolve(anchors());
+		// Low note pushes pedal top to 134 + 14 = 148 (+12px = 1.2 lines).
+		expect(droppedLine).toBeCloseTo(1.2, 5);
+		// Control note stays at natural line 0.
+		expect(controlLine).toBe(0);
+	});
 });

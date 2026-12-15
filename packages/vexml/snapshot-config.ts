@@ -28,6 +28,9 @@ export function snapshotConfig(config: Config): SnapshotConfig {
 		showTabSlideText: config.showTabSlideText,
 		...(config.showTabTuplets ? { showTabTuplets: true as const } : {}),
 		tabStemPlacement: config.tabStemPlacement,
+		...(config.crossStaffBeaming === 'outer'
+			? { crossStaffBeaming: 'outer' as const }
+			: {}),
 		showTabs: config.showTabs,
 		showNotation: config.showNotation,
 		minLastSystemFill: config.minLastSystemFill,
@@ -98,6 +101,7 @@ export type SnapshotConfig = {
 	showTabSlideText: boolean;
 	showTabTuplets?: true;
 	tabStemPlacement: Config['tabStemPlacement'];
+	crossStaffBeaming?: 'outer';
 	showTabs: boolean;
 	showNotation: boolean;
 	minLastSystemFill: number;

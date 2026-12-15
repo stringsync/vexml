@@ -112,19 +112,30 @@ export class PedalLine extends PedalMarking {
 		const depress = this.depressSign();
 		const release = GLYPHS.up;
 		const releaseWidth = ctx.measureText(release).width;
+		const signGap = 2;
+		let minReleaseX = -Infinity;
 		if (!this.pedal.resumed) {
-			this.drawDepressSign(this.pedal.startX ?? this.down.getAbsoluteX(), y);
+			const startX = this.pedal.startX ?? this.down.getAbsoluteX();
+			const depressWidth = this.drawDepressSign(startX, y);
+			minReleaseX = startX + depressWidth + signGap;
 		}
 		for (const change of this.changes) {
 			const cx = change.getAbsoluteX();
-			ctx.fillText(release, cx - releaseWidth - NOTCH, y);
-			ctx.fillText(depress, cx, y);
+			const changeReleaseX = Math.max(minReleaseX, cx - releaseWidth - NOTCH);
+			ctx.fillText(release, changeReleaseX, y);
+			const changeDepressX = Math.max(
+				cx,
+				changeReleaseX + releaseWidth + NOTCH,
+			);
+			ctx.fillText(depress, changeDepressX, y);
+			minReleaseX = changeDepressX + ctx.measureText(depress).width + signGap;
 		}
 		if (!this.pedal.discontinued) {
-			const releaseX =
+			const naturalReleaseX =
 				this.pedal.endX !== undefined
 					? this.pedal.endX - releaseWidth
 					: this.liftX(this.up) - releaseWidth;
+			const releaseX = Math.max(minReleaseX, naturalReleaseX);
 			ctx.fillText(release, releaseX, y);
 		}
 	}

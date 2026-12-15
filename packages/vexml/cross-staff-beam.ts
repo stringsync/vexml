@@ -28,6 +28,51 @@ export interface BeamLineSpan {
 	end?: number;
 }
 
+export interface OuterCrossStaffNote {
+	/** VexFlow key-line coordinate on the note's own stave (1 = bottom line, 5 = top line). */
+	line: number;
+	/** Middle line of the note's own stave in VexFlow key-line coordinates. */
+	middleLine: number;
+	/** Top visible line of the note's own stave in VexFlow key-line coordinates. */
+	topLine: number;
+	/** True when the note sits on a lower stave of the cross-staff group. */
+	isLowerStaff: boolean;
+}
+
+/**
+ * Top visible line in VexFlow key-line coordinates for a stave showing `staffLines`
+ * visible lines centered in the 5-line frame (matches `staffMiddleLine`).
+ */
+export function staffTopLine(staffLines = 5): number {
+	const lines = Math.min(5, Math.max(1, staffLines));
+	return 5 - Math.floor((5 - lines) / 2);
+}
+
+/**
+ * Unified outer stem direction for a cross-staff beamed group in `'outer'` mode:
+ * - Any note on the lower staff rising above its top visible line (into the inter-staff gap)
+ *   turns the group downward so the outer beam parks below the lower staff.
+ * - Otherwise, count noteheads at/above vs below their own staff's middle line, breaking ties
+ *   downward (`'down'`).
+ */
+export function outerCrossStaffStem(
+	entries: readonly OuterCrossStaffNote[],
+): 'up' | 'down' {
+	let atOrAbove = 0;
+	let below = 0;
+	for (const entry of entries) {
+		if (entry.isLowerStaff && entry.line > entry.topLine) {
+			return 'down';
+		}
+		if (entry.line >= entry.middleLine) {
+			atOrAbove += 1;
+		} else {
+			below += 1;
+		}
+	}
+	return atOrAbove >= below ? 'down' : 'up';
+}
+
 /**
  * Whether `notes` form an inward-pointing double-stemmed cross-staff beam group:
  * notes span at least two staves, with upper-stave note(s) stemmed down and

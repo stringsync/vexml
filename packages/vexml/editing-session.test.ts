@@ -658,7 +658,6 @@ describe('EditingSession', () => {
 			source: direction,
 		});
 
-		// Foreign source is rejected without mutating the current marking selection.
 		expect(() =>
 			editor.selectMarking({
 				kind: 'dynamic',
@@ -669,13 +668,11 @@ describe('EditingSession', () => {
 		).toThrow('this document');
 		expect(editor.getSelectedMarking()?.source).toBe(direction);
 
-		// Removing the direction prunes the selection; undo restores it.
 		editor.history.edit('Remove dynamic', () => direction.remove());
 		expect(editor.getSelectedMarking()).toBeNull();
 		editor.undo();
 		expect(editor.getSelectedMarking()?.source).toBe(direction);
 
-		// Selecting a note, measure, or caret clears the selected marking.
 		editor.select(note);
 		expect(editor.getSelectedMarking()).toBeNull();
 		editor.selectMarking({
@@ -788,6 +785,51 @@ describe('EditingSession', () => {
 		expect(() =>
 			editor.setCaret({ part, measure, voice: '1', staff: 2, onset: 0 }),
 		).toThrow('invalid caret');
+	});
+
+	it('orders voices visually by part, home staff, and numeric voice id', () => {
+		const document = MDocument.empty();
+		const piano = document.score.addPart();
+		const bar1 = piano.addMeasure();
+		bar1
+			.getOrCreateVoice('1', { staff: '1' })
+			.addNote({ step: 'C', octave: 5, type: 'quarter' });
+		bar1
+			.getOrCreateVoice('5', { staff: '2' })
+			.addNote({ step: 'C', octave: 3, type: 'quarter' });
+		const bar2 = piano.addMeasure();
+		bar2
+			.getOrCreateVoice('1', { staff: '1' })
+			.addNote({ step: 'D', octave: 5, type: 'quarter' });
+		// Bass voice 5 stays on staff 2 by majority even with a crossed-up note.
+		bar2
+			.getOrCreateVoice('5', { staff: '2' })
+			.addNote({ step: 'D', octave: 3, type: 'quarter' });
+		bar2
+			.getOrCreateVoice('5', { staff: '1' })
+			.addNote({ step: 'G', octave: 4, type: 'quarter' });
+		const bar3 = piano.addMeasure();
+		bar3
+			.getOrCreateVoice('2', { staff: '1' })
+			.addNote({ step: 'E', octave: 4, type: 'quarter' });
+		const guitar = document.score.addPart();
+		guitar
+			.addMeasure()
+			.getOrCreateVoice('1')
+			.addNote({ step: 'E', octave: 3, type: 'quarter' });
+
+		const editor = new EditingSession(document);
+		expect(
+			editor.getVoices().map((entry) => ({
+				part: entry.part === piano ? 'piano' : 'guitar',
+				voice: entry.voice,
+			})),
+		).toEqual([
+			{ part: 'piano', voice: '1' },
+			{ part: 'piano', voice: '2' },
+			{ part: 'piano', voice: '5' },
+			{ part: 'guitar', voice: '1' },
+		]);
 	});
 
 	it('hides a caret while its measure is detached and restores it with undo', () => {

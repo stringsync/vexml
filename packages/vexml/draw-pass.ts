@@ -588,6 +588,7 @@ export class DrawPass {
 			byLead: this.byLead,
 			byTabLead: this.byTabLead,
 			noteVoices: this.noteVoices,
+			crossStaffBeaming: config.crossStaffBeaming,
 		});
 		this.systemFormatter = new SystemFormatter({
 			context,

@@ -596,6 +596,31 @@ describe('SpannerBuilder cross-staff beamed slurs', () => {
 		);
 		expect(doubleSlur?.bulgeUp).toBe(true);
 	});
+
+	it('bows a single-sided outer cross-staff beamed slur away from the beam even with unequal staff counts', () => {
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const outerUp = parseSlurredGroup([
+			{ step: 'G', octave: 2, staff: 2, stem: 1 },
+			{ step: 'E', octave: 4, staff: 1, stem: 1 },
+			{ step: 'G', octave: 4, staff: 1, stem: 1 },
+			{ step: 'B', octave: 4, staff: 1, stem: 1 },
+		]);
+		const [slurBelow] = builder.buildSlurs(outerUp.chords, outerUp.byLead, {
+			wraps: () => false,
+		});
+		expect(slurBelow?.bulgeUp).toBe(false);
+
+		const outerDown = parseSlurredGroup([
+			{ step: 'C', octave: 5, staff: 1, stem: -1 },
+			{ step: 'G', octave: 3, staff: 2, stem: -1 },
+			{ step: 'C', octave: 3, staff: 2, stem: -1 },
+			{ step: 'E', octave: 3, staff: 2, stem: -1 },
+		]);
+		const [slurAbove] = builder.buildSlurs(outerDown.chords, outerDown.byLead, {
+			wraps: () => false,
+		});
+		expect(slurAbove?.bulgeUp).toBe(true);
+	});
 });
 
 function recordPath(hairpin: Hairpin) {

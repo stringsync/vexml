@@ -105,10 +105,16 @@ export class CollisionResolver {
 	 * text stacks upward, so the two share one policy with the sign flipped.
 	 */
 	dropClear(rect: Rect, gap: number, opts: ClearOptions): Rect {
-		const { kinds, band, xMargin = 0 } = opts;
-		// A tall, thin probe down the rect's x-column, starting at the rect's top: catches
-		// every obstacle in the column whose bottom is at/below where the rect currently sits.
-		const probe = new Rect(rect.x - xMargin, rect.y, rect.w + 2 * xMargin, FAR);
+		const { kinds, band, xMargin = 0, yMargin = 0 } = opts;
+		// A tall, thin probe down the rect's x-column, starting at the rect's top (minus
+		// yMargin): catches every obstacle in the column whose bottom is at/below (or within
+		// yMargin above) where the rect currently sits.
+		const probe = new Rect(
+			rect.x - xMargin,
+			rect.y - yMargin,
+			rect.w + 2 * xMargin,
+			FAR,
+		);
 		let bottomMost = -Infinity;
 		for (const c of this.query(probe)) {
 			if (kinds && !kinds.includes(c.other.kind)) {

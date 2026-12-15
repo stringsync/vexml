@@ -89,9 +89,22 @@ export class SlurCurveFactory {
 		const pull = (shoulder - 0.25) * width;
 		// Lifted straight up or down, a control point over a slanted chord also slides
 		// along it toward the end the bow hangs past, so the bow sags toward that end.
-		// Leaning each point back by the chord's slope lifts it square off the chord
-		// instead, and the bow sits centred on it. Level ends have no slope and no lean.
-		const lean = width ? (-bow.dir * (y1 - y0) * cpY) / width : 0;
+		// Leaning by the chord's slope keeps gentle slurs square off the chord; once
+		// |dy| exceeds width (a steep compressed cross-staff slur), tan(theta) diverges
+		// and flings control points into a circular loop, so switch to a unit-normal
+		// offset clamped to half the horizontal span.
+		const dy = y1 - y0;
+		let lean = 0;
+		if (width > 0) {
+			if (bow.crossStave && Math.abs(dy) > width) {
+				const chordLen = Math.hypot(width, dy);
+				const rawLean = (-bow.dir * dy * cpY) / chordLen;
+				const maxLean = width * 0.5;
+				lean = Math.max(-maxLean, Math.min(maxLean, rawLean));
+			} else {
+				lean = (-bow.dir * dy * cpY) / width;
+			}
+		}
 		const middle = this.appearance.lineWidth('slur middle');
 		const thickness =
 			middle === null ? CURVE_THICKNESS : curveThickness(middle);
@@ -113,13 +126,16 @@ export class SlurCurveFactory {
 						end: curveTo ? slur.bezier.end : { x: null, y: null },
 					}
 				: undefined;
-		// An end lifted off its marks, its tie, or a nested inner slur is pinned at its
-		// own Y, which vexflow's Curve can't take (it reads the end off the note), so it
-		// draws as a HeadCurve too.
+		// An end lifted off its marks, its tie, a nested inner slur, or a tucked
+		// cross-staff stem-tip anchor is pinned at its own Y, which vexflow's Curve
+		// can't take (it reads the end off the note), so it draws as a HeadCurve too.
 		const lifted = [curveFrom, curveTo].some(
 			(n) =>
 				n !== undefined &&
-				(bow.markLift(n) > 0 || bow.tieLift(n) > 0 || bow.nestedLift(n) > 0),
+				(bow.markLift(n) > 0 ||
+					bow.tieLift(n) > 0 ||
+					bow.nestedLift(n) > 0 ||
+					(bow.crossStave && bow.atStemTip(n))),
 		);
 		// A body end runs to its notehead's centre on the side away from its stem,
 		// or centres on the stem when the slur sits at the stem tip unless a tenuto

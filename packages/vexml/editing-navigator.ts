@@ -1,4 +1,4 @@
-import type { Measure, Note } from '@stringsync/mdom';
+import type { Measure, Note, Part } from '@stringsync/mdom';
 import { ChordNoteOrder } from './chord-note-order';
 import type { EditingLayout } from './editing-layout';
 import type {
@@ -9,9 +9,13 @@ import type {
 	SelectionOptions,
 } from './editing-session';
 
+/** Boundary for vertical/voice navigation: `'part'` clamps to the current part and system; `'score'` crosses parts and systems. */
+export type EditingVerticalBoundary = 'part' | 'score';
+
 export interface EditingNavigation {
 	unit: 'note' | 'measure' | 'voice' | 'chordPitch' | 'vertical';
 	direction: -1 | 1;
+	boundary?: EditingVerticalBoundary;
 }
 
 /** Resolves musical targets, independent of keys, pixels, playback and mutation history. */
@@ -29,6 +33,7 @@ export class EditingNavigator {
 		}
 		const focus = this.editor.getFocus();
 		let target: Note | undefined;
+		const boundary = move.boundary ?? 'part';
 		switch (move.unit) {
 			case 'note':
 				target = this.nextNote(move.direction);
@@ -39,10 +44,12 @@ export class EditingNavigator {
 					: this.nextNote(move.direction);
 				break;
 			case 'voice':
-				target = focus ? this.nextVoice(focus, move.direction) : undefined;
+				target = focus
+					? this.nextVoice(focus, move.direction, boundary)
+					: undefined;
 				break;
 			case 'vertical':
-				target = this.nextVertical(focus, move.direction);
+				target = this.nextVertical(focus, move.direction, boundary);
 				break;
 			case 'chordPitch':
 				target = focus ? this.nextPitch(focus, move.direction) : undefined;
@@ -220,15 +227,25 @@ export class EditingNavigator {
 		return undefined;
 	}
 
-	private nextVoice(focus: Note, direction: -1 | 1): Note | undefined {
+	private nextVoice(
+		focus: Note,
+		direction: -1 | 1,
+		boundary: EditingVerticalBoundary = 'part',
+	): Note | undefined {
+		const partFilter = boundary === 'part' ? focus.part : undefined;
 		const systems = this.layout?.getSystems();
 		if (!systems) {
-			const voices = this.editor.getVoices();
+			const voices = this.editor
+				.getVoices()
+				.filter((voice) => !partFilter || voice.part === partFilter);
 			const at = voices.findIndex(
 				(voice) => voice.part === focus.part && voice.voice === focus.voice,
 			);
-			const voice = voices[at + direction];
-			return voice ? this.closest(this.notes(voice), focus) : undefined;
+			if (at < 0) {
+				return undefined;
+			}
+			const groups = voices.map((voice) => this.notes(voice));
+			return this.pickAdjacentGroup(groups, at, direction, focus);
 		}
 		const index = systems.findIndex((measures) =>
 			measures.includes(focus.measure),
@@ -237,15 +254,21 @@ export class EditingNavigator {
 		if (!system) {
 			return undefined;
 		}
-		const groups = this.groups(system);
+		const groups = this.groups(system, partFilter);
 		const at = groups.findIndex((notes) =>
 			notes.some(
 				(note) => note.part === focus.part && note.voice === focus.voice,
 			),
 		);
-		const adjacent = groups[at + direction];
-		if (adjacent) {
-			return this.closest(adjacent, focus);
+		if (at < 0) {
+			return undefined;
+		}
+		const inSystem = this.pickAdjacentGroup(groups, at, direction, focus);
+		if (inSystem) {
+			return inSystem;
+		}
+		if (boundary !== 'score') {
+			return undefined;
 		}
 		for (
 			let next = index + direction;
@@ -266,9 +289,33 @@ export class EditingNavigator {
 		return undefined;
 	}
 
-	private groups(measures: readonly Measure[]): Note[][] {
+	/** Prefer the nearest voice in `direction` that has a note or rest in `focus.measure`,
+	 * falling back to the immediately adjacent populated voice in the same scope. */
+	private pickAdjacentGroup(
+		groups: readonly (readonly Note[])[],
+		at: number,
+		direction: -1 | 1,
+		focus: Note,
+	): Note | undefined {
+		for (let i = at + direction; i >= 0 && i < groups.length; i += direction) {
+			const group = groups[i];
+			if (group?.some((note) => note.measure.index === focus.measure.index)) {
+				return this.closest(group, focus);
+			}
+		}
+		for (let i = at + direction; i >= 0 && i < groups.length; i += direction) {
+			const group = groups[i];
+			if (group && group.length > 0) {
+				return this.closest(group, focus);
+			}
+		}
+		return undefined;
+	}
+
+	private groups(measures: readonly Measure[], part?: Part): Note[][] {
 		return this.editor
 			.getVoices()
+			.filter((voice) => !part || voice.part === part)
 			.map((voice) => this.notes(voice, [...measures]))
 			.filter((notes) => notes.length > 0);
 	}
@@ -294,6 +341,7 @@ export class EditingNavigator {
 	private nextVertical(
 		focus: Note | null,
 		direction: -1 | 1,
+		boundary: EditingVerticalBoundary = 'part',
 	): Note | undefined {
 		if (!focus) {
 			const initial = this.nextNote(direction);
@@ -306,7 +354,7 @@ export class EditingNavigator {
 		if (at >= 0 && adjacent) {
 			return adjacent;
 		}
-		const voice = this.nextVoice(focus, direction);
+		const voice = this.nextVoice(focus, direction, boundary);
 		if (!voice) {
 			return undefined;
 		}

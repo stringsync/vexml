@@ -96,17 +96,60 @@ export class EditingSession
 		this.disposer.dispose();
 	}
 
-	/** Voices in first-written order, deduplicated across measures and staves. */
+	/** Voices ordered visually top-to-bottom by part, home staff, and numeric voice id. */
 	getVoices(): readonly EditingVoice[] {
-		return this.document.score.parts.flatMap((part) =>
-			[
-				...new Set(
-					part.measures.flatMap((measure) =>
-						measure.notes.map((note) => note.voice),
-					),
-				),
-			].map((voice) => ({ part, voice })),
-		);
+		return this.document.score.parts.flatMap((part) => {
+			const staffCounts = new Map<string, Map<number, number>>();
+			const firstIndex = new Map<string, number>();
+			for (const measure of part.measures) {
+				for (const note of measure.notes) {
+					if (!firstIndex.has(note.voice)) {
+						firstIndex.set(note.voice, firstIndex.size);
+					}
+					const staff =
+						parsePositiveInt(note.staff) ?? Number.POSITIVE_INFINITY;
+					let counts = staffCounts.get(note.voice);
+					if (!counts) {
+						counts = new Map();
+						staffCounts.set(note.voice, counts);
+					}
+					counts.set(staff, (counts.get(staff) ?? 0) + 1);
+				}
+			}
+			const homeStaff = new Map<string, number>();
+			for (const [voice, counts] of staffCounts) {
+				let bestStaff = Number.POSITIVE_INFINITY;
+				let bestCount = -1;
+				for (const [staff, count] of counts) {
+					if (count > bestCount || (count === bestCount && staff < bestStaff)) {
+						bestStaff = staff;
+						bestCount = count;
+					}
+				}
+				homeStaff.set(voice, bestStaff);
+			}
+			return [...firstIndex.keys()]
+				.sort((a, b) => {
+					const staffA = homeStaff.get(a) ?? Number.POSITIVE_INFINITY;
+					const staffB = homeStaff.get(b) ?? Number.POSITIVE_INFINITY;
+					if (staffA !== staffB) {
+						return staffA - staffB;
+					}
+					const numA = parsePositiveInt(a);
+					const numB = parsePositiveInt(b);
+					if (numA !== null && numB !== null && numA !== numB) {
+						return numA - numB;
+					}
+					if (numA !== null && numB === null) {
+						return -1;
+					}
+					if (numA === null && numB !== null) {
+						return 1;
+					}
+					return (firstIndex.get(a) ?? 0) - (firstIndex.get(b) ?? 0);
+				})
+				.map((voice) => ({ part, voice }));
+		});
 	}
 
 	getActiveVoice(): EditingVoice | null {
@@ -505,4 +548,8 @@ export class EditingSession
 			measure.notes.filter((candidate) => candidate.voice === note.voice),
 		);
 	}
+}
+
+function parsePositiveInt(value: string): number | null {
+	return /^\d+$/.test(value) ? Number(value) : null;
 }
