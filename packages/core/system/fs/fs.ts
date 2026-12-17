@@ -13,6 +13,16 @@ export interface Fs {
 	 */
 	append(path: string, data: string): Promise<void>;
 	readBytes(path: string): Promise<Uint8Array>;
+	/**
+	 * Streams bytes from `path` without buffering the whole file in memory.
+	 * Pass inclusive 0-based `start` and `end` offsets to read a byte range.
+	 * Throws `RangeError` for invalid bounds; missing files or directories
+	 * error the returned stream when read.
+	 */
+	readStream(
+		path: string,
+		opts?: ReadStreamOptions,
+	): ReadableStream<Uint8Array>;
 	writeBytes(path: string, data: Uint8Array): Promise<void>;
 	/**
 	 * Adds `data` to the end of the file, making it when it is missing, so a file
@@ -48,6 +58,13 @@ export interface MkdirOptions {
 	 * makes `mkdir` usable as a mutex.
 	 */
 	recursive?: boolean;
+}
+
+export interface ReadStreamOptions {
+	/** First byte offset to include (0-based, inclusive). Defaults to 0. */
+	start?: number;
+	/** Last byte offset to include (0-based, inclusive). Defaults to the end of the file. */
+	end?: number;
 }
 
 export interface WatchOptions {

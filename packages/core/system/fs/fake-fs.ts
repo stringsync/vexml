@@ -3,6 +3,7 @@ import type { Resource } from "core/disposable";
 import type {
 	Fs,
 	MkdirOptions,
+	ReadStreamOptions,
 	RmOptions,
 	StatResult,
 	WatchOptions,
@@ -99,6 +100,44 @@ export class FakeFs implements Fs {
 		return typeof content === "string"
 			? new TextEncoder().encode(content)
 			: content.slice();
+	}
+
+	readStream(
+		path: string,
+		opts?: ReadStreamOptions,
+	): ReadableStream<Uint8Array> {
+		const start = opts?.start ?? 0;
+		const end = opts?.end;
+		if (!Number.isSafeInteger(start) || start < 0) {
+			throw new RangeError(
+				`start must be a non-negative safe integer, received ${start}`,
+			);
+		}
+		if (end !== undefined && (!Number.isSafeInteger(end) || end < 0)) {
+			throw new RangeError(
+				`end must be a non-negative safe integer, received ${end}`,
+			);
+		}
+		if (end !== undefined && start > end) {
+			throw new RangeError(`start (${start}) must be <= end (${end})`);
+		}
+		return new ReadableStream<Uint8Array>({
+			pull: (controller) => {
+				const content = this.file(path);
+				const bytes =
+					typeof content === "string"
+						? new TextEncoder().encode(content)
+						: content;
+				const sliceEnd =
+					end === undefined
+						? bytes.byteLength
+						: Math.min(end + 1, bytes.byteLength);
+				if (start < sliceEnd) {
+					controller.enqueue(bytes.slice(start, sliceEnd));
+				}
+				controller.close();
+			},
+		});
 	}
 
 	async writeBytes(path: string, data: Uint8Array): Promise<void> {

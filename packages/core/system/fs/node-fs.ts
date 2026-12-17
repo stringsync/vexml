@@ -1,10 +1,12 @@
-import { watch } from "node:fs";
+import { createReadStream, watch } from "node:fs";
 import fs from "node:fs/promises";
 import { join, normalize } from "node:path";
+import { Readable } from "node:stream";
 import type { Resource } from "core/disposable";
 import type {
 	Fs,
 	MkdirOptions,
+	ReadStreamOptions,
 	RmOptions,
 	StatResult,
 	WatchOptions,
@@ -39,6 +41,16 @@ export class NodeFs implements Fs {
 	async readBytes(path: string): Promise<Uint8Array> {
 		const buffer = await fs.readFile(normalize(path));
 		return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+	}
+
+	readStream(
+		path: string,
+		opts?: ReadStreamOptions,
+	): ReadableStream<Uint8Array> {
+		const stream = createReadStream(normalize(path), opts);
+		// Node types its own web streams apart from the global ones, though they
+		// are the same at runtime, and binary read streams yield Uint8Array chunks.
+		return Readable.toWeb(stream) as unknown as ReadableStream<Uint8Array>;
 	}
 
 	writeBytes(path: string, data: Uint8Array): Promise<void> {

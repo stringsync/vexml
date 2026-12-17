@@ -36,6 +36,10 @@ shell.resize(120, 40);
 `fs.append(path, data)` adds to the end of a file, so a log grows without being
 rewritten whole.
 
+`fs.readStream(path, { start, end })` streams bytes as a web `ReadableStream`
+without buffering the whole file in memory, with optional inclusive 0-based byte
+offsets for range reads.
+
 `fs.watch(path, onChange, { recursive })` calls back with each path that
 changes in `path` until its `dispose()`; `FakeFs` calls its watches on its own
 writes, renames and removals.

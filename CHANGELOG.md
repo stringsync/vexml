@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.1 (2026-12-17)
+
+Maintenance release.
+
 ## 2.9.0 (2026-12-17)
 
 ### Added

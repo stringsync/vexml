@@ -1,6 +1,7 @@
 export type {
 	Fs,
 	MkdirOptions,
+	ReadStreamOptions,
 	RmOptions,
 	StatResult,
 	WatchOptions,
