@@ -65,9 +65,14 @@ export class TabVoiceTranslator {
 	constructor(
 		private readonly durations: DurationTranslator,
 		private readonly reader: ScoreReader,
-		// Whether/where TabNotes are built with stems (and flags). See Config.tabStemPlacement.
+		// Whether/where TabNotes are built with stems (and flags/beams). See Config.tabStemPlacement.
 		private readonly tabStemPlacement: TabStemPlacement,
 	) {}
+
+	/** Whether TabNotes on this translator are built with rhythm stems. */
+	hasStems(): boolean {
+		return this.tabStemPlacement !== 'none';
+	}
 
 	/* The held tail of a tie: the string isn't re-struck, so guitar tab omits its fret. */
 	private isHeld(note: Chord['notes'][number]): boolean {
@@ -281,7 +286,6 @@ export class TabVoiceTranslator {
 		return best ?? { str: tuning.length, fret: 0 };
 	}
 
-	/* MIDI number of a step/octave/alter, the common scale a pitch and a string's tuning compare on. */
 	private midiOf(step: string, octave: number, alter: number): number {
 		return (
 			(octave + 1) * 12 + (STEP_SEMITONES[step.toUpperCase()] ?? 0) + alter
@@ -388,9 +392,6 @@ export class TabVoiceTranslator {
 		return el;
 	}
 
-	/*
-	 * Bold and enlarge a fret digit Element, re-centering it vertically on its string line.
-	 */
 	private boldFret(el: FretElement, scale: number): void {
 		el.fontWeight = 'bold';
 		el.setFontSize(el.fontSizeInPoints * scale);

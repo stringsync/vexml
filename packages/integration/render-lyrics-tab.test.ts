@@ -120,7 +120,6 @@ describe('render lyrics-tab', () => {
 		);
 	});
 
-	// tab_slide with showTabSlideText: true, printing the 'sl.' labels.
 	it.concurrent('renders tab_slide_text.png', async () => {
 		expect(
 			await testing.render('tab_slide.musicxml', {
@@ -205,7 +204,6 @@ describe('render lyrics-tab', () => {
 		).toMatchScreenshot('tab_notation_durations.png');
 	});
 
-	// tab_notation_durations with tabStemPlacement: 'below' (TAB rhythm stems and flags, no beams).
 	it.concurrent('renders tab_notation_durations_stems_below.png', async () => {
 		expect(
 			await testing.render('tab_notation_durations.musicxml', {
@@ -214,7 +212,6 @@ describe('render lyrics-tab', () => {
 		).toMatchScreenshot('tab_notation_durations_stems_below.png');
 	});
 
-	// tab_notation_durations with tabStemPlacement: 'above'.
 	it.concurrent('renders tab_notation_durations_stems_above.png', async () => {
 		expect(
 			await testing.render('tab_notation_durations.musicxml', {
@@ -223,7 +220,22 @@ describe('render lyrics-tab', () => {
 		).toMatchScreenshot('tab_notation_durations_stems_above.png');
 	});
 
-	// tab_notation_durations with showNotation: false: TAB stave alone, no bracket, own begin barline.
+	it.concurrent('renders tab_beams_below.png', async () => {
+		expect(
+			await testing.render('tab_beams.musicxml', {
+				tabStemPlacement: 'below',
+			}),
+		).toMatchScreenshot('tab_beams_below.png');
+	});
+
+	it.concurrent('renders tab_beams_above.png', async () => {
+		expect(
+			await testing.render('tab_beams.musicxml', {
+				tabStemPlacement: 'above',
+			}),
+		).toMatchScreenshot('tab_beams_above.png');
+	});
+
 	it.concurrent('renders tab_notation_durations_no_notation.png', async () => {
 		expect(
 			await testing.render('tab_notation_durations.musicxml', {
@@ -232,7 +244,6 @@ describe('render lyrics-tab', () => {
 		).toMatchScreenshot('tab_notation_durations_no_notation.png');
 	});
 
-	// tab_notation_durations with showTabs: false: notation stave alone, no bracket, standard barlines.
 	it.concurrent('renders tab_notation_durations_no_tab.png', async () => {
 		expect(
 			await testing.render('tab_notation_durations.musicxml', {

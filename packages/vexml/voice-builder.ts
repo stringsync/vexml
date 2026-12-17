@@ -800,6 +800,15 @@ export class VoiceBuilder {
 				showTabTuplets,
 			);
 		});
+		// Build beams before tuplets and formatting so beamed TabNotes drop their flags and
+		// VexFlow's Tuplet knows the notes are beamed when showTabTuplets is enabled.
+		const beams: PendingStave['beams'] = [];
+		if (this.tab.hasStems()) {
+			for (const voice of voices) {
+				const groups = this.reader.beamRuns(voice.chords.map((c) => c.lead));
+				beams.push(...this.spanners.buildTabBeams(groups, this.byTabLead));
+			}
+		}
 		// Constructing a tuplet scales the ticks even when only notation shows its bracket.
 		const tuplets: PendingStave['tuplets'] = [];
 		for (const voice of voices) {
@@ -831,7 +840,7 @@ export class VoiceBuilder {
 			isTab: true,
 			vexVoices,
 			voiceTags,
-			beams: [],
+			beams,
 			beamPlans: [],
 			tuplets,
 			tremolos: [],

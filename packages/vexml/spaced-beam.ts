@@ -1,4 +1,4 @@
-import { Beam, type RenderContext, Stem } from 'vexflow/core';
+import { Beam, type RenderContext, Stem, TabNote } from 'vexflow/core';
 import {
 	applyCrossStaffStemExtensions,
 	type CrossStaffBeamLayout,
@@ -451,6 +451,33 @@ export class SpacedBeam extends Beam {
 	}
 
 	override calculateFlatSlope(): void {
+		if (this.notes[0] instanceof TabNote) {
+			const direction = this.getStemDirection();
+			let offset: number | undefined;
+			for (const note of this.notes) {
+				const tip = note.getStemExtents().topY;
+				if (offset === undefined) {
+					offset = tip;
+				} else if (direction === Stem.DOWN) {
+					offset = Math.max(offset, tip);
+				} else {
+					offset = Math.min(offset, tip);
+				}
+			}
+			if (offset !== undefined) {
+				const existing = this.renderOptions.flatBeamOffset;
+				if (
+					!existing ||
+					(direction === Stem.DOWN && offset > existing) ||
+					(direction === Stem.UP && offset < existing)
+				) {
+					this.renderOptions.flatBeamOffset = offset;
+				}
+			}
+			this.slope = 0;
+			this.yShift = 0;
+			return;
+		}
 		if (this.slightlySlanted()) {
 			this.renderOptions.flatBeams = false;
 			this.calculateSlope();

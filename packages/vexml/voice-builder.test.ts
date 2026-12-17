@@ -54,8 +54,6 @@ describe('VoiceBuilder', () => {
 		beamChords: Chord[] | null = null,
 	): StaffVoice => ({ chords, beamChords, run: beamChords ?? chords });
 
-	// A built note the way buildPartBeams sees one: identity, a notehead count, and a
-	// recorded stem set.
 	const staveNote = (
 		mods: unknown[] = [],
 		heads = 1,
@@ -130,10 +128,15 @@ describe('VoiceBuilder', () => {
 			stem: string | undefined;
 			notesByLead: Map<Note, StaveNote[]> | undefined;
 		}> = [];
+		const tabBeamCalls: Array<{
+			groups: unknown[];
+			byTabLead: Map<Note, TabNote>;
+		}> = [];
 		const tupletCalls: Array<{ chords: Chord[]; map: Map<Note, unknown> }> = [];
 		return {
 			order,
 			beamCalls,
+			tabBeamCalls,
 			tupletCalls,
 			buildBeams(
 				groups: unknown[],
@@ -148,6 +151,11 @@ describe('VoiceBuilder', () => {
 					notesByLead: opts.notesByLead,
 				});
 				return [{ built: 'beam' }];
+			},
+			buildTabBeams(groups: unknown[], byTabLead: Map<Note, TabNote>) {
+				order.push('tabBeams');
+				tabBeamCalls.push({ groups, byTabLead });
+				return [{ built: 'tabBeam' }];
 			},
 			buildTuplets(chords: Chord[], map: Map<Note, unknown>) {
 				order.push('tuplets');
@@ -741,6 +749,7 @@ describe('VoiceBuilder', () => {
 		const byTabLead = new Map<Note, TabNote>();
 		const tuning = [64, 59, 55];
 		const tab = {
+			hasStems: () => false,
 			tickables: (
 				chords: Chord[],
 				gotTuning: number[] | null,
@@ -784,6 +793,39 @@ describe('VoiceBuilder', () => {
 			byTabLead,
 		}).buildTabNotes({} as TabStave, 2, [voice], tuning, true);
 		expect(withBrackets.tuplets).toHaveLength(1);
+		expect(spanners.tabBeamCalls).toHaveLength(0);
+		expect(pending.beams).toEqual([]);
+	});
+
+	it('builds tab beams before tuplets when tab stems are enabled', () => {
+		const spanners = fakeSpanners();
+		const byTabLead = new Map<Note, TabNote>();
+		const first = lead();
+		const second = lead();
+		const tab = {
+			hasStems: () => true,
+			tickables: (
+				chords: Chord[],
+				_tuning: number[] | null,
+				record?: (l: Note, tickable: unknown) => void,
+			) =>
+				chords.map((chord) => {
+					const tickable = staveNote();
+					record?.(chord.lead, tickable);
+					return tickable;
+				}),
+		};
+		const voice = staffVoice([chordOf(first, 0), chordOf(second, 0.5)]);
+		const pending = makeBuilder({
+			tab,
+			spanners,
+			byTabLead,
+		}).buildTabNotes({} as TabStave, 1, [voice], [64, 59, 55]);
+
+		expect(spanners.order).toEqual(['tabBeams', 'tuplets']);
+		expect(spanners.tabBeamCalls).toHaveLength(1);
+		expect(spanners.tabBeamCalls[0]?.byTabLead).toBe(byTabLead);
+		expect(pending.beams as unknown[]).toEqual([{ built: 'tabBeam' }]);
 	});
 
 	it('wraps every voice at the shared softmax factor', () => {

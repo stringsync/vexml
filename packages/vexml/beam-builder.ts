@@ -1,5 +1,5 @@
 import type { BeamRun, Note } from '@stringsync/mdom';
-import { type Beam, type StaveNote, Stem } from 'vexflow/core';
+import { type Beam, type StaveNote, Stem, type TabNote } from 'vexflow/core';
 import type { Appearance } from './appearance';
 import { DEFAULT_BEAM_WIDTH, QUARTER_NOTE_TICKS } from './constants';
 import { type BeamFan, FeatheredBeam } from './feathered-beam';
@@ -178,6 +178,52 @@ export class BeamBuilder {
 					// horizontal stems are sized in SpacedBeam.calculateFlatSlope (Gould pp. 18-19).
 					beam.renderOptions.minFlatBeamOffset =
 						Stem.HEIGHT - beam.levelDistance();
+				}
+				const breaks = secondaryBreaksOf(pairs, this.reader);
+				if (breaks.size > 0) {
+					beam.breakSecondaryLevelsAt(breaks);
+				}
+				beams.push(beam);
+			}
+		}
+		return beams;
+	}
+
+	/*
+	 * Flat rhythm beams for tablature notes when tabStemPlacement is enabled. Built before
+	 * formatting so beamed TabNotes drop their flags, and always horizontal outside the
+	 * TAB staff in each note's already-configured stem direction.
+	 */
+	buildTab(groups: BeamRun[], byTabLead: Map<Note, TabNote>): Beam[] {
+		const beams: Beam[] = [];
+		const distance = this.appearance.distance('beam');
+		const beamWidth = this.appearance.lineWidth('beam') ?? DEFAULT_BEAM_WIDTH;
+		for (const group of groups) {
+			const pairs = group.notes
+				.filter((note) => !note.isGrace)
+				.map((mdomNote) => ({ mdomNote, tabNote: byTabLead.get(mdomNote) }))
+				.filter(
+					(pair): pair is { mdomNote: Note; tabNote: TabNote } =>
+						pair.tabNote !== undefined,
+				);
+			const notes = pairs.map((pair) => pair.tabNote);
+			if (
+				notes.length > 1 &&
+				notes.every((note) => note.getIntrinsicTicks() < QUARTER_NOTE_TICKS)
+			) {
+				const beam = new SpacedBeam(notes, false).setDistance(distance);
+				beam.renderOptions.flatBeams = true;
+				beam.renderOptions.beamWidth = beamWidth;
+				const hooks = hooksOf(pairs, this.reader);
+				if (hooks.size > 0) {
+					beam.setHooks(hooks);
+				}
+				const beamColor = group.notes
+					.flatMap((note) => note.childrenNamed('beam'))
+					.map((el) => colorOf(el))
+					.find((c): c is string => c !== null);
+				if (beamColor) {
+					beam.setStyle({ fillStyle: beamColor, strokeStyle: beamColor });
 				}
 				const breaks = secondaryBreaksOf(pairs, this.reader);
 				if (breaks.size > 0) {
@@ -451,7 +497,7 @@ function secondaryBreaksOf(
 }
 
 function hooksOf(
-	pairs: readonly { mdomNote: Note; staveNote: StaveNote }[],
+	pairs: readonly { mdomNote: Note }[],
 	reader: ScoreReader,
 ): Map<string, BeamHookDirection> {
 	const hooks = new Map<string, BeamHookDirection>();
@@ -471,7 +517,6 @@ function hooksOf(
 	return hooks;
 }
 
-// The fan of a beam group: the first <beam fan> on any of its notes that asks for a feather.
 function fanOf(group: BeamRun, reader: ScoreReader): BeamFan | null {
 	for (const note of group.notes) {
 		for (const beam of reader.beamsOf(note)) {

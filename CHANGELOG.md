@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.9.0 (2026-12-17)
+
+### Added
+
+- **Rhythm beams on TAB staves.** When `tabStemPlacement` is `'below'` or `'above'`, MusicXML `<beam>` groups on TAB staves now render as flat horizontal rhythm beams (including multi-level beams, partial-beam hooks, secondary beam breaks, and beam colors) with flags suppressed on beamed notes while unbeamed notes keep their flags.
+
+  ![Before: beamed TAB notes rendered with separate eighth and sixteenth flags](changelog/media/tab-stem-beams-before.png)
+
+  ![After: beamed TAB notes grouped under flat horizontal rhythm beams](changelog/media/tab-stem-beams-after.png)
+
 ## 2.8.0 (2026-12-15)
 
 Maintenance release.

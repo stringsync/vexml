@@ -581,21 +581,42 @@ export class SystemFormatter {
 				}
 			}
 			for (const beam of p.beams) {
-				const notes = beam.getNotes() as StaveNote[];
+				const notes = beam.getNotes() as Array<StaveNote | TabNote>;
 				RecordingCanvasContext.withVoice(
 					this.context,
 					this.voiceOfNote(notes[0]),
 					() => beam.setContext(this.context).drawWithStyle(),
 				);
+				if (p.isTab) {
+					const left = notes[0]?.getStemX() ?? 0;
+					const right = notes.at(-1)?.getStemX() ?? left;
+					const beamY = beam.getBeamYToDraw();
+					const dir = beam.getStemDirection();
+					const beamEdge = beamY + beam.renderOptions.beamWidth * dir;
+					const ys = notes.flatMap((note) => {
+						const { topY, baseY } = note.getStemExtents();
+						return [topY, baseY];
+					});
+					const topY = Math.min(beamY, beamEdge, ...ys);
+					const botY = Math.max(beamY, beamEdge, ...ys);
+					const rect = new Rect(left, topY, right - left, botY - topY);
+					top = Math.min(top, topY);
+					bottom = Math.max(bottom, botY);
+					this.recordStaveSpill(p, rect);
+					this.collisionResolver.add({ rect, kind: 'note', band: p.row });
+					continue;
+				}
+				const staveNotes = notes as StaveNote[];
 				// A cross-staff beam parks outside one of its staves, over notes whose own spill
 				// leaves out the stems crossing the gap (see crossStaveNotes). Nothing else
 				// reports the beam's span there, so the lyrics hanging over that stave would
 				// sit on it; report the beam itself to the stave it stands outside of.
-				if (notes.some((note) => this.crossStaveNotes.has(note))) {
-					const left = notes[0]?.getStemX() ?? 0;
-					const right = notes[notes.length - 1]?.getStemX() ?? left;
+				if (staveNotes.some((note) => this.crossStaveNotes.has(note))) {
+					const left = staveNotes[0]?.getStemX() ?? 0;
+					const right = staveNotes[staveNotes.length - 1]?.getStemX() ?? left;
 					const singleSided =
-						new Set(notes.map((note) => note.getStemDirection())).size === 1;
+						new Set(staveNotes.map((note) => note.getStemDirection())).size ===
+						1;
 					let rect: Rect;
 					if (singleSided) {
 						// A single-sided outer cross-staff beam sits outside one stave; measure
@@ -615,7 +636,7 @@ export class SystemFormatter {
 						const botY = Math.max(y0, y1, y0 + depth * dir, y1 + depth * dir);
 						rect = new Rect(left, topY, right - left, botY - topY);
 					} else {
-						const tips = notes.map((note) => note.getStemExtents().topY);
+						const tips = staveNotes.map((note) => note.getStemExtents().topY);
 						rect = new Rect(
 							left,
 							Math.min(...tips),
@@ -623,7 +644,7 @@ export class SystemFormatter {
 							Math.max(...tips) - Math.min(...tips),
 						);
 					}
-					const host = this.spillHost(rect, notes, pending, p);
+					const host = this.spillHost(rect, staveNotes, pending, p);
 					this.recordStaveSpill(host, rect);
 					// Register the cross-staff beam as an obstacle so dynamics and words clear
 					// it. An outer beam sits beside its host stave only; a between-staves beam
@@ -635,7 +656,9 @@ export class SystemFormatter {
 							band: host.row,
 						});
 					} else {
-						const beamStaves = new Set(notes.map((note) => note.getStave()));
+						const beamStaves = new Set(
+							staveNotes.map((note) => note.getStave()),
+						);
 						for (const candidate of pending) {
 							if (beamStaves.has(candidate.stave)) {
 								this.collisionResolver.add({

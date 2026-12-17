@@ -62,7 +62,6 @@ export class SpannerBuilder {
 		this.appearance = appearance;
 	}
 
-	/* The beams of two-note tremolos. */
 	buildTremolos(chords: Chord[], byLead: Map<Note, StaveNote>): BowedTremolo[] {
 		return new TremoloBuilder(this.reader, this.appearance).build(
 			chords,
@@ -80,6 +79,14 @@ export class SpannerBuilder {
 			groups,
 			byLead,
 			opts,
+		);
+	}
+
+	/* Flat rhythm beams on a tablature stave when tabStemPlacement is enabled. */
+	buildTabBeams(groups: BeamRun[], byTabLead: Map<Note, TabNote>): Beam[] {
+		return new BeamBuilder(this.reader, this.appearance).buildTab(
+			groups,
+			byTabLead,
 		);
 	}
 
@@ -120,7 +127,6 @@ export class SpannerBuilder {
 		);
 	}
 
-	/* Hammer-on and pull-off arcs on a tab stave. */
 	buildHammerPulls(
 		chords: Chord[],
 		byTabLead: Map<Note, TabNote>,
@@ -146,7 +152,6 @@ export class SpannerBuilder {
 		);
 	}
 
-	/* Slide lines and ticks on a tab stave. */
 	buildSlides(
 		chords: Chord[],
 		byTabLead: Map<Note, TabNote>,
@@ -155,7 +160,6 @@ export class SpannerBuilder {
 		return new SlideBuilder().build(chords, byTabLead, opts);
 	}
 
-	/* Glissando and slide lines on a notation stave. */
 	buildGlissandos(
 		chords: Chord[],
 		byLead: Map<Note, StaveNote>,
@@ -164,7 +168,6 @@ export class SpannerBuilder {
 		return new GlissandoBuilder().build(chords, byLead, scope);
 	}
 
-	/* Hairpins; `wraps` tells a later system from another stave of the same one. */
 	buildWedges(
 		markers: WedgeMark[],
 		byLead: Map<Note, StaveNote>,
@@ -173,7 +176,6 @@ export class SpannerBuilder {
 		return new WedgeBuilder(this.appearance).build(markers, byLead, opts);
 	}
 
-	/* Trill extension lines. */
 	buildWavyLines(
 		chords: Chord[],
 		byLead: Map<Note, StaveNote>,
@@ -182,7 +184,6 @@ export class SpannerBuilder {
 		return new WavyLineBuilder(this.connectors).build(chords, byLead, scope);
 	}
 
-	/* Pedal signs and lines, each with the notes it covers. */
 	buildPedals(
 		markers: PedalMark[],
 		byLead: Map<Note, StaveNote>,

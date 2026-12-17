@@ -75,10 +75,11 @@ export type Config = {
 	showTabSlideText: boolean;
 	/** Draw tuplet numbers and brackets on tablature as well as notation (default: false). */
 	showTabTuplets: boolean;
-	/** Draw stems (and flags) on tablature notes (default: 'none'). 'none' gives the usual
-	 * bare fret numbers; 'above' draws a rhythm stem above each fret, 'below' below it. Useful
-	 * for a lone tab stave with no paired notation. Beams are not drawn; short notes get
-	 * individual flags. */
+	/** Draw stems, flags, and rhythm beams on tablature notes (default: 'none'). 'none'
+	 * gives the usual bare fret numbers; 'above' draws stems and flat beams above the tab
+	 * staff, 'below' below it. Useful for a lone tab stave with no paired notation. Beamed
+	 * groups render as flat horizontal rhythm beams; unbeamed short notes keep individual
+	 * flags. */
 	tabStemPlacement: TabStemPlacement;
 	/** How cross-staff beamed groups are beamed (default: 'between').
 	 * - `'between'`: stems point inward toward a centered beam between the staves
