@@ -269,4 +269,96 @@ describe('VoiceArticulationPlacer', () => {
 		new VoiceArticulationPlacer().place([voiceOf(single)]);
 		expect(fingering.below).toBe(false);
 	});
+
+	it('deduplicates identical above-stave accents on a shared beat and keeps the highest note mark', () => {
+		const upper = accented('e/5', 1);
+		const inner = accented('c/5', 1);
+		const lower = note('a/4', 'h', -1);
+
+		new VoiceArticulationPlacer().place([
+			voiceOf(upper.n),
+			voiceOf(inner.n),
+			voiceOf(lower),
+		]);
+
+		expect(upper.n.getModifiers()).toContain(upper.accent);
+		expect(inner.n.getModifiers()).not.toContain(inner.accent);
+	});
+
+	it('deduplicates identical below-stave accents on a shared beat and keeps the lowest note mark', () => {
+		const upper = note('e/5', 'h', 1);
+		const inner = accented('a/4', -1);
+		const lower = accented('f/4', -1);
+
+		new VoiceArticulationPlacer().place([
+			voiceOf(upper),
+			voiceOf(inner.n),
+			voiceOf(lower.n),
+		]);
+
+		expect(lower.n.getModifiers()).toContain(lower.accent);
+		expect(inner.n.getModifiers()).not.toContain(inner.accent);
+	});
+
+	it('preserves distinct same-side articulations on a shared beat', () => {
+		const upper = note('e/5', 'h', 1);
+		const staccato = new NoteheadArticulation('a.').setSide(upper);
+		upper.addModifier(staccato);
+
+		const inner = accented('c/5', 1);
+		const lower = note('a/4', 'h', -1);
+
+		new VoiceArticulationPlacer().place([
+			voiceOf(upper),
+			voiceOf(inner.n),
+			voiceOf(lower),
+		]);
+
+		expect(upper.getModifiers()).toContain(staccato);
+		expect(inner.n.getModifiers()).toContain(inner.accent);
+	});
+
+	it('keeps identical accents on opposite sides or on non-shared beats', () => {
+		const v1Beat1 = accented('e/5', 1);
+		const v2Beat1 = accented('a/4', -1);
+		const v3Beat2 = accented('c/5', 1);
+
+		const voice1 = new Voice({ numBeats: 2, beatValue: 4 })
+			.setStrict(false)
+			.addTickables([
+				new StaveNote({
+					keys: ['e/5'],
+					duration: 'q',
+					stemDirection: 1,
+				}).addModifier(v1Beat1.accent),
+				note('e/5', 'q', 1),
+			]);
+		const voice2 = new Voice({ numBeats: 2, beatValue: 4 })
+			.setStrict(false)
+			.addTickables([
+				new StaveNote({
+					keys: ['a/4'],
+					duration: 'h',
+					stemDirection: -1,
+				}).addModifier(v2Beat1.accent),
+			]);
+		const voice3 = new Voice({ numBeats: 2, beatValue: 4 })
+			.setStrict(false)
+			.addTickables([
+				note('c/5', 'q', 1),
+				new StaveNote({
+					keys: ['c/5'],
+					duration: 'q',
+					stemDirection: 1,
+				}).addModifier(v3Beat2.accent),
+			]);
+
+		new VoiceArticulationPlacer().place([voice1, voice2, voice3]);
+
+		expect(voice1.getTickables()[0]?.getModifiers()).toContain(v1Beat1.accent);
+		expect(voice2.getTickables()[0]?.getModifiers()).toContain(v2Beat1.accent);
+		expect(v1Beat1.accent.getPosition()).toBe(Modifier.Position.ABOVE);
+		expect(v2Beat1.accent.getPosition()).toBe(Modifier.Position.BELOW);
+		expect(voice3.getTickables()[1]?.getModifiers()).toContain(v3Beat2.accent);
+	});
 });

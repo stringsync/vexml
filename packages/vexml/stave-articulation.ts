@@ -78,6 +78,10 @@ export class StaveArticulation extends Articulation {
 		this.stackShiftY = shift;
 	}
 
+	getStackShiftY(): number {
+		return this.stackShiftY;
+	}
+
 	/** Allow multi-voice placement to route this unplaced mark below the stave for a lower voice. */
 	markLowerVoiceBelow(explicitPlacement = false): this {
 		this.lowerVoiceBelow = true;

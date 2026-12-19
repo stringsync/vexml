@@ -13,6 +13,7 @@ import {
 	type TupletOptions,
 } from 'vexflow/core';
 import { noteValueGlyph } from './metronome-glyph';
+import { StaveArticulation } from './stave-articulation';
 
 /* A note value as <tuplet-type>/<normal-type> name it, with its dot count. */
 export type TupletNoteValue = { type: string; dots: number };
@@ -123,14 +124,50 @@ export class DisplayTuplet extends Tuplet {
 	}
 
 	override getYPosition(): number {
-		const y = super.getYPosition();
+		let y = super.getYPosition();
 		const stave = this.notes[0]?.getStave();
 		// VexFlow's below-staff baseline assumes five lines. A guitar can have six or more.
 		if (
 			stave instanceof TabStave &&
 			this.getLocation() === Tuplet.LOCATION_BOTTOM
 		) {
-			return Math.max(y, stave.getYForLine(stave.getNumLines() + 0.5));
+			y = Math.max(y, stave.getYForLine(stave.getNumLines() + 0.5));
+		}
+		if (stave && !(stave instanceof TabStave)) {
+			const above = this.getLocation() === Tuplet.LOCATION_TOP;
+			const modPos = above ? Modifier.Position.ABOVE : Modifier.Position.BELOW;
+			const hook = this.options.bracketed
+				? Metrics.get('Tuplet.bracket.legLength')
+				: this.textElement.getHeight() / 2;
+			const padding = hook + stave.getSpacingBetweenLines() / 4;
+			const extra =
+				this.getNestedTupletCount() *
+					Tuplet.NESTING_OFFSET *
+					-this.getLocation() +
+				(this.options.yOffset ?? 0);
+			const baseY = y - extra;
+			let adjusted = baseY;
+			for (const note of this.notes) {
+				const members =
+					note.getModifierContext()?.getMembers('Articulation') ?? [];
+				for (const mark of members) {
+					if (
+						!(mark instanceof Articulation) ||
+						mark.getPosition() !== modPos ||
+						mark.checkAttachedNote().getStave() !== stave
+					) {
+						continue;
+					}
+					const box =
+						mark instanceof StaveArticulation
+							? mark.inkBounds()
+							: mark.getInkBounds();
+					adjusted = above
+						? Math.min(adjusted, box.y - padding)
+						: Math.max(adjusted, box.y + box.h + padding);
+				}
+			}
+			y = adjusted + extra;
 		}
 		return y;
 	}
@@ -266,7 +303,6 @@ export class DisplayTuplet extends Tuplet {
 		return Boolean(this.options.bracketed);
 	}
 
-	/* Shift the bracket and numeral vertically by `delta` px (negative = up, positive = down). */
 	shiftYOffset(delta: number): void {
 		this.options.yOffset = (this.options.yOffset ?? 0) + delta;
 	}
@@ -281,7 +317,6 @@ export class DisplayTuplet extends Tuplet {
 		return ref.getHeight();
 	}
 
-	/* The vertical span of a sloped bracket's line, or null when drawn horizontal. */
 	getBracketYRange(): { top: number; bottom: number } | null {
 		return this.slopedRange;
 	}
@@ -337,12 +372,27 @@ export class DisplayTuplet extends Tuplet {
 				}
 			}
 			const modPos = above ? Modifier.Position.ABOVE : Modifier.Position.BELOW;
-			for (const mark of note.getModifiers()) {
-				if (mark.getPosition() !== modPos) {
+			const seen = new Set<object>();
+			const articulations =
+				note.getModifierContext()?.getMembers('Articulation') ?? [];
+			for (const mark of [...note.getModifiers(), ...articulations]) {
+				if (seen.has(mark)) {
+					continue;
+				}
+				seen.add(mark);
+				if (!(mark instanceof Modifier) || mark.getPosition() !== modPos) {
+					continue;
+				}
+				if (
+					mark instanceof Articulation &&
+					mark.checkAttachedNote().getStave() !== note.getStave()
+				) {
 					continue;
 				}
 				let box: { y: number; h: number } | undefined;
-				if (mark instanceof Articulation) {
+				if (mark instanceof StaveArticulation) {
+					box = mark.inkBounds();
+				} else if (mark instanceof Articulation) {
 					box = mark.getInkBounds();
 				} else if (mark instanceof Ornament) {
 					box = mark.getBoundingBox();

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.9.2 (2026-12-19)
+
+### Fixed
+
+- **Multi-voice articulations clear shared beats and brackets.** Identical same-side articulations on a shared beat now deduplicate onto the outermost note, distinct same-side marks stack with clearance, and tuplet brackets stay clear of cross-voice articulations and sibling brackets.
+
+  ![Before: beat-1 accents overlapping above the staff and splitting across tuplet brackets below](changelog/media/multivoice-accent-clearance-before.png)
+
+  ![After: a single accent above and below beat 1 with every tuplet bracket clear](changelog/media/multivoice-accent-clearance-after.png)
+
 ## 2.9.1 (2026-12-17)
 
 Maintenance release.

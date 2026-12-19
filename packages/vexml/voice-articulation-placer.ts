@@ -67,9 +67,102 @@ export class VoiceArticulationPlacer {
 				}
 			}
 		});
+		this.deduplicateSharedBeats(onsets);
 	}
 
-	/* Whether another voice's notehead sits on the note's notehead side. */
+	/*
+	 * When multiple voices on the same stave strike on the same tick and carry identical
+	 * same-side articulations (for example two stem-up voices both marked with `>`), keep
+	 * a single mark on the outermost note on that side and drop the duplicate(s) before
+	 * VexFlow formats modifiers. Distinct marks on the same side (e.g. staccato + accent)
+	 * are preserved and stacked cleanly after formatting.
+	 */
+	private deduplicateSharedBeats(onsets: Map<number, StaveNote>[]): void {
+		const byTick = new Map<number, StaveNote[]>();
+		for (const voiceOnsets of onsets) {
+			for (const [tick, note] of voiceOnsets) {
+				const list = byTick.get(tick);
+				if (list) {
+					list.push(note);
+				} else {
+					byTick.set(tick, [note]);
+				}
+			}
+		}
+		for (const notes of byTick.values()) {
+			if (notes.length < 2) {
+				continue;
+			}
+			for (const side of [Modifier.Position.ABOVE, Modifier.Position.BELOW]) {
+				const byGlyph = new Map<
+					string,
+					Array<{ note: StaveNote; mark: StaveArticulation }>
+				>();
+				for (const note of notes) {
+					for (const mod of note.getModifiers()) {
+						if (
+							mod instanceof StaveArticulation &&
+							mod.getPosition() === side
+						) {
+							const glyph = mod.getText();
+							const entries = byGlyph.get(glyph);
+							if (entries) {
+								entries.push({ note, mark: mod });
+							} else {
+								byGlyph.set(glyph, [{ note, mark: mod }]);
+							}
+						}
+					}
+				}
+				for (const entries of byGlyph.values()) {
+					const distinctNotes = new Set(entries.map((e) => e.note));
+					if (distinctNotes.size < 2) {
+						continue;
+					}
+					const first = entries[0];
+					if (!first) {
+						continue;
+					}
+					let keeper = first.note;
+					let bestReach = this.outerReach(keeper, side);
+					for (const note of distinctNotes) {
+						const reach = this.outerReach(note, side);
+						if (
+							side === Modifier.Position.ABOVE
+								? reach > bestReach
+								: reach < bestReach
+						) {
+							bestReach = reach;
+							keeper = note;
+						}
+					}
+					for (const { note, mark } of entries) {
+						if (note === keeper) {
+							continue;
+						}
+						const mods = note.getModifiers();
+						const idx = mods.indexOf(mark);
+						if (idx !== -1) {
+							mods.splice(idx, 1);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/* Furthest staff-line reach of a note (including its stem when pointing toward `side`). */
+	private outerReach(note: StaveNote, side: number): number {
+		const lines = note.getKeyProps().map((p) => p.line);
+		const stemLines = note.hasStem() ? 3.5 : 0;
+		if (side === Modifier.Position.ABOVE) {
+			const top = Math.max(...lines);
+			return note.getStemDirection() === Stem.UP ? top + stemLines : top;
+		}
+		const bottom = Math.min(...lines);
+		return note.getStemDirection() === Stem.DOWN ? bottom - stemLines : bottom;
+	}
+
 	private crowded(note: StaveNote, others: StaveNote[]): boolean {
 		const lines = (n: StaveNote) => n.getKeyProps().map((p) => p.line);
 		if (note.getStemDirection() === 1) {
@@ -80,7 +173,6 @@ export class VoiceArticulationPlacer {
 		return others.some((o) => lines(o).some((line) => line > top));
 	}
 
-	/* A voice's drawn, pitched notes by the tick they start on. */
 	private onsets(tickables: Tickable[]): Map<number, StaveNote> {
 		const out = new Map<number, StaveNote>();
 		let tick = 0;

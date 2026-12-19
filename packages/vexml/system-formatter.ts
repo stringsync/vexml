@@ -501,6 +501,7 @@ export class SystemFormatter {
 				this.alignTabGraces(p.vexVoices, notationGraceWidths);
 			} else {
 				this.stretchBends(p.stave, p.vexVoices);
+				this.stackMultiVoiceArticulations(p);
 			}
 			this.pinTechnicals(p);
 			// Exclude grace notes from lyric placement and melisma bounds: a grace note
@@ -678,7 +679,9 @@ export class SystemFormatter {
 					() => tremolo.setContext(this.context).draw(),
 				);
 			}
+			this.offsetTupletsOverArticulations(p);
 			this.offsetTupletsOverSlurs(p);
+			this.separateOverlappingTuplets(p);
 			for (const tuplet of p.tuplets) {
 				RecordingCanvasContext.withVoice(
 					this.context,
@@ -955,6 +958,246 @@ export class SystemFormatter {
 			}
 		}
 		return { top, bottom };
+	}
+
+	/*
+	 * Ensure same-side articulations across multiple voices sharing a tick never collide
+	 * with each other or with a simultaneous voice's taller stem/beam. Identical same-side
+	 * marks were already deduplicated in VoiceArticulationPlacer; this pass handles distinct
+	 * marks (e.g. staccato + accent) and stem-tip clearance after formatting settles stems.
+	 */
+	private stackMultiVoiceArticulations(p: PendingStave): void {
+		if (p.isTab || p.vexVoices.length < 2) {
+			return;
+		}
+		const byTick = new Map<unknown, StaveNote[]>();
+		for (const note of p.staveNotes) {
+			if (note.isRest() || note.renderOptions.draw === false) {
+				continue;
+			}
+			const tc = note.getTickContext();
+			const list = byTick.get(tc);
+			if (list) {
+				list.push(note);
+			} else {
+				byTick.set(tc, [note]);
+			}
+		}
+		const stemGap = 4;
+		const markGap = 3;
+		for (const notes of byTick.values()) {
+			if (notes.length < 2) {
+				continue;
+			}
+			for (const side of [Modifier.Position.ABOVE, Modifier.Position.BELOW]) {
+				const above = side === Modifier.Position.ABOVE;
+				const entries: Array<{
+					note: StaveNote;
+					art: StaveArticulation;
+					bounds: { x: number; y: number; w: number; h: number };
+				}> = [];
+				for (const note of notes) {
+					for (const mod of note.getModifiers()) {
+						if (
+							mod instanceof StaveArticulation &&
+							mod.getPosition() === side
+						) {
+							entries.push({ note, art: mod, bounds: mod.inkBounds(true) });
+						}
+					}
+				}
+				if (entries.length === 0) {
+					continue;
+				}
+				const distinctNotes = new Set(entries.map((e) => e.note));
+				entries.sort((a, b) =>
+					above
+						? b.bounds.y + b.bounds.h - (a.bounds.y + a.bounds.h)
+						: a.bounds.y - b.bounds.y,
+				);
+				let cursor: number | null = null;
+				for (const entry of entries) {
+					let otherEdge = above ? Infinity : -Infinity;
+					const ownBeam = entry.note.getBeam();
+					for (const other of notes) {
+						if (other === entry.note) {
+							continue;
+						}
+						const otherBeam = other.getBeam();
+						const beamExt =
+							otherBeam && otherBeam !== ownBeam
+								? this.beamExtentsForNote(
+										other,
+										[otherBeam],
+										entry.bounds.w / 2,
+									)
+								: { top: null, bottom: null };
+						if (above) {
+							otherEdge = Math.min(
+								otherEdge,
+								this.noteGlyphTop(other),
+								beamExt.top ?? Infinity,
+							);
+						} else {
+							otherEdge = Math.max(
+								otherEdge,
+								this.noteBottom(other),
+								beamExt.bottom ?? -Infinity,
+							);
+						}
+					}
+					let delta = 0;
+					if (above) {
+						let limit = otherEdge - stemGap;
+						if (cursor !== null && distinctNotes.size > 1) {
+							limit = Math.min(limit, cursor);
+						}
+						const bottom = entry.bounds.y + entry.bounds.h;
+						if (Number.isFinite(limit) && bottom > limit) {
+							delta = limit - bottom;
+						}
+						cursor = Math.min(
+							cursor ?? Infinity,
+							entry.bounds.y + delta - markGap,
+						);
+					} else {
+						let limit = otherEdge + stemGap;
+						if (cursor !== null && distinctNotes.size > 1) {
+							limit = Math.max(limit, cursor);
+						}
+						const top = entry.bounds.y;
+						if (Number.isFinite(limit) && top < limit) {
+							delta = limit - top;
+						}
+						cursor = Math.max(
+							cursor ?? -Infinity,
+							entry.bounds.y + entry.bounds.h + delta + markGap,
+						);
+					}
+					if (delta !== 0) {
+						entry.art.setStackShiftY(entry.art.getStackShiftY() + delta);
+					}
+				}
+			}
+		}
+	}
+
+	/*
+	 * Ensure every tuplet bracket/numeral clears same-side articulations on any voice whose
+	 * horizontal ink overlaps the tuplet span (VexFlow only checks the tuplet's own notes).
+	 */
+	private offsetTupletsOverArticulations(p: PendingStave): void {
+		if (p.isTab || p.tuplets.length === 0) {
+			return;
+		}
+		const space = p.stave.getSpacingBetweenLines();
+		for (const tuplet of p.tuplets) {
+			if (!(tuplet instanceof DisplayTuplet)) {
+				continue;
+			}
+			const notes = tuplet.getNotes();
+			const first = notes[0];
+			const last = notes[notes.length - 1];
+			if (!first || !last) {
+				continue;
+			}
+			const bracketed = tuplet.isBracketed();
+			const tLeft = bracketed ? first.getTieLeftX() - 5 : first.getAbsoluteX();
+			const tRight = bracketed ? last.getTieRightX() + 5 : last.getAbsoluteX();
+			const above = tuplet.getLocation() === Tuplet.LOCATION_TOP;
+			const side = above ? Modifier.Position.ABOVE : Modifier.Position.BELOW;
+			const hook = bracketed ? 10 : TUPLET_NUMERAL_HALF_HEIGHT;
+			const pad = hook + space / 4;
+			const yPos = tuplet.getYPosition();
+			let delta = 0;
+			for (const note of p.staveNotes) {
+				if (note.isRest() || note.renderOptions.draw === false) {
+					continue;
+				}
+				for (const mod of note.getModifiers()) {
+					if (
+						!(mod instanceof StaveArticulation) ||
+						mod.getPosition() !== side
+					) {
+						continue;
+					}
+					const box = mod.inkBounds(true);
+					if (box.x + box.w <= tLeft - 2 || box.x >= tRight + 2) {
+						continue;
+					}
+					if (above) {
+						const target = box.y - pad;
+						delta = Math.min(delta, target - yPos);
+					} else {
+						const target = box.y + box.h + pad;
+						delta = Math.max(delta, target - yPos);
+					}
+				}
+			}
+			if (delta !== 0) {
+				tuplet.shiftYOffset(delta);
+			}
+		}
+	}
+
+	/*
+	 * Separate horizontally overlapping same-side bracketed tuplets from different voices
+	 * (such as simultaneous 3:4 and 7:4 polyrhythms) so their brackets and numerals stay clear.
+	 */
+	private separateOverlappingTuplets(p: PendingStave): void {
+		if (p.isTab || p.vexVoices.length < 2 || p.tuplets.length < 2) {
+			return;
+		}
+		const placed: Array<{
+			left: number;
+			right: number;
+			yPos: number;
+			above: boolean;
+			voice: string | null;
+		}> = [];
+		const minStep = 16;
+		for (const tuplet of p.tuplets) {
+			if (!(tuplet instanceof DisplayTuplet) || !tuplet.isBracketed()) {
+				continue;
+			}
+			const notes = tuplet.getNotes();
+			const first = notes[0];
+			const last = notes[notes.length - 1];
+			if (!first || !last) {
+				continue;
+			}
+			const voice = this.voiceOfNote(first as StaveNote)?.voiceId ?? null;
+			const left = first.getTieLeftX() - 5;
+			const right = last.getTieRightX() + 5;
+			const above = tuplet.getLocation() === Tuplet.LOCATION_TOP;
+			let yPos = tuplet.getYPosition();
+			let shifted = 0;
+			let moved = true;
+			while (moved) {
+				moved = false;
+				for (const other of placed) {
+					if (other.above !== above) {
+						continue;
+					}
+					if (voice !== null && other.voice === voice) {
+						continue;
+					}
+					if (other.right <= left || other.left >= right) {
+						continue;
+					}
+					if (Math.abs(yPos - other.yPos) < minStep) {
+						const target = above ? other.yPos - minStep : other.yPos + minStep;
+						shifted += target - yPos;
+						yPos = target;
+						moved = true;
+					}
+				}
+			}
+			if (shifted !== 0) {
+				tuplet.shiftYOffset(shifted);
+			}
+			placed.push({ left, right, yPos, above, voice });
+		}
 	}
 
 	/*
@@ -1814,11 +2057,13 @@ export class SystemFormatter {
 				);
 				let ceiling = aboveColumnTop;
 				for (const art of sortedOuter) {
-					const bounds = art.inkBounds(false);
+					const bounds = art.inkBounds(true);
 					const bottom = bounds.y + bounds.h;
-					const shift = bottom > ceiling ? ceiling - bottom : 0;
-					art.setStackShiftY(shift);
-					ceiling = Math.min(ceiling, bounds.y + shift - TECHNICAL_ROW_GAP);
+					const delta = bottom > ceiling ? ceiling - bottom : 0;
+					if (delta !== 0) {
+						art.setStackShiftY(art.getStackShiftY() + delta);
+					}
+					ceiling = Math.min(ceiling, bounds.y + delta - TECHNICAL_ROW_GAP);
 				}
 			}
 		}

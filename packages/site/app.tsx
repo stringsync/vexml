@@ -196,24 +196,23 @@ export default function App() {
 				input,
 				format,
 				config: applied,
-				scrollContainer: isMobile ? scrollRef.current : null,
+				scrollContainer: isMobile || !panoramic ? scrollRef.current : null,
 			});
 		}
-	}, [model, input, format, applied, isMobile]);
+	}, [model, input, format, applied, isMobile, panoramic]);
 
-	// Fit the desktop score card above the transport. On phones the outer area scrolls.
-	// A disposer effect, not useResource: this really does acquire a ResizeObserver and a window
-	// listener, which must not happen during render.
+	// Fit a desktop panoramic strip above the transport. Standard layout scrolls
+	// the full-height sheet inside the outer stage on both desktop and mobile.
 	useDisposerEffect(
 		(disposer) => {
 			const container = containerRef.current;
 			const player = playerRef.current;
-			if (isMobile || !initialized || !container || !player) {
+			if (isMobile || !panoramic || !initialized || !container || !player) {
 				return;
 			}
 			disposer.use(new ScoreFit(container, player, model.config));
 		},
-		[model, initialized, isMobile],
+		[model, initialized, isMobile, panoramic],
 	);
 
 	// Spacebar toggles playback, except while typing in the editor.
@@ -872,10 +871,10 @@ export default function App() {
 									// A phone's outer score area scrolls either layout. On desktop the
 									// panorama has its own horizontal scrollbar, inside the paper.
 									className={cn(
-										'relative mx-auto bg-card px-3 py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 max-md:focus-visible:ring-inset md:rounded-2xl md:border md:border-border md:px-12 md:py-14 md:shadow-score md:focus-visible:ring-offset-4 md:focus-visible:ring-offset-background',
+										'relative mx-auto bg-card px-3 py-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 max-md:focus-visible:ring-inset md:border md:border-border md:px-12 md:py-14 md:shadow-score md:focus-visible:ring-offset-4 md:focus-visible:ring-offset-background',
 										panoramic
-											? 'w-max min-w-full md:w-fit md:min-w-0 md:max-w-full md:overflow-x-auto'
-											: 'w-full md:max-w-237.5',
+											? 'w-max min-w-full md:w-fit md:min-w-0 md:max-w-full md:overflow-x-auto md:rounded-xl'
+											: 'w-full md:max-w-237.5 md:rounded-sm',
 										!initialized && 'invisible',
 									)}
 								/>
