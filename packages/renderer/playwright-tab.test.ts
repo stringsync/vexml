@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, expect, it } from 'bun:test';
-import { type Browser, chromium } from 'playwright';
+import { afterAll, expect, it } from 'bun:test';
 import { InkMap } from '../vex/ink-map';
 import { PlaywrightTab } from './playwright-tab';
+import { tabPools } from './tab-pools';
 
 // Awaiting `expect(promise).rejects` on a Playwright call costs seconds in bun, so settle
 // the promise first and assert on the error it left.
@@ -14,14 +14,15 @@ const rejection = async (promise: Promise<unknown>) => {
 	return (error as Error).message;
 };
 
-let browser: Browser;
-beforeAll(async () => {
-	browser = await chromium.launch();
+afterAll(async () => {
+	// Under `vex test`, setup.ts owns the shared browser's teardown across all files.
+	if (process.env.I_AM_RUNNING_TESTS_USING_VEX_TEST !== '1') {
+		await tabPools.disposeAsync();
+	}
 });
-afterAll(() => browser.close());
 
 it('profiles an operation and releases the sampler after an error', async () => {
-	const page = await browser.newPage();
+	const page = await tabPools.newPage();
 	try {
 		const tab = new PlaywrightTab(page);
 		expect(
@@ -46,7 +47,7 @@ it.each([
 ])(
 	'captures ink throughout a supported $width x $height SVG',
 	async ({ width, height, middle, end }) => {
-		const page = await browser.newPage({ viewport: { width, height: 200 } });
+		const page = await tabPools.newPage({ viewport: { width, height: 200 } });
 		try {
 			await page.setContent(`<body style="margin:0;background:white"><svg id="score" width="${width}" height="${height}" style="display:block">
 <rect x="10" y="10" width="20" height="20"/>
@@ -76,7 +77,7 @@ it.each([
 ])(
 	'rejects oversized captures before growing the viewport ($scale x)',
 	async ({ width, height, scale }) => {
-		const page = await browser.newPage({
+		const page = await tabPools.newPage({
 			viewport: { width, height: 200 },
 			deviceScaleFactor: scale,
 		});
@@ -95,7 +96,9 @@ it.each([
 );
 
 it('bounds the expanded viewport even when the capture itself is narrow', async () => {
-	const page = await browser.newPage({ viewport: { width: 932, height: 200 } });
+	const page = await tabPools.newPage({
+		viewport: { width: 932, height: 200 },
+	});
 	try {
 		await page.setContent(
 			'<div id="score" style="width:32px;height:150022px"></div>',
@@ -110,7 +113,7 @@ it('bounds the expanded viewport even when the capture itself is narrow', async 
 });
 
 it('restores the viewport when the screenshot times out', async () => {
-	const page = await browser.newPage({ viewport: { width: 64, height: 200 } });
+	const page = await tabPools.newPage({ viewport: { width: 64, height: 200 } });
 	try {
 		await page.setContent(`<style>
 @keyframes move { from { transform:translateX(0) } to { transform:translateX(30px) } }
@@ -127,7 +130,7 @@ it('restores the viewport when the screenshot times out', async () => {
 });
 
 it('marks the tab dead when the Chromium renderer crashes and disposes cleanly', async () => {
-	const page = await browser.newPage();
+	const page = await tabPools.newPage();
 	const tab = new PlaywrightTab(page);
 	expect(tab.alive).toBe(true);
 

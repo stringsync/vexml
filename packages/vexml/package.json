@@ -1,6 +1,6 @@
 {
 	"name": "@stringsync/vexml",
-	"version": "2.9.2",
+	"version": "2.9.3",
 	"description": "Render MusicXML sheet music and guitar tablature in the browser",
 	"keywords": [
 		"musicxml",
@@ -42,7 +42,7 @@
 		"css/**"
 	],
 	"dependencies": {
-		"@stringsync/mdom": "^0.10.0",
+		"@stringsync/mdom": "^0.10.1",
 		"core": "workspace:*",
 		"fontkit": "2.0.4",
 		"vexflow": "5.12.0"

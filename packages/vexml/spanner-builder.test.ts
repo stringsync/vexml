@@ -121,7 +121,6 @@ describe('SpannerBuilder hairpin endpoints', () => {
 			(outPath.moves[1]?.[1] ?? 0) - (outPath.lines[0]?.[1] ?? 0),
 		);
 		expect(outRightGap).toBeCloseTo(outHeight * HAIRPIN_BREAK_OPEN_RATIO, 5);
-		// The incoming half closes to its real niente stop on the new system.
 		const inPath = recordPath(incoming as Hairpin);
 		expect(inPath.arcs).toBe(1);
 	});
@@ -144,10 +143,8 @@ describe('SpannerBuilder hairpin endpoints', () => {
 		);
 		expect(hairpins).toHaveLength(2);
 		const [outgoing, incoming] = hairpins;
-		// Outgoing crescendo starts closed with its niente circle.
 		const outPath = recordPath(outgoing as Hairpin);
 		expect(outPath.arcs).toBe(1);
-		// Incoming crescendo starts open on the left without a niente circle.
 		const inPath = recordPath(incoming as Hairpin);
 		expect(inPath.moves).toHaveLength(2);
 		expect(inPath.arcs).toBe(0);
@@ -740,7 +737,6 @@ describe('SpannerBuilder cross-staff glissandos', () => {
 
 		const down = strokeOf(lines[0] as NotationSlide);
 		const up = strokeOf(lines[1] as NotationSlide);
-		// Full vertical span across staves (not clamped to the ~40px horizontal run).
 		expect(down.end[1] - down.start[1]).toBeGreaterThan(100);
 		expect(up.start[1] - up.end[1]).toBeGreaterThan(100);
 	});
@@ -834,11 +830,10 @@ describe('SpannerBuilder cross-staff glissandos', () => {
 
 		const rising = strokeOf(lines[0] as NotationSlide);
 		const falling = strokeOf(lines[1] as NotationSlide);
-		// F4 -> F#4 tilts upward (smaller y); B4 -> Bb4 tilts downward (larger y).
+		// Canvas Y coordinates increase downward.
 		expect(rising.end[1]).toBeLessThan(rising.start[1]);
 		expect(falling.end[1]).toBeGreaterThan(falling.start[1]);
 
-		// Both lines end strictly left of the end note's accidental.
 		const sharp = fSharpNote.getModifiers()[0];
 		const flat = bFlatNote.getModifiers()[0];
 		if (!sharp || !flat) {
@@ -917,7 +912,6 @@ describe('SpannerBuilder cross-staff glissandos', () => {
 		slide?.setContext(ctx).draw();
 		expect(lineWidth).toBe(1.5);
 		expect(canvas.lineCap).toBe('round');
-		// Slope of the drawn segment matches the true center-to-center ray.
 		const cx1 = n1.getAbsoluteX() + n1.getGlyphWidth() / 2;
 		const cx2 = n2.getAbsoluteX() + n2.getGlyphWidth() / 2;
 		const cy1 = n1.getModifierStartXY(Modifier.Position.RIGHT, 0).y;
@@ -1129,7 +1123,7 @@ describe('SpannerBuilder cross-staff glissandos', () => {
 	});
 });
 
-describe('SpannerBuilder print-object="no" suppression', () => {
+describe('SpannerBuilder chord connectors', () => {
 	const parseChords = (body: string) => {
 		const doc =
 			new MDOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?>
@@ -1148,6 +1142,70 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 </score-partwise>`);
 		return doc.score.getPart('P1')?.getMeasure('1')?.voices[0]?.chords ?? [];
 	};
+
+	const chordArcs = (marker: string, leadSlur = false, wrap = false) => {
+		const body = ['start', 'stop']
+			.map((type, i) =>
+				(i ? [3, 2, 1] : [3, 1, 2])
+					.map((str, j) => {
+						const slur =
+							leadSlur && j === 0 ? `<slur type="${type}" number="1"/>` : '';
+						const technique =
+							marker && str === 1
+								? `<${marker} type="${type}" number="2"/>`
+								: '';
+						const fret = 5 + (marker === 'pull-off' ? -i : i);
+						return `<note>${j ? '<chord/>' : ''}<pitch><step>C</step><octave>4</octave></pitch>
+					<duration>6</duration><type>quarter</type><notations>${slur}
+					<technical><string>${str}</string><fret>${fret}</fret>${technique}</technical></notations></note>`;
+					})
+					.join(''),
+			)
+			.join('');
+		const chords = parseChords(body);
+		const tabs = new Map<Note, TabNote>();
+		chords.forEach((chord, i) => {
+			const positions = chord.notes.map((n) => ({
+				str: n.string ?? 1,
+				fret: n.fret ?? 0,
+			}));
+			tabs.set(
+				chord.lead,
+				new TabNote({ positions, duration: 'q' }).setStave(
+					new TabStave(10, wrap ? i * 100 : 0, 360),
+				),
+			);
+		});
+		return new SpannerBuilder(new ScoreReader(new DynamicGlyphs()))
+			.buildHammerPulls(chords, tabs)
+			.map((curve) => [curve['firstIndex'], curve['lastIndex']]);
+	};
+
+	it('draws a non-lead hammer-on only on the marked string', () => {
+		expect(chordArcs('hammer-on')).toEqual([[1, 2]]);
+	});
+
+	it('draws a non-lead pull-off only on the marked string', () => {
+		expect(chordArcs('pull-off')).toEqual([[1, 2]]);
+	});
+
+	it('keeps both halves of a wrapped chord hammer-on on its string', () => {
+		expect(chordArcs('hammer-on', false, true)).toEqual([
+			[1, 1],
+			[2, 2],
+		]);
+	});
+
+	it('draws a lead slur once per shared string even with a companion hammer-on', () => {
+		const shared = [
+			[0, 0],
+			[1, 2],
+			[2, 1],
+		];
+		expect(chordArcs('')).toEqual([]);
+		expect(chordArcs('', true)).toEqual(shared);
+		expect(chordArcs('hammer-on', true)).toEqual(shared);
+	});
 
 	const mapStaveNotes = (chords: ReturnType<typeof parseChords>) => {
 		const stave = new Stave(10, 40, 360);
@@ -1191,7 +1249,6 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 
 		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
 
-		// Slurs
 		const slurChords = parseChords(
 			pairXml(
 				'<slur number="1" type="start"/>',
@@ -1202,7 +1259,6 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 			builder.buildSlurs(slurChords, mapStaveNotes(slurChords)),
 		).toHaveLength(1);
 
-		// Ties
 		const tieChords = parseChords(
 			pairXml('<tied type="start"/>', '<tied type="stop"/>'),
 		);
@@ -1210,7 +1266,6 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 			1,
 		);
 
-		// Wavy-lines
 		const wavyChords = parseChords(
 			pairXml(
 				'<ornaments><trill-mark/><wavy-line number="1" type="start"/></ornaments>',
@@ -1221,7 +1276,6 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 			builder.buildWavyLines(wavyChords, mapStaveNotes(wavyChords)),
 		).toHaveLength(1);
 
-		// Glissandos
 		const glissChords = parseChords(
 			pairXml(
 				'<glissando number="1" type="start"/>',
@@ -1232,7 +1286,6 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 			builder.buildGlissandos(glissChords, mapStaveNotes(glissChords)),
 		).toHaveLength(1);
 
-		// Notation slides
 		const slideChords = parseChords(
 			pairXml(
 				'<slide number="1" type="start"/>',
@@ -1243,7 +1296,6 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 			builder.buildGlissandos(slideChords, mapStaveNotes(slideChords)),
 		).toHaveLength(1);
 
-		// Two-note tremolos
 		const tremChords = parseChords(
 			pairXml(
 				'<ornaments><tremolo type="start">2</tremolo></ornaments>',
@@ -1254,7 +1306,6 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 			builder.buildTremolos(tremChords, mapStaveNotes(tremChords)),
 		).toHaveLength(1);
 
-		// Hammer-ons (notation)
 		const hammerChords = parseChords(
 			pairXml(
 				'<technical><hammer-on number="1" type="start">H</hammer-on></technical>',
@@ -1265,7 +1316,6 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 			builder.buildSlurs(hammerChords, mapStaveNotes(hammerChords)),
 		).toHaveLength(1);
 
-		// Pull-offs (notation)
 		const pullChords = parseChords(
 			pairXml(
 				'<technical><pull-off number="1" type="start">P</pull-off></technical>',
@@ -1276,7 +1326,6 @@ describe('SpannerBuilder print-object="no" suppression', () => {
 			builder.buildSlurs(pullChords, mapStaveNotes(pullChords)),
 		).toHaveLength(1);
 
-		// Tab slides and tab hammer-ons
 		const tabStave = new TabStave(10, 40, 360);
 		const mapTabNotes = (chords: ReturnType<typeof parseChords>) => {
 			const byTabLead = new Map<Note, TabNote>();

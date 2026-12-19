@@ -1,5 +1,4 @@
 import type { AsyncResource } from 'core/disposable';
-import type { Browser } from './browser';
 import { PlaywrightBrowser } from './playwright-browser';
 import { type PageSpec, TabPool } from './tab-pool';
 
@@ -12,7 +11,7 @@ export class TabPools implements AsyncResource {
 	// One browser process for the whole run, since launching a second Chromium in the
 	// same run is flaky in Docker, where its teardown hangs past hook timeouts. The
 	// browser and the pools are created lazily on the first render.
-	private browser: Browser | null = null;
+	private browser: PlaywrightBrowser | null = null;
 	private readonly pools = new Map<string, TabPool>();
 
 	/** The pool for `key`'s page, created against the shared browser on first use. */
@@ -24,6 +23,13 @@ export class TabPools implements AsyncResource {
 			this.pools.set(key, existing);
 		}
 		return existing;
+	}
+
+	/** @internal Open a raw Playwright page on the shared browser so renderer tests
+	 * never launch a second Chromium process inside Docker. */
+	newPage(options?: Parameters<PlaywrightBrowser['newPage']>[0]) {
+		this.browser ??= new PlaywrightBrowser();
+		return this.browser.newPage(options);
 	}
 
 	/** Screenshot `selector` on a one-off tab of the shared browser loaded with `html`. */

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import type { RenderContext } from 'vexflow/core';
-import { LABEL_CHAR_WIDTH, LABEL_FONT_SIZE } from './constants';
+import { LABEL_FONT_SIZE } from './constants';
 import { DefaultScoreParser } from './default-score-parser';
 import { DynamicGlyphs } from './dynamic-glyphs';
-import { drawLabelSpans, estimateLabelSpansWidth } from './label-spans';
-import { type LabelSpan, ScoreReader, type TextFormat } from './score-reader';
+import { drawLabelSpans } from './label-spans';
+import { ScoreReader, type TextFormat } from './score-reader';
 
 function format(overrides: Partial<TextFormat>): TextFormat {
 	return {
@@ -91,23 +91,6 @@ describe('label spans', () => {
 		expect(groups[0]?.nameSpans?.[0]?.format?.bold).toBe(true);
 		expect(groups[0]?.nameSpans?.[1]?.format?.italic).toBe(true);
 		expect(groups[0]?.nameSpans?.[1]?.format?.scale).toBe(0.8);
-	});
-
-	it('scales estimated width per span while preserving unstyled width', () => {
-		const plain: LabelSpan[] = [{ text: 'Player One', format: null }];
-		expect(estimateLabelSpansWidth(plain)).toBe(10 * LABEL_CHAR_WIDTH);
-
-		const styled: LabelSpan[] = [
-			{ text: 'Player ', format: format({ scale: 2 }) },
-			{ text: 'One', format: format({ scale: 0.8, italic: true }) },
-		];
-		expect(estimateLabelSpansWidth(styled)).toBeCloseTo(
-			7 * LABEL_CHAR_WIDTH * 2 + 3 * LABEL_CHAR_WIDTH * 0.8,
-			5,
-		);
-		expect(estimateLabelSpansWidth(styled)).toBeGreaterThan(
-			estimateLabelSpansWidth(plain),
-		);
 	});
 
 	it('draws each span with its own font and color, right-aligned on a shared baseline', () => {

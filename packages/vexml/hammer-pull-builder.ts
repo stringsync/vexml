@@ -25,66 +25,104 @@ export class HammerPullBuilder {
 	): TabCurve[] {
 		const ties: TabCurve[] = [];
 		const spans = this.connectors.slurSpans(chords);
+		const endpoints = new Map<
+			Note,
+			{ tab: TabNote; index: number; lead: boolean }
+		>();
+		for (const chord of chords) {
+			const tab = byTabLead.get(chord.lead);
+			if (!tab) {
+				continue;
+			}
+			const positions = tab.getPositions();
+			chord.notes.forEach((note, i) => {
+				// Held strings can be omitted from a partially struck chord.
+				const index =
+					positions.length === chord.notes.length
+						? i
+						: positions.findIndex((p) => p.str === note.string);
+				endpoints.set(note, { tab, index, lead: note === chord.lead });
+			});
+		}
 		for (const chord of chords) {
 			const firstNote = byTabLead.get(chord.lead);
 			if (!firstNote) {
 				continue;
 			}
-			for (const slur of this.connectors.slurConnectors(chord.lead, spans)) {
-				if (slur.slurType !== 'start') {
+			// A chord slur and an explicit technique can describe the same string pair.
+			const pairs: {
+				lastNote: TabNote;
+				firstIndex: number;
+				lastIndex: number;
+			}[] = [];
+			for (const note of chord.notes) {
+				const from = endpoints.get(note);
+				if (!from) {
 					continue;
 				}
-				const partner = slur.partner?.note ?? null;
-				const lastNote = partner && byTabLead.get(partner);
-				// An unclosed slur (no resolved partner) isn't a real hammer-on/pull-off;
-				// skip it rather than drawing a dangling tie.
-				if (!partner || !lastNote || !scope.owns(firstNote, lastNote)) {
-					continue;
+				for (const slur of this.connectors.slurConnectors(note, spans)) {
+					if (slur.slurType !== 'start' || !slur.partner) {
+						continue;
+					}
+					const to = endpoints.get(slur.partner.note);
+					if (!to || !scope.owns(firstNote, to.tab)) {
+						continue;
+					}
+					const indexes =
+						from.lead && to.lead
+							? this.pairByString(firstNote, to.tab)
+							: [[from.index, to.index] as const];
+					for (const [firstIndex, lastIndex] of indexes) {
+						if (firstIndex < 0 || lastIndex < 0) {
+							continue;
+						}
+						if (
+							!pairs.some(
+								(pair) =>
+									pair.lastNote === to.tab &&
+									pair.firstIndex === firstIndex &&
+									pair.lastIndex === lastIndex,
+							)
+						) {
+							pairs.push({ lastNote: to.tab, firstIndex, lastIndex });
+						}
+					}
 				}
-				const { firstIndexes, lastIndexes } = this.pairByString(
+			}
+			for (const { lastNote, firstIndex, lastIndex } of pairs) {
+				for (const notes of tieSpecs(
 					firstNote,
 					lastNote,
-				);
-				const specs = tieSpecs(firstNote, lastNote, firstIndexes, lastIndexes);
-				for (const notes of specs) {
-					// One arc per shared string: a two-string chord hammering into another draws
-					// two. (TabTie took the whole index list and looped internally; a Curve is a
-					// single bow, so the loop is here.)
-					notes.firstIndexes?.forEach((firstIndex, i) => {
-						const lastIndex = notes.lastIndexes?.[i] ?? firstIndex;
-						ties.push(new TabCurve(notes, firstIndex, lastIndex));
-					});
+					[firstIndex],
+					[lastIndex],
+				)) {
+					ties.push(
+						new TabCurve(
+							notes,
+							notes.firstNote ? firstIndex : lastIndex,
+							notes.lastNote ? lastIndex : firstIndex,
+						),
+					);
 				}
 			}
 		}
 		return ties;
 	}
 
-	/*
-	 * The position indexes a hammer-on/pull-off arc connects: each string played by both
-	 * notes, paired up. A hammer-on runs along one string, so a two-string chord hammering
-	 * into another draws one arc per shared string. Positions with no counterpart drop out;
-	 * that's how an arpeggiated chord hammering into a single note stays drawable: the two
-	 * lists have to stay the same length to pair up. Falls back to the lead position on both sides
-	 * when the two share no string at all (a slur across strings isn't really a hammer-on,
-	 * but it still has to draw something).
-	 */
+	/* A lead-to-lead slur covers every shared string. Keep a visible lead arc
+	 * for a cross-string slur when there are no shared strings. */
 	private pairByString(
 		firstNote: TabNote,
 		lastNote: TabNote,
-	): { firstIndexes: number[]; lastIndexes: number[] } {
+	): [number, number][] {
 		const lastPositions = lastNote.getPositions();
-		const firstIndexes: number[] = [];
-		const lastIndexes: number[] = [];
+		const pairs: [number, number][] = [];
 		firstNote.getPositions().forEach((position, i) => {
 			const j = lastPositions.findIndex((other) => other.str === position.str);
 			if (j >= 0) {
-				firstIndexes.push(i);
-				lastIndexes.push(j);
+				pairs.push([i, j]);
 			}
 		});
-		return firstIndexes.length > 0
-			? { firstIndexes, lastIndexes }
-			: { firstIndexes: [0], lastIndexes: [0] };
+		return pairs.length ? pairs : [[0, 0]];
 	}
 }

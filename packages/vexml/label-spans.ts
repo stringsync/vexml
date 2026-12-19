@@ -9,37 +9,6 @@ import type { LabelSpan } from './score-reader';
 
 const BOLD_WIDTH_FACTOR = 1.08;
 
-/**
- * Estimates the rendered width (px) of a styled part or group label without a canvas context.
- * Matches `text.length * LABEL_CHAR_WIDTH` when every span uses the default font size and weight.
- */
-export function estimateLabelSpansWidth(
-	spans: readonly LabelSpan[] | null | undefined,
-): number {
-	if (!spans || spans.length === 0) {
-		return 0;
-	}
-	let max = 0;
-	for (const line of splitLabelSpanLines(spans)) {
-		let total = 0;
-		for (const span of line) {
-			const fmt = span.format;
-			const scale = fmt?.scale ?? 1;
-			const boldFactor = fmt?.bold ? BOLD_WIDTH_FACTOR : 1;
-			const letterExtra =
-				fmt?.letterSpacing !== undefined
-					? span.text.length * fmt.letterSpacing * LABEL_FONT_SIZE * scale
-					: 0;
-			total +=
-				span.text.length * LABEL_CHAR_WIDTH * scale * boldFactor + letterExtra;
-		}
-		if (total > max) {
-			max = total;
-		}
-	}
-	return max;
-}
-
 export interface MeasureLabelSpansOptions {
 	labelFont: string;
 	documentFonts: boolean;

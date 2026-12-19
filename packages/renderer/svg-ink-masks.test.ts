@@ -1,14 +1,15 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { type Browser, chromium } from 'playwright';
+import { afterAll, describe, expect, it } from 'bun:test';
 import type { InkMask } from './ink-mask';
 import { SvgInkMasks } from './svg-ink-masks';
+import { tabPools } from './tab-pools';
 
 describe('SvgInkMasks', () => {
-	let browser: Browser;
-	beforeAll(async () => {
-		browser = await chromium.launch();
+	afterAll(async () => {
+		// Under `vex test`, setup.ts owns the shared browser's teardown across all files.
+		if (process.env.I_AM_RUNNING_TESTS_USING_VEX_TEST !== '1') {
+			await tabPools.disposeAsync();
+		}
 	});
-	afterAll(() => browser.close());
 
 	it.each([
 		{ scale: 1, rotation: 0 },
@@ -18,7 +19,7 @@ describe('SvgInkMasks', () => {
 	])(
 		'tiles exclusive SVG masks at DPR $scale with rotation $rotation',
 		async ({ scale, rotation }) => {
-			const page = await browser.newPage({ deviceScaleFactor: scale });
+			const page = await tabPools.newPage({ deviceScaleFactor: scale });
 			try {
 				await page.setContent(`<body style="margin:0"><style>
 svg .paint { fill: black; stroke: black; stroke-width: 3; }
@@ -143,7 +144,6 @@ async function compareRasterization() {
 		throw new Error('missing score');
 	}
 	let largest = 0;
-	// Records the size of each image the masks decode before drawing it.
 	class MeasuredMasks extends Masks {
 		protected override async decode(
 			image: HTMLImageElement,

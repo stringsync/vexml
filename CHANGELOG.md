@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.9.3 (2026-12-19)
+
+### Fixed
+
+- **TAB arcs follow individual chord tones.** Hammer-ons and pull-offs now appear on the marked string even when another note comes first in the chord.
+
+  ![Before: Both changes on the top string lack arcs.](changelog/media/tab-chord-legato-before.png)
+
+  ![After: Arcs connect frets 5 to 7 and 7 to 5 on the top string.](changelog/media/tab-chord-legato-after.png)
+
 ## 2.9.2 (2026-12-19)
 
 ### Fixed

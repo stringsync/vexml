@@ -1,4 +1,4 @@
-import { createCanvas, createImageData } from 'canvas';
+import { createCanvas } from '@napi-rs/canvas';
 import { PNG } from 'pngjs';
 
 export interface MarkPoint {
@@ -88,7 +88,7 @@ export function renderMarkedImage(png: Buffer, marks: EngravingMark[]): Buffer {
 	const { width, height } = decoded;
 	const canvas = createCanvas(width, height);
 	const ctx = canvas.getContext('2d');
-	const img = createImageData(width, height);
+	const img = ctx.createImageData(width, height);
 	img.data.set(decoded.data);
 	ctx.putImageData(img, 0, 0);
 

@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import * as path from 'node:path';
-import { createCanvas, createImageData } from 'canvas';
+import { createCanvas } from '@napi-rs/canvas';
 import { ConsoleLogger, color } from 'core/log';
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
@@ -198,7 +198,7 @@ function caller(): { test: string | null; line: number | null } {
 
 // [old][diff][new] side by side, each captioned, returned as a PNG buffer.
 //
-// Side by side, not stacked: Cairo (under node-canvas) refuses a surface over 32767px on
+// Side by side, not stacked: 2D canvas surfaces cap out at 32767px on
 // either axis, and baselines are tall and narrow. A whole score runs to ~12,000px tall but
 // no baseline is wider than the 1598px of layout_panoramic. Stacking tripled the dimension
 // that was already large and threw on the score cases; laying the panels out along the
@@ -225,14 +225,13 @@ function composite(
 	panels.forEach(([label, png], i) => {
 		ctx.fillStyle = '#000';
 		ctx.fillText(label, i * w + 4, 24);
-		const img = createImageData(w, h);
+		const img = ctx.createImageData(w, h);
 		img.data.set(png.data);
 		ctx.putImageData(img, i * w, header);
 	});
 	return canvas.toBuffer('image/png');
 }
 
-// The image on a transparent w x h canvas, anchored top-left.
 function pad(png: PNG, w: number, h: number): PNG {
 	if (png.width === w && png.height === h) {
 		return png;
