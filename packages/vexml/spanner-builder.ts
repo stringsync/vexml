@@ -14,7 +14,10 @@ import type { BowedTremolo } from './bowed-tremolo';
 import { CurveConnectors } from './curve-connectors';
 import { GlissandoBuilder } from './glissando-builder';
 import type { Hairpin } from './hairpin';
-import { HammerPullBuilder } from './hammer-pull-builder';
+import {
+	HammerPullBuilder,
+	type HammerPullOptions,
+} from './hammer-pull-builder';
 import type { NotationSlide } from './notation-slide';
 import {
 	type BuiltPedal,
@@ -28,6 +31,7 @@ import { SlurBuilder, type SlurOptions } from './slur-builder';
 import type { SlurCurve } from './slur-curve-factory';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
 import type { TabCurve } from './tab-curve';
+import type { TabHammerPullLabelSpec } from './tab-hammer-pull-label';
 import type { TabSlideLine } from './tab-slide-line';
 import { TieBuilder, type TieOptions } from './tie-builder';
 import { TremoloBuilder } from './tremolo-builder';
@@ -136,6 +140,18 @@ export class SpannerBuilder {
 			chords,
 			byTabLead,
 			scope,
+		);
+	}
+
+	buildHammerPullLabels(
+		chords: Chord[],
+		byTabLead: Map<Note, TabNote>,
+		opts: HammerPullOptions = {},
+	): TabHammerPullLabelSpec[] {
+		return new HammerPullBuilder(this.connectors).buildLabels(
+			chords,
+			byTabLead,
+			opts,
 		);
 	}
 

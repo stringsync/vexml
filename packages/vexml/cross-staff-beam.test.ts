@@ -13,6 +13,7 @@ import { DynamicGlyphs } from './dynamic-glyphs';
 import { staffMiddleLine } from './middle-line-stem';
 import { ScoreReader } from './score-reader';
 import { snapshotConfig } from './snapshot-config';
+import { SpacedBeam } from './spaced-beam';
 import { crossStaffStems } from './voice-builder';
 
 describe('outerCrossStaffStem', () => {
@@ -250,6 +251,109 @@ describe('crossStaffBeaming config, snapshotConfig, and flat outer beam geometry
 		expect(beam?.renderOptions.flatBeams).toBe(true);
 		beam?.postFormat();
 		expect(beam?.slope).toBe(0);
+	});
+
+	it('slices horizontal, sloped, and multi-level between-staves cross-staff beams with beam thickness', () => {
+		const buildBetweenBeam = (
+			notesXml: string,
+			specs: ReadonlyArray<{ staff: 1 | 2; duration: string; stem: number }>,
+		) => {
+			const measure = parseMeasure(notesXml);
+			const reader = new ScoreReader(new DynamicGlyphs());
+			const group = reader.beamRuns(measure.notes)[0];
+			if (!group) {
+				throw new Error('missing beam run');
+			}
+			const upper = new Stave(0, 40, 300);
+			const lower = new Stave(0, 160, 300);
+			const byLead = new Map();
+			measure.notes.forEach((lead, idx) => {
+				const spec = specs[idx];
+				const pitch = lead.pitch;
+				if (!spec || !pitch) {
+					return;
+				}
+				const note = new StaveNote({
+					keys: [`${pitch.step.toLowerCase()}/${pitch.octave}`],
+					duration: spec.duration,
+					clef: spec.staff === 1 ? 'treble' : 'bass',
+					stemDirection: spec.stem,
+				}).setStave(spec.staff === 1 ? upper : lower);
+				new TickContext()
+					.addTickable(note)
+					.preFormat()
+					.setX(40 + idx * 45);
+				byLead.set(lead, note);
+			});
+			const [beam] = new BeamBuilder(reader, Appearance.NONE).build(
+				[group],
+				byLead,
+				{ preserveStems: true },
+			);
+			beam?.postFormat();
+			if (!(beam instanceof SpacedBeam)) {
+				throw new Error('expected SpacedBeam');
+			}
+			return beam;
+		};
+
+		const flatBeam = buildBetweenBeam(
+			[
+				eighth('G', 2, 2, 'begin'),
+				eighth('G', 4, 1, 'continue'),
+				eighth('G', 2, 2, 'continue'),
+				eighth('G', 4, 1, 'end'),
+			].join(''),
+			[
+				{ staff: 2, duration: '8', stem: Stem.UP },
+				{ staff: 1, duration: '8', stem: Stem.DOWN },
+				{ staff: 2, duration: '8', stem: Stem.UP },
+				{ staff: 1, duration: '8', stem: Stem.DOWN },
+			],
+		);
+		const flatSlices = flatBeam?.crossStaffBeamSlices() ?? [];
+		expect(flatSlices.length).toBe(1);
+		expect(flatSlices[0]?.h).toBe(flatBeam?.renderOptions.beamWidth);
+
+		const slopedBeam = buildBetweenBeam(
+			[
+				eighth('G', 2, 2, 'begin'),
+				eighth('D', 3, 2, 'continue'),
+				eighth('C', 4, 1, 'continue'),
+				eighth('G', 4, 1, 'end'),
+			].join(''),
+			[
+				{ staff: 2, duration: '8', stem: Stem.UP },
+				{ staff: 2, duration: '8', stem: Stem.UP },
+				{ staff: 1, duration: '8', stem: Stem.DOWN },
+				{ staff: 1, duration: '8', stem: Stem.DOWN },
+			],
+		);
+		const slopedSlices = slopedBeam?.crossStaffBeamSlices() ?? [];
+		expect(slopedSlices.length).toBeGreaterThan(2);
+		const firstSlice = slopedSlices[0];
+		const lastSlice = slopedSlices.at(-1);
+		if (!firstSlice || !lastSlice) {
+			throw new Error('missing sloped slices');
+		}
+		expect(firstSlice.y).toBeGreaterThan(lastSlice.y);
+
+		const sixteenthBeam = buildBetweenBeam(
+			[
+				'<note><pitch><step>G</step><octave>2</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>2</staff><beam number="1">begin</beam><beam number="2">begin</beam></note>',
+				'<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>2</staff><beam number="1">continue</beam><beam number="2">continue</beam></note>',
+				'<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff><beam number="1">continue</beam><beam number="2">continue</beam></note>',
+				'<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>16th</type><staff>1</staff><beam number="1">end</beam><beam number="2">end</beam></note>',
+			].join(''),
+			[
+				{ staff: 2, duration: '16', stem: Stem.UP },
+				{ staff: 2, duration: '16', stem: Stem.UP },
+				{ staff: 1, duration: '16', stem: Stem.DOWN },
+				{ staff: 1, duration: '16', stem: Stem.DOWN },
+			],
+		);
+		const sixteenthSlices = sixteenthBeam?.crossStaffBeamSlices() ?? [];
+		expect(sixteenthSlices.length).toBeGreaterThan(slopedSlices.length);
 	});
 });
 

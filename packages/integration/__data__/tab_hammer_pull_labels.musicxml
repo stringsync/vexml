@@ -1,0 +1,448 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Guitar</part-name>
+      <score-instrument id="P1-I1"><instrument-name>Acoustic Guitar</instrument-name></score-instrument>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <!-- M1: top string long slur over explicit H + P with chord symbol above. -->
+    <measure number="1">
+      <attributes>
+        <divisions>2</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>TAB</sign><line>5</line></clef>
+        <staff-details>
+          <staff-lines>6</staff-lines>
+          <staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="5"><tuning-step>B</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="6"><tuning-step>E</tuning-step><tuning-octave>4</tuning-octave></staff-tuning>
+        </staff-details>
+      </attributes>
+      <harmony>
+        <root><root-step>A</root-step></root>
+        <kind text="">major</kind>
+      </harmony>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <slur number="1" type="start" />
+          <technical>
+            <string>1</string><fret>5</fret>
+            <hammer-on number="1" type="start">H</hammer-on>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <slur number="1" type="continue" />
+          <technical>
+            <string>1</string><fret>7</fret>
+            <hammer-on number="1" type="stop" />
+            <pull-off number="1" type="start">P</pull-off>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <slur number="1" type="stop" />
+          <technical>
+            <string>1</string><fret>5</fret>
+            <pull-off number="1" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical><string>1</string><fret>5</fret></technical>
+        </notations>
+      </note>
+    </measure>
+    <!-- M2: inner string long slur over explicit H + P with chord symbol and words above. -->
+    <measure number="2">
+      <harmony>
+        <root><root-step>G</root-step></root>
+        <kind text="">major</kind>
+      </harmony>
+      <direction placement="above">
+        <direction-type><words>let ring freely</words></direction-type>
+      </direction>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <slur number="1" type="start" />
+          <technical>
+            <string>3</string><fret>5</fret>
+            <hammer-on number="1" type="start">H</hammer-on>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <slur number="1" type="continue" />
+          <technical>
+            <string>3</string><fret>7</fret>
+            <hammer-on number="1" type="stop" />
+            <pull-off number="1" type="start">P</pull-off>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <slur number="1" type="stop" />
+          <technical>
+            <string>3</string><fret>5</fret>
+            <pull-off number="1" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>5</fret></technical>
+        </notations>
+      </note>
+    </measure>
+    <!-- M3: mixed chord (stacked H over P) then same-technique chord (deduplicated H). -->
+    <measure number="3">
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>2</string><fret>5</fret>
+            <hammer-on number="1" type="start">H</hammer-on>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <chord />
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>3</string><fret>9</fret>
+            <pull-off number="2" type="start">P</pull-off>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>2</string><fret>7</fret>
+            <hammer-on number="1" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <chord />
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>3</string><fret>7</fret>
+            <pull-off number="2" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>2</string><fret>5</fret>
+            <hammer-on number="1" type="start">H</hammer-on>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <chord />
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>3</string><fret>5</fret>
+            <hammer-on number="2" type="start">H</hammer-on>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>2</string><fret>7</fret>
+            <hammer-on number="1" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <chord />
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>3</string><fret>7</fret>
+            <hammer-on number="2" type="stop" />
+          </technical>
+        </notations>
+      </note>
+    </measure>
+    <!-- M4: plain slur control (unlabeled) + cross-barline hammer-on into M5 with words above barline. -->
+    <measure number="4">
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <slur number="1" type="start" />
+          <technical><string>2</string><fret>5</fret></technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <slur number="1" type="stop" />
+          <technical><string>2</string><fret>7</fret></technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical><string>2</string><fret>5</fret></technical>
+        </notations>
+      </note>
+      <direction placement="above">
+        <direction-type><words>legato across bar</words></direction-type>
+      </direction>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>1</string><fret>5</fret>
+            <hammer-on number="1" type="start">H</hammer-on>
+          </technical>
+        </notations>
+      </note>
+    </measure>
+    <!-- M5: cross-barline landing with chord symbol + simultaneous two-voice stacked H/P on same beat. -->
+    <measure number="5">
+      <harmony>
+        <root><root-step>E</root-step></root>
+        <kind text="m">minor</kind>
+      </harmony>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>1</string><fret>7</fret>
+            <hammer-on number="1" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>1</string><fret>5</fret>
+            <hammer-on number="2" type="start">H</hammer-on>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>1</string><fret>7</fret>
+            <hammer-on number="2" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical><string>1</string><fret>5</fret></technical>
+        </notations>
+      </note>
+      <backup><duration>8</duration></backup>
+      <note>
+        <rest /><duration>2</duration><voice>2</voice><type>quarter</type>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>3</octave></pitch>
+        <duration>2</duration><voice>2</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>4</string><fret>7</fret>
+            <pull-off number="3" type="start">P</pull-off>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>3</octave></pitch>
+        <duration>2</duration><voice>2</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>4</string><fret>5</fret>
+            <pull-off number="3" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <rest /><duration>2</duration><voice>2</voice><type>quarter</type>
+      </note>
+    </measure>
+    <!-- M6: staggered two voices overlapping at beat 2 + empty element fallback & standard P normalization. -->
+    <measure number="6">
+      <print new-system="yes" />
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>half</type>
+        <notations>
+          <technical>
+            <string>1</string><fret>5</fret>
+            <hammer-on number="1" type="start" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>1</string><fret>7</fret>
+            <hammer-on number="1" type="stop" />
+            <pull-off number="2" type="start">P</pull-off>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>1</string><fret>5</fret>
+            <pull-off number="2" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <backup><duration>8</duration></backup>
+      <note>
+        <rest /><duration>1</duration><voice>2</voice><type>eighth</type>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>3</octave></pitch>
+        <duration>2</duration><voice>2</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>4</string><fret>7</fret>
+            <pull-off number="3" type="start">P</pull-off>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>3</octave></pitch>
+        <duration>1</duration><voice>2</voice><type>eighth</type>
+        <notations>
+          <technical>
+            <string>4</string><fret>5</fret>
+            <pull-off number="3" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <rest /><duration>4</duration><voice>2</voice><type>half</type>
+      </note>
+    </measure>
+    <!-- M7: system-wrapping hammer-on stub at end of system with chord symbol above. -->
+    <measure number="7">
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>6</duration><voice>1</voice><type>half</type><dot />
+        <notations>
+          <technical><string>2</string><fret>5</fret></technical>
+        </notations>
+      </note>
+      <harmony>
+        <root><root-step>D</root-step></root>
+        <kind text="">major</kind>
+      </harmony>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>1</string><fret>5</fret>
+            <hammer-on number="1" type="start">H</hammer-on>
+          </technical>
+        </notations>
+      </note>
+    </measure>
+    <!-- M8: landing on new system (no repeated H) + inner-string hammer-on under a top-string fret. -->
+    <measure number="8">
+      <print new-system="yes" />
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>1</string><fret>7</fret>
+            <hammer-on number="1" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>3</string><fret>5</fret>
+            <hammer-on number="2" type="start">H</hammer-on>
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical>
+            <string>3</string><fret>7</fret>
+            <hammer-on number="2" type="stop" />
+          </technical>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>1</voice><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>5</fret></technical>
+        </notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

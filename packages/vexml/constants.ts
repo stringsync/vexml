@@ -264,6 +264,27 @@ export const TAB_CURVE_FULL_WIDTH =
  * visibly attached to its own fret digits instead of bowing into the string above's. */
 export const TAB_CURVE_LINE_CLEARANCE = 2;
 
+/** Font size (pt) of bold-italic "H" / "P" labels printed above tablature staves when
+ * `showTabHammerPullText` is enabled. */
+export const TAB_HAMMER_PULL_FONT_SIZE = 10;
+
+/** Vertical ink height (px) reserved above the baseline of a tab hammer-on/pull-off label. */
+export const TAB_HAMMER_PULL_LABEL_HEIGHT = 9.5;
+
+/** Gap (px) between the top TAB string line and the baseline of an inner-string "H"/"P"
+ * label when no top-string arc or obstacle sits under it. */
+export const TAB_HAMMER_PULL_LINE_GAP = 4;
+
+/** Clearance (px) between a top-string arc or other above-stave TAB obstacle and the
+ * baseline of an "H"/"P" label lifted over it. */
+export const TAB_HAMMER_PULL_CURVE_GAP = 2.5;
+
+/** Vertical gap (px) separating stacked "H"/"P" labels from mixed chords or overlapping voices. */
+export const TAB_HAMMER_PULL_STACK_GAP = 3;
+
+/** Horizontal padding (px) around a tab hammer-on/pull-off label when checking overlaps. */
+export const TAB_HAMMER_PULL_X_GAP = 2;
+
 /** Smallest vertical rise/fall (SLIDE_MIN_SLANT) and end inset (SLIDE_PADDING), in px, of a notation slide line. */
 export const SLIDE_MIN_SLANT =
 	// A notation slide/glissando line (see NotationSlide) runs between the two notehead

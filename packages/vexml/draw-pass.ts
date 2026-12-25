@@ -468,7 +468,8 @@ export class DrawPass {
 		this.documentSystems = layout.documentSystems;
 		this.labelIndent = labelIndent;
 		this.laterLabelIndent = laterLabelIndent;
-		const { measureNumbering, showTabSlideText } = config;
+		const { measureNumbering, showTabSlideText, showTabHammerPullText } =
+			config;
 		this.showTabTuplets = config.showTabTuplets;
 		this.showTabs = config.showTabs;
 		this.showNotation = config.showNotation;
@@ -709,11 +710,13 @@ export class DrawPass {
 			octaveShiftSpans,
 			directionLineSpans,
 			showTabSlideText,
+			showTabHammerPullText,
 			scratchViewport: this.scratchViewport,
 			systemOfMeasure: (m) =>
 				this.systemOfMeasure(configuredGaps.displayIndex(m)),
 			appearance: layout.appearance,
 			notationFont,
+			labelFont,
 			noteVoices: this.noteVoices,
 		});
 		// The context's default ink: every vexflow glyph with no explicit style inherits it, and it

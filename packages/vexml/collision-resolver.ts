@@ -226,6 +226,7 @@ export type CollisionKind =
 	| 'stem'
 	| 'tie'
 	| 'cross-slur'
+	| 'cross-beam'
 	| 'annotation'
 	| 'tempo'
 	| 'volta'

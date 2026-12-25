@@ -14,7 +14,7 @@ import {
 export class CurveConnectors {
 	private readonly connectors = new Map<
 		Note,
-		{ slurs: SlurConnector[]; techniques: SlurConnector[] }
+		{ slurs: SlurConnector[]; techniques: TechniqueConnector[] }
 	>();
 	// A note's starting ties with their partners, read once: like a slur's, a tie's partner
 	// re-pairs every tie in the part.
@@ -84,7 +84,7 @@ export class CurveConnectors {
 	 */
 	connectorsOf(note: Note): {
 		slurs: SlurConnector[];
-		techniques: SlurConnector[];
+		techniques: TechniqueConnector[];
 	} {
 		const cached = this.connectors.get(note);
 		if (cached) {
@@ -128,6 +128,8 @@ export class CurveConnectors {
 						partner: h.partner,
 						placement: null,
 						dash: null,
+						technique: 'hammer-on' as const,
+						label: 'H' as const,
 					})),
 				...note.pullOffs
 					.filter((p) => p.pullOffType === 'start')
@@ -137,6 +139,8 @@ export class CurveConnectors {
 						partner: p.partner,
 						placement: null,
 						dash: null,
+						technique: 'pull-off' as const,
+						label: 'P' as const,
 					})),
 			],
 		};
@@ -261,6 +265,12 @@ export type SlurConnector = {
 	/* Underlying mdom <slur> element; absent for hammer-on/pull-off arcs. */
 	source?: Slur;
 	color?: string | null;
+};
+
+/** An explicit `<hammer-on>` or `<pull-off>` connector with its standard TAB label. */
+export type TechniqueConnector = SlurConnector & {
+	technique: 'hammer-on' | 'pull-off';
+	label: 'H' | 'P';
 };
 
 /* <slur orientation> as the placement it implies, for a slur that states no placement. */

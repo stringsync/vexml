@@ -73,6 +73,9 @@ export type Config = {
 	/** Print the "sl." label on tablature slides (default: false). The slide line always
 	 * draws; this only toggles the label above it. */
 	showTabSlideText: boolean;
+	/** Print "H" / "P" labels above tablature staves for explicit `<hammer-on>` and
+	 * `<pull-off>` markings (default: false). Plain `<slur>` arcs stay unlabeled. */
+	showTabHammerPullText: boolean;
 	/** Draw tuplet numbers and brackets on tablature as well as notation (default: false). */
 	showTabTuplets: boolean;
 	/** Draw stems, flags, and rhythm beams on tablature notes (default: 'none'). 'none'
@@ -525,6 +528,7 @@ export const DEFAULT_CONFIG: Config = {
 	showHeader: false,
 	measureNumbering: 'document',
 	showTabSlideText: false,
+	showTabHammerPullText: false,
 	showTabTuplets: false,
 	tabStemPlacement: 'none',
 	crossStaffBeaming: 'between',

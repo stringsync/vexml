@@ -1,7 +1,9 @@
+import type { Rect } from 'core/geometry';
 import { Beam, type RenderContext, Stem, TabNote } from 'vexflow/core';
 import {
 	applyCrossStaffStemExtensions,
 	type CrossStaffBeamLayout,
+	crossStaffBeamSlices,
 	drawCrossStaffBeamLines,
 	isCrossStaffDoubleStemmed,
 	layoutCrossStaffBeam,
@@ -681,6 +683,20 @@ export class SpacedBeam extends Beam {
 		return this.getStemDirection() === Stem.UP
 			? Math.min(ya, yb)
 			: Math.max(ya, yb);
+	}
+
+	/** Tight horizontal slices covering the drawn bars of a between-staves cross-staff beam. */
+	crossStaffBeamSlices(): Rect[] | null {
+		if (!this.crossStaffLayout) {
+			return null;
+		}
+		return crossStaffBeamSlices(
+			this,
+			this.notes,
+			this.crossStaffLayout,
+			this.renderOptions.beamWidth,
+			this.levelDistance(),
+		);
 	}
 
 	protected override drawBeamLines(ctx: RenderContext): void {

@@ -30,7 +30,7 @@ import { DisplayTuplet } from './display-tuplet';
 import type { GeometryCollector } from './geometry-collector';
 import type { Hairpin } from './hairpin';
 import { Ink } from './ink';
-import { curveBounds, wedgeBounds } from './marking';
+import { curveBounds, type MarkingCurve, wedgeBounds } from './marking';
 import { OttavaBracket } from './ottava-bracket';
 import type { PaintVoice } from './paint-op';
 import { RecordingCanvasContext } from './recording-canvas-context';
@@ -46,6 +46,7 @@ import { type SpanEnd, type SpanScope, WHOLE_SCORE } from './span-scope';
 import type { SpannerBuilder } from './spanner-builder';
 import type { SpillTracker } from './spill-tracker';
 import { StaveArticulation } from './stave-articulation';
+import { drawTabHammerPullLabel } from './tab-hammer-pull-label';
 import { TrillLine } from './trill-line';
 import type { VoiceTranslator } from './voice-translator';
 
@@ -109,10 +110,12 @@ export class SpannerResolver {
 	private readonly octaveShiftSpans: readonly OctaveShiftSpan[];
 	private readonly directionLineSpans: readonly DirectionLineSpan[];
 	private readonly showTabSlideText: boolean;
+	private readonly showTabHammerPullText: boolean;
 	// The drawable region of the scratch canvas, the bounds each scoped resolver probes in.
 	private readonly scratchViewport: Rect;
 	private readonly appearance: Appearance;
 	private readonly notationFont: string;
+	private readonly labelFont: string;
 	private readonly noteVoices:
 		| ReadonlyMap<StaveNote | TabNote, PaintVoice>
 		| undefined;
@@ -177,6 +180,10 @@ export class SpannerResolver {
 	// Per system, how far each trill sign (`tr`) had to lift so its wavy line clears spanned
 	// grace notes (see clearTrillLine).
 	private readonly liftedTrills = new Map<number, Map<Note, number>>();
+	// Painted TAB hammer-pull curves and placed H/P label rects per stave row across systems,
+	// so labels clear drawn curves (including wrapped stubs) and staggered voices never overlap.
+	private readonly paintedTabCurves = new Map<string | Stave, MarkingCurve[]>();
+	private readonly placedTabLabels = new Map<string | Stave, Rect[]>();
 
 	constructor(opts: SpannerResolverOptions) {
 		this.context = opts.context;
@@ -189,10 +196,12 @@ export class SpannerResolver {
 		this.octaveShiftSpans = opts.octaveShiftSpans;
 		this.directionLineSpans = opts.directionLineSpans;
 		this.showTabSlideText = opts.showTabSlideText;
+		this.showTabHammerPullText = opts.showTabHammerPullText ?? false;
 		this.scratchViewport = opts.scratchViewport;
 		this.systemOfMeasure = opts.systemOfMeasure;
 		this.appearance = opts.appearance;
 		this.notationFont = opts.notationFont;
+		this.labelFont = opts.labelFont ?? 'sans-serif';
 		this.noteVoices = opts.noteVoices;
 	}
 
@@ -233,6 +242,11 @@ export class SpannerResolver {
 			if (placement.system === system) {
 				this.belowOttavas.delete(stave);
 				this.placedPedals.delete(stave);
+				const key = `${placement.system}:${placement.row}`;
+				this.paintedTabCurves.delete(key);
+				this.placedTabLabels.delete(key);
+				this.paintedTabCurves.delete(stave);
+				this.placedTabLabels.delete(stave);
 				forgotten.add(stave);
 			}
 		}
@@ -669,9 +683,10 @@ export class SpannerResolver {
 		)) {
 			const notes =
 				typeof tie.getNotes === 'function' ? tie.getNotes() : undefined;
+			const anchor = notes?.firstNote ?? notes?.lastNote;
 			RecordingCanvasContext.withVoice(
 				this.context,
-				this.voiceOfNote(notes?.firstNote ?? notes?.lastNote),
+				this.voiceOfNote(anchor),
 				() => {
 					this.context.openGroup('vexml-tie');
 					const bound = tie.setContext(this.context);
@@ -683,6 +698,70 @@ export class SpannerResolver {
 					this.context.closeGroup();
 				},
 			);
+			if (this.showTabHammerPullText && tie instanceof CrispCurve) {
+				const painted = tie.getPaintedCurve();
+				const anchorStave = anchor?.getStave();
+				if (painted && anchorStave) {
+					const key = this.tabRowKey(anchorStave);
+					const curves = this.paintedTabCurves.get(key);
+					if (curves) {
+						curves.push(painted);
+					} else {
+						this.paintedTabCurves.set(key, [painted]);
+					}
+				}
+			}
+		}
+		if (
+			this.showTabHammerPullText &&
+			typeof this.spanners.buildHammerPullLabels === 'function'
+		) {
+			const rowNotes = this.tabNotesByRow(pool.tabChords, anchors.byTabLead);
+			// Place lower strings (higher stringNumber) first so overlapping upper-string labels
+			// stack on top, matching the physical vertical order of the TAB strings.
+			const specs = [
+				...this.spanners.buildHammerPullLabels(
+					pool.tabChords,
+					anchors.byTabLead,
+					{
+						scope,
+						wraps: (from, to) => this.wrapsAcrossTabSystems(from, to),
+					},
+				),
+			].sort((a, b) => (b.stringNumber ?? 6) - (a.stringNumber ?? 6));
+			for (const spec of specs) {
+				const stave = spec.firstNote.getStave();
+				if (!stave) {
+					continue;
+				}
+				const key = this.tabRowKey(stave);
+				let placed = this.placedTabLabels.get(key);
+				if (!placed) {
+					placed = [];
+					this.placedTabLabels.set(key, placed);
+				}
+				let drawn: { stave: Stave; rect: Rect } | null = null;
+				RecordingCanvasContext.withVoice(
+					this.context,
+					this.voiceOfNote(spec.firstNote),
+					() => {
+						this.context.openGroup('vexml-tab-hammer-pull-label');
+						drawn = drawTabHammerPullLabel(spec, {
+							context: this.context,
+							labelFont: this.labelFont,
+							curves: this.paintedTabCurves.get(key) ?? [],
+							rowNotes: rowNotes.get(key) ?? [],
+							placed,
+						});
+						this.context.closeGroup();
+					},
+				);
+				if (drawn) {
+					const { stave: drawnStave, rect } = drawn;
+					this.reportBow(drawnStave, rect, false);
+					this.observeStackedTabLabel(drawnStave, rect);
+				}
+			}
 		}
 		for (const tie of this.spanners.buildTabLetRingTies(
 			pool.tabChords,
@@ -1568,6 +1647,113 @@ export class SpannerResolver {
 		return this.stackedOttavas;
 	}
 
+	private tabRowKey(stave: Stave): string | Stave {
+		const placement = this.staveRows.get(stave);
+		return placement ? `${placement.system}:${placement.row}` : stave;
+	}
+
+	private wrapsAcrossTabSystems(from: TabNote, to: TabNote): boolean {
+		const fromStave = from.getStave();
+		const toStave = to.getStave();
+		const fromSystem = fromStave ? this.systemOf(fromStave) : undefined;
+		const toSystem = toStave ? this.systemOf(toStave) : undefined;
+		if (fromSystem !== undefined && toSystem !== undefined) {
+			return toSystem > fromSystem;
+		}
+		return (toStave?.getY() ?? 0) > (fromStave?.getY() ?? 0);
+	}
+
+	private tabNotesByRow(
+		chords: readonly Chord[],
+		byTabLead: ReadonlyMap<Note, TabNote>,
+	): Map<string | Stave, TabNote[]> {
+		const grouped = new Map<string | Stave, TabNote[]>();
+		const seen = new Set<TabNote>();
+		for (const chord of chords) {
+			const note = byTabLead.get(chord.lead);
+			if (!note || seen.has(note)) {
+				continue;
+			}
+			seen.add(note);
+			const stave = note.getStave();
+			if (!stave) {
+				continue;
+			}
+			const key = this.tabRowKey(stave);
+			const list = grouped.get(key);
+			if (list) {
+				list.push(note);
+			} else {
+				grouped.set(key, [note]);
+			}
+		}
+		return grouped;
+	}
+
+	/*
+	 * Above-stave annotations (chord symbols, words, tempo, rehearsal) that a TAB H/P label
+	 * crowded or crossed. Records the label's band across the whole stave row (including
+	 * cross-barline spans) so the next pass lifts those annotations clear of it.
+	 */
+	private observeStackedTabLabel(stave: Stave, rect: Rect): void {
+		const placement = this.staveRows.get(stave);
+		if (!placement) {
+			return;
+		}
+		const pad = 4;
+		const padded = new Rect(rect.x - pad, rect.y, rect.w + 2 * pad, rect.h);
+		const scoped = new CollisionResolver(this.scratchViewport, {});
+		scoped.add({ rect: padded, kind: 'annotation' });
+		let stacked = false;
+		for (const [rowStave, rowPlacement] of this.staveRows) {
+			if (
+				rowPlacement.system !== placement.system ||
+				rowPlacement.row !== placement.row
+			) {
+				continue;
+			}
+			const marks = [
+				...(typeof this.directionPlacer.aboveAnnotationsOn === 'function'
+					? this.directionPlacer.aboveAnnotationsOn(rowStave)
+					: []),
+				...(typeof this.directionPlacer.aboveWordsOn === 'function'
+					? this.directionPlacer.aboveWordsOn(rowStave)
+					: []),
+			];
+			for (const mark of marks) {
+				const lifted = scoped.liftClear(mark, WORDS_NOTE_CLEARANCE, {
+					yMargin: WORDS_NOTE_CLEARANCE,
+				});
+				if (lifted.y === mark.y) {
+					continue;
+				}
+				stacked = true;
+				this.reporter.growPageTop(lifted.y);
+				this.spill.recordRise(
+					placement.system,
+					placement.row,
+					rowStave,
+					lifted,
+				);
+				this.spill.growHighestTop(placement.system, lifted.y);
+			}
+		}
+		if (!stacked) {
+			return;
+		}
+		const lineTop = stave.getYForLine(0);
+		const band: HairpinBand = {
+			row: placement.row,
+			rect: padded.translate(0, -lineTop),
+		};
+		const bands = this.stackedOttavas.get(placement.system);
+		if (bands) {
+			bands.push(band);
+		} else {
+			this.stackedOttavas.set(placement.system, [band]);
+		}
+	}
+
 	/*
 	 * Above-stave words that an above-stave slur (typically a cross-measure slur, which
 	 * SystemFormatter cannot pre-register) crowded or crossed. Record the slur's band so the
@@ -2205,6 +2391,8 @@ export interface SpannerResolverOptions {
 	directionLineSpans: readonly DirectionLineSpan[];
 	/** Print the "sl." label on tablature slides (the line always draws). */
 	showTabSlideText: boolean;
+	/** Print "H" / "P" labels above tablature staves for explicit hammer-ons and pull-offs. */
+	showTabHammerPullText?: boolean;
 	/** The drawable region of the scratch canvas, bounding the scoped collision probes. */
 	scratchViewport: Rect;
 	/** The system a document measure is drawn on: where a spanner reaching that measure
@@ -2214,6 +2402,8 @@ export interface SpannerResolverOptions {
 	appearance: Appearance;
 	/** The font family the notation glyphs draw in. */
 	notationFont: string;
+	/** The font family score text labels draw in. */
+	labelFont?: string;
 	/** Musical voice tag for each drawn note, for paint-time voice dimming of spanners. */
 	noteVoices?: ReadonlyMap<StaveNote | TabNote, PaintVoice>;
 }

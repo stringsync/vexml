@@ -98,7 +98,9 @@ Paired notation and tablature are both visible by default. Disable `showTabs` or
 `showNotation` to omit that staff type, including parts made entirely of it.
 For a standalone tab staff, `tabStemPlacement: 'above'` or `'below'` adds rhythmic
 stems and flags; the default `'none'` leaves bare frets. `showTabSlideText` adds
-the slide label independently of the slide line.
+the slide label independently of the slide line, and `showTabHammerPullText`
+prints `"H"` / `"P"` labels above the tab staff for explicit `<hammer-on>` and
+`<pull-off>` markings while keeping plain `<slur>` arcs unlabeled.
 
 Harmony analysis, chord frames, cross-staff beams, tuplets, percussion, guitar bends
 and other notation come from the input. Check the element and attribute rows for

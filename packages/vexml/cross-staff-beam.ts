@@ -1,3 +1,4 @@
+import { Rect } from 'core/geometry';
 import {
 	type Beam,
 	type RenderContext,
@@ -455,6 +456,54 @@ export function drawCrossStaffBeamLines(
 		ctx.closePath();
 		ctx.fill();
 	}
+}
+
+/**
+ * Tight axis-aligned slices covering every drawn beam bar of a between-staves
+ * cross-staff beam, so collision checks follow the beam's true local slope and
+ * thickness without blocking open inter-staff space over its low or high end.
+ */
+export function crossStaffBeamSlices(
+	beam: Beam,
+	notes: readonly StemmableNote[],
+	layout: CrossStaffBeamLayout,
+	beamWidth: number,
+	levelDistance: number,
+	maxSliceWidth = 12,
+): Rect[] {
+	const first = notes[0];
+	if (!first) {
+		return [];
+	}
+	const firstX = first.getStemX();
+	const slices: Rect[] = [];
+	const flat = Math.abs(beam.slope) < 1e-6;
+	for (const seg of layout.segments) {
+		const segLeft = Math.min(seg.start, seg.end + 1);
+		const segRight = Math.max(seg.start, seg.end + 1);
+		const span = segRight - segLeft;
+		if (span <= 0) {
+			continue;
+		}
+		const offset = seg.level === 0 ? 0 : seg.side * seg.level * levelDistance;
+		const topAt = (x: number) =>
+			beam.getSlopeY(x, firstX, layout.primaryTop, beam.slope) + offset;
+		if (flat) {
+			slices.push(new Rect(segLeft, topAt(segLeft), span, beamWidth));
+			continue;
+		}
+		const steps = Math.max(1, Math.ceil(span / maxSliceWidth));
+		for (let i = 0; i < steps; i++) {
+			const a = segLeft + (span * i) / steps;
+			const b = segLeft + (span * (i + 1)) / steps;
+			const ya = topAt(a);
+			const yb = topAt(b);
+			const top = Math.min(ya, yb);
+			const bottom = Math.max(ya, yb) + beamWidth;
+			slices.push(new Rect(a, top, b - a, bottom - top));
+		}
+	}
+	return slices;
 }
 
 function distinctStaves(notes: readonly StemmableNote[]): Stave[] {

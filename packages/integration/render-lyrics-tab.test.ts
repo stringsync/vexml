@@ -83,6 +83,24 @@ describe('render lyrics-tab', () => {
 		).toMatchScreenshot('tab_hammer_pull_wrap.png');
 	});
 
+	// Explicit <hammer-on>/<pull-off> labels enabled on tab_hammer_pull: M8 and M10 print H/P while plain slurs stay unlabeled.
+	it.concurrent('renders tab_hammer_pull_text.png', async () => {
+		expect(
+			await testing.render('tab_hammer_pull.musicxml', {
+				showTabHammerPullText: true,
+			}),
+		).toMatchScreenshot('tab_hammer_pull_text.png');
+	});
+
+	// TAB H/P labels across long slurs, chord/words clearance, mixed chords, cross-barline, same-beat and staggered voices, and system wraps.
+	it.concurrent('renders tab_hammer_pull_labels.png', async () => {
+		expect(
+			await testing.render('tab_hammer_pull_labels.musicxml', {
+				showTabHammerPullText: true,
+			}),
+		).toMatchScreenshot('tab_hammer_pull_labels.png');
+	});
+
 	// TAB ties vs slurs: a tied (held) fret is dropped, a slurred fret change prints.
 	// A fully held beat keeps a ghost note so the tab stays aligned (see vexflowTabTickables).
 	it.concurrent('renders tab_tie.png', async () => {

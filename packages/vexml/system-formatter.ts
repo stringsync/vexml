@@ -657,16 +657,28 @@ export class SystemFormatter {
 							band: host.row,
 						});
 					} else {
+						const slices = (beam instanceof SpacedBeam
+							? beam.crossStaffBeamSlices()
+							: null) ?? [
+							new Rect(
+								rect.x,
+								rect.y,
+								rect.w,
+								Math.max(rect.h, beam.renderOptions.beamWidth),
+							),
+						];
 						const beamStaves = new Set(
 							staveNotes.map((note) => note.getStave()),
 						);
 						for (const candidate of pending) {
 							if (beamStaves.has(candidate.stave)) {
-								this.collisionResolver.add({
-									rect,
-									kind: 'note',
-									band: candidate.row,
-								});
+								for (const slice of slices) {
+									this.collisionResolver.add({
+										rect: slice,
+										kind: 'cross-beam',
+										band: candidate.row,
+									});
+								}
 							}
 						}
 					}

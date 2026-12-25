@@ -43,6 +43,51 @@ vex
 	.option('check', bool, { ...flag, description: "don't write changes" })
 	.action((opts, { log, ps }) => fix({ check: opts.check, log, ps }));
 
+/** Spread each tuple into .option() after the CLI-specific lint options. */
+export const lintOptions = {
+	corpus: [
+		'corpus',
+		bool,
+		{
+			...flag,
+			description:
+				'score the lint against its corpus (packages/integration/__lint__) instead: precision, recall and hit rate per finding kind; fails when a defect it found goes unfound or a clean render gains a finding',
+		},
+	],
+	add: [
+		'add',
+		z.string().optional(),
+		{
+			description:
+				'with --corpus, add the defect a commit fixed, as <commit>:<screenshot>, e.g. 6a66854a:rest.png',
+		},
+	],
+	kind: [
+		'kind',
+		z.string().default('collision'),
+		{
+			description: `with --add, what the defect is: collision, ${FINDING_KINDS.join(', ')}`,
+		},
+	],
+	renderer: [
+		'renderer',
+		z.string(),
+		{
+			default: 'vexml',
+			description:
+				"renderers to lint, comma separated: vexml, osmd, alphatab, musescore, or 'all'",
+		},
+	],
+	output: [
+		'output',
+		z.string().optional(),
+		{
+			description:
+				'directory for the marked pngs and the json report (default: .)',
+		},
+	],
+} as const;
+
 vex
 	.command('lint')
 	.description(
@@ -51,27 +96,11 @@ vex
 	.option('input', z.string().optional(), {
 		description: 'input musicxml file',
 	})
-	.option('corpus', bool, {
-		...flag,
-		description:
-			'score the lint against its corpus (packages/integration/__lint__) instead: precision, recall and hit rate per finding kind; fails when a defect it found goes unfound or a clean render gains a finding',
-	})
-	.option('add', z.string().optional(), {
-		description:
-			'with --corpus, add the defect a commit fixed, as <commit>:<screenshot>, e.g. 6a66854a:rest.png',
-	})
-	.option('kind', z.string().default('collision'), {
-		description: `with --add, what the defect is: collision, ${FINDING_KINDS.join(', ')}`,
-	})
-	.option('renderer', z.string(), {
-		default: 'vexml',
-		description:
-			"renderers to lint, comma separated: vexml, osmd, alphatab, musescore, or 'all'",
-	})
-	.option('output', z.string().optional(), {
-		description:
-			'directory for the marked pngs and the json report (default: .)',
-	})
+	.option(...lintOptions.corpus)
+	.option(...lintOptions.add)
+	.option(...lintOptions.kind)
+	.option(...lintOptions.renderer)
+	.option(...lintOptions.output)
 	.use(timing)
 	.action((opts, { log, fs, invocationDir }) => {
 		if (opts.corpus) {

@@ -1869,10 +1869,15 @@ export class DirectionPlacer {
 				const natural = new Rect(x, baseline - height, width, height + depth);
 				placed = this.pins(doc)
 					? natural
-					: this.collisionResolver.dropClear(natural, WORDS_NOTE_CLEARANCE, {
-							kinds: TEXT_CLEAR_KINDS,
+					: this.clearCrossBeam(
+							stave,
+							this.collisionResolver.dropClear(natural, WORDS_NOTE_CLEARANCE, {
+								kinds: TEXT_CLEAR_KINDS,
+								band,
+							}),
 							band,
-						});
+							{ below: true, kinds: TEXT_CLEAR_KINDS },
+						);
 				this.reporter.recordAnnotationDrop(stave, placed);
 				this.harmonyLayout(symbol, placed.x, placed.y + height, true, format);
 			} else {
@@ -1894,10 +1899,19 @@ export class DirectionPlacer {
 				);
 				placed = this.pins(doc)
 					? natural
-					: this.collisionResolver.liftClear(natural, HARMONY_NOTE_CLEARANCE, {
-							kinds: TEXT_CLEAR_KINDS,
+					: this.clearCrossBeam(
+							stave,
+							this.collisionResolver.liftClear(
+								natural,
+								HARMONY_NOTE_CLEARANCE,
+								{
+									kinds: TEXT_CLEAR_KINDS,
+									band,
+								},
+							),
 							band,
-						});
+							{ below: false, kinds: TEXT_CLEAR_KINDS },
+						);
 				this.reporter.recordAnnotationSpill(stave, placed);
 				this.harmonyLayout(
 					symbol,
@@ -2998,8 +3012,8 @@ export class DirectionPlacer {
 					pinned: this.pins(doc),
 					pinnedX: this.pins(doc) && doc?.x != null,
 					registerKind: underVolta ? 'tempo' : 'annotation',
-					inkTopOffset: Math.max(0, naturalInk.y - natural.y),
-					inkBottomOffset: Math.max(0, natural.bottom - naturalInk.bottom),
+					inkTopOffset: naturalInk.y - natural.y,
+					inkBottomOffset: natural.bottom - naturalInk.bottom,
 				},
 			);
 			formatted.draw(placed);
@@ -3396,6 +3410,7 @@ export class DirectionPlacer {
 						...clear,
 						yMargin: opts.keepsGap ? WORDS_NOTE_CLEARANCE : 0,
 					});
+			cleared = this.clearCrossBeam(stave, cleared, band, opts);
 			// A below-staff mark (e.g. a dynamic) shares the inter-stave gap with
 			// above-staff technical annotations (such as TAB "P.M.") on row + 1.
 			// If it still overlaps one, lift it into any spare room above without
@@ -3594,13 +3609,16 @@ export class DirectionPlacer {
 		// A mark anchored near the right edge would run off the canvas and be clipped (there's
 		// no horizontal crop-growth knob), so pull it back inside: the same treatment a chord
 		// diagram at the edge gets.
-		const placed = opts.pinnedX
+		let placed = opts.pinnedX
 			? bounded
 			: this.collisionResolver.nudgeInsideX(
 					stemmed,
 					this.scratchViewport,
 					PAGE_MARGIN_X,
 				);
+		if (!opts.pinned && placed.x !== cleared.x) {
+			placed = this.clearCrossBeam(stave, placed, band, opts);
+		}
 		if (below) {
 			this.reporter.recordAnnotationDrop(stave, placed);
 		} else {
@@ -3613,6 +3631,126 @@ export class DirectionPlacer {
 			band,
 		});
 		return placed;
+	}
+
+	/*
+	 * Keep an inter-staff mark clear of a between-staves cross-staff beam without
+	 * jumping past an open gap on its own stave's side: ignore beams that do not crowd
+	 * the mark's ink, nudge into spare room between the stave's own obstacles and the
+	 * beam when space allows, and only cross past the beam stack when no gap exists.
+	 */
+	private clearCrossBeam(
+		stave: Stave,
+		cleared: Rect,
+		band: number | undefined,
+		opts: ClearCrossBeamOptions,
+	): Rect {
+		if (band === undefined) {
+			return cleared;
+		}
+		const inkTop = opts.inkTopOffset ?? 0;
+		const inkBottom = opts.inkBottomOffset ?? 0;
+		const xPad = opts.sideGap ?? 0;
+		const pad = 6;
+		const inkHeight = Math.max(1, cleared.h - inkTop - inkBottom);
+		const probeAt = (box: Rect) =>
+			new Rect(
+				box.x - xPad,
+				box.y + inkTop - pad,
+				box.w + 2 * xPad,
+				inkHeight + 2 * pad,
+			);
+		const queryBeams = (box: Rect) =>
+			this.collisionResolver
+				.query(probeAt(box))
+				.filter(
+					(c) =>
+						c.other.kind === 'cross-beam' &&
+						(c.other.band === undefined || c.other.band === band),
+				);
+		let hits = queryBeams(cleared);
+		if (hits.length === 0) {
+			return cleared;
+		}
+		let out = cleared;
+		if (opts.below) {
+			const beamTop = Math.min(...hits.map((c) => c.other.rect.y));
+			const staffBottom = stave.getYForLine(stave.getNumLines() - 1);
+			const ownColumn = this.collisionResolver
+				.query(
+					new Rect(
+						out.x - xPad,
+						staffBottom,
+						out.w + 2 * xPad,
+						Math.max(0, beamTop - staffBottom),
+					),
+				)
+				.filter(
+					(c) =>
+						(c.other.band === undefined || c.other.band === band) &&
+						(!opts.kinds || opts.kinds.includes(c.other.kind)),
+				);
+			const ownFloor = ownColumn.reduce(
+				(max, c) => Math.max(max, c.other.rect.bottom),
+				staffBottom,
+			);
+			const ceiling = ownFloor + pad - inkTop;
+			const aboveTargetY = beamTop - pad - (out.h - inkBottom);
+			if (aboveTargetY >= ceiling) {
+				const candidate = out.translate(0, aboveTargetY - out.y);
+				if (queryBeams(candidate).length === 0) {
+					return candidate;
+				}
+			}
+			for (let pass = 0; pass < 4 && hits.length > 0; pass++) {
+				const beamBottom = Math.max(...hits.map((c) => c.other.rect.bottom));
+				const targetY = beamBottom + pad - inkTop;
+				if (targetY <= out.y) {
+					break;
+				}
+				out = out.translate(0, targetY - out.y);
+				hits = queryBeams(out);
+			}
+			return out;
+		}
+		const beamBottom = Math.max(...hits.map((c) => c.other.rect.bottom));
+		const staffTop = stave.getYForLine(0);
+		const ownColumn = this.collisionResolver
+			.query(
+				new Rect(
+					out.x - xPad,
+					beamBottom,
+					out.w + 2 * xPad,
+					Math.max(0, staffTop - beamBottom),
+				),
+			)
+			.filter(
+				(c) =>
+					(c.other.band === undefined || c.other.band === band) &&
+					(!opts.kinds || opts.kinds.includes(c.other.kind)),
+			);
+		const ownCeiling = ownColumn.reduce(
+			(min, c) => Math.min(min, c.other.rect.y),
+			staffTop,
+		);
+		const floorY = ownCeiling - pad - (out.h - inkBottom);
+		const belowTargetY = beamBottom + pad - inkTop;
+		if (belowTargetY <= floorY) {
+			const candidate = out.translate(0, belowTargetY - out.y);
+			if (queryBeams(candidate).length === 0) {
+				return candidate;
+			}
+		}
+		for (let pass = 0; pass < 4 && hits.length > 0; pass++) {
+			const beamTop = Math.min(...hits.map((c) => c.other.rect.y));
+			const targetY = beamTop - pad - (out.h - inkBottom);
+			if (targetY >= out.y) {
+				break;
+			}
+			out = out.translate(0, targetY - out.y);
+			hits = queryBeams(out);
+		}
+		return out;
 	}
 
 	/*
@@ -4348,4 +4486,12 @@ export interface DirectionPlacerOptions {
 	/** The document's line widths for brackets, dashes and enclosures. Absent means vexml's
 	 * own. */
 	appearance?: Appearance;
+}
+
+interface ClearCrossBeamOptions {
+	below: boolean;
+	kinds?: CollisionKind[];
+	sideGap?: number;
+	inkTopOffset?: number;
+	inkBottomOffset?: number;
 }

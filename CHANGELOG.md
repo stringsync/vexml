@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.10.0 (2026-12-25)
+
+### Added
+
+- **Print bold-italic "H" and "P" labels on tablature hammer-ons and pull-offs.** Set `showTabHammerPullText: true` to display bold-italic *H* and *P* labels above TAB staves for explicit `<hammer-on>` and `<pull-off>` markings while keeping plain `<slur>` arcs unlabeled. Mixed chords and overlapping voices stack vertically in string order, and chord symbols and words lift clear across barlines and system breaks.
+
+  ![Before: explicit hammer-ons and pull-offs drawn as plain arcs without H or P labels](changelog/media/tab-hammer-pull-labels-before.png)
+
+  ![After: bold-italic H and P labels printed above the TAB staff with mixed chords stacked and annotations lifted clear](changelog/media/tab-hammer-pull-labels-after.png)
+
+### Fixed
+
+- **Inter-staff dynamics stay clear of cross-staff beams.** Dynamics, words, and harmonies between grand staves now check between-staves cross-staff beams locally along their drawn bars instead of jumping past open inter-staff space into the neighboring stave.
+
+  ![Before: forte pushed past the cross-staff beam into the bass stave](changelog/media/cross-beam-clearance-before.png)
+
+  ![After: forte sitting in the open inter-staff gap above the cross-staff beam](changelog/media/cross-beam-clearance-after.png)
+
 ## 2.9.3 (2026-12-19)
 
 ### Fixed
