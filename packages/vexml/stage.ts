@@ -402,9 +402,10 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		const base = this.base.getBoundingClientRect();
 		const el = this.scrollElement;
 		const box = el.getBoundingClientRect();
+		const { zx, zy } = this.zoom(base);
 		return {
-			left: base.left - box.left - el.clientLeft + el.scrollLeft,
-			top: base.top - box.top - el.clientTop + el.scrollTop,
+			left: (base.left - box.left) / zx - el.clientLeft + el.scrollLeft,
+			top: (base.top - box.top) / zy - el.clientTop + el.scrollTop,
 		};
 	}
 
@@ -915,9 +916,10 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 			const el = this.scrollElement;
 			const view = el.getBoundingClientRect();
 			const box = this.container.getBoundingClientRect();
+			const { zx, zy } = this.zoom();
 			layer.place(
-				view.left + el.clientLeft - box.left - this.container.clientLeft,
-				view.top + el.clientTop - box.top - this.container.clientTop,
+				(view.left - box.left) / zx + el.clientLeft - this.container.clientLeft,
+				(view.top - box.top) / zy + el.clientTop - this.container.clientTop,
 				el.clientWidth,
 				el.clientHeight,
 			);
@@ -944,6 +946,18 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		};
 	}
 
+	// Scale applied by ancestor CSS transforms (client px per local CSS px).
+	private zoom(base = this.base.getBoundingClientRect()): {
+		zx: number;
+		zy: number;
+	} {
+		const shown = this.renderedSize();
+		return {
+			zx: shown.width > 0 && base.width > 0 ? base.width / shown.width : 1,
+			zy: shown.height > 0 && base.height > 0 ? base.height / shown.height : 1,
+		};
+	}
+
 	// Horizontal scale applied by ancestor CSS transforms (client px per local CSS px).
 	private zoomX(clientSx = this.frame().sx): number {
 		const { sx } = this.localScale();
@@ -959,15 +973,14 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 		if (base.width === 0 && base.height === 0) {
 			return { left: this.base.offsetLeft, top: this.base.offsetTop };
 		}
+		const { zx, zy } = this.zoom(base);
 		return {
 			left:
-				base.left -
-				container.left -
+				(base.left - container.left) / zx -
 				this.container.clientLeft +
 				this.container.scrollLeft,
 			top:
-				base.top -
-				container.top -
+				(base.top - container.top) / zy -
 				this.container.clientTop +
 				this.container.scrollTop,
 		};

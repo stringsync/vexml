@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.10.1 (2026-12-28)
+
+### Fixed
+
+- **Overlays stay aligned under CSS transforms.** Content layers, viewport layers, markers, and scroll offsets now convert client-pixel measurements into local CSS pixels when an ancestor applies a CSS scale transform.
+
 ## 2.10.0 (2026-12-25)
 
 ### Added

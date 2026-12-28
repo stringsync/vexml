@@ -52,13 +52,20 @@ export class color {
 	}
 
 	/**
-	 * Read per call rather than once at import, so setting `NO_COLOR` takes
-	 * effect wherever it is set (a test, a `--` wrapper) without caring
-	 * whether this module was loaded first.
+	 * Read per call rather than once at import, so setting `NO_COLOR` or
+	 * `FORCE_COLOR` takes effect wherever it is set (a test, a `--` wrapper)
+	 * without caring whether this module was loaded first.
 	 */
 	private static wrap(code: string, reset: string, value: unknown): string {
+		if (typeof process === "undefined") {
+			return String(value);
+		}
 		// any non-empty value counts as set (no-color.org)
 		if (process.env.NO_COLOR) {
+			return String(value);
+		}
+		const force = process.env.FORCE_COLOR;
+		if ((!force || force === "0") && !process.stdout?.isTTY) {
 			return String(value);
 		}
 		return `${ESC}[${code}m${String(value)}${ESC}[${reset}m`;

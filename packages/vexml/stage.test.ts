@@ -87,6 +87,136 @@ describe('Stage', () => {
 		expect(frame.top).toBe(23.625);
 	});
 
+	it.each([0.25, 1, 1.5])(
+		'places content layers, viewport layers, markers, and baseOffset in local CSS pixels under ancestor zoom %s',
+		(zoom) => {
+			const placed: number[][] = [];
+			const contentLayer = Object.create(TiledLayer.prototype) as {
+				kind: string;
+				place: (l: number, t: number, w: number, h: number) => void;
+			};
+			contentLayer.kind = 'content';
+			contentLayer.place = (l, t, w, h) => placed.push([l, t, w, h]);
+
+			const viewportPlaced: number[][] = [];
+			const viewportLayer = Object.create(TiledLayer.prototype) as {
+				kind: string;
+				place: (l: number, t: number, w: number, h: number) => void;
+			};
+			viewportLayer.kind = 'viewport';
+			viewportLayer.place = (l, t, w, h) => viewportPlaced.push([l, t, w, h]);
+
+			const rendered = { width: 960, height: 480 };
+			const containerLeft = 100;
+			const containerTop = 200;
+			const padLeft = 24;
+			const padTop = 120;
+			const clientLeft = 2;
+			const clientTop = 4;
+			const scrollLeft = 10;
+			const scrollTop = 30;
+			const scrollerOffsetLeft = -16;
+			const scrollerOffsetTop = -40;
+			const scrollerClientLeft = 1;
+			const scrollerClientTop = 3;
+			const scrollerScrollLeft = 5;
+			const scrollerScrollTop = 15;
+
+			const stage = Object.create(Stage.prototype) as unknown as Record<
+				string,
+				unknown
+			>;
+			stage.container = {
+				clientLeft,
+				clientTop,
+				scrollLeft,
+				scrollTop,
+				getBoundingClientRect: () => ({
+					left: containerLeft,
+					top: containerTop,
+				}),
+			};
+			stage.scrollElement = {
+				clientLeft: scrollerClientLeft,
+				clientTop: scrollerClientTop,
+				scrollLeft: scrollerScrollLeft,
+				scrollTop: scrollerScrollTop,
+				clientWidth: 960,
+				clientHeight: 600,
+				getBoundingClientRect: () => ({
+					left: containerLeft + scrollerOffsetLeft * zoom,
+					top: containerTop + scrollerOffsetTop * zoom,
+				}),
+			};
+			stage.base = {
+				offsetLeft: padLeft,
+				offsetTop: padTop,
+				style: {
+					getPropertyValue: (p: string) =>
+						p === '--vexml-width' ? '960px' : '480px',
+				},
+				getBoundingClientRect: () => ({
+					left: containerLeft + (clientLeft + padLeft - scrollLeft) * zoom,
+					top: containerTop + (clientTop + padTop - scrollTop) * zoom,
+					width: rendered.width * zoom,
+					height: rendered.height * zoom,
+				}),
+			};
+			stage.box = { renderedSize: () => rendered };
+
+			(stage as unknown as { placeLayer(l: unknown): void }).placeLayer(
+				contentLayer,
+			);
+			expect(placed).toEqual([
+				[padLeft, padTop, rendered.width, rendered.height],
+			]);
+
+			const frame = (
+				stage as unknown as {
+					markerFrame(): { left: number; top: number; sx: number; sy: number };
+				}
+			).markerFrame();
+			expect(frame.left).toBeCloseTo(padLeft, 6);
+			expect(frame.top).toBeCloseTo(padTop, 6);
+
+			(stage as unknown as { placeLayer(l: unknown): void }).placeLayer(
+				viewportLayer,
+			);
+			expect(viewportPlaced).toEqual([
+				[
+					scrollerOffsetLeft + scrollerClientLeft - clientLeft,
+					scrollerOffsetTop + scrollerClientTop - clientTop,
+					960,
+					600,
+				],
+			]);
+
+			const offset = (
+				stage as unknown as {
+					baseOffset(): { left: number; top: number };
+				}
+			).baseOffset();
+			expect(offset.left).toBeCloseTo(
+				clientLeft +
+					padLeft -
+					scrollLeft -
+					scrollerOffsetLeft -
+					scrollerClientLeft +
+					scrollerScrollLeft,
+				6,
+			);
+			expect(offset.top).toBeCloseTo(
+				clientTop +
+					padTop -
+					scrollTop -
+					scrollerOffsetTop -
+					scrollerClientTop +
+					scrollerScrollTop,
+				6,
+			);
+		},
+	);
+
 	it('passes the snapped crop origin residual to TiledLayer surfaces', () => {
 		let resized: unknown[] = [];
 		const layer = Object.create(TiledLayer.prototype) as {

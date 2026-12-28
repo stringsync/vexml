@@ -43,6 +43,7 @@ type OptionMeta = {
 
 export class Command<O, C extends object = object> {
 	private _description = "";
+	private _hidden = false;
 	private options: OptionMeta[] = [];
 	private args: OptionMeta[] = []; // positionals, in declaration order
 	private variadic: OptionMeta | undefined;
@@ -62,6 +63,16 @@ export class Command<O, C extends object = object> {
 
 	summary(): string {
 		return this._description;
+	}
+
+	/** Omits this command from default parent `--help` (shown with `--all` or `--json`). */
+	hidden(hidden = true): this {
+		this._hidden = hidden;
+		return this;
+	}
+
+	isHidden(): boolean {
+		return this._hidden;
 	}
 
 	option<K extends string, T>(
@@ -207,7 +218,12 @@ export class Command<O, C extends object = object> {
 		outer: AnyMiddleware[] = [],
 		path = this.name,
 	): unknown {
-		if (this.wantsHelp(argv)) {
+		const help = this.helpRequest(argv);
+		if (help !== null) {
+			if (help.json) {
+				deps.log.info(JSON.stringify(this.describe(path), null, 2));
+				return;
+			}
 			this.help(deps.log, path, deps.ps?.columns());
 			return;
 		}
@@ -225,26 +241,106 @@ export class Command<O, C extends object = object> {
 		return run(deps).then(() => result);
 	}
 
+	/** Machine-readable spec for `--help --json`. */
+	describe(path = this.name, name = this.name): CommandHelp {
+		const args: ArgSpec[] = this.args.map((arg) => {
+			const schema = toJsonSchema(arg.schema);
+			const missing = absent(arg.schema);
+			const required = !arg.hasDefault && missing === null;
+			const spec: ArgSpec = {
+				name: arg.name,
+				description: arg.description ?? "",
+				required,
+			};
+			const def = arg.hasDefault ? arg.default : missing?.value;
+			if (def !== undefined) {
+				spec.default = def;
+			}
+			if (schema !== undefined) {
+				spec.schema = schema;
+			}
+			return spec;
+		});
+		if (this.variadic) {
+			const schema = toJsonSchema(this.variadic.schema);
+			const spec: ArgSpec = {
+				name: this.variadic.name,
+				description: this.variadic.description ?? "",
+				required: false,
+				variadic: true,
+			};
+			if (schema !== undefined) {
+				spec.schema = schema;
+			}
+			args.push(spec);
+		}
+		const options: OptionSpec[] = this.options.map((opt) => {
+			const schema = toJsonSchema(opt.schema);
+			const missing = opt.repeated ? null : absent(opt.schema);
+			const required =
+				!opt.repeated && !opt.hasDefault && !opt.isSwitch && missing === null;
+			const spec: OptionSpec = {
+				name: opt.name,
+				description: opt.description ?? "",
+				required,
+				switch: opt.isSwitch,
+				repeated: Boolean(opt.repeated),
+			};
+			const def = opt.repeated
+				? undefined
+				: opt.hasDefault
+					? opt.default
+					: missing !== null
+						? missing.value
+						: opt.isSwitch
+							? false
+							: undefined;
+			if (def !== undefined) {
+				spec.default = def;
+			}
+			if (schema !== undefined) {
+				spec.schema = schema;
+			}
+			return spec;
+		});
+		return {
+			kind: "command",
+			name,
+			path,
+			description: this._description,
+			hidden: this._hidden,
+			args,
+			options,
+		};
+	}
+
 	/**
 	 * Whether this run is asking for help rather than doing anything. Only what
 	 * is still being read as an option counts: past a `--`, or past the first
 	 * argument of a pass-through command, `--help` belongs to whatever this
 	 * command forwards to.
 	 */
-	private wantsHelp(argv: string[]): boolean {
+	private helpRequest(argv: string[]): { json: boolean } | null {
+		let hasHelp = false;
+		let hasJson = false;
 		for (let i = 0; i < argv.length; i++) {
 			const token = argv[i];
 			if (token === "--") {
-				return false;
+				break;
 			}
 			if (token === "--help" || token === "-h") {
-				return true;
-			}
-			if (this.passThrough && token !== undefined && !this.isValue(argv, i)) {
-				return false;
+				hasHelp = true;
+			} else if (token === "--json") {
+				hasJson = true;
+			} else if (
+				this.passThrough &&
+				token !== undefined &&
+				!this.isValue(argv, i)
+			) {
+				break;
 			}
 		}
-		return false;
+		return hasHelp ? { json: hasJson } : null;
 	}
 
 	// The token after a bare `--option` is that option's value, which is what
@@ -386,20 +482,60 @@ export class Command<O, C extends object = object> {
 	}
 
 	private optionRow(option: OptionMeta): readonly [string, string] {
-		// an undefined default is the option being absent, which is not news
-		const defaultDescription =
-			option.hasDefault && option.default !== undefined
-				? color.dim(` (default: ${JSON.stringify(option.default)})`)
-				: "";
-		return [
-			`--${option.name}`,
-			`${option.description ?? ""}${defaultDescription}`,
-		];
+		const label = option.isSwitch
+			? `--${option.name}`
+			: `--${option.name} <value>`;
+		const tags: string[] = [];
+		const choices = choicesOf(toJsonSchema(option.schema));
+		if (choices.length > 0) {
+			tags.push(`(choices: ${choices.join(", ")})`);
+		}
+		if (option.repeated) {
+			tags.push("(repeatable)");
+		} else {
+			const missing = absent(option.schema);
+			const required =
+				!option.hasDefault && !option.isSwitch && missing === null;
+			if (required) {
+				tags.push("(required)");
+			} else if (
+				option.hasDefault &&
+				option.default !== undefined &&
+				option.default !== ""
+			) {
+				// undefined and empty-string defaults are absence sentinels, not news
+				tags.push(`(default: ${JSON.stringify(option.default)})`);
+			}
+		}
+		const text = [
+			option.description ?? "",
+			...tags.map((tag) => color.dim(tag)),
+		]
+			.filter(Boolean)
+			.join(" ");
+		return [label, text];
+	}
+
+	private argRow(arg: OptionMeta, label = arg.name): Row {
+		const tags: string[] = [];
+		const choices = choicesOf(toJsonSchema(arg.schema));
+		if (choices.length > 0) {
+			tags.push(`(choices: ${choices.join(", ")})`);
+		}
+		if (arg.hasDefault && arg.default !== undefined && arg.default !== "") {
+			tags.push(`(default: ${JSON.stringify(arg.default)})`);
+		}
+		const text = [arg.description ?? "", ...tags.map((tag) => color.dim(tag))]
+			.filter(Boolean)
+			.join(" ");
+		return [label, text];
 	}
 
 	private help(log: Logger, path: string, width: number | undefined): void {
 		const args = this.args.map((arg) =>
-			arg.hasDefault ? `[${arg.name}]` : `<${arg.name}>`,
+			arg.hasDefault || absent(arg.schema) !== null
+				? `[${arg.name}]`
+				: `<${arg.name}>`,
 		);
 		if (this.variadic) {
 			args.push(`[${this.variadic.name}...]`);
@@ -412,18 +548,15 @@ export class Command<O, C extends object = object> {
 		if (this._description) {
 			lines.push("", ...wrap(this._description, width));
 		}
-		const named = this.variadic
-			? [...this.args, { ...this.variadic, name: `${this.variadic.name}...` }]
-			: this.args;
-		if (named.length > 0) {
+		const argRows: Row[] = this.args.map((arg) => this.argRow(arg));
+		if (this.variadic) {
+			argRows.push(this.argRow(this.variadic, `${this.variadic.name}...`));
+		}
+		if (argRows.length > 0) {
 			lines.push(
 				"",
 				color.bold("Arguments:"),
-				...table(
-					named.map((arg): Row => [arg.name, arg.description ?? ""]),
-					color.blue,
-					width,
-				),
+				...table(argRows, color.blue, width),
 			);
 		}
 		lines.push("", color.bold("Options:"));
@@ -435,6 +568,38 @@ export class Command<O, C extends object = object> {
 		log.info(lines.join("\n"));
 	}
 }
+
+/** Machine-readable description of a positional argument for `--help --json`. */
+export type ArgSpec = {
+	name: string;
+	description: string;
+	required: boolean;
+	variadic?: boolean;
+	default?: unknown;
+	schema?: Record<string, unknown>;
+};
+
+/** Machine-readable description of an option for `--help --json`. */
+export type OptionSpec = {
+	name: string;
+	description: string;
+	required: boolean;
+	switch: boolean;
+	repeated: boolean;
+	default?: unknown;
+	schema?: Record<string, unknown>;
+};
+
+/** Machine-readable description of a command for `--help --json`. */
+export type CommandHelp = {
+	kind: "command";
+	name: string;
+	path: string;
+	description: string;
+	hidden: boolean;
+	args: ArgSpec[];
+	options: OptionSpec[];
+};
 
 /** Validates a command-line value and reports the first issue with its path. */
 function read<T>(schema: Arg<T>, raw: unknown): T {
@@ -490,4 +655,67 @@ function absent(schema: Arg<unknown>): { value: unknown } | null {
 		return null;
 	}
 	return { value: result.value };
+}
+
+type JsonSchemaConverter = {
+	input(options: { target: "draft-2020-12" }): Record<string, unknown>;
+};
+
+/**
+ * Extracts a JSON Schema via Standard JSON Schema v1 when the schema library
+ * exposes it (such as Zod v4), degrading to `undefined` for custom schemas or
+ * unrepresentable types.
+ */
+function toJsonSchema(
+	schema: Arg<unknown>,
+): Record<string, unknown> | undefined {
+	const standard = schema["~standard"] as { jsonSchema?: JsonSchemaConverter };
+	if (typeof standard.jsonSchema?.input !== "function") {
+		return undefined;
+	}
+	try {
+		const raw = standard.jsonSchema.input({ target: "draft-2020-12" });
+		if (typeof raw !== "object" || raw === null) {
+			return undefined;
+		}
+		const out: Record<string, unknown> = {};
+		for (const [key, value] of Object.entries(raw)) {
+			if (key !== "$schema" && key !== "~standard") {
+				out[key] = value;
+			}
+		}
+		return out;
+	} catch {
+		return undefined;
+	}
+}
+
+function choicesOf(schema: Record<string, unknown> | undefined): string[] {
+	if (!schema) {
+		return [];
+	}
+	if (Array.isArray(schema.enum)) {
+		return schema.enum.map(String);
+	}
+	const variants = Array.isArray(schema.anyOf)
+		? schema.anyOf
+		: Array.isArray(schema.oneOf)
+			? schema.oneOf
+			: undefined;
+	if (variants && variants.length > 0) {
+		const values: string[] = [];
+		for (const variant of variants) {
+			if (
+				typeof variant === "object" &&
+				variant !== null &&
+				"const" in variant
+			) {
+				values.push(String((variant as { const: unknown }).const));
+			} else {
+				return [];
+			}
+		}
+		return values;
+	}
+	return [];
 }
