@@ -6,7 +6,7 @@ describe('stage', () => {
 	// A press held on the score must not start a native text selection, and disposing gives the
 	// container back as it was.
 	it.concurrent('turns off text selection over the score, and restores it on dispose', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'structure_single_stave.musicxml',
 			{},
 			async ({ score, container }) => {
@@ -29,7 +29,7 @@ describe('stage', () => {
 	// stomp the second's position/overflow (the LIFO restore bug). Drives two real render() calls and
 	// reads computed styles. A height cap makes the container a scroll box.
 	it.concurrent('keeps scroll-box styles when re-rendering into a live container', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'structure_single_stave.musicxml',
 			{ height: 200 },
 			async ({ score: first, container, render }, xml) => {
@@ -66,8 +66,8 @@ describe('stage', () => {
 	// the fold), check it reads as hidden, scroll it into view, and check the outer scroller moved and
 	// the bar now reads as visible, with the transition reported through the visibility event.
 	it.concurrent('measures and scrolls a caller-owned scrollContainer', async () => {
-		const { result } = await testing.eval(
-			'score_mozart_an_chloe.musicxml',
+		const result = await testing.inspect(
+			'note.musicxml',
 			{},
 			async ({ render }, xml) => {
 				const scroller = document.createElement('div');
@@ -115,7 +115,7 @@ describe('stage', () => {
 	// it lets the container size to the score again, all without re-rendering (the canvas element is
 	// the same node before and after).
 	it.concurrent('caps and uncaps the container height without re-rendering', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'structure_single_stave.musicxml',
 			{},
 			async ({ score, container }) => {
@@ -155,7 +155,7 @@ describe('stage', () => {
 	// `!important` needed, because vexml's own default rule is wrapped in :where() (zero
 	// specificity).
 	it.concurrent('caller CSS scales the canvas to its container without !important', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'structure_single_stave.musicxml',
 			{},
 			async ({ container }) => {
@@ -195,7 +195,7 @@ describe('stage', () => {
 	// shrinks to a narrow container preserving aspect, never grows past its engraved width, and is
 	// centered. This is the default; a caller who capped the width into a scroll box opts out.
 	it.concurrent('fits and centers the score in its container by default', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'structure_single_stave.musicxml',
 			{},
 			async ({ container }) => {

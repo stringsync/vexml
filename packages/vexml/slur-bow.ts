@@ -1,5 +1,6 @@
 import { Curve, GraceNote, type StaveNote } from 'vexflow/core';
 import {
+	SLUR_FINGERING_GAP,
 	SLUR_GRACE_Y_SHIFT,
 	SLUR_MARK_GAP,
 	SLUR_STEM_TIP_SLANT,
@@ -49,8 +50,8 @@ export class SlurBow {
 	private readonly tiedTo: boolean;
 	private readonly nestedLiftFrom: number;
 	private readonly nestedLiftTo: number;
-	// Chosen once, for the side the slur starts on: only a cross-stave slur changes side
-	// afterwards, and it never takes the stem tips.
+	// Chosen once, for the side the slur starts on: only an unbeamed cross-stave slur
+	// changes side afterwards, and it never takes the stem tips.
 	private readonly useStemTips: boolean;
 
 	get outerBeam() {
@@ -99,7 +100,7 @@ export class SlurBow {
 	}
 
 	towardBulge(note: StaveNote): boolean {
-		return (note.getStemDirection() === 1) === this.bulgeUp;
+		return note.hasStem() && (note.getStemDirection() === 1) === this.bulgeUp;
 	}
 
 	// Anchor each endpoint on the bulge side of its own note: NEAR_TOP (the stem
@@ -192,7 +193,18 @@ export class SlurBow {
 	// On a cross-staff shared-beam stem-tip anchor, tuck the anchor 6px back toward
 	// the stem so after SLUR_Y_SHIFT (10px) the slur starts 4px past the beam edge
 	// instead of floating 10px away from it.
+	private headAnchorY(note: StaveNote): number {
+		if (!note.hasStem() && note.getStave()) {
+			const { yTop, yBottom } = note.getNoteHeadBounds();
+			return this.bulgeUp ? yTop : yBottom;
+		}
+		return note.getStemExtents().baseY;
+	}
+
 	noteEndY(note: StaveNote): number {
+		if (!note.hasStem()) {
+			return this.headAnchorY(note);
+		}
 		const { topY, baseY } = note.getStemExtents();
 		if (this.metric(note) !== Curve.Position.NEAR_TOP) {
 			return baseY;
@@ -204,19 +216,24 @@ export class SlurBow {
 	// bow's side: a staccato or tenuto sits inside the slur, so the end leaves from
 	// just past the mark rather than from the notehead, cutting through it. Each
 	// end takes only its own lift, so a mark on one end doesn't float the other
-	// off its note. A cross-stave bow over a beamed run keeps its ends, like it
-	// keeps its shape (see SlurShape).
+	// off its note.
 	markLift(note: StaveNote): number {
-		if (this.isGrace || (this.crossStave && this.bulgeUp)) {
+		if (this.isGrace) {
 			return 0;
 		}
-		const marks = this.obstacles.marksOnSide(note, this.bulgeUp, false);
-		if (!marks) {
-			return 0;
-		}
-		const edge = this.bulgeUp ? marks.top : marks.bottom;
 		const end = this.noteEndY(note) + this.dir * this.baseYShift;
-		return Math.max(0, this.dir * (edge - end) + SLUR_MARK_GAP);
+		let lift = 0;
+		const marks = this.obstacles.marksOnSide(note, this.bulgeUp, false);
+		if (marks) {
+			const edge = this.bulgeUp ? marks.top : marks.bottom;
+			lift = Math.max(lift, this.dir * (edge - end) + SLUR_MARK_GAP);
+		}
+		const fingerings = this.obstacles.fingeringsOnSide(note, this.bulgeUp);
+		if (fingerings) {
+			const edge = this.bulgeUp ? fingerings.top : fingerings.bottom;
+			lift = Math.max(lift, this.dir * (edge - end) + SLUR_FINGERING_GAP);
+		}
+		return lift;
 	}
 
 	// How much further an end has to start to clear a tie on its own note. A tie bows away from
@@ -264,11 +281,9 @@ export class SlurBow {
 		}
 		// vexflow's getStemExtents() names these backwards from how they read: baseY is
 		// the notehead the stem grows out of, topY its free tip (see anchorY below).
-		const stemAnchorY = (note: StaveNote) => {
-			const { topY, baseY } = note.getStemExtents();
-			return this.towardBulge(note) ? topY : baseY;
-		};
-		const headAnchorY = (note: StaveNote) => note.getStemExtents().baseY;
+		const headAnchorY = (note: StaveNote) => this.headAnchorY(note);
+		const stemAnchorY = (note: StaveNote) =>
+			this.towardBulge(note) ? note.getStemExtents().topY : headAnchorY(note);
 		// Measure both candidates against their own stave. On a slur that wraps onto a
 		// later system the two ends sit a system apart, so raw Ys differ by the row gap
 		// and that would swamp the comparison; stave-relative heights are what "level"
@@ -288,24 +303,19 @@ export class SlurBow {
 			? Math.abs(this.to.getAbsoluteX() - this.from.getAbsoluteX()) *
 				SLUR_STEM_TIP_SLANT
 			: 0;
-		// On a steep cross-staff slur sharing a center beam (|dy| > width), an endpoint
-		// whose stem points toward the bow reaches right to the inter-stave beam:
-		// anchoring there cuts the vertical drop nearly in half and avoids cutting
-		// across the beam and the far staff.
+		// On a cross-staff slur sharing a beam, an endpoint whose stem points toward the
+		// bow has the beam between its notehead and the curve: anchoring at the beam
+		// avoids cutting across it and the far staff.
 		const sharedBeam =
 			this.crossStave &&
 			this.from.getBeam() !== null &&
 			this.from.getBeam() !== undefined &&
 			this.from.getBeam() === this.to.getBeam();
-		if (sharedBeam) {
-			const dx = Math.abs(this.to.getAbsoluteX() - this.from.getAbsoluteX());
-			const rawDy = Math.abs(headAnchorY(this.to) - headAnchorY(this.from));
-			if (
-				rawDy > dx &&
-				(this.towardBulge(this.from) || this.towardBulge(this.to))
-			) {
-				return true;
-			}
+		if (
+			sharedBeam &&
+			(this.towardBulge(this.from) || this.towardBulge(this.to))
+		) {
+			return true;
 		}
 		// A cross-stave slur otherwise takes the noteheads whatever that comparison says. Its two
 		// ends are a stave apart, so neither anchor makes them level and the test is

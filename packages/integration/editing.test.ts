@@ -130,8 +130,8 @@ describe('editing', () => {
 
 	it.concurrent('deduplicates notehead and fret selection from a marquee', async () => {
 		const xml = await testing.fixture('tab_notation_durations.musicxml');
-		const { result } = await testing.eval(
-			'tab_notation_durations.musicxml',
+		const result = await testing.inspect(
+			'note.musicxml',
 			{},
 			async (context, xml) => {
 				const document = new context.MDOMParser().parseFromString(xml);
@@ -173,8 +173,8 @@ describe('editing', () => {
 	// 1 2 1 2 3 4 5 3 ..., so bar 4 is the first pass of measure 3, after the opening repeat.
 	it.concurrent('edits a document whose gap measures were inserted into it', async () => {
 		const xml = await testing.fixture('repeats.musicxml');
-		const { result } = await testing.eval(
-			'repeats.musicxml',
+		const result = await testing.inspect(
+			'note.musicxml',
 			{},
 			async (context, xml) => {
 				const { MDOMParser, EditingSession, render, insertGaps, container } =
@@ -251,7 +251,7 @@ describe('editing', () => {
 
 	it.concurrent('rejects positioned gaps for a document before touching it or its container', async () => {
 		const xml = await testing.fixture('note.musicxml');
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'note.musicxml',
 			{},
 			async (context, xml) => {
@@ -301,7 +301,7 @@ describe('editing', () => {
 	// the shorter 1-system box, squashing and floating the selection overlay above the staff.
 	it.concurrent('keeps selection overlay aligned on the notehead after expanding across systems and deleting bars back down', async () => {
 		const xml = await testing.fixture('note.musicxml');
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'note.musicxml',
 			{},
 			async (context, xml) => {

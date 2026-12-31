@@ -17,7 +17,7 @@ describe('cursor', () => {
 	// cue_notes.musicxml M1 holds C5, a <cue/> D5, an E5 sized as a cue that still sounds, and
 	// F5. The <cue/> note makes no sound, so it never gets a step.
 	it.concurrent('a cue note has no step but a sized-cue note keeps its own', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'cue_notes.musicxml',
 			{},
 			({ score }) =>
@@ -34,7 +34,7 @@ describe('cursor', () => {
 	// onset must advance to the right, and its midpoint must glide toward the
 	// next onset instead of falling back to the barline.
 	it.concurrent('Mozart An Chloe M5 interpolates between successive notes', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'score_mozart_an_chloe.musicxml',
 			{},
 			({ score }) => {
@@ -86,7 +86,7 @@ describe('cursor', () => {
 	// crosses M1's clef and 4/4, the middle gap's never crosses the barline and the space before
 	// M2's note. A point over M1's clef and 4/4 maps to M1's start, where the playhead lands.
 	it.concurrent('a gap playhead glides only across its own box', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'measures_two.musicxml',
 			{ gaps: GLIDE_GAPS },
 			({ score }) => {
@@ -194,7 +194,7 @@ describe('cursor', () => {
 	// the player can sound and light them. graceNoteStats walks the cursor over every onset and
 	// aggregates the grace notes each step starts.
 	it.concurrent('grace notes resolve to targets with real geometry off their host onsets', async () => {
-		const { result: graces } = await testing.eval(
+		const graces = await testing.inspect(
 			'grace_notes.musicxml',
 			{},
 			graceNoteStats,
@@ -210,7 +210,7 @@ describe('cursor', () => {
 	// A tab grace note must also be a real target so it colors in step with its notation grace: its
 	// fret (TabPosition) carries the engraved glyph the color overlay recolors.
 	it.concurrent('tab grace notes resolve to fret targets with real geometry', async () => {
-		const { result: graces } = await testing.eval(
+		const graces = await testing.inspect(
 			'tab_grace.musicxml',
 			{},
 			graceNoteStats,
@@ -231,7 +231,7 @@ describe('cursor', () => {
 	// bar: everything from its beat on waits for it (V1's C5 and rest, V2's second E4), and V2's
 	// first E4 holds through it. Every bar sits left of the next one's.
 	it.concurrent('a grace note plays in its own step as a fast flick', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'grace_notes.musicxml',
 			{},
 			({ score }) => {
@@ -289,7 +289,7 @@ describe('cursor', () => {
 	// G5 steals 20% (0.4 beats) from the first E5's end, A5 steals 20% (0.4 beats) from the second
 	// E5's start, and the unannotated A5 takes a 65 ms flick (0.13 beats) before the second E5.
 	it.concurrent('after-graces sound at the end of the note they follow', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'grace_after.musicxml',
 			{},
 			({ score }) =>
@@ -320,7 +320,7 @@ describe('cursor', () => {
 	// together in a single flick (0.13 beats) on the beat, before the C5 and the A4/C5 chord they
 	// lead, rather than rolling through their pitches one flick at a time.
 	it.concurrent('a grace chord sounds its pitches together', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'grace_chord.musicxml',
 			{},
 			({ score }) =>
@@ -349,7 +349,7 @@ describe('cursor', () => {
 	// the same pitch repeats WITHOUT a tie (M1's C5 into M2's fresh C5) is the control that DOES
 	// re-attack. Exercises the real parse -> tiedFrom resolution -> classify path end to end.
 	it.concurrent('a tie sustains the note instead of re-attacking it', async () => {
-		const { result } = await testing.eval('tie.musicxml', {}, ({ score }) => {
+		const result = await testing.inspect('tie.musicxml', {}, ({ score }) => {
 			const seq = score.getSequence();
 			const pitches = (notes: ReadonlyArray<{ getPitch(): string | null }>) =>
 				notes.map((n) => n.getPitch()).sort();
@@ -388,7 +388,7 @@ describe('cursor', () => {
 	// into the 2nd (tied-to) chord; all four noteheads (both chords, C5 + E5 each) must be highlighted,
 	// and nothing once playback is done.
 	it.concurrent('a tied chord highlights every member of the tie group', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'tie_chord_dyad.musicxml',
 			{},
 			({ score }) => {
@@ -419,7 +419,7 @@ describe('cursor', () => {
 	// back-jump rather than jumping from its first measure, and that a three-ending block takes
 	// each ending once across three passes. One whole note per measure, so one step per measure.
 	it.concurrent('repeats and endings expand the playback order', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'repeats.musicxml',
 			{},
 			({ score }) => {
@@ -439,17 +439,16 @@ describe('cursor', () => {
 		// the last one has no back-jump so the block ends there. M12 opens a fourth block with two
 		// endings: M13, then back to M12 and out through the two-measure 2nd ending (M14 M15).
 		// M16 opens a fifth block the same shape: M17, back to M16, out through M18.
-		// M19 opens a sixth: its one ending (M20, closed with discontinue) plays once, then M19
-		// again and out to M21, the ending skipped. M22 and M23 append a pair of unnumbered endings
-		// with no forward repeat of their own, so each falls back to the preceding repeat starts.
+		// M19 opens a sixth: its one ending (M20, closed with discontinue and a backward repeat)
+		// plays once, then M19 again and out to M21, the ending skipped. M22 appends an unnumbered
+		// ending with a backward repeat (falling back to M16), then M23 closes with an unnumbered
+		// discontinue ending carrying no backward repeat, so it plays once and finishes.
 		// M8, M13 and M15 are the measures holding two notes rather than a whole note, so each of
 		// their passes contributes two steps; M17 and M18 hold four quarters, so four each.
 		expect(result.order).toEqual([
 			0, 1, 0, 1, 2, 3, 4, 2, 5, 6, 7, 7, 8, 7, 7, 9, 7, 7, 10, 11, 12, 12, 11,
 			13, 14, 14, 15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20, 21,
-			15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20, 22, 11, 12, 12,
-			11, 13, 14, 14, 15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20,
-			21, 15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20,
+			15, 16, 16, 16, 16, 15, 17, 17, 17, 17, 18, 19, 18, 20, 22,
 		]);
 		// Document order is unchanged: only playback expands.
 		expect(result.measureCount).toBe(23);
@@ -462,7 +461,7 @@ describe('cursor', () => {
 	// promises something playback doesn't do. Five measures, one whole rest each, so one step per
 	// measure.
 	it.concurrent('a repeat with times="5" plays its block five times', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'repeats_multiple_times.musicxml',
 			{},
 			({ score }) =>
@@ -482,7 +481,7 @@ describe('cursor', () => {
 	// one is the numbering restarting at 1 on M5: read it as one four-ending group and the outer
 	// repeat never jumps back to M1. One whole note per measure, so one step per measure.
 	it.concurrent('a nested repeat block replays whole on each outer pass', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'repeats_nested.musicxml',
 			{},
 			({ score }) =>
@@ -505,7 +504,7 @@ describe('cursor', () => {
 	// invisible_notes.png hides treble notes on beats the bass prints: every onset must sit inside
 	// its own measure's box and advance right along its system.
 	it.concurrent('a hidden note leaves its onset where the printed notes are', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'invisible_notes.musicxml',
 			{},
 			({ score }) => {
@@ -533,7 +532,7 @@ describe('cursor', () => {
 	// boundary there and the quarter used to ring until the next measure's onset. The end itself
 	// seeds a step: C5 releases at beat 1 while the whole note under it keeps sounding.
 	it.concurrent('a voice that ends before its measure does stops sounding there', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'voice_short.musicxml',
 			{},
 			({ score }) =>

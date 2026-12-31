@@ -21,6 +21,7 @@ const PADDING = 16;
 type Case = {
 	xml: string;
 	config: ConfigInput;
+	intrinsic: { width: number; height: number };
 	// Scroller content-box size as a multiple of the score's engraved size.
 	w: number;
 	h: number;
@@ -209,13 +210,35 @@ describe('scrollContainer', () => {
 	});
 });
 
+const intrinsics = new Map<
+	ConfigInput,
+	Promise<{ width: number; height: number }>
+>();
+
+function intrinsicOf(
+	config: ConfigInput,
+): Promise<{ width: number; height: number }> {
+	let pending = intrinsics.get(config);
+	if (!pending) {
+		pending = testing.inspect(FIXTURE, config, ({ container }) => {
+			const first = container.querySelector('.vexml-canvas') as HTMLElement;
+			return {
+				width: parseFloat(first.style.getPropertyValue('--vexml-width')),
+				height: parseFloat(first.style.getPropertyValue('--vexml-height')),
+			};
+		});
+		intrinsics.set(config, pending);
+	}
+	return pending;
+}
+
 async function run(
 	config: ConfigInput,
 	w: number,
 	h: number,
 	extra: Partial<Case> = {},
 ): Promise<Probe> {
-	return testing.inspect(FIXTURE, config, probe, {
+	return testing.inspect('note.musicxml', {}, probe, {
 		arg: await makeCase(config, w, h, extra),
 	});
 }
@@ -226,7 +249,7 @@ async function shoot(
 	h: number,
 	extra: Partial<Case> = {},
 ) {
-	return testing.eval(FIXTURE, config, probe, {
+	return testing.eval('note.musicxml', {}, probe, {
 		arg: await makeCase(config, w, h, extra),
 	});
 }
@@ -237,9 +260,14 @@ async function makeCase(
 	h: number,
 	extra: Partial<Case> = {},
 ): Promise<Case> {
+	const [xml, intrinsic] = await Promise.all([
+		testing.fixture(FIXTURE),
+		intrinsicOf(config),
+	]);
 	return {
-		xml: await testing.fixture(FIXTURE),
+		xml,
 		config,
+		intrinsic,
 		w,
 		h,
 		at: 0.5,
@@ -258,13 +286,7 @@ function expectLayersAligned(r: Probe): void {
 async function probe({ score, container, render }: VexmlContext, c: Case) {
 	const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 	const BORDER = 4;
-
-	// The fixture's own render (same config) gives the engraved size to scale the scroller from.
-	const first = container.querySelector('.vexml-canvas') as HTMLElement;
-	const intrinsic = {
-		width: parseFloat(first.style.getPropertyValue('--vexml-width')),
-		height: parseFloat(first.style.getPropertyValue('--vexml-height')),
-	};
+	const intrinsic = c.intrinsic;
 	score.dispose();
 	container.replaceChildren();
 
@@ -400,11 +422,13 @@ async function probe({ score, container, render }: VexmlContext, c: Case) {
 							scroller.getBoundingClientRect().left -
 							scroller.clientLeft,
 					),
-					top: Math.round(
-						viewportCanvas.getBoundingClientRect().top -
-							scroller.getBoundingClientRect().top -
-							scroller.clientTop,
-					),
+					// + 0 turns the -0 a fraction of a px above rounds to into 0, which toEqual tells apart.
+					top:
+						Math.round(
+							viewportCanvas.getBoundingClientRect().top -
+								scroller.getBoundingClientRect().top -
+								scroller.clientTop,
+						) + 0,
 				}
 			: null,
 	};

@@ -8,9 +8,18 @@ export class FakeLyricExtendMark implements LyricExtendMark {
 		public verseIndex: number,
 		readonly extendType: 'continue' | 'stop',
 		readonly placement: LyricPlacement = 'below',
+		public verseKey?: string,
 	) {}
 
 	shiftVerses(rows: number): void {
 		this.verseIndex += rows;
+	}
+
+	setVerseIndex(index: number): void {
+		this.verseIndex = index;
+	}
+
+	setVerseKey(verseKey: string): void {
+		this.verseKey = verseKey;
 	}
 }

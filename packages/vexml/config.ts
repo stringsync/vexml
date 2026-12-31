@@ -101,6 +101,11 @@ export type Config = {
 	 * dropped: a notation+tab guitar part collapses to its TAB stave alone (no bracket), and a
 	 * notation-only part disappears entirely. Tablature staves are unaffected. */
 	showNotation: boolean;
+	/** Per-part and per-staff visibility filter, or null to show every part and staff
+	 * (default: null). Composes with `showTabs` and `showNotation`: a staff renders only when
+	 * both its kind (`showTabs`/`showNotation`) and `staffFilter` allow it. Hidden parts and
+	 * staves are omitted from engraving, the rendered cursor, and `readTimeline()` when passed. */
+	staffFilter: StaffFilter | null;
 	/** Fraction (0–1) of the reference width the last system's measures must already fill
 	 * before it is justified to the page edge (default: 0.75). Below it the trailing line
 	 * stays ragged at its natural width; at or above it the line stretches to fill, so a
@@ -449,6 +454,29 @@ export type TabStemPlacement = 'none' | 'above' | 'below';
 /** How cross-staff beamed groups are beamed. */
 export type CrossStaffBeaming = 'between' | 'outer';
 
+/** One part (or subset of its 1-based staves) matched by {@link StaffFilter}. */
+export interface PartStaffFilter {
+	/** Part id (`<score-part id="...">`). */
+	readonly partId: string;
+	/** 1-based staff numbers within the part. Omit to match every staff of the part. */
+	readonly staves?: readonly number[];
+}
+
+/** A part id (matching all staves of that part) or a per-staff {@link PartStaffFilter}. */
+export type StaffFilterTarget = string | PartStaffFilter;
+
+/** Per-part and per-staff visibility filter, composing with `showTabs` and `showNotation`.
+ * - `include`: allowlist of parts or 1-based staves to show (unlisted parts/staves are hidden).
+ * - `exclude`: denylist of parts or 1-based staves to hide.
+ * When both are set, a staff is visible if it matches `include` and does not match `exclude`. */
+export interface StaffFilter {
+	/** Parts (or specific 1-based staves of them) to keep visible. When set, any part or staff
+	 * not listed is hidden. */
+	readonly include?: readonly StaffFilterTarget[];
+	/** Parts (or specific 1-based staves of them) to hide. */
+	readonly exclude?: readonly StaffFilterTarget[];
+}
+
 /** When to print measure numbers above the staff. */
 export type MeasureNumbering =
 	| 'document'
@@ -534,6 +562,7 @@ export const DEFAULT_CONFIG: Config = {
 	crossStaffBeaming: 'between',
 	showTabs: true,
 	showNotation: true,
+	staffFilter: null,
 	stretchSingleSystem: true,
 	minLastSystemFill: 0.75,
 	maxSystemFill: 0.9,

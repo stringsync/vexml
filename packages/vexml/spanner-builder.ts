@@ -12,7 +12,7 @@ import { Appearance } from './appearance';
 import { BeamBuilder, type BeamOptions } from './beam-builder';
 import type { BowedTremolo } from './bowed-tremolo';
 import { CurveConnectors } from './curve-connectors';
-import { GlissandoBuilder } from './glissando-builder';
+import { GlissandoBuilder, type GlissandoOptions } from './glissando-builder';
 import type { Hairpin } from './hairpin';
 import {
 	HammerPullBuilder,
@@ -33,13 +33,19 @@ import { type SpanScope, WHOLE_SCORE } from './span-scope';
 import type { TabCurve } from './tab-curve';
 import type { TabHammerPullLabelSpec } from './tab-hammer-pull-label';
 import type { TabSlideLine } from './tab-slide-line';
+import {
+	type TabVibratoAnchors,
+	TabVibratoBuilder,
+	type TabVibratoOptions,
+} from './tab-vibrato-builder';
+import type { TabVibratoLine } from './tab-vibrato-line';
 import { TieBuilder, type TieOptions } from './tie-builder';
 import { TremoloBuilder } from './tremolo-builder';
 import {
 	type CrossBarlineTupletOptions,
 	TupletBuilder,
 } from './tuplet-builder';
-import { WavyLineBuilder } from './wavy-line-builder';
+import { WavyLineBuilder, type WavyLineOptions } from './wavy-line-builder';
 import { WedgeBuilder, type WedgeOptions } from './wedge-builder';
 
 /*
@@ -179,9 +185,9 @@ export class SpannerBuilder {
 	buildGlissandos(
 		chords: Chord[],
 		byLead: Map<Note, StaveNote>,
-		scope: SpanScope = WHOLE_SCORE,
+		opts: GlissandoOptions = {},
 	): Array<NotationSlide | SingleSlide> {
-		return new GlissandoBuilder().build(chords, byLead, scope);
+		return new GlissandoBuilder().build(chords, byLead, opts);
 	}
 
 	buildWedges(
@@ -195,9 +201,17 @@ export class SpannerBuilder {
 	buildWavyLines(
 		chords: Chord[],
 		byLead: Map<Note, StaveNote>,
-		scope: SpanScope = WHOLE_SCORE,
+		opts: WavyLineOptions = {},
 	): VibratoBracket[] {
-		return new WavyLineBuilder(this.connectors).build(chords, byLead, scope);
+		return new WavyLineBuilder(this.connectors).build(chords, byLead, opts);
+	}
+
+	buildTabVibratos(
+		chords: readonly Chord[],
+		anchors: TabVibratoAnchors,
+		opts: TabVibratoOptions = {},
+	): TabVibratoLine[] {
+		return new TabVibratoBuilder(this.connectors).build(chords, anchors, opts);
 	}
 
 	buildPedals(

@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_guitar-damp-all-above.png",
 	"width": 932,
-	"height": 474,
+	"height": 475,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 417,
-				"y": 113
+				"y": 114
 			},
 			"to": {
 				"x": 419,
-				"y": 154
+				"y": 155
 			},
 			"label": "Damp-all",
 			"note": "Damp-all",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 418,
-				"y": 113
+				"y": 114
 			},
 			"to": {
 				"x": 564,
-				"y": 154
+				"y": 155
 			},
 			"label": "Damp-all",
 			"note": "Damp-all",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 435,
-				"y": 148
+				"y": 149
 			},
 			"to": {
 				"x": 447,
-				"y": 158
+				"y": 159
 			},
 			"label": "Damp-all",
 			"note": "Damp-all",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 403,
-				"y": 246
+				"y": 247
 			},
 			"to": {
 				"x": 414,
-				"y": 257
+				"y": 258
 			},
 			"label": "Damp-all",
 			"note": "Damp-all",

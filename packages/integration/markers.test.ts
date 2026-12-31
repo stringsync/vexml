@@ -6,7 +6,7 @@ describe('markers', () => {
 	// Caller markers and the loupe, end to end in a real browser. The fn peeks at the DOM vexml
 	// built (the marker's <div>, the loupe's <canvas>) to check what a caller only sees on screen.
 	it.concurrent('stacks a rounded marker by z-index and magnifies it with the engraving in a loupe', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'note.musicxml',
 			{},
 			async ({ score, container }) => {
@@ -131,7 +131,7 @@ describe('markers', () => {
 	// A page painting its own paper behind a transparent score, with the score shrunk to under half
 	// size: each frame must replace the last, and the magnified bitmaps must line up with markers.
 	it.concurrent('repaints cleanly over transparent paper and lines layers up with markers when shrunk', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'note.musicxml',
 			{ backgroundColor: 'transparent' },
 			async ({ score, container }) => {
@@ -211,7 +211,7 @@ describe('markers', () => {
 	// layer. On screen each erases only its own canvas; in the loupe they once cut see-through
 	// holes in the paper, and the decoration's took the digit under it along.
 	it.concurrent('keeps the paper and the engraving under a clear in a loupe', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'structure_notation_and_tab_parts.musicxml',
 			{},
 			async ({ score }) => {

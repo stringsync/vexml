@@ -34,13 +34,9 @@ describe('createSnapshot', () => {
 	});
 
 	it.concurrent('colors notes from their outlines', async () => {
-		const snapshot = await createSnapshot(
-			await testing.fixture('score_amazing_grace.musicxml'),
-			createCanvas(1, 1),
-			{ fonts: FONTS, fontRegistry: GlobalFonts },
-		);
+		const snapshot = await snapshotOf('score_amazing_grace.musicxml');
 		const { image, result } = await testing.eval(
-			'score_amazing_grace.musicxml',
+			'note.musicxml',
 			{},
 			colorHeadless,
 			{ arg: snapshot },
@@ -72,12 +68,28 @@ type Summary = {
 };
 type Replayed = { full: Summary; replayed: Summary };
 
+const snapshots = new Map<string, Promise<ScoreSnapshot>>();
+
+function snapshotOf(
+	file: string,
+	config: ConfigInput = {},
+): Promise<ScoreSnapshot> {
+	const key = `${file}:${JSON.stringify(config)}`;
+	let pending = snapshots.get(key);
+	if (!pending) {
+		pending = (async () =>
+			createSnapshot(await testing.fixture(file), createCanvas(1, 1), {
+				config,
+				fonts: FONTS,
+				fontRegistry: GlobalFonts,
+			}))();
+		snapshots.set(key, pending);
+	}
+	return pending;
+}
+
 async function headless(file: string, config: ConfigInput = {}) {
-	const snapshot = await createSnapshot(
-		await testing.fixture(file),
-		createCanvas(1, 1),
-		{ config, fonts: FONTS, fontRegistry: GlobalFonts },
-	);
+	const snapshot = await snapshotOf(file, config);
 	return testing.eval(file, config, replayHeadless, {
 		arg: { snapshot, config },
 	});

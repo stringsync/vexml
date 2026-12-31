@@ -73,9 +73,8 @@ describe('LazyLayoutPlan', () => {
 	});
 
 	it('places a system once the two after it have begun, measuring only that far', async () => {
-		const score = await parse(LONG);
+		const { score, whole } = await longWhole();
 		const plan = planner().begin(score, DEFAULT_CONFIG);
-		const whole = planner().plan(score, DEFAULT_CONFIG);
 		const systemsOf = (boxes: readonly { systemIndex: number }[]) =>
 			new Set(boxes.map((b) => b.systemIndex)).size;
 
@@ -90,8 +89,7 @@ describe('LazyLayoutPlan', () => {
 	});
 
 	it('forecasts a system for every measure, exact where placed, moving as the plan advances', async () => {
-		const score = await parse(LONG);
-		const whole = planner().plan(score, DEFAULT_CONFIG);
+		const { score, whole } = await longWhole();
 		const plan = planner().begin(score, DEFAULT_CONFIG);
 		const wholeCount = new Set(whole.boxes.map((b) => b?.systemIndex)).size;
 
@@ -119,7 +117,7 @@ describe('LazyLayoutPlan', () => {
 	});
 
 	it('comes complete for a panoramic layout, widen, and a layout following the document', async () => {
-		const score = await parse(LONG);
+		const { score } = await longWhole();
 		const configs: Config[] = [
 			{ ...DEFAULT_CONFIG, layout: DEFAULT_PANORAMIC_LAYOUT },
 			{
@@ -288,4 +286,18 @@ async function parse(fixture: string) {
 		throw new Error(`${fixture} has no parts`);
 	}
 	return score;
+}
+
+let cachedLongWhole: Promise<{
+	score: Awaited<ReturnType<typeof parse>>;
+	whole: ReturnType<LayoutPlanner['plan']>;
+}> | null = null;
+
+function longWhole() {
+	cachedLongWhole ??= (async () => {
+		const score = await parse(LONG);
+		const whole = planner().plan(score, DEFAULT_CONFIG);
+		return { score, whole };
+	})();
+	return cachedLongWhole;
 }

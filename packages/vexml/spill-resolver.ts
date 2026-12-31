@@ -6,6 +6,7 @@ export interface SpillReport {
 	observedStaveSpill: ReadonlyMap<number, ReadonlyMap<number, StaveSpill>>;
 	observedOverflow: ReadonlyMap<number, number>;
 	lyricsStepped: boolean;
+	harmoniesStepped?: boolean;
 	voltasLifted: boolean;
 	hairpinsStacked: boolean;
 	ottavasStacked?: boolean;
@@ -83,6 +84,9 @@ export class SpillResolver {
 		// and can only see its own notes, so a system whose columns wanted different heights
 		// drew a stepped verse, and pass two pins the whole row to the deepest of them.
 		const needsLyricPin = report.lyricsStepped;
+		// Chord symbols above the staff and Roman numerals below likewise share one baseline
+		// per system row; redraw when columns disagreed on pass one.
+		const needsHarmonyPin = Boolean(report.harmoniesStepped);
 		// A volta bracket is drawn with its stave, before the notes it spans are formatted, so
 		// a measure whose notes climb through it is only visible after the fact. Pass two
 		// redraws the brackets lifted clear.
@@ -116,6 +120,7 @@ export class SpillResolver {
 				respace ||
 				needsOverflow ||
 				needsLyricPin ||
+				needsHarmonyPin ||
 				needsVoltaLift ||
 				needsHairpinRoom ||
 				needsOttavaRoom ||
@@ -151,15 +156,26 @@ export class SpillResolver {
 		spill: ReadonlyMap<number, StaveSpill>,
 		fixed?: readonly boolean[],
 	): number[] {
+		const drawnRows: number[] = [];
+		for (let i = 0; i < planned.length; i++) {
+			if (spill.has(i)) {
+				drawnRows.push(i);
+			}
+		}
+		if (drawnRows.length <= 1) {
+			return [...planned];
+		}
 		// planned gap size -> the widest any gap of that size turned out to need.
 		const resolved = new Map<number, number>();
 		const plannedGaps: (number | null)[] = [];
-		for (let i = 1; i < planned.length; i++) {
-			const above = spill.get(i - 1);
-			const below = spill.get(i);
-			const plannedGap = (planned[i] ?? 0) - (planned[i - 1] ?? 0);
+		for (let j = 1; j < drawnRows.length; j++) {
+			const prevRow = drawnRows[j - 1] as number;
+			const row = drawnRows[j] as number;
+			const above = spill.get(prevRow);
+			const below = spill.get(row);
+			const plannedGap = (planned[row] ?? 0) - (planned[prevRow] ?? 0);
 			// A fixed gap stays as planned, and takes no part in the size groups below.
-			if (fixed?.[i]) {
+			if (fixed?.[row]) {
 				plannedGaps.push(null);
 				continue;
 			}
@@ -179,14 +195,30 @@ export class SpillResolver {
 			);
 		}
 
-		const offsets = [planned[0] ?? 0];
-		plannedGaps.forEach((plannedGap, g) => {
+		const offsets = [...planned];
+		let prevRow = drawnRows[0] as number;
+		for (let j = 1; j < drawnRows.length; j++) {
+			const row = drawnRows[j] as number;
+			const plannedGap = plannedGaps[j - 1];
 			const gap =
-				plannedGap === null
-					? (planned[g + 1] ?? 0) - (planned[g] ?? 0)
+				plannedGap === null || plannedGap === undefined
+					? (planned[row] ?? 0) - (planned[prevRow] ?? 0)
 					: (resolved.get(plannedGap) ?? plannedGap);
-			offsets.push((offsets.at(-1) ?? 0) + gap);
-		});
+			const nextOffset = (offsets[prevRow] ?? 0) + gap;
+			const shift = nextOffset - (planned[row] ?? 0);
+			// Carry any suppressed/spacer rows between prevRow and row along cleanly.
+			for (let r = prevRow + 1; r < row; r++) {
+				offsets[r] = (planned[r] ?? 0) + shift;
+			}
+			offsets[row] = nextOffset;
+			prevRow = row;
+		}
+		// Carry any trailing suppressed/spacer rows after the last drawn row by its shift.
+		const lastRow = drawnRows.at(-1) as number;
+		const trailingShift = (offsets[lastRow] ?? 0) - (planned[lastRow] ?? 0);
+		for (let r = lastRow + 1; r < planned.length; r++) {
+			offsets[r] = (planned[r] ?? 0) + trailingShift;
+		}
 		return offsets;
 	}
 

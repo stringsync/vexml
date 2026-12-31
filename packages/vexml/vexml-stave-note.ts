@@ -1,18 +1,23 @@
 import {
+	BoundingBox,
 	Element,
 	Modifier,
 	type NoteHead,
+	type NoteMetrics,
 	StaveNote,
 	Stem,
 	VexFlow,
 } from 'vexflow/core';
 import { chordParenthesisPx } from './chord-parenthesis';
+import { LYRIC_PADDING } from './constants';
 import { CUE_HEAD_SCALE } from './cue-note';
+import { isLyricMark } from './lyric-mark';
 import {
 	drawVisibleNoteHeads,
 	NO_HIDDEN_NOTE_HEADS,
 	trimFormatterRightShiftOverlap,
 	type VexmlNoteOverrides,
+	withBrushOrnamentRoom,
 } from './vexml-overrides';
 
 const NO_CUE_NOTE_HEADS: ReadonlySet<number> = new Set();
@@ -58,6 +63,9 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 	/* Scale factor for the flag when every head in the chord is `<type size="large">`. */
 	flagScale = 1;
 
+	/* This note's share of full size on a `<staff-size>` stave (see StaffScaler). */
+	staffScale = 1;
+
 	/* Sounding semitone alteration per key (0 natural, 1 sharp, -1 flat), for altered-unison checks. */
 	keyAlters: readonly (number | undefined)[] = [];
 
@@ -93,6 +101,11 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 			}
 			this.reset();
 		}
+	}
+
+	override getFontScale(): number {
+		// VexFlow reads the scale while constructing the note, before the field is set.
+		return super.getFontScale() * (this.staffScale ?? 1);
 	}
 
 	/* A long or maxima hangs its stem from the head's right edge, whichever way it points. */
@@ -277,17 +290,15 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 		}
 	}
 
-	private drawOppositeStem(): void {
-		const ctx = this.checkContext();
+	private buildOppositeStem(x: number): Stem | null {
+		if (!this.doubleStem || !this.hasStem()) {
+			return null;
+		}
 		const ys = this.getYs();
 		if (ys.length === 0) {
-			return;
+			return null;
 		}
 		const opposite = this.getStemDirection() === Stem.UP ? Stem.DOWN : Stem.UP;
-		const x =
-			opposite === Stem.UP
-				? this.getNoteHeadEndX() - Stem.WIDTH / 2
-				: this.getNoteHeadBeginX() + Stem.WIDTH / 2;
 		const second = new Stem({
 			xBegin: x,
 			xEnd: x,
@@ -296,17 +307,58 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 			stemExtension: 0,
 			stemDirection: opposite,
 		});
+		if (this.shouldDrawFlag()) {
+			second.adjustHeightForFlag();
+		}
+		return second;
+	}
+
+	/** Vertical extents of the opposite stem on `<stem>double</stem>` notes, or null when absent. */
+	getOppositeStemExtents(): { topY: number; baseY: number } | null {
+		return this.buildOppositeStem(0)?.getExtents() ?? null;
+	}
+
+	/** X coordinate of the opposite stem on `<stem>double</stem>` notes, or null when absent. */
+	getOppositeStemX(): number | null {
+		if (!this.doubleStem || !this.hasStem()) {
+			return null;
+		}
+		const opposite = this.getStemDirection() === Stem.UP ? Stem.DOWN : Stem.UP;
+		return opposite === Stem.UP
+			? this.getNoteHeadEndX() - Stem.WIDTH / 2
+			: this.getNoteHeadBeginX() + Stem.WIDTH / 2;
+	}
+
+	override getBoundingBox(): BoundingBox {
+		const box = super.getBoundingBox();
+		const opposite = this.getOppositeStemExtents();
+		if (!opposite) {
+			return box;
+		}
+		const minY = Math.min(box.getY(), opposite.topY, opposite.baseY);
+		const maxY = Math.max(
+			box.getY() + box.getH(),
+			opposite.topY,
+			opposite.baseY,
+		);
+		return new BoundingBox(box.getX(), minY, box.getW(), maxY - minY);
+	}
+
+	private drawOppositeStem(): void {
+		const ctx = this.checkContext();
+		const x = this.getOppositeStemX();
+		const second = x !== null ? this.buildOppositeStem(x) : null;
+		if (!second || x === null) {
+			return;
+		}
+		const opposite = this.getStemDirection() === Stem.UP ? Stem.DOWN : Stem.UP;
 		const primaryStyle = this.getStem()?.getStyle();
 		if (primaryStyle) {
 			second.setStyle(primaryStyle);
 		}
-		const drawFlag = this.shouldDrawFlag();
-		if (drawFlag) {
-			second.adjustHeightForFlag();
-		}
 		ctx.openGroup('stavenote');
 		second.setContext(ctx).drawWithStyle();
-		if (drawFlag) {
+		if (this.shouldDrawFlag()) {
 			const upCode = this.glyphProps.codeFlagUp;
 			if (upCode) {
 				const code =
@@ -332,9 +384,19 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 	}
 
 	override getMetrics() {
-		const metrics = trimFormatterRightShiftOverlap(
-			super.getMetrics(),
-			this.formatterRightShiftOverlap,
+		const flagRightPx =
+			this.stemDirection === Stem.UP && this.hasFlag()
+				? (this.flag?.getWidth() ?? 0)
+				: 0;
+		const metrics = withBrushOrnamentRoom(
+			this,
+			this.withLyricAir(
+				trimFormatterRightShiftOverlap(
+					super.getMetrics(),
+					this.formatterRightShiftOverlap,
+				),
+			),
+			flagRightPx,
 		);
 		const short =
 			this.wedgeRoom -
@@ -342,6 +404,25 @@ export class VexmlStaveNote extends StaveNote implements VexmlNoteOverrides {
 		return short > 0
 			? { ...metrics, modRightPx: metrics.modRightPx + short }
 			: metrics;
+	}
+
+	/*
+	 * vexflow reserves nothing on the side a left- or right-justified annotation is anchored
+	 * to, so a right-justified syllable would run into a left-justified one after it.
+	 */
+	private withLyricAir(metrics: NoteMetrics): NoteMetrics {
+		let { modLeftPx, modRightPx } = metrics;
+		for (const modifier of this.getModifiers()) {
+			if (!isLyricMark(modifier)) {
+				continue;
+			}
+			if (modifier.justify === 'left') {
+				modLeftPx = Math.max(modLeftPx, LYRIC_PADDING);
+			} else if (modifier.justify === 'right') {
+				modRightPx = Math.max(modRightPx, LYRIC_PADDING);
+			}
+		}
+		return { ...metrics, modLeftPx, modRightPx };
 	}
 
 	override drawLedgerLines(): void {

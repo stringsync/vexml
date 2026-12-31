@@ -60,7 +60,7 @@ describe('stickySignatures', () => {
 	});
 
 	it.concurrent('leaves the DOM alone when off', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'score_wanna_skip_class.musicxml',
 			{ layout: { type: 'panoramic' }, width: WIDTH },
 			({ container }) => container.querySelector('.vexml-fold') !== null,
@@ -69,7 +69,7 @@ describe('stickySignatures', () => {
 	});
 
 	it.concurrent('keeps the sticky fold full size under an ancestor CSS transform', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'articulations.musicxml',
 			STICKY,
 			async ({ container }: VexmlContext) => {

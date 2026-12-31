@@ -163,6 +163,46 @@ describe('ExpressionResolver', () => {
 			expect(g2.techniques).toContain('glissando');
 		});
 
+		it('glides up into a lone slide-in and up out of a lone slide-out', () => {
+			const doc = parse(
+				measure(
+					1,
+					noteXml('E', 4, { notations: '<slide type="stop" number="1"/>' }) +
+						noteXml('G', 4, {
+							notations:
+								'<slide type="stop" number="2"/><slide type="start" number="1"/>',
+						}),
+				),
+			);
+			const slideIn = at(exprs(doc), 0);
+			const inAndOut = at(exprs(doc), 1);
+
+			expect(slideIn.pitchCurve).toEqual([
+				{ offset: 0, semitones: -2 },
+				{ offset: 0.25, semitones: 0 },
+				{ offset: 1, semitones: 0 },
+			]);
+			expect(slideIn.pitchStepped).toBe(false);
+			expect(slideIn.techniques).toContain('slide');
+			expect(inAndOut.pitchCurve).toEqual([
+				{ offset: 0, semitones: -2 },
+				{ offset: 0.25, semitones: 0 },
+				{ offset: 0.7, semitones: 0 },
+				{ offset: 1, semitones: 2 },
+			]);
+		});
+
+		it('leaves the note a paired slide arrives on flat', () => {
+			const doc = parse(
+				measure(
+					1,
+					noteXml('E', 4, { notations: '<slide type="start" number="1"/>' }) +
+						noteXml('G', 4, { notations: '<slide type="stop" number="1"/>' }),
+				),
+			);
+			expect(at(exprs(doc), 1).pitchCurve).toEqual([]);
+		});
+
 		it('builds entry and exit pitch curves for scoop, plop, doit, and falloff', () => {
 			const doc = parse(
 				measure(
@@ -340,13 +380,127 @@ describe('ExpressionResolver', () => {
 			expect(staccAccent.gate).toBe(0.5);
 			expect(staccAccent.velocity).toBeGreaterThan(0.75);
 			expect(staccatissimo.gate).toBe(0.25);
-			expect(fermata.gate).toBeGreaterThan(1.8);
+			expect(fermata.gate).toBe(1);
 			expect(fermata.techniques).toContain('fermata');
 
 			// Downward arpeggio strikes highest pitch first.
 			expect(g4.onsetDelayMs).toBe(0);
 			expect(e4.onsetDelayMs).toBe(25);
 			expect(c4.onsetDelayMs).toBe(50);
+		});
+
+		it('keeps a staccato note short under a fermata', () => {
+			const doc = parse(
+				measure(
+					1,
+					noteXml('C', 4, {
+						notations: '<fermata/><articulations><staccato/></articulations>',
+					}),
+				),
+			);
+			expect(at(exprs(doc), 0).gate).toBe(0.5);
+		});
+
+		it('rolls a grand-staff arpeggio from the bottom of the left hand to the top of the right', () => {
+			const arp = '<arpeggiate/>';
+			expect(
+				rollDelays(
+					grandStaff(
+						[
+							['C', 5, arp],
+							['E', 5, arp],
+						],
+						[
+							['C', 3, arp],
+							['G', 3, arp],
+						],
+					),
+				),
+			).toEqual({ C3: 0, G3: 25, C5: 50, E5: 75 });
+		});
+
+		it('rolls a downward grand-staff arpeggio from the top, an undirected hand following the other', () => {
+			const down = '<arpeggiate direction="down"/>';
+			expect(
+				rollDelays(
+					grandStaff(
+						[
+							['C', 5, down],
+							['E', 5, down],
+						],
+						[
+							['C', 3, '<arpeggiate/>'],
+							['G', 3, '<arpeggiate/>'],
+						],
+					),
+				),
+			).toEqual({ E5: 0, C5: 25, G3: 50, C3: 75 });
+		});
+
+		it.each([
+			['number="1"', 'number="2"', { C3: 0, G3: 25, C5: 0, E5: 25 }],
+			['unbroken="no"', 'unbroken="no"', { C3: 0, G3: 25, C5: 0, E5: 25 }],
+			['direction="up"', 'direction="down"', { G3: 0, C3: 25, C5: 0, E5: 25 }],
+		])('rolls hands marked %s and %s apart', (right, left, delays) => {
+			const rightMark = `<arpeggiate ${right}/>`;
+			const leftMark = `<arpeggiate ${left}/>`;
+			expect(
+				rollDelays(
+					grandStaff(
+						[
+							['C', 5, rightMark],
+							['E', 5, rightMark],
+						],
+						[
+							['C', 3, leftMark],
+							['G', 3, leftMark],
+						],
+					),
+				),
+			).toEqual(delays);
+		});
+
+		it('rolls two numbered arpeggios within one chord separately, unmarked notes with the first', () => {
+			const one = '<arpeggiate number="1"/>';
+			const two = '<arpeggiate number="2" direction="down"/>';
+			expect(
+				rollDelays(
+					grandStaff(
+						[
+							['C', 5, one],
+							['D', 5, ''],
+							['G', 5, two],
+							['B', 5, two],
+						],
+						[['C', 3, '']],
+					),
+				),
+			).toEqual({ C5: 0, D5: 25, B5: 0, G5: 25, C3: 0 });
+		});
+
+		it('strikes a pitch both hands write once, and rolls a single left-hand note under a chord', () => {
+			const arp = '<arpeggiate/>';
+			const resolved = exprs(
+				grandStaff(
+					[
+						['C', 4, arp],
+						['E', 4, arp],
+					],
+					[['C', 4, arp]],
+				),
+			);
+			expect(resolved.map((e) => e.onsetDelayMs)).toEqual([0, 25, 0]);
+			expect(
+				rollDelays(
+					grandStaff(
+						[
+							['C', 5, arp],
+							['E', 5, arp],
+						],
+						[['C', 3, arp]],
+					),
+				),
+			).toEqual({ C3: 0, C5: 25, E5: 50 });
 		});
 
 		it('interpolates hairpins across barlines into target dynamics and handles sfz/fp', () => {
@@ -466,6 +620,40 @@ function noteXml(step: string, octave = 4, opts: NoteXmlOptions = {}): string {
 		? `<notations>${opts.notations}</notations>`
 		: '';
 	return `<note${opts.attrs ? ` ${opts.attrs}` : ''}>${chord}<pitch><step>${step}</step>${alter}<octave>${octave}</octave></pitch><duration>${dur}</duration>${tie}<type>${type}</type>${head}${notations}</note>`;
+}
+
+type HandNote = readonly [step: string, octave: number, notations: string];
+
+function grandStaff(
+	right: readonly HandNote[],
+	left: readonly HandNote[],
+): MDocument {
+	const hand = (notes: readonly HandNote[], staff: number) =>
+		notes
+			.map(([step, octave, notations], i) =>
+				noteXml(step, octave, {
+					chord: i > 0,
+					notations,
+					notehead: `<staff>${staff}</staff>`,
+				}),
+			)
+			.join('');
+	return parse(
+		measure(
+			1,
+			`${hand(right, 1)}<backup><duration>2</duration></backup>${hand(left, 2)}`,
+		),
+	);
+}
+
+function rollDelays(doc: MDocument): Record<string, number> {
+	const resolved = exprs(doc);
+	return Object.fromEntries(
+		measureNotes(doc).map((note, i) => [
+			`${note.pitch?.step}${note.pitch?.octave}`,
+			at(resolved, i).onsetDelayMs,
+		]),
+	);
 }
 
 interface NoteXmlOptions {

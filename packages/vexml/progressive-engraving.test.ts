@@ -179,6 +179,38 @@ describe('ProgressiveEngraving', () => {
 			textOpsOf(whole.stage.engravings[0], LONG_TITLE),
 		);
 	});
+
+	it('draws through an undrawn off-screen system when paintRegion targets it', async () => {
+		const whole = await wholeLong();
+		const { score, stage } = await render(LONG, { progressive: true });
+		const shownBefore = stage.shownSystems();
+		const ctx = {} as CanvasRenderingContext2D;
+
+		const midSystem = whole.score.getSystems()[shownBefore + 1];
+		const lastSystem = whole.score.getSystems().at(-1);
+		if (!midSystem || !lastSystem) {
+			throw new Error('expected off-screen systems in LONG fixture');
+		}
+		expect(score.isComplete()).toBe(false);
+		score.paintRegion(ctx, midSystem.rect);
+
+		expect(stage.extensions.length).toBeGreaterThan(shownBefore);
+		expect(score.isComplete()).toBe(false);
+		expect(score.getSystems()[midSystem.getIndex()]?.rect).toEqual(
+			midSystem.rect,
+		);
+
+		score.paintRegion(ctx, lastSystem.rect, { scale: 2 });
+
+		expect(score.isComplete()).toBe(true);
+		expect(stage.engravings.at(-1)?.ops).toEqual(
+			whole.stage.engravings[0]?.ops ?? [],
+		);
+		expect(stage.paintedRegions).toEqual([
+			{ ctx, region: midSystem.rect, scale: 1 },
+			{ ctx, region: lastSystem.rect, scale: 2 },
+		]);
+	});
 });
 
 // What is wrong with the score's systems right now, as `system:measure` entries: a system not

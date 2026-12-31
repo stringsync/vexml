@@ -1,3 +1,5 @@
+import { Rect } from 'core/geometry';
+import { Element } from 'vexflow/core';
 import type { Config } from './config';
 import {
 	ENCLOSURE_PADDING,
@@ -8,6 +10,7 @@ import {
 	HEADER_TITLE_SIZE,
 	PAGE_MARGIN_X,
 } from './constants';
+import { FontFamilies } from './font-families';
 import { LoadedImages } from './loaded-images';
 import type {
 	CreditImage,
@@ -16,6 +19,8 @@ import type {
 	ScoreHeaderStyles,
 	TextFormat,
 } from './score-reader';
+import { TextEnclosure } from './text-enclosure';
+import { TextWrapper } from './text-wrapper';
 
 /** One `<credit-image>` placed in the score header, in header-local coordinates. */
 export type HeaderImage = {
@@ -31,7 +36,8 @@ export type HeaderImage = {
 };
 
 /* One line of the header: its text, size and weight, the x its `align` side hangs from, and
- * its baseline below the header's top. */
+ * its baseline below the header's top. An enclosed text that wrapped is one line whose text
+ * holds the breaks, since one shape surrounds them all; `baseline` is then its first row's. */
 export type HeaderLine = {
 	text: string;
 	size: number;
@@ -54,10 +60,14 @@ export type HeaderLine = {
  * Where the score header's lines go: the title and subtitles centered on the page, then the
  * left and right columns side by side beneath them. The layout planner reserves its height
  * above the first system and the draw pass lays its lines out at the page width, so both
- * read the one stack here.
+ * read the one stack here. A text wider than the page's content wraps.
  */
 export class HeaderPlan {
+	private lastStack: (HeaderStack & { width: number }) | null = null;
+
 	private constructor(
+		private readonly labelFont: string,
+		private readonly documentFonts: boolean,
 		private readonly header: ScoreHeader,
 		private readonly styles: ScoreHeaderStyles | null = null,
 		private readonly documentLayout = false,
@@ -74,6 +84,8 @@ export class HeaderPlan {
 	): HeaderPlan | null {
 		return config.showHeader && config.layout.type !== 'panoramic' && header
 			? new HeaderPlan(
+					new FontFamilies(config.fonts).textStack,
+					config.documentFonts,
 					header,
 					styles,
 					config.layout.documentLayout !== 'ignore',
@@ -94,25 +106,113 @@ export class HeaderPlan {
 		let y = 0;
 		this.header.footer.forEach((text, i) => {
 			const style = styles?.[i] ?? null;
-			const size = style?.fontSize ?? HEADER_FOOTER_SIZE;
-			const pad = this.enclosurePad(style, size);
-			y += pad + size;
-			lines.push(
-				this.decorate(
-					{
-						text,
-						size,
-						weight: style?.explicitBold ? 'bold' : 'normal',
-						align: 'center',
-						x: width / 2,
-						baseline: y,
-					},
-					style,
-				),
-			);
-			y += size * DESCENT + pad;
+			y = this.placeText(lines, y, {
+				text,
+				size: style?.fontSize ?? HEADER_FOOTER_SIZE,
+				bold: style?.explicitBold ?? false,
+				align: 'center',
+				x: width / 2,
+				room: contentWidth(width),
+				style,
+			});
 		});
 		return { lines, height: y };
+	}
+
+	private placeText(
+		lines: HeaderLine[],
+		top: number,
+		spec: HeaderText,
+	): number {
+		const { size, bold, align, x, style } = spec;
+		const block = this.fit(spec);
+		let y = top + block.above;
+		block.texts.forEach((text, i) => {
+			const line = this.decorate(
+				{
+					text,
+					size,
+					weight: bold ? 'bold' : 'normal',
+					align,
+					x,
+					baseline: y + size,
+				},
+				style,
+			);
+			if (i > 0) {
+				// Only the first row sits at the authored height; the rest follow under it.
+				delete line.docY;
+			}
+			lines.push(line);
+			y += rowsOf(line) * size * LINE_STEP;
+		});
+		return y + block.below;
+	}
+
+	private fit(spec: HeaderText): {
+		texts: string[];
+		width: number;
+		above: number;
+		below: number;
+	} {
+		const { text, size, style, room } = spec;
+		const measure = (run: string) => this.measure(run, spec);
+		const wrapper = new TextWrapper(measure);
+		const widest = (rows: string[]) => Math.max(...rows.map(measure));
+		const shape = style?.format?.enclosure;
+		if (!shape || shape === 'none') {
+			const texts = wrapper.wrap(text, room);
+			return { texts, width: widest(texts), above: 0, below: 0 };
+		}
+		const pad = this.enclosurePad(style, size);
+		const enclosure = new TextEnclosure(shape, pad);
+		const heightOf = (rows: string[]) =>
+			size + (rows.length - 1) * size * LINE_STEP;
+		// How much wider than its text a shape is depends on the text's own proportions, so
+		// narrow the text until the shape around it fits.
+		let limit = room - 2 * pad;
+		let rows = wrapper.wrap(text, limit);
+		let box = enclosure.size(widest(rows), heightOf(rows));
+		const minLimit = Math.max(size * 2, 1);
+		for (let iter = 0; iter < 32 && box.w > room && limit > minLimit; iter++) {
+			limit *= 0.9;
+			rows = wrapper.wrap(text, limit);
+			box = enclosure.size(widest(rows), heightOf(rows));
+		}
+		if (rows.length === 1) {
+			return { texts: rows, width: box.w, above: pad, below: pad };
+		}
+		const inner = enclosure.textBox(
+			new Rect(0, 0, box.w, box.h),
+			widest(rows),
+			heightOf(rows),
+		);
+		return {
+			texts: [rows.join('\n')],
+			width: box.w,
+			above: inner.y,
+			below: box.h - inner.bottom,
+		};
+	}
+
+	/* A run's width in the face the draw pass sets it in, or the 0.6-em estimate where there is
+	 * no canvas to measure with. */
+	private measure(text: string, { size, bold, style }: HeaderText): number {
+		const family = style?.format?.family;
+		const face =
+			this.documentFonts && family
+				? FontFamilies.documentStack(family, this.labelFont)
+				: this.labelFont;
+		const { width } = new Element()
+			.setFont(
+				face,
+				size,
+				bold ? 'bold' : 'normal',
+				style?.format?.italic ? 'italic' : 'normal',
+			)
+			.setText(text)
+			.getTextMetrics();
+		return width > 0 ? width : text.length * size * 0.6;
 	}
 
 	private decorate(line: HeaderLine, style: CreditStyle | null): HeaderLine {
@@ -142,8 +242,8 @@ export class HeaderPlan {
 		return this.stack(width).images;
 	}
 
-	/* A credit line's width, estimated at 0.6 of its font size per character: the planner has
-	 * no canvas to measure with. */
+	/* An estimate that ignores the credit's own size, kept beside the measured width so a pair
+	 * that has always stacked still does. */
 	private creditWidth(text: string): number {
 		return text.length * HEADER_CREDIT_SIZE * 0.6;
 	}
@@ -202,11 +302,14 @@ export class HeaderPlan {
 		return resolved;
 	}
 
-	private stack(width: number): {
-		lines: HeaderLine[];
-		images: HeaderImage[];
-		height: number;
-	} {
+	private stack(width: number): HeaderStack {
+		if (this.lastStack?.width !== width) {
+			this.lastStack = { ...this.buildStack(width), width };
+		}
+		return this.lastStack;
+	}
+
+	private buildStack(width: number): HeaderStack {
 		const lines: HeaderLine[] = [];
 		const images: HeaderImage[] = [];
 		const cs = this.styles;
@@ -267,24 +370,15 @@ export class HeaderPlan {
 		}
 		const titleTop = y;
 		for (const { text, size: baseSize, style, defaultBold } of centered) {
-			const size = style?.fontSize ?? baseSize;
-			const bold = style?.explicitBold ?? defaultBold;
-			const pad = this.enclosurePad(style, size);
-			y += pad + size;
-			lines.push(
-				this.decorate(
-					{
-						text,
-						size,
-						weight: bold ? 'bold' : 'normal',
-						align: 'center',
-						x: width / 2,
-						baseline: y,
-					},
-					style,
-				),
-			);
-			y += size * DESCENT + pad;
+			y = this.placeText(lines, y, {
+				text,
+				size: style?.fontSize ?? baseSize,
+				bold: style?.explicitBold ?? defaultBold,
+				align: 'center',
+				x: width / 2,
+				room: contentWidth(width),
+				style,
+			});
 		}
 		if (this.header.symbols.length > 0) {
 			y += HEADER_SYMBOL_SIZE;
@@ -347,67 +441,38 @@ export class HeaderPlan {
 			y += SIDE_GAP;
 		}
 		for (let row = 0; row < rows; row++) {
-			const left = this.header.left[row];
-			const right = this.header.right[row];
-			const leftStyle = cs?.left[row] ?? null;
-			const rightStyle = cs?.right[row] ?? null;
-			const leftSize = leftStyle?.fontSize ?? HEADER_CREDIT_SIZE;
-			const rightSize = rightStyle?.fontSize ?? HEADER_CREDIT_SIZE;
-			// Side by side unless their estimated widths would run into each other, then the
-			// right column's line drops to a row of its own under the left's.
-			const stacked =
-				!!left &&
-				!!right &&
-				this.creditWidth(left) + this.creditWidth(right) + SIDE_GAP >
-					width - 2 * PAGE_MARGIN_X;
-			const leftPad = this.enclosurePad(leftStyle, leftSize);
-			const rightPad = this.enclosurePad(rightStyle, rightSize);
-			const rowSize = stacked ? leftSize : Math.max(leftSize, rightSize);
-			const rowPad = stacked ? leftPad : Math.max(leftPad, rightPad);
-			y += rowPad + rowSize;
-			const sides = [
-				{
-					text: left,
-					align: 'left',
-					x: PAGE_MARGIN_X,
-					style: leftStyle,
-					size: leftSize,
-				},
-				{
-					text: right,
-					align: 'right',
-					x: width - PAGE_MARGIN_X,
-					style: rightStyle,
-					size: rightSize,
-				},
-			] as const;
-			for (const { text, align, x, style, size } of sides) {
-				if (!text) {
-					continue;
-				}
-				if (stacked && align === 'right') {
-					y += rightPad + size;
-				}
-				lines.push(
-					this.decorate(
-						{
-							text,
-							size,
-							weight: style?.explicitBold ? 'bold' : 'normal',
-							align,
-							x,
-							baseline: y,
-						},
-						style,
-					),
-				);
-				if (stacked && align === 'left') {
-					y += size * DESCENT + leftPad;
-				}
+			const left = this.creditText('left', row, width);
+			const right = this.creditText('right', row, width);
+			// Side by side unless they would run into each other, then the right column's line
+			// drops to a row of its own under the left's.
+			if (
+				left &&
+				right &&
+				(this.creditWidth(left.text) + this.creditWidth(right.text) + SIDE_GAP >
+					contentWidth(width) ||
+					this.fit(left).width + this.fit(right).width + SIDE_GAP >
+						contentWidth(width))
+			) {
+				y = this.placeText(lines, y, left);
+				y = this.placeText(lines, y, right);
+				continue;
 			}
-			y +=
-				(stacked ? rightSize : rowSize) * DESCENT +
-				(stacked ? rightPad : rowPad);
+			// Credits sharing a row share its baseline, and a lone one keeps the default height.
+			const rowSize = Math.max(
+				left?.size ?? HEADER_CREDIT_SIZE,
+				right?.size ?? HEADER_CREDIT_SIZE,
+			);
+			const sides = [left, right].filter((side) => side !== null);
+			const above = Math.max(...sides.map((side) => this.fit(side).above));
+			let bottom = y + rowSize * LINE_STEP;
+			for (const side of sides) {
+				const top = y + above - this.fit(side).above + rowSize - side.size;
+				bottom = Math.max(
+					bottom,
+					this.placeText(lines, top, side) + (rowSize - side.size) * DESCENT,
+				);
+			}
+			y = bottom;
 		}
 		if (this.documentLayout) {
 			const docLines = lines.filter(
@@ -435,7 +500,10 @@ export class HeaderPlan {
 							line.baseline = Math.max(line.baseline, prevBottom + line.size);
 						}
 					}
-					const bottom = line.baseline + line.size * DESCENT;
+					const bottom =
+						line.baseline +
+						(rowsOf(line) - 1) * line.size * LINE_STEP +
+						line.size * DESCENT;
 					lastBottomByAlign.set(line.align, bottom);
 					height = Math.max(height, bottom);
 				}
@@ -451,11 +519,49 @@ export class HeaderPlan {
 		return { lines, images, height: y };
 	}
 
+	private creditText(
+		side: 'left' | 'right',
+		row: number,
+		width: number,
+	): HeaderText | null {
+		const text = this.header[side][row];
+		if (!text) {
+			return null;
+		}
+		const style = this.styles?.[side][row] ?? null;
+		return {
+			text,
+			size: style?.fontSize ?? HEADER_CREDIT_SIZE,
+			bold: style?.explicitBold ?? false,
+			align: side,
+			x: side === 'left' ? PAGE_MARGIN_X : width - PAGE_MARGIN_X,
+			room: contentWidth(width),
+			style,
+		};
+	}
+
 	private enclosurePad(style: CreditStyle | null, size: number): number {
 		const enclosure = style?.format?.enclosure;
 		return enclosure && enclosure !== 'none' ? headerEnclosurePadding(size) : 0;
 	}
 }
+
+type HeaderStack = {
+	lines: HeaderLine[];
+	images: HeaderImage[];
+	height: number;
+};
+
+/* One text of the header before it is wrapped into the `room` it has. */
+type HeaderText = {
+	text: string;
+	size: number;
+	bold: boolean;
+	align: HeaderLine['align'];
+	x: number;
+	room: number;
+	style: CreditStyle | null;
+};
 
 type ResolvedCreditImage = {
 	spec: CreditImage;
@@ -475,8 +581,20 @@ export function headerEnclosurePadding(size: number): number {
 export const HEADER_LINE_DESCENT = 0.35;
 const DESCENT = HEADER_LINE_DESCENT;
 
+/* From one row's baseline to the next, as a multiple of the font size. */
+export const HEADER_LINE_STEP = 1 + DESCENT;
+const LINE_STEP = HEADER_LINE_STEP;
+
 /* Extra room between the centered lines and the side columns under them. */
 const SIDE_GAP = 6;
 
 /* Vertical gap between stacked header credit images or between a centered image and the title. */
 const IMAGE_GAP = 6;
+
+function contentWidth(width: number): number {
+	return width - 2 * PAGE_MARGIN_X;
+}
+
+function rowsOf(line: HeaderLine): number {
+	return line.text.split('\n').length;
+}

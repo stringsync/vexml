@@ -1,4 +1,4 @@
-import type { MDocument, MHistoryChange, Score } from '@stringsync/mdom';
+import type { MDocument, MHistoryChange, Part, Score } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import { BarlineTranslator } from './barline-translator';
 import { ChordTranslator } from './chord-translator';
@@ -10,6 +10,7 @@ import type { ElementFactory } from './element-factory';
 import type { ElementIndex } from './element-index';
 import { FontFamilies } from './font-families';
 import type { Gaps } from './gaps';
+import type { RawNote } from './geometry-collector';
 import type { IdleScheduler } from './idle-scheduler';
 import { LayoutPlanner } from './layout-planner';
 import {
@@ -28,13 +29,14 @@ import {
 } from './progressive-engraving';
 import { ProvisionalGeometry } from './provisional-geometry';
 import type { GapInfo } from './score';
-import { type DrawResult, ScoreDrawer } from './score-drawer';
+import { type DrawResult, type RawGeometry, ScoreDrawer } from './score-drawer';
 import type { ScoreReader } from './score-reader';
 import { ScoreRecording } from './score-recording';
 import type { Sequence } from './sequence';
 import type { SequenceFactory } from './sequence-factory';
 import { SignatureTranslator } from './signature-translator';
 import { snapshotConfig } from './snapshot-config';
+import { SoundingNotes } from './sounding-notes';
 import { SpannerBuilder } from './spanner-builder';
 import { SpillResolver } from './spill-resolver';
 import { StavePlan } from './stave-plan';
@@ -101,6 +103,7 @@ export class ScoreEngraver {
 		const staves = new StavePlan({
 			showTabs: config.showTabs,
 			showNotation: config.showNotation,
+			staffFilter: config.staffFilter,
 		});
 		const tab = new TabVoiceTranslator(
 			durations,
@@ -304,10 +307,16 @@ export class ScoreEngraver {
 	): EngravedScore {
 		const sourceParts = document.score.parts;
 		const { geometry } = drawn;
+		const playbackOnlyNotes = this.measureStylePlaybackNotes(parts, geometry);
 		// The viewport is the score<->client transform the elements map through, and the
 		// decorations are what their color/halo toggles delegate to. Both feed the factory, which
 		// links the elements and indexes them.
-		const model = this.elementFactory.model(geometry, parts, sourceParts);
+		const model = this.elementFactory.model(
+			geometry,
+			parts,
+			sourceParts,
+			playbackOnlyNotes,
+		);
 		const elements = this.elementFactory.build(model, viewport, decorations);
 		// The playback timeline: the parsed parts give onsets/meter/tempo/repeats/ties, the
 		// geometry gives note x and system boxes, and noteLookup ties active notes to the same
@@ -316,6 +325,8 @@ export class ScoreEngraver {
 			parts,
 			geometry,
 			elements.noteLookup,
+			playbackOnlyNotes,
+			this.staves,
 		);
 		const gaps = parts.length > 0 ? this.gapInfos(sequence) : [];
 		const recording = new ScoreRecording(
@@ -367,7 +378,13 @@ export class ScoreEngraver {
 			plan.layout,
 		);
 		const planned = provisional.geometryOf(plan.forecast());
-		const model = this.elementFactory.model(planned, parts);
+		const playbackOnlyNotes = this.measureStylePlaybackNotes(parts, planned);
+		const model = this.elementFactory.model(
+			planned,
+			parts,
+			parts,
+			playbackOnlyNotes,
+		);
 		const { elements, placer } = this.elementFactory.buildPlaceable(
 			model,
 			viewport,
@@ -377,6 +394,8 @@ export class ScoreEngraver {
 			parts,
 			planned,
 			elements.noteLookup,
+			playbackOnlyNotes,
+			this.staves,
 		);
 		const sequence = timeline.place(planned);
 		return new ProgressiveEngraving({
@@ -397,6 +416,42 @@ export class ScoreEngraver {
 			sink,
 			images,
 		});
+	}
+
+	// Written notes inside <measure-repeat>, <beat-repeat>, and <slash> bars are omitted from
+	// drawn/provisional geometry (only the repeat/slash sign draws), so synthesize non-hit-tested
+	// RawNotes for them so rendered playback sequences sound them just like readTimeline().
+	private measureStylePlaybackNotes(
+		parts: Part[],
+		geometry: RawGeometry,
+	): RawNote[] {
+		const drawn = new Set(geometry.notes.map((rn) => rn.mnote));
+		const sounding = new SoundingNotes(
+			this.reader,
+			this.staves,
+			parts,
+			undefined,
+			true,
+		);
+		const extra: RawNote[] = [];
+		for (const m of geometry.measures) {
+			const rect = new Rect(m.rect.x, m.rect.y, 0, 0);
+			for (const p of sounding.of(m.index)) {
+				if (drawn.has(p.mnote)) {
+					continue;
+				}
+				extra.push({
+					mnote: p.mnote,
+					rect,
+					ink: rect,
+					chord: p.chord,
+					measureIndex: m.index,
+					tab: null,
+					glyph: null,
+				});
+			}
+		}
+		return extra;
 	}
 
 	// Each gap's sync metadata, in config order (Score.getGaps' contract). A gap renders exactly

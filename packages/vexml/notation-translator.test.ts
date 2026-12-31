@@ -955,7 +955,7 @@ describe('NotationTranslator articulations', () => {
 		expect(arps.map((a) => a.number)).toEqual([1, 2]);
 	});
 
-	it('marks explicit-number arpeggios joinable across voices and staves while isolating unnumbered and unbroken="no" strokes', () => {
+	it('marks explicit-number arpeggios cross-staff joinable, plain unnumbered same-staff joinable, and isolates unbroken="no" strokes', () => {
 		const [numbered, plain, optedOut] = parseChords(`
 			<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type><notations><arpeggiate number="1"/></notations></note>
 			<note><chord/><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><type>quarter</type><notations><arpeggiate number="1"/></notations></note>
@@ -976,7 +976,7 @@ describe('NotationTranslator articulations', () => {
 		const numberedMod = numberedNote.getModifiers()[0];
 		expect(numberedMod).toBeInstanceOf(UnbrokenArpeggio);
 		expect((numberedMod as UnbrokenArpeggio).number).toBe(1);
-		expect((numberedMod as UnbrokenArpeggio).unbroken).toBe(true);
+		expect((numberedMod as UnbrokenArpeggio).joinScope).toBe('cross-staff');
 		expect((numberedMod as unknown as { allVoices: boolean }).allVoices).toBe(
 			false,
 		);
@@ -984,7 +984,8 @@ describe('NotationTranslator articulations', () => {
 		const plainNote = new StaveNote({ keys: ['d/4', 'f/4'], duration: 'q' });
 		translator.attach(plainNote, plain);
 		const plainMod = plainNote.getModifiers()[0];
-		expect(plainMod).not.toBeInstanceOf(UnbrokenArpeggio);
+		expect(plainMod).toBeInstanceOf(UnbrokenArpeggio);
+		expect((plainMod as UnbrokenArpeggio).joinScope).toBe('same-staff');
 		expect((plainMod as unknown as { allVoices: boolean }).allVoices).toBe(
 			false,
 		);
@@ -1020,7 +1021,7 @@ describe('NotationTranslator articulations', () => {
 			.getModifiers()
 			.filter((m): m is UnbrokenArpeggio => m instanceof UnbrokenArpeggio);
 		expect(arps).toHaveLength(1);
-		expect(arps[0]?.unbroken).toBe(false);
+		expect(arps[0]?.joinScope).toBe('same-staff');
 		expect(arps[0]?.getIndex()).toBe(1);
 	});
 
@@ -1325,6 +1326,157 @@ describe('NotationTranslator articulations', () => {
 		expect(subMods.map((m) => ({ text: m.getText(), below: m.below }))).toEqual(
 			[{ text: '5-4(3)', below: true }],
 		);
+	});
+
+	it('stacks multiple plain <fingering> elements on a chord note vertically outward', () => {
+		const [mixedChord, singleNoteChord, belowChord, subChord] = parseChords(`
+			<note>
+				<pitch><step>C</step><octave>5</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+				<notations>
+					<technical>
+						<fingering>1</fingering>
+						<fingering>3</fingering>
+						<fingering>5</fingering>
+					</technical>
+				</notations>
+			</note>
+			<note>
+				<chord/>
+				<pitch><step>E</step><octave>5</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+				<notations>
+					<technical>
+						<fingering>3</fingering>
+					</technical>
+				</notations>
+			</note>
+			<note>
+				<chord/>
+				<pitch><step>G</step><octave>5</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+			</note>
+			<note>
+				<pitch><step>C</step><octave>5</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+				<notations>
+					<technical>
+						<fingering>5</fingering>
+						<fingering>3</fingering>
+						<fingering>1</fingering>
+					</technical>
+				</notations>
+			</note>
+			<note>
+				<chord/>
+				<pitch><step>E</step><octave>5</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+			</note>
+			<note>
+				<chord/>
+				<pitch><step>G</step><octave>5</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+			</note>
+			<note>
+				<pitch><step>C</step><octave>3</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+				<notations>
+					<technical>
+						<fingering placement="below">5</fingering>
+						<fingering placement="below">3</fingering>
+						<fingering placement="below">1</fingering>
+					</technical>
+				</notations>
+			</note>
+			<note>
+				<chord/>
+				<pitch><step>E</step><octave>3</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+			</note>
+			<note>
+				<chord/>
+				<pitch><step>G</step><octave>3</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+			</note>
+			<note>
+				<pitch><step>C</step><octave>5</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+				<notations>
+					<technical>
+						<fingering>5</fingering>
+						<fingering substitution="yes">4</fingering>
+						<fingering alternate="yes">3</fingering>
+						<fingering>1</fingering>
+					</technical>
+				</notations>
+			</note>
+			<note>
+				<chord/>
+				<pitch><step>E</step><octave>5</octave></pitch>
+				<duration>8</duration><voice>1</voice><type>half</type>
+			</note>
+		`);
+		if (!mixedChord || !singleNoteChord || !belowChord || !subChord) {
+			throw new Error('expected four chords');
+		}
+		const translator = new NotationTranslator(
+			new ScoreReader(new DynamicGlyphs()),
+		);
+		const readFingerings = (staveNote: StaveNote) =>
+			staveNote
+				.getModifiers()
+				.filter(
+					(m): m is FingeringAnnotation => m instanceof FingeringAnnotation,
+				)
+				.map((m) => ({ text: m.getText(), below: m.below }));
+
+		const mixedNote = new StaveNote({
+			keys: ['c/5', 'e/5', 'g/5'],
+			duration: 'h',
+			stemDirection: Stem.DOWN,
+		});
+		translator.attach(mixedNote, mixedChord);
+		expect(readFingerings(mixedNote)).toEqual([
+			{ text: '1', below: false },
+			{ text: '3', below: false },
+			{ text: '5', below: false },
+			{ text: '3', below: false },
+		]);
+
+		const secondNote = new StaveNote({
+			keys: ['c/5', 'e/5', 'g/5'],
+			duration: 'h',
+			stemDirection: Stem.DOWN,
+		});
+		translator.attach(secondNote, singleNoteChord);
+		expect(readFingerings(secondNote)).toEqual([
+			{ text: '5', below: false },
+			{ text: '3', below: false },
+			{ text: '1', below: false },
+		]);
+
+		const belowNote = new StaveNote({
+			keys: ['c/3', 'e/3', 'g/3'],
+			duration: 'h',
+			stemDirection: Stem.UP,
+		});
+		translator.attach(belowNote, belowChord);
+		expect(readFingerings(belowNote)).toEqual([
+			{ text: '1', below: true },
+			{ text: '3', below: true },
+			{ text: '5', below: true },
+		]);
+
+		const subNote = new StaveNote({
+			keys: ['c/5', 'e/5'],
+			duration: 'h',
+			stemDirection: Stem.DOWN,
+		});
+		translator.attach(subNote, subChord);
+		expect(readFingerings(subNote)).toEqual([
+			{ text: '5-4(3)', below: false },
+			{ text: '1', below: false },
+		]);
 	});
 
 	it('honors placement="above" on lyrics and indexes above and below verses independently', () => {

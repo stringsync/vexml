@@ -9,7 +9,7 @@ import { DefaultScoreParser } from './default-score-parser';
 import { DynamicGlyphs } from './dynamic-glyphs';
 import { FakeHistory } from './fake-history';
 import { FakeReadCounter } from './fake-read-counter';
-import { partGroupInnerDepth, ScoreReader } from './score-reader';
+import { colorOf, partGroupInnerDepth, ScoreReader } from './score-reader';
 
 describe('ScoreReader', () => {
 	let reader: ScoreReader;
@@ -82,6 +82,56 @@ describe('ScoreReader', () => {
 		expect(stop?.lead).toBe(measure.notes[1]);
 		expect(stop?.trailing).toBe(true);
 		expect(stop?.downbeat).toBe(false);
+	});
+
+	it('anchors a mid-bar hairpin stop before a backup at the preceding note end instead of trailing to the barline', async () => {
+		const doc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
+			<score-partwise version="4.0">
+				<part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+				<part id="P1">
+					<measure number="1">
+						<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+						<direction placement="below"><direction-type><wedge type="crescendo" number="1"/></direction-type><staff>1</staff></direction>
+						<note><pitch><step>F</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><dot/><staff>1</staff></note>
+						<direction placement="below"><direction-type><wedge type="stop" number="1"/></direction-type><staff>1</staff></direction>
+						<backup><duration>6</duration></backup>
+						<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>2</voice><type>quarter</type><staff>1</staff></note>
+						<note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><voice>2</voice><type>quarter</type><staff>1</staff></note>
+						<backup><duration>2</duration></backup>
+						<note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><staff>1</staff></note>
+						<note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+						<backup><duration>8</duration></backup>
+						<note><pitch><step>B</step><octave>3</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>
+					</measure>
+					<measure number="2">
+						<direction placement="above"><direction-type><wedge type="diminuendo" number="1"/></direction-type><staff>1</staff></direction>
+						<note><pitch><step>F</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><dot/><staff>1</staff></note>
+						<direction placement="above"><direction-type><wedge type="stop" number="1"/></direction-type><staff>1</staff></direction>
+						<backup><duration>6</duration></backup>
+						<note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>
+						<note><pitch><step>B</step><octave>3</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>
+					</measure>
+				</part>
+			</score-partwise>`);
+		const bar1 = required(doc.score.parts[0]?.measures[0], 'measure 1');
+		const [start1, stop1] = reader.wedgesOf(bar1);
+		expect(start1?.type).toBe('start');
+		expect(stop1?.type).toBe('stop');
+		expect(stop1?.lead).toBe(bar1.notes[3]);
+		expect(stop1?.trailing).toBe(false);
+		expect(stop1?.subBeat).toBeUndefined();
+		expect(stop1?.downbeat).toBe(false);
+
+		const bar2 = required(doc.score.parts[0]?.measures[1], 'measure 2');
+		const [start2, stop2] = reader.wedgesOf(bar2);
+		expect(start2?.type).toBe('start');
+		expect(stop2?.type).toBe('stop');
+		expect(stop2?.crescendo).toBe(false);
+		expect(stop2?.placement).toBe('above');
+		expect(stop2?.trailing).toBe(false);
+		expect(stop2?.subBeat?.fraction).toBeCloseTo(0.75, 5);
+		expect(stop2?.subBeat?.nextLead).toBe(bar2.notes[2]);
+		expect(stop2?.downbeat).toBe(false);
 	});
 
 	it('reads harmony and frame positions separately, preserving zero default-x', async () => {
@@ -809,6 +859,95 @@ describe('ScoreReader', () => {
 		expect(s2n0).toBeDefined();
 	});
 
+	it('anchors pedal start, change, and stop in staff 1 stream to the staff named by <staff>', async () => {
+		const mdoc =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes>
+				<divisions>1</divisions>
+				<time><beats>4</beats><beat-type>4</beat-type></time>
+				<staves>2</staves>
+			</attributes>
+			<direction placement="below"><direction-type><pedal type="start" line="yes"/></direction-type><staff>2</staff></direction>
+			<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<direction placement="below"><direction-type><pedal type="change" line="yes"/></direction-type><staff>2</staff></direction>
+			<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<direction placement="below"><direction-type><pedal type="stop" line="yes"/></direction-type><staff>2</staff></direction>
+			<backup><duration>4</duration></backup>
+			<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+			<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+			<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+			<note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+		</measure>
+		<measure number="2">
+			<direction placement="below"><direction-type><pedal type="start" line="no" sign="yes"/></direction-type><staff>2</staff></direction>
+			<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<direction placement="below"><direction-type><pedal type="stop" line="no" sign="yes"/></direction-type><staff>2</staff></direction>
+			<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<direction placement="below"><direction-type><pedal type="start" line="yes"/></direction-type><staff>2</staff></direction>
+			<note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<backup><duration>4</duration></backup>
+			<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+			<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+			<note><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+			<note><pitch><step>F</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+		</measure>
+		<measure number="3">
+			<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<direction placement="below"><direction-type><pedal type="stop" line="yes"/></direction-type><staff>2</staff></direction>
+			<direction placement="below"><direction-type><pedal type="start" line="yes"/></direction-type></direction>
+			<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff></note>
+			<direction placement="below"><direction-type><pedal type="stop" line="yes"/></direction-type></direction>
+			<note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+			<backup><duration>4</duration></backup>
+			<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+			<note><pitch><step>D</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><type>quarter</type><staff>2</staff></note>
+			<note><pitch><step>E</step><octave>3</octave></pitch><duration>2</duration><voice>5</voice><type>half</type><staff>2</staff></note>
+		</measure>
+	</part>
+</score-partwise>`);
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const [m1, m2, m3] = mdoc.score.parts[0]?.measures ?? [];
+		if (!m1 || !m2 || !m3) {
+			throw new Error('expected 3 measures');
+		}
+		const m1Staff2 = m1.notes.filter((n) => n.staff === '2');
+		const m2Staff2 = m2.notes.filter((n) => n.staff === '2');
+		const m3Staff1 = m3.notes.filter((n) => n.staff === '1');
+		const m3Staff2 = m3.notes.filter((n) => n.staff === '2');
+
+		const [p1Start, p1Change, p1Stop] = reader.pedalsOf(m1);
+		expect(p1Start?.lead).toBe(m1Staff2[0]);
+		expect(p1Change?.lead).toBe(m1Staff2[2]);
+		expect(p1Stop?.lead).toBe(m1Staff2[3]);
+		expect(p1Stop?.subBeat).toBeUndefined();
+
+		const [p2SignStart, p2SignStop, p2BarlineStart] = reader.pedalsOf(m2);
+		expect(p2SignStart).toMatchObject({
+			lead: m2Staff2[0],
+			sign: true,
+			line: false,
+		});
+		expect(p2SignStop).toMatchObject({
+			lead: m2Staff2[1],
+			sign: true,
+			line: false,
+		});
+		expect(p2SignStop?.subBeat).toBeUndefined();
+		expect(p2BarlineStart?.lead).toBe(m2Staff2[3]);
+
+		const [p3BarlineStop, p3NoStaffStart, p3NoStaffStop] = reader.pedalsOf(m3);
+		expect(p3BarlineStop?.lead).toBe(m3Staff2[0]);
+		expect(p3NoStaffStart?.lead).toBe(m3Staff1[1]);
+		expect(p3NoStaffStop?.lead).toBe(m3Staff1[1]);
+	});
+
 	it('anchors a post-note octave-shift stop with a positive print-only offset to the preceding note', async () => {
 		const mdoc =
 			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
@@ -864,6 +1003,116 @@ describe('ScoreReader', () => {
 		}
 		const spans = reader.octaveShiftsOf(part);
 		expect(spans.map((span) => span.notes)).toEqual([[n0], [n1, n2]]);
+	});
+
+	it('pairs octave-shift marks by musical time when backup puts stop before start, keeping normal order intact', async () => {
+		const mdoc =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name>P1</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>1</staves></attributes>
+			<note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+			<direction placement="above"><direction-type><octave-shift type="stop" size="8" number="1"/></direction-type><staff>1</staff></direction>
+			<note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+			<backup><duration>16</duration></backup>
+			<direction placement="above"><direction-type><octave-shift type="down" size="8" number="1"/></direction-type><staff>1</staff></direction>
+			<note><pitch><step>E</step><octave>6</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>
+			<note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>
+		</measure>
+		<measure number="2">
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+			<direction placement="below"><direction-type><octave-shift type="stop" size="8" number="1"/></direction-type><staff>1</staff></direction>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+			<backup><duration>16</duration></backup>
+			<direction placement="below"><direction-type><octave-shift type="up" size="8" number="1"/></direction-type><staff>1</staff></direction>
+			<note><pitch><step>C</step><octave>2</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>
+			<note><pitch><step>C</step><octave>3</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>
+		</measure>
+		<measure number="3">
+			<direction placement="above"><direction-type><octave-shift type="down" size="8" number="1"/></direction-type><staff>1</staff></direction>
+			<note><pitch><step>E</step><octave>6</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+			<direction placement="above"><direction-type><octave-shift type="stop" size="8" number="1"/></direction-type><staff>1</staff></direction>
+			<note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+		</measure>
+	</part>
+</score-partwise>`);
+		const part = mdoc.score.parts[0];
+		const [m1, m2, m3] = part?.measures ?? [];
+		if (!part || !m1 || !m2 || !m3) {
+			throw new Error('expected three measures');
+		}
+		const [m1v1n0, , m1v2n0] = m1.notes;
+		const [m2v1n0, , m2v2n0] = m2.notes;
+		const [m3n0] = m3.notes;
+		if (!m1v1n0 || !m1v2n0 || !m2v1n0 || !m2v2n0 || !m3n0) {
+			throw new Error('expected notes');
+		}
+		const spans = reader.octaveShiftsOf(part);
+		expect(
+			spans.map((span) => ({
+				notes: span.notes,
+				octaves: span.octaves,
+				suffix: span.suffix,
+				above: span.above,
+			})),
+		).toEqual([
+			{ notes: [m1v1n0, m1v2n0], octaves: 1, suffix: 'va', above: true },
+			{ notes: [m2v1n0, m2v2n0], octaves: -1, suffix: 'vb', above: false },
+			{ notes: [m3n0], octaves: 1, suffix: 'va', above: true },
+		]);
+	});
+
+	it('pairs stop-before-start octave shifts per staff on a grand staff without cross-staff clobbering', async () => {
+		const mdoc =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes>
+				<divisions>4</divisions>
+				<time><beats>4</beats><beat-type>4</beat-type></time>
+				<staves>2</staves>
+				<clef number="1"><sign>G</sign><line>2</line></clef>
+				<clef number="2"><sign>F</sign><line>4</line></clef>
+			</attributes>
+			<note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+			<direction placement="above"><direction-type><octave-shift type="stop" size="8" number="1"/></direction-type><staff>1</staff></direction>
+			<note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><staff>1</staff></note>
+			<backup><duration>16</duration></backup>
+			<direction placement="above"><direction-type><octave-shift type="down" size="8" number="1"/></direction-type><staff>1</staff></direction>
+			<note><pitch><step>E</step><octave>6</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>
+			<note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><voice>2</voice><type>half</type><staff>1</staff></note>
+			<backup><duration>16</duration></backup>
+			<direction placement="below"><direction-type><octave-shift type="up" size="8" number="1"/></direction-type><staff>2</staff></direction>
+			<note><pitch><step>C</step><octave>2</octave></pitch><duration>8</duration><voice>3</voice><type>half</type><staff>2</staff></note>
+			<note><pitch><step>G</step><octave>1</octave></pitch><duration>8</duration><voice>3</voice><type>half</type><staff>2</staff></note>
+			<direction placement="below"><direction-type><octave-shift type="stop" size="8" number="1"/></direction-type><staff>2</staff></direction>
+		</measure>
+	</part>
+</score-partwise>`);
+		const part = mdoc.score.parts[0];
+		const measure = part?.measures[0];
+		if (!part || !measure) {
+			throw new Error('expected part and measure');
+		}
+		const [s1v1n0, , s1v2n0, , s2n0, s2n1] = measure.notes;
+		if (!s1v1n0 || !s1v2n0 || !s2n0 || !s2n1) {
+			throw new Error('expected six notes');
+		}
+		const spans = reader.octaveShiftsOf(part);
+		expect(
+			spans.map((span) => ({
+				notes: span.notes,
+				octaves: span.octaves,
+				above: span.above,
+			})),
+		).toEqual([
+			{ notes: [s1v1n0, s1v2n0], octaves: 1, above: true },
+			{ notes: [s2n0, s2n1], octaves: -1, above: false },
+		]);
 	});
 
 	it('reads an other-direction as its smufl glyph, else its text', async () => {
@@ -1653,6 +1902,31 @@ describe('ScoreReader', () => {
 		});
 	});
 
+	it('splits multiline identification creators into separate header lines', async () => {
+		const header = await headerOf(
+			'<work><work-title>Multiline Creator Check</work-title></work>' +
+				'<identification>' +
+				'<creator type="composer">Composer Line 1\n  Composer Line 2  \n\nComposer Line 3</creator>' +
+				'<creator type="arranger">Arranger Line 1\r\nArranger Line 2</creator>' +
+				'<creator type="lyricist">Lyricist Line 1\nLyricist Line 2</creator>' +
+				'</identification>',
+		);
+		expect(header).toEqual({
+			title: 'Multiline Creator Check',
+			subtitles: [],
+			left: ['Lyricist Line 1', 'Lyricist Line 2'],
+			right: [
+				'Composer Line 1',
+				'Composer Line 2',
+				'Composer Line 3',
+				'Arranger Line 1',
+				'Arranger Line 2',
+			],
+			symbols: [],
+			footer: [],
+		});
+	});
+
 	it('numbers the catalog fallback and reads identification rights and credit symbols', async () => {
 		const catalog = await headerOf(
 			'<work><work-number>BWV 1068</work-number><work-title>Suite No. 3</work-title></work>' +
@@ -1938,7 +2212,51 @@ describe('ScoreReader', () => {
 			preBend: false,
 			shape: 'curved',
 			bar: null,
+			stages: [
+				{
+					semitones: 2,
+					release: false,
+					preBend: false,
+					shape: 'curved',
+					bar: null,
+				},
+			],
 		});
+	});
+
+	it('reads every stage of a multi-stage bend in document order', async () => {
+		const progressive = await bendOf(
+			'<bend><bend-alter>1</bend-alter></bend><bend><bend-alter>2</bend-alter></bend>',
+		);
+		expect(progressive?.stages.map((s) => s.semitones)).toEqual([1, 2]);
+
+		const bendReleaseBend = await bendOf(
+			'<bend><bend-alter>2</bend-alter></bend><bend><bend-alter>-2</bend-alter><release/></bend><bend><bend-alter>2</bend-alter></bend>',
+		);
+		expect(
+			bendReleaseBend?.stages.map((s) => ({
+				semitones: s.semitones,
+				release: s.release,
+			})),
+		).toEqual([
+			{ semitones: 2, release: false },
+			{ semitones: -2, release: true },
+			{ semitones: 2, release: false },
+		]);
+
+		const preBendRelease = await bendOf(
+			'<bend><bend-alter>2</bend-alter><pre-bend/></bend><bend><bend-alter>-2</bend-alter><release/></bend>',
+		);
+		expect(
+			preBendRelease?.stages.map((s) => ({
+				semitones: s.semitones,
+				preBend: s.preBend,
+				release: s.release,
+			})),
+		).toEqual([
+			{ semitones: 2, preBend: true, release: false },
+			{ semitones: -2, preBend: false, release: true },
+		]);
 	});
 
 	it('reads the pre-bend, the angled shape and the bar text', async () => {
@@ -2483,6 +2801,101 @@ describe('ScoreReader', () => {
 		]);
 	});
 
+	describe('alternate harmonies', () => {
+		const chord = (root: string, attributes = '', extra = '') =>
+			`<harmony ${attributes}><root><root-step>${root}</root-step></root><kind text="">major</kind>${extra}</harmony>`;
+		const frame =
+			'<frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets><frame-note><string>1</string><fret>1</fret></frame-note></frame>';
+		const alternate = 'type="alternate"';
+		const read = async (harmonies: string) => {
+			const mdoc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes>
+				<divisions>1</divisions>
+				<time><beats>4</beats><beat-type>4</beat-type></time>
+			</attributes>
+			${harmonies}
+			<note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+		</measure>
+	</part>
+</score-partwise>`);
+			const measure = mdoc.score.parts[0]?.measures[0];
+			if (!measure) {
+				throw new Error('expected a measure');
+			}
+			return new ScoreReader(new DynamicGlyphs())
+				.harmoniesOf(measure)
+				.map((h) => [
+					h.text,
+					h.beat,
+					h.subBeat?.fraction,
+					h.spread ?? false,
+					h.alternate ?? false,
+				]);
+		};
+
+		it('shares the onset of its primary chord', async () => {
+			expect(await read(chord('D') + chord('B', alternate))).toEqual([
+				['D', 0, undefined, false, false],
+				['B', 0, undefined, false, true],
+			]);
+		});
+
+		it('shares the onset of its primary chord when either has a frame', async () => {
+			const stacked = [
+				['D', 0, undefined, false, false],
+				['B', 0, undefined, false, true],
+			];
+			expect(await read(chord('D', '', frame) + chord('B', alternate))).toEqual(
+				stacked,
+			);
+			expect(await read(chord('D') + chord('B', alternate, frame))).toEqual(
+				stacked,
+			);
+		});
+
+		it('follows a primary chord that is spread, repeats included', async () => {
+			expect(
+				await read(
+					chord('D') +
+						chord('B', alternate) +
+						chord('G') +
+						chord('B', alternate),
+				),
+			).toEqual([
+				['D', 0, undefined, true, false],
+				['B', 0, undefined, true, true],
+				['G', 2, 0.5, true, false],
+				['B', 2, 0.5, true, true],
+			]);
+		});
+
+		it('follows an offset primary chord unless it has its own offset', async () => {
+			const offset = (beats: number) => `<offset>${beats}</offset>`;
+			expect(
+				await read(
+					chord('D', '', offset(1)) +
+						chord('B', alternate) +
+						chord('G', alternate, offset(3)),
+				),
+			).toEqual([
+				['D', 1, 0.25, false, false],
+				['B', 1, 0.25, false, true],
+				['G', 3, 0.75, false, true],
+			]);
+		});
+
+		it('leaves consecutive primary chords spread', async () => {
+			expect(await read(chord('D') + chord('G', 'type="explicit"'))).toEqual([
+				['D', 0, undefined, true, false],
+				['G', 2, 0.5, true, false],
+			]);
+		});
+	});
+
 	it('reads figured-bass extenders, duration-spaced stacks, placement, staff routing, and print-object', async () => {
 		const mdoc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
 <score-partwise version="4.0">
@@ -2548,6 +2961,43 @@ describe('ScoreReader', () => {
 		expect(stacks[2]?.placement).toBeNull();
 		expect(stacks[2]?.figures).toEqual([{ text: '5', extend: 'bare' }]);
 		expect(stacks[2]?.extendEnd?.subBeat?.fraction).toBeCloseTo(0.5, 5);
+	});
+
+	it('preserves figured-bass lead and numeral core for prefixed, suffixed, and parenthesized figures', async () => {
+		const mdoc = await new DefaultScoreParser().parse(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name>Music</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+			<figured-bass>
+				<figure><prefix>flat</prefix><figure-number>6</figure-number></figure>
+				<figure><figure-number>4</figure-number></figure>
+			</figured-bass>
+			<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+			<figured-bass parentheses="yes">
+				<figure><prefix>sharp</prefix><figure-number>6</figure-number><suffix>slash</suffix></figure>
+			</figured-bass>
+			<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+			<figured-bass>
+				<figure><prefix>natural</prefix></figure>
+			</figured-bass>
+			<note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+		</measure>
+	</part>
+</score-partwise>`);
+		const reader = new ScoreReader(new DynamicGlyphs());
+		const m1 = required(mdoc.score.parts[0]?.measures[0], 'measure 1');
+		const stacks = reader.figuredBassesOf(m1);
+
+		expect(stacks[0]?.figures).toEqual([
+			{ text: '♭6', lead: '♭', core: '6', extend: null },
+			{ text: '4', extend: null },
+		]);
+		expect(stacks[1]?.figures).toEqual([
+			{ text: '(♯6/)', lead: '(♯', core: '6', extend: null },
+		]);
+		expect(stacks[2]?.figures).toEqual([{ text: '♮', extend: null }]);
 	});
 
 	it('reads custom dashes lengths, bracket end-length and both/arrow ends', async () => {
@@ -2869,6 +3319,85 @@ Override</display-text></part-name-display>
 		]);
 		const [outer] = groups;
 		expect(outer && partGroupInnerDepth(outer, groups)).toBe(0);
+	});
+
+	it('identifies traditional keys by fifths so modal keys sharing fifths match', () => {
+		const mockKey = (
+			fifths: number | null,
+			mode: string | null,
+			rootNote: string | null,
+		) =>
+			({
+				fifths,
+				mode,
+				rootNote,
+				alterations: [],
+			}) as unknown as Parameters<ScoreReader['keyIdentity']>[0];
+
+		const dorianTwoSharps = mockKey(2, 'dorian', 'E');
+		const phrygianTwoSharps = mockKey(2, 'phrygian', 'F#');
+		const majorTwoSharps = mockKey(2, 'major', 'D');
+		const dorianThreeSharps = mockKey(3, 'dorian', 'B');
+
+		expect(reader.keyIdentity(dorianTwoSharps)).toBe('D');
+		expect(reader.keyIdentity(phrygianTwoSharps)).toBe(
+			reader.keyIdentity(dorianTwoSharps),
+		);
+		expect(reader.keyIdentity(majorTwoSharps)).toBe(
+			reader.keyIdentity(dorianTwoSharps),
+		);
+		expect(reader.keyIdentity(dorianThreeSharps)).not.toBe(
+			reader.keyIdentity(dorianTwoSharps),
+		);
+		expect(reader.keyIdentity(mockKey(7, 'dorian', 'D#'))).toBe('C#');
+		expect(reader.keyIdentity(mockKey(-8, null, null))).toBe('flats_8');
+		expect(reader.keyIdentity(mockKey(15, null, null))).toBeNull();
+	});
+
+	it('reads 8-digit colors as alpha-last (#RRGGBBAA) when <software> starts with MuseScore', async () => {
+		const mdoc =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+	<identification><encoding><software>MuseScore Studio 4.7.4</software></encoding></identification>
+	<part-list><score-part id="P1"><part-name>P1</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+			<note color="#FF000080"><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+			<note color="#00AA00FF"><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+			<note color="#112233"><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+		</measure>
+	</part>
+</score-partwise>`);
+		const notes = mdoc.score.parts[0]?.measures[0]?.notes ?? [];
+		expect(notes.map((n) => colorOf(n))).toEqual([
+			'#FF000080',
+			'#00AA00',
+			'#112233',
+		]);
+	});
+
+	it('reads 8-digit colors as alpha-first (#AARRGGBB) for non-MuseScore software', async () => {
+		const mdoc =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+	<identification><encoding><software>Finale v27.0 for Mac</software></encoding></identification>
+	<part-list><score-part id="P1"><part-name>P1</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+			<note color="#FF000080"><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+			<note color="#80FF0000"><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+			<note color="#112233"><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+		</measure>
+	</part>
+</score-partwise>`);
+		const notes = mdoc.score.parts[0]?.measures[0]?.notes ?? [];
+		expect(notes.map((n) => colorOf(n))).toEqual([
+			'#000080',
+			'#FF000080',
+			'#112233',
+		]);
 	});
 });
 

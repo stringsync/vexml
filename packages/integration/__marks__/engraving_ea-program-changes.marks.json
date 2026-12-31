@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_ea-program-changes.png",
 	"width": 932,
-	"height": 272,
+	"height": 275,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 31,
-				"y": 69
+				"y": 72
 			},
 			"to": {
 				"x": 54,
-				"y": 92
+				"y": 95
 			},
 			"label": "Above 1",
 			"note": "Above 1",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 118,
-				"y": 100
+				"y": 103
 			},
 			"to": {
 				"x": 159,
-				"y": 112
+				"y": 115
 			},
 			"label": "Above 2",
 			"note": "Above 2",
@@ -41,7 +41,7 @@
 			},
 			"to": {
 				"x": 429,
-				"y": 113
+				"y": 116
 			},
 			"label": "Above 3",
 			"note": "Above 3",
@@ -71,7 +71,7 @@
 			},
 			"to": {
 				"x": 743,
-				"y": 103
+				"y": 106
 			},
 			"label": "Above 5",
 			"note": "Above 5",
@@ -97,11 +97,11 @@
 			"kind": "box",
 			"from": {
 				"x": 110,
-				"y": 200
+				"y": 203
 			},
 			"to": {
 				"x": 136,
-				"y": 219
+				"y": 222
 			},
 			"label": "Below 1",
 			"note": "Below 1",
@@ -112,11 +112,11 @@
 			"kind": "box",
 			"from": {
 				"x": 686,
-				"y": 190
+				"y": 193
 			},
 			"to": {
 				"x": 762,
-				"y": 210
+				"y": 217
 			},
 			"label": "Below 2",
 			"note": "Below 2",

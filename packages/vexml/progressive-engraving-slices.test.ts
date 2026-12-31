@@ -90,9 +90,12 @@ describe('ProgressiveEngraving', () => {
 	it('gives each measure the lines of its staves, in score space', async () => {
 		const { score } = await wholeLong();
 		const [voice, piano] = score.getParts();
-		const box = voice?.getMeasures()[0]?.getBox();
+		// Voice M0–4 is rest-only with print-object="no", so it is suppressed on system 1 and enters at M5.
+		expect(voice?.getMeasures()[0]?.getStaves()).toEqual([]);
 
-		const [stave] = voice?.getMeasures()[0]?.getStaves() ?? [];
+		const voiceM5 = voice?.getMeasures()[5];
+		const box = voiceM5?.getBox();
+		const [stave] = voiceM5?.getStaves() ?? [];
 		const lines = stave?.getLineYs() ?? [];
 		expect(stave?.getNumber()).toBe(1);
 		expect(lines).toHaveLength(5);

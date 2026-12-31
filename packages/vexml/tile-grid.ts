@@ -14,6 +14,8 @@ export interface GridOrigin {
  * score, not the score. A clear drops the ops it wholly covers from its tiles, so a layer its
  * caller clears and redraws stays as long as what is on it, not as long as its history.
  */
+const MAX_TILE_COUNT = 65_536;
+
 export class TileGrid {
 	readonly cols: number;
 	readonly rows: number;
@@ -26,9 +28,23 @@ export class TileGrid {
 		readonly tileSize: number,
 		readonly origin: GridOrigin = { x: 0, y: 0 },
 	) {
+		if (!Number.isFinite(tileSize) || tileSize <= 0) {
+			throw new RangeError(`vexml: invalid TileGrid tileSize ${tileSize}`);
+		}
+		if (!Number.isFinite(width) || !Number.isFinite(height)) {
+			throw new RangeError(
+				`vexml: invalid TileGrid dimensions ${width}x${height}`,
+			);
+		}
 		this.cols = width > 0 ? Math.ceil(width / tileSize) : 0;
 		this.rows = height > 0 ? Math.ceil(height / tileSize) : 0;
-		this.lists = Array.from({ length: this.cols * this.rows }, () => []);
+		const total = this.cols * this.rows;
+		if (total > MAX_TILE_COUNT) {
+			throw new RangeError(
+				`vexml: TileGrid tile count ${total} exceeds maximum ${MAX_TILE_COUNT}`,
+			);
+		}
+		this.lists = Array.from({ length: total }, () => []);
 	}
 
 	get size(): number {

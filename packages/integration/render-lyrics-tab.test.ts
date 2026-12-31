@@ -14,8 +14,8 @@ import { testing } from './setup';
  * A new case's first `vex test` run WILL pass (the screenshot becomes its own baseline): review
  * the image, then accept it with `vex test <name> --update`.
  *
- * A stave with no <clef> engraves as treble and a part with no <time> opens in 4/4, so many
- * minimal fixtures show both; only <senza-misura> gives a blank meter (time_senza_misura).
+ * A stave with no <clef> engraves as treble, while a part with no <time> prints no time
+ * signature (matching <senza-misura>, as in time_senza_misura).
  */
 
 describe('render lyrics-tab', () => {
@@ -260,6 +260,16 @@ describe('render lyrics-tab', () => {
 				showNotation: false,
 			}),
 		).toMatchScreenshot('tab_notation_durations_no_notation.png');
+	});
+
+	// Chord symbols and fret diagrams written on the notation staff, moved to the tab when it is
+	// hidden: over frets, between them (measure 2) and over a tab rest (measure 3).
+	it.concurrent('renders tab_only_harmony.png', async () => {
+		expect(
+			await testing.render('tab_only_harmony.musicxml', {
+				showNotation: false,
+			}),
+		).toMatchScreenshot('tab_only_harmony.png');
 	});
 
 	it.concurrent('renders tab_notation_durations_no_tab.png', async () => {

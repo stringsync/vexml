@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
 
 const INLINE_TOKEN = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|\*[^*]+\*)/g;
+const SAFE_LINK_HREF = /^(https?:\/\/|\/(?!\/)|#)/i;
+
+export function isSafeMarkdownHref(href: string): boolean {
+	return SAFE_LINK_HREF.test(href.trim());
+}
 
 export function InlineMarkdown({ text }: { text: string }) {
 	const nodes: ReactNode[] = [];
@@ -29,7 +34,7 @@ export function InlineMarkdown({ text }: { text: string }) {
 			);
 		} else if (token.startsWith('[')) {
 			const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
-			if (linkMatch?.[1] && linkMatch[2]) {
+			if (linkMatch?.[1] && linkMatch[2] && isSafeMarkdownHref(linkMatch[2])) {
 				nodes.push(
 					<a
 						key={index}

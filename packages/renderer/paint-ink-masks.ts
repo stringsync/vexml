@@ -33,32 +33,53 @@ export class PaintInkMasks {
 				groups.set(element.id, { element, ops: [op], box: op.bounds });
 			}
 		}
+		const canvas = document.createElement('canvas');
+		const context = canvas.getContext('2d', { willReadFrequently: true });
+		if (!context) {
+			throw new Error('ink masks: no 2D context');
+		}
 		return [...groups.values()].map(({ element, ops, box }) => {
 			const left = Math.floor(box.left * scale + dx);
 			const top = Math.floor(box.top * scale + dy);
 			const width = Math.ceil(box.right * scale + dx) - left;
 			const height = Math.ceil(box.bottom * scale + dy) - top;
-			const canvas = document.createElement('canvas');
-			canvas.width = width;
-			canvas.height = height;
-			const context = canvas.getContext('2d');
-			if (!context) {
-				throw new Error('ink masks: no 2D context');
+			if (width <= 0 || height <= 0) {
+				return { ...element, x: left, y: top, width, height, runs: [] };
 			}
-			const replay = new PaintReplayer(
-				context,
-				Affine.translate(-left, -top).multiply(transform),
-				{ scale, device: null },
-			);
-			for (const op of ops) {
-				replay.replay(op);
+			// Growing the backing store clears the canvas and resets context state; otherwise
+			// clear only the region this mask uses.
+			let resized = false;
+			if (canvas.width < width) {
+				canvas.width = width;
+				resized = true;
 			}
-			replay.finish();
+			if (canvas.height < height) {
+				canvas.height = height;
+				resized = true;
+			}
+			if (!resized) {
+				context.clearRect(0, 0, width, height);
+			}
+			context.save();
+			try {
+				const replay = new PaintReplayer(
+					context,
+					Affine.translate(-left, -top).multiply(transform),
+					{ scale, device: null },
+				);
+				for (const op of ops) {
+					replay.replay(op);
+				}
+				replay.finish();
+			} finally {
+				context.restore();
+			}
 			const rgba = context.getImageData(0, 0, width, height).data;
 			const runs: number[] = [];
 			let start = -1;
-			for (let i = 0; i <= width * height; i++) {
-				const ink = i < width * height && (rgba[i * 4 + 3] ?? 0) >= 128;
+			const total = width * height;
+			for (let i = 0; i <= total; i++) {
+				const ink = i < total && (rgba[i * 4 + 3] ?? 0) >= 128;
 				if (ink && start < 0) {
 					start = i;
 				} else if (!ink && start >= 0) {

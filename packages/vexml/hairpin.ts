@@ -8,6 +8,7 @@ import {
 	HAIRPIN_STAVE_GAP,
 } from './constants';
 import type { MarkingWedge } from './marking';
+import { noteAnchorX } from './note-anchor';
 import type { PaintVoice } from './paint-op';
 
 // MusicXML's default <wedge spread>, in tenths.
@@ -22,9 +23,9 @@ export type HairpinOptions = {
 	/*
 	 * Which end runs off the stave when the wedge wraps onto another system: 'right' draws
 	 * from `from` to its stave's right edge, 'left' from its stave's first note position to
-	 * `to`. Unset spans the two notes.
+	 * `to`, and 'both' spans the full width of an intermediate system. Unset spans the two notes.
 	 */
-	runsOff?: 'left' | 'right';
+	runsOff?: 'left' | 'right' | 'both';
 	/* Where a wrapped half ends: its system's edge, when that lies past its own stave's. */
 	edgeX?: number;
 	/* True when the wedge's closed end stays open because it continues across a system break. */
@@ -59,7 +60,7 @@ export class Hairpin {
 	private readonly crescendo: boolean;
 	private readonly placement: 'above' | 'below';
 	private readonly spread: number | null;
-	private readonly runsOff: 'left' | 'right' | null;
+	private readonly runsOff: 'left' | 'right' | 'both' | null;
 	private readonly edgeX: number | null;
 	private readonly openPoint: boolean;
 	private readonly stopOnDownbeat: boolean;
@@ -120,6 +121,12 @@ export class Hairpin {
 		this.endInset = end;
 		return this;
 	}
+	getStartInset(): number {
+		return this.startInset;
+	}
+	getEndInset(): number {
+		return this.endInset;
+	}
 	setStartInset(start: number): this {
 		this.startInset = start;
 		return this;
@@ -141,6 +148,12 @@ export class Hairpin {
 	get isWrapped(): boolean {
 		return this.runsOff !== null;
 	}
+	get startsOnNote(): boolean {
+		return this.runsOff !== 'left' && this.runsOff !== 'both';
+	}
+	get endsOnNote(): boolean {
+		return this.runsOff !== 'right' && this.runsOff !== 'both';
+	}
 	get endsOnDownbeat(): boolean {
 		return this.stopOnDownbeat;
 	}
@@ -156,17 +169,21 @@ export class Hairpin {
 	getPaintedWedge(): MarkingWedge | null {
 		return this.paintedWedge;
 	}
-	/* The wedge's left and right ends: a wrapped half runs to or from its stave's edge. */
+	/* The wedge's left and right ends: a wrapped piece runs to or from its system's edge. */
 	private span(): [number, number] {
 		const stave = this.stave;
-		const x1 =
-			this.runsOff === 'left'
-				? (this.edgeX ?? stave.getNoteStartX())
-				: (this.startX ?? this.from.getAbsoluteX());
-		const x2 =
-			this.runsOff === 'right'
-				? (this.edgeX ?? stave.getX() + stave.getWidth())
-				: (this.endX ?? this.to.getAbsoluteX());
+		let x1 = this.startX ?? noteAnchorX(this.from, stave);
+		if (this.runsOff === 'left') {
+			x1 = this.edgeX ?? stave.getNoteStartX();
+		} else if (this.runsOff === 'both') {
+			x1 = this.startX ?? stave.getNoteStartX();
+		}
+		let x2 = this.endX ?? noteAnchorX(this.to, this.to.getStave());
+		if (this.runsOff === 'right') {
+			x2 = this.edgeX ?? stave.getNoteEndX();
+		} else if (this.runsOff === 'both') {
+			x2 = this.endX ?? stave.getNoteEndX();
+		}
 		return [x1 + this.startInset, x2 - this.endInset];
 	}
 	/** The band the wedge occupies, for the caller's page crop and clearance check. */

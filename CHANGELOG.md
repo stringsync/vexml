@@ -1,5 +1,634 @@
 # Changelog
 
+## 2.11.0 (2026-12-31)
+
+### Added
+
+- **Playback follows expressive marks.** Cursors, seeking, `readTimeline` and note expressions now play what the score asks for:
+
+  - A fermata holds its note or rest by shape, in every part.
+  - `rit.`, `rall.` and `accel.` change the tempo gradually, onto the next tempo mark or to the end of their dashed line, and "a tempo" or "Tempo I" brings it back.
+  - A piano arpeggio rolls through both hands in one sweep, unless `number` or `unbroken="no"` separates them, and grace notes no longer cancel a note's place in the roll.
+  - A slide into or out of a single note glides in pitch.
+
+  Scores with these marks now last longer or shorter than before. Snapshots are version 12, so cached ones from earlier versions need rendering again.
+
+- **Expand ornaments in live and timeline playback.** `VoiceScheduler` and `readTimeline()` now expand single-note and two-note `<tremolo>`, `<trill-mark/>` (including tied continuations), `<mordent/>`, `<inverted-mordent/>`, and `<turn/>` / `<inverted-turn/>` / `<delayed-turn/>` / `<delayed-inverted-turn/>` ornaments into scheduled playback sub-notes by default, resolving auxiliary pitches from key signatures, carried measure accidentals, and `<accidental-mark>`s while keeping rendered `Score` cursor steps anchored to written notes.
+
+- **Filter visible parts and staves in `render` and `readTimeline`.** `Config.staffFilter` and `readTimeline()` now accept per-part (`partId`) and 1-based per-staff `include`/`exclude` filters that compose with `showTabs` and `showNotation`, omitting hidden parts and staves from engraving, connectors, part labels, cursor steps, and `PedalEvent`s, and recording the filter in `SnapshotConfig`.
+
+- **Paint any score region onto a canvas.** `Score.paintRegion(ctx, region, opts?)` paints an arbitrary score-space rectangle onto a caller-owned 2D canvas at device pixel ratio, drawing through intersecting systems on progressive renders first and honoring active voice focus and ink colors.
+
+- **Draw playing marks on TAB-only staves.** Tablature parts rendered without a visible notation stave (native TAB-only parts and paired notation+TAB parts with `showNotation: false`) now draw pick strokes, taps, fingerings, pluck letters, chord arpeggio arrows, stacked `<other-technical>` labels, diagonal slide ticks (`scoop`, `plop`, `doit`, `falloff`), below-stave articulations, fermatas, single-note tremolos, and ornaments while keeping paired notation+TAB staves unchanged.
+
+  ![Before: TAB-only stave drops playing marks except the first P.M. label](changelog/media/tab-only-playing-marks-before.png)
+
+  ![After: TAB-only stave draws pick strokes, taps, fingerings, arpeggios, stacked labels, articulations, slide ticks, fermatas, tremolos, and ornaments](changelog/media/tab-only-playing-marks-after.png)
+
+  ![Before: stemmed TAB-only stave drops articulations and single-note tremolos](changelog/media/tab-only-playing-marks-stemmed-before.png)
+
+  ![After: stemmed TAB-only stave places articulations below stem tips and tremolo slashes across the stem](changelog/media/tab-only-playing-marks-stemmed-after.png)
+
+- **Draw rests, dots, and time signatures on stemmed TAB.** When `tabStemPlacement` is `below` or `above`, TAB staves now draw augmentation dots beside the stem tip (tucked inside beams on beamed notes), render rests inside the TAB stave (including dotted and whole-measure rests while keeping tied-into held chords invisible), and print opening, mid-score, and cautionary time signatures after the `TAB` clef on standalone TAB staves while keeping bare TAB (`none`) and paired notation+TAB time signatures unchanged.
+
+  ![Before: stemmed TAB below omits the 4/4 time signature, rests, and augmentation dots](changelog/media/tab-rhythm-notation-below-before.png)
+
+  ![After: stemmed TAB below draws 4/4 after TAB, rests inside the stave, and dots beside stems and inside beams](changelog/media/tab-rhythm-notation-below-after.png)
+
+  ![Before: stemmed TAB above omits the 4/4 time signature, rests, and augmentation dots](changelog/media/tab-rhythm-notation-above-before.png)
+
+  ![After: stemmed TAB above draws 4/4 after TAB, rests inside the stave, and dots beside stems and inside beams](changelog/media/tab-rhythm-notation-above-after.png)
+
+### Fixed
+
+- **Stacked figured-bass numerals align in one column.** Prefix accidentals hang to the left and suffixes hang to the right while the numbers line up on their anchor notehead, leaving standalone accidentals centered.
+
+  ![Before: prefixed and suffixed figures centered as whole strings, offsetting stacked numerals](changelog/media/align-figured-bass-column-before.png)
+
+  ![After: stacked numerals aligned vertically with prefixes hanging left and suffixes hanging right](changelog/media/align-figured-bass-column-after.png)
+
+- **Alternate chords stack vertically.** A `<harmony type="alternate">` now prints above the chord it is an alternative to, chord diagrams included, instead of looking like a chord change later in the note.
+
+  ![Before: alternate chords spread across the note like chord changes](changelog/media/alternate-chords-before.png)
+
+  ![After: alternate chords stacked above their primary chords](changelog/media/alternate-chords-after.png)
+
+- **Below-staff text stays clear of low ledger-line notes.** Chord symbols, words, and figured bass placed below the staff now keep a consistent vertical gap beneath low noteheads (such as B3 and A3) instead of touching them, while leaving text under mid-staff notes and C4 untouched.
+
+  ![Before: below-staff words and figured bass touching the A3 ledger-line notehead](changelog/media/below-text-low-notes-before.png)
+
+  ![After: below-staff chord symbols, words, and figured bass stepping down cleanly with an even gap under every low notehead](changelog/media/below-text-low-notes-after.png)
+
+- **Breath marks and caesuras ignore padding ghost notes.** On underfull measures, breath marks and caesuras on the last real note now sit just before the barline instead of floating in empty space.
+
+  ![Before: breath mark floating in empty space on bar 1](changelog/media/breath-mark-underfull-before.png)
+
+  ![After: breath mark sitting just before the barline on bar 1](changelog/media/breath-mark-underfull-after.png)
+
+- **Chord symbols align over rests and backups.** Chord symbols and diagrams over whole-bar rests now start at beat 1 on the same row as neighbouring bars, and harmonies written after `<backup>` with no following note draw at their written beat.
+
+  ![Before: chord symbols centered high over whole-bar rests and missing after backup](changelog/media/chord-symbols-on-rests-before.png)
+
+  ![After: chord symbols starting at beat 1 on one row over whole-bar rests](changelog/media/chord-symbols-on-rests-after.png)
+
+  ![Before: chord symbols written after backup dropped when no note follows](changelog/media/chord-symbol-after-backup-before.png)
+
+  ![After: chord symbols after backup drawn at their written beats](changelog/media/chord-symbol-after-backup-after.png)
+
+- **Repeats inside a coda play after D.C. or D.S. al Coda.** Playback now clears the post-jump repeat-skipping state when jumping to a coda, so repeats and volta endings inside the coda play in full while repeats on the D.C./D.S. return before `tocoda` still skip.
+
+- **Courtesy signatures print after the barline on multi-stave systems.** On systems with two or more staves, the closing barline now aligns across all joined staves ahead of courtesy key and time signatures (matching single-stave systems), while courtesy clefs, before-barline cancels, and system-end spanners stay before the barline.
+
+  ![Before: courtesy key and time signatures printing before the closing barline on two staves](changelog/media/courtesy-after-barline-before.png)
+
+  ![After: closing barlines aligned across both staves ahead of courtesy key and time signatures](changelog/media/courtesy-after-barline-after.png)
+
+- Expand inter-staff spacing so cross-staff slurs clear lyrics and content on neighbouring staves without widening the gap between the slur's own two staves.
+
+- **Cross-staff slurs keep their stated side.** A slur between two staves now follows its MusicXML `placement` or `orientation`, clears the notes, stems and beams it passes, and keeps its full weight however steep it is.
+
+  ![Before: the first slur ignores placement="below", and both slurs cut through the beam.](changelog/media/cross-staff-slur-placement-before.png)
+
+  ![After: the first slur bows below, the second above, and both clear the beam.](changelog/media/cross-staff-slur-placement-after.png)
+
+- **Non-overlapping voices share one lyric row and join hyphens.** When multiple voices on a staff carry lyrics in the same verse without overlapping on the same beat (below or above the staff), their syllables share one baseline and join hyphens continuously across voices and system breaks, while simultaneous two-voice lyrics still stack onto separate rows.
+
+  ![Before: voice 2 syllable drops onto row 2 with a disconnected hyphen](changelog/media/cross-voice-lyric-row-before.png)
+
+  ![After: voice 1 and voice 2 syllables share one baseline with a centered cross-voice hyphen](changelog/media/cross-voice-lyric-row-after.png)
+
+- **Crowded chord symbols share one row.** Bars with dense chord symbols or Roman numerals now widen so consecutive symbols sit side by side instead of climbing into stairs, and chord symbols above the staff and Roman numerals below each align on one shared baseline per system.
+
+  ![Before: crowded chord symbols stacking into four rows over fast notes](changelog/media/crowded-chord-symbols-before.png)
+
+  ![After: crowded bars widened so chord symbols sit on one aligned row per system](changelog/media/crowded-chord-symbols-after.png)
+
+- **Playback cursor and click-to-time now cover empty bars, multi-measure rests, measure-repeat bars, rest-only TAB bars, and cue notes.** Measures with no drawn notes receive measure-anchored silent steps across their own system boxes (with consolidated multi-measure rests distributed across their lead box), playback-only notes in measure-repeat/beat-repeat/slash bars glide smoothly across their bar, and `Score.getTimeAt()` falls through overlays and cue notes to the underlying measure.
+
+- **Playback cursor no longer glides across skipped measures on the same system.** When playback skips forward over intermediate bars (such as skipping a 1st ending into a 2nd ending or jumping To Coda on the same system), the cursor glides to the current measure's right barline and jumps cleanly to the target measure instead of gliding through the skipped bars.
+
+- **Dashed lines cover what they apply to.** Dashes over a single note now draw, follow the side of their words, clear the notes they pass, and last through a tie. Two voices sharing "let ring" or "P.M." print it once.
+
+  ![Before: let ring printed twice, its dashes stopping at the tie](changelog/media/shared-let-ring-before.png)
+
+  ![After: one let ring whose dashes run through the tie](changelog/media/shared-let-ring-after.png)
+
+- **Neighbouring dynamics stay on one line.** Dense runs of dynamics now reserve enough horizontal space between neighbouring notes on the same side of a staff so marks stay level instead of stepping vertically row by row.
+
+  ![Before: four sfz quarters in bar 3 and mixed dynamics in bar 5 step down row by row](changelog/media/dense-dynamics-line-before.png)
+
+  ![After: every bar keeps its dynamics aligned on one horizontal line](changelog/media/dense-dynamics-line-after.png)
+
+- **Below-stave brackets clear dynamics and annotations.** Direction brackets and non-inline dashes below a stave now clear below-stave dynamics, harmonies, and figured bass alongside notes, stems, words, and lyrics.
+
+  ![Before: below-stave brackets grazing ff and cutting through pp](changelog/media/direction-bracket-clearance-before.png)
+
+  ![After: below-stave brackets sitting cleanly below ff and pp](changelog/media/direction-bracket-clearance-after.png)
+
+- **Doits, falls, scoops, and plops clear adjacent notes.** Brush ornaments now reserve their full horizontal offset and outer breathing room on either side of the notehead, so doits and falls stop before the next notehead or accidental and scoops and plops clear preceding notes and bar starts.
+
+  ![Before: doits in bars 2 through 5 running into the following notehead](changelog/media/doit-next-note-before.png)
+
+  ![After: doits and falls ending cleanly before the following notehead](changelog/media/doit-next-note-after.png)
+
+- **Double-stem notes clear lyrics, dynamics, and words.** The opposite stem on `<stem>double</stem>` notes is now included in note extents, bounding boxes, and collision obstacles, so below- and above-staff lyrics, dynamics, words, slurs, and tuplets clear both stems.
+
+  ![Before: downward opposite stem piercing dynamics and below-staff words](changelog/media/double-stem-below-marks-before.png)
+
+  ![After: dynamics and below-staff words sitting clear of the downward opposite stem](changelog/media/double-stem-below-marks-after.png)
+
+  ![Before: downward opposite stem crowding below-staff lyrics](changelog/media/double-stem-lyrics-before.png)
+
+  ![After: below-staff lyrics dropping clear of the downward opposite stem](changelog/media/double-stem-lyrics-after.png)
+
+- **Drum chord ties and ghost grace notes.** Ties between drum chords join matching drums rather than different lines, and grace notes print their parentheses.
+
+  ![Before: a tie slanting from one drum to another, and grace notes without parentheses](changelog/media/drum-ties-grace-parentheses-before.png)
+
+  ![After: the tie joining the same drum, and grace notes in parentheses](changelog/media/drum-ties-grace-parentheses-after.png)
+
+- **Print dynamics that follow a hairpin, `"sub."`, or a combined `<dynamics>` mark.** Sustained dynamics restated after a hairpin, a `cresc.`/`dim.` word, or words on the same beat now print instead of being dropped as plain repeats, and multi-child `<dynamics>` elements such as `<sf/><mp/>` and `<ff/><other-dynamics>z</other-dynamics>` join into one music-font mark without a gap.
+
+  ![Before: dropped dynamics after sub. and crescendo, truncated sfmp, and gapped ff z](changelog/media/dynamics-not-dropped-before.png)
+
+  ![After: dynamics printed after sub. and crescendo, complete sfmp, and joined ffz](changelog/media/dynamics-not-dropped-after.png)
+
+- **Enclosed text fits its ink height.** Boxes, circles, and other enclosures around large rehearsal marks and words now size from the text's real ink ascent and descent so letters stay centered with even padding at every font size.
+
+  ![Before: large enclosed rehearsal marks and words touching the top border with spare space below](changelog/media/enclosed-text-size-before.png)
+
+  ![After: enclosed rehearsal marks and words centered with even padding at every font size](changelog/media/enclosed-text-size-after.png)
+
+- **Marks stay inside the row.** A long chord symbol or tempo mark on the last beat of a row no longer runs off the page. A mark pulled back from the edge, "D.C. al Coda" and rehearsal marks included, now also clears the notes it lands over.
+
+  ![Before: a long chord symbol cut off at the right edge](changelog/media/end-of-row-chord-symbol-before.png)
+
+  ![After: the whole chord symbol inside the margin, above the high notes](changelog/media/end-of-row-chord-symbol-after.png)
+
+- **Enharmonic ties print their new accidental.** A tied note respelled enharmonically, such as F sharp tied to G flat, now prints its written accidental instead of suppressing it as a same-pitch continuation.
+
+  ![Before: F sharp tied to G flat with the flat missing](changelog/media/enharmonic-tie-accidental-before.png)
+
+  ![After: F sharp tied to G flat with the flat printed](changelog/media/enharmonic-tie-accidental-after.png)
+
+- **Keep ornaments and wavy lines clear of fingerings and plucks.** Trill wavy lines, standalone wavy lines, and below-stave ornaments now clear `<fingering>` and `<pluck>` annotations (including descenders and chord stacks) on both sides of the staff while keeping fingerings closest to the note, and lifted ornaments above fingering stacks now report their height to system bounds.
+
+  ![Before: wavy lines slice through fingerings above and below the staff, and a below-stave trill crowds a pluck descender](changelog/media/fingering-ornament-clearance-before.png)
+
+  ![After: wavy lines and ornaments clear fingerings, chord stacks, and pluck descenders on both sides of the staff](changelog/media/fingering-ornament-clearance-after.png)
+
+- **Grace notes follow mid-bar clef changes.** Grace notes after a mid-measure clef change now sit on the staff lines of the new clef drawn ahead of them instead of the previous clef.
+
+  ![Before: C3 and D3 grace notes after the bass clef change sit far below the staff in treble clef positions](changelog/media/grace-after-clef-change-before.png)
+
+  ![After: C3 and D3 grace notes sit inside the bass staff in their written bass clef positions](changelog/media/grace-after-clef-change-after.png)
+
+- **Opening grace notes clear time signatures.** On full-size staves, leading grace notes before a main note carrying trailing marks such as dots or parentheses now stay clear of the time signature, with TAB grace frets aligned beneath them.
+
+  ![Before: an opening grace note colliding with the 4/4 time signature on a full-size staff](changelog/media/grace-clears-time-signature-before.png)
+
+  ![After: the opening grace note and its TAB grace fret sitting clear of the 4/4 time signature](changelog/media/grace-clears-time-signature-after.png)
+
+- **Grace notes print fingerings and string numbers.** Fingerings, italic pluck letters, and circled string numbers on grace notes now render at grace scale using main-note placement and stacking rules, clearing grace beams, slashes, slurs, and main-note marks.
+
+  ![Before: fingerings and string numbers on grace notes are omitted](changelog/media/grace-fingerings-before.png)
+
+  ![After: scaled fingerings and string numbers print above their grace notes](changelog/media/grace-fingerings-after.png)
+
+- **One slash per beamed grace group.** Beamed grace-note groups with `slash="yes"` now draw a single diagonal stroke through the first stem instead of a crossed stroke on every note, and separate beamed grace groups before the same note stay split.
+
+  ![Before: crossed strokes on every slashed grace note in a beamed group](changelog/media/grace-group-slash-before.png)
+
+  ![After: a single diagonal stroke through the first stem of each beamed grace group](changelog/media/grace-group-slash-after.png)
+
+- **Beams carry across grace notes.** Grace notes written inside a beamed group no longer break the main beam in notation or TAB, and beamed tuplets with an inner grace note drop their redundant bracket while beamed grace pairs keep their own beam.
+
+  ![Before: grace notes breaking beams and leaving a triplet bracketed](changelog/media/grace-inside-beam-before.png)
+
+  ![After: beams carrying cleanly across grace notes with no extra triplet bracket](changelog/media/grace-inside-beam-after.png)
+
+- **Hairpins clear their dynamics.** A crescendo or diminuendo now stops just short of the dynamic it leads into, across barlines too, and sits level with it above or below the staff. Back-to-back hairpins keep a small gap, and when two parts have hairpins across the same barline, both now draw. A hairpin beside a slur that wraps onto a new row no longer drifts into the row above.
+
+  ![Before: hairpins running into p and into each other](changelog/media/hairpin-dynamics-before.png)
+
+  ![After: each hairpin stopping short of the next dynamic or hairpin](changelog/media/hairpin-dynamics-after.png)
+
+- **Hairpins stop before voice changes.** A crescendo or diminuendo whose stop sits mid-bar right before a backup to another voice now ends at that beat instead of running to the barline.
+
+  ![Before: bar 1 crescendo running all the way to the barline instead of stopping after the dotted quarter](changelog/media/hairpin-stop-voice-change-before.png)
+
+  ![After: bar 1 crescendo stopping after the dotted quarter, matching bar 2](changelog/media/hairpin-stop-voice-change-after.png)
+
+- **Hardened layout, snapshot decoding, and XML lookups.** Untrusted MusicXML scores and snapshots are now bounded against infinite loops, oversized allocations, prototype-chain lookup collisions, quadratic spanner scans, and unvalidated color, filter, or image MIME values.
+
+- **Chord symbols and above-stave text clear ornaments.** Above-stave ornaments (mordents, inverted mordents, trills, and turns) now register with the system collision resolver so chord symbols and above-stave directions lift clear instead of printing over them.
+
+  ![Before: chord symbols print over mordents and crowd ornaments](changelog/media/harmony-clears-ornaments-before.png)
+
+  ![After: chord symbols lift cleanly above every ornament](changelog/media/harmony-clears-ornaments-after.png)
+
+- **Long header text wraps.** Titles, subtitles, credits and copyright lines too wide for the page now wrap inside its margins and move the music down, instead of running off both edges.
+
+  ![Before: a long title, subtitle and copyright cut off at a phone's width](changelog/media/header-wrap-before.png)
+
+  ![After: the same header wrapped inside the page margins](changelog/media/header-wrap-after.png)
+
+- **Hidden notes reserve no accidental height.** A hidden note (`print-object="no"`) carrying an `<accidental>` no longer attaches an unpositioned accidental modifier, keeping normal vertical spacing between systems.
+
+  ![Before: three systems blown up to 2,564 px tall by hidden accidentals](changelog/media/hidden-accidental-before.png)
+
+  ![After: the same three systems at normal 562 px height](changelog/media/hidden-accidental-after.png)
+
+- **Slurs keep hidden endpoints.** Slurs starting or ending on a `print-object="no"` note now draw anchored at the hidden note's column instead of disappearing, while slurs hidden at both ends and hammer-ons/pull-offs from hidden notes remain omitted.
+
+  ![Before: bar 1 drops the slur when its start note is hidden](changelog/media/hidden-note-slurs-before.png)
+
+  ![After: bar 1 draws the slur anchored at the hidden start note's column](changelog/media/hidden-note-slurs-after.png)
+
+- **Empty hidden staves collapse per system.** Rest-only staves marked `<staff-details print-object="no"/>` across an entire system are now suppressed on that system (hiding their clef, signatures, barlines, rests, part label, and connector participation) and collapse their vertical slot unless `print-spacing="yes"` is explicit. Cutaway measures with notes keep hiding staff lines only, and partial-system rest measures draw normal staff lines.
+
+  ![Before: an empty hidden staff leaving floating clefs, signatures, barlines, and rests](changelog/media/hide-empty-staves-before.png)
+
+  ![After: the empty hidden staff collapsed on systems where it rests, with measure numbers above the top visible staff](changelog/media/hide-empty-staves-after.png)
+
+- **Implicit-start repeats no longer replay.** Jumping back to bar 1 from a later backward repeat with no forward repeat now plays straight through earlier already-taken implicit-start repeats instead of repeating them again.
+
+- **Mid-bar clefs keep a gap before the next note.** Inline clef changes now reserve a half staff space of clearance (0.6 for cue clefs) so the clef glyph no longer touches or overlaps the following notehead.
+
+  ![Before: bass clef dots touch the following half notehead in every bar](changelog/media/inline-clef-gap-before.png)
+
+  ![After: bass clef dots keep a clear half-space gap before the following half notehead](changelog/media/inline-clef-gap-after.png)
+
+- **Same-staff multi-voice arpeggios join cleanly.** Simultaneous plain unnumbered `<arpeggiate/>` marks across voices on the same staff now draw as one continuous wavy line placed left of all joined voices' accidentals and displaced noteheads, while keeping cross-staff plain arpeggios, opposing directions, differing explicit numbers, and `unbroken="no"` separate.
+
+  ![Before: simultaneous same-staff voices drawing separate tiny arpeggio wiggles](changelog/media/same-staff-arpeggios-before.png)
+
+  ![After: simultaneous same-staff voices joined into one continuous arpeggio line clear of lower-voice accidentals](changelog/media/same-staff-arpeggios-after.png)
+
+- **Justified lyrics keep clear.** Left- and right-justified syllables, including those held over a slur, tie or extender line, no longer print over the next word, within a bar or across a barline.
+
+  ![Before: "everlasting" printed over "unforgotten" across the barline](changelog/media/justified-lyric-spacing-before.png)
+
+  ![After: the two words clear of each other either side of the barline](changelog/media/justified-lyric-spacing-after.png)
+
+- **Hairpins and trill lines continue on every system.** Hairpins spanning three or more systems now draw full-width open middle pieces, and trill extension lines resume after each system break.
+
+  ![Before: hairpin missing on the middle system](changelog/media/long-spans-wedge-before.png)
+
+  ![After: hairpin continuing full-width across the middle system](changelog/media/long-spans-wedge-after.png)
+
+  ![Before: trill line stopping at the end of the first system](changelog/media/long-spans-trill-before.png)
+
+  ![After: trill line resuming on the next system](changelog/media/long-spans-trill-after.png)
+
+- **Lower-voice ornaments print below the staff.** Unplaced mordents, turns, and inverted mordents on a lower voice now sit below the staff in two-voice writing, matching trills while still honoring an explicit placement.
+
+  ![Before: lower-voice mordents and turns colliding with upper-voice notes](changelog/media/lower-voice-ornaments-before.png)
+
+  ![After: lower-voice mordents and turns placed cleanly below the staff](changelog/media/lower-voice-ornaments-after.png)
+
+- **Lower-voice mixed-stem slurs bow away.** On a multi-voice stave, a slur whose end stems disagree now bows down in the lower voice and up in the upper voice instead of cutting through the other voice.
+
+  ![Before: bar 1 lower-voice mixed-stem slur bows up through the upper voice](changelog/media/lower-voice-slur-side-before.png)
+
+  ![After: bar 1 lower-voice mixed-stem slur bows down clear of the upper voice](changelog/media/lower-voice-slur-side-after.png)
+
+- **Lyric extenders start clear and cross breaks.** Lyric melisma extenders now start strictly to the right of the syllable on braced and bracketed system-start measures, and bare `<extend/>` lines continue across system breaks before cautionary signatures and resume on the next system.
+
+  ![Before: extender line overlapping the final letter of "me" on a braced measure](changelog/media/lyric-extender-start-before.png)
+
+  ![After: extender line starting cleanly to the right of "me"](changelog/media/lyric-extender-start-after.png)
+
+  ![Before: bare extender on "stars," disappearing across the system break](changelog/media/lyric-extender-break-before.png)
+
+  ![After: bare extender continuing to the barline and resuming on the next system](changelog/media/lyric-extender-break-after.png)
+
+- **Lyric verses keep their own rows.** Every syllable, hyphen, and melisma extender stays on its verse's row across a system even when an earlier verse has no syllable under a note, and named verses stay in score first-appearance order without leaving blank rows on systems where a verse is absent.
+
+  ![Before: verse 2 jumps up onto verse 1's row where verse 1 is silent and drops verse 1's extender](changelog/media/lyric-verse-rows-before.png)
+
+  ![After: verse 2 stays on its own row throughout the system and verse 1's extender spans the gap](changelog/media/lyric-verse-rows-after.png)
+
+- **Measure-repeat, beat-repeat, and slash bars now sound in playback.** `readTimeline()` includes the written notes inside `<measure-repeat>`, `<beat-repeat>`, and `<slash>` measures instead of playing silence, while keeping multi-measure rests silent and leaving engraving unchanged.
+
+- **Multi-staff, dense-chord, and 64th-note measures size without barline overflow or trailing gaps.** Multi-staff columns now account for their combined cross-staff minimum width so displaced seconds and simultaneous accidentals stay inside the closing barline, stacked chord accidentals reserve room for the beats that follow them, and crowded 64th-note bars fill cleanly to the closing barline instead of collapsing early.
+
+  ![Before: multi-staff chord crossing the closing barline](changelog/media/measure-width-overflow-sq33-before.png)
+
+  ![After: multi-staff chords contained inside the closing barline](changelog/media/measure-width-overflow-sq33-after.png)
+
+  ![Before: stacked-accidental chord jamming following beats](changelog/media/measure-width-overflow-ac0-before.png)
+
+  ![After: stacked-accidental chord leaving room for following beats](changelog/media/measure-width-overflow-ac0-after.png)
+
+  ![Before: 64th-note bar stopping short of the closing barline](changelog/media/measure-width-overflow-t64b-before.png)
+
+  ![After: 64th-note bar filling cleanly to the closing barline](changelog/media/measure-width-overflow-t64b-after.png)
+
+- **Preserve line breaks in multiline identification creator headers.** `<identification><creator>` entries with embedded newlines now render on separate lines in score headers, matching `<rights>` and `<credit-words>`.
+
+  ![Before: multiline lyricist and composer collapsed onto single lines](changelog/media/multiline-catalog-creator-before.png)
+
+  ![After: multiline lyricist and composer rendered on separate lines](changelog/media/multiline-catalog-creator-after.png)
+
+- **MuseScore transparent colors render accurately.** Eight-digit `#RRGGBBAA` colors in MusicXML files exported by MuseScore are now read with alpha last, while all other scores keep the standard `#AARRGGBB` order.
+
+  ![Before: half-transparent red #FF000080 from MuseScore drawing as solid navy](changelog/media/musescore-alpha-colors-before.png)
+
+  ![After: half-transparent red #FF000080 from MuseScore drawing as translucent red](changelog/media/musescore-alpha-colors-after.png)
+
+- **Hidden notes stay silent during playback.** Notes marked `print-object="no"` keep their cursor beat slot and position for timing and lyrics, without sounding in `readTimeline()` or appearing in active or highlighted cursor notes.
+
+- **Scores without a time signature stay unmarked.** When a score omits `<time>`, vexml draws no time signature and reserves no opening time-signature width instead of printing `4/4`. Later `<time>` declarations (including `4/4` and system-end cautionary signatures) still print, and beaming, rests, and playback keep their `4/4` fallback.
+
+  ![Before: an invented 4/4 printed on a score with no time element](changelog/media/no-invented-time-signature-before.png)
+
+  ![After: no time signature printed when the score omits time](changelog/media/no-invented-time-signature-after.png)
+
+- **Notation glissandos omit inner text labels.** Glissando and slide lines on standard-notation staves no longer print inner text labels like `gliss.`, keeping lines clean across barlines and key or time signature changes.
+
+  ![Before: gliss. label colliding with barline and key signature](changelog/media/omit-notation-gliss-labels-before.png)
+
+  ![After: glissando lines rendered cleanly without inner text labels](changelog/media/omit-notation-gliss-labels-after.png)
+
+- **Whole and full-measure rests hang from the line on one-line staves.** Both `<rest measure="yes"/>` and explicit whole rests now hang beneath the single staff line instead of floating above it, while half rests continue to sit on top of the line.
+
+  ![Before: whole and full-measure rests floated above the single staff line](changelog/media/one-line-whole-rest-before.png)
+
+  ![After: whole and full-measure rests hang directly beneath the single staff line](changelog/media/one-line-whole-rest-after.png)
+
+- **Unpaired ties and lower-voice fermatas print correctly.** A tie that starts or stops with no partner, as at a second ending, draws as a short open tie, and a fermata on a lower-voice rest turns upside down below the rest.
+
+  ![Before: the rest's fermata collides with the upper voice, and the tie into measure 2 is missing](changelog/media/open-ties-rest-fermatas-before.png)
+
+  ![After: the fermata sits inverted under the rest, and a short tie leads into measure 2](changelog/media/open-ties-rest-fermatas-after.png)
+
+- **Octave lines clear dynamics, hairpins, and direction words.** Below-stave octave lines (`8vb`/`15mb`) now drop clear of co-located dynamics, mid-span dynamics, hairpins, and direction words, and above-stave octave lines (`8va`/`15ma`) clear above-stave hairpins, while plain octave lines with no co-located directions keep their default distance.
+
+  ![Before: 8vb collides with mp, f, crescendo hairpin, and dolce](changelog/media/ottava-below-clears-directions-before.png)
+
+  ![After: 8vb drops cleanly below mp, f, crescendo hairpin, and dolce](changelog/media/ottava-below-clears-directions-after.png)
+
+- **Ottava labels clear ledger-line notes.** An `8va` bracket now lifts cleanly above high noteheads and ledger lines (and `8vb` drops clear below low ones) on single notes, multi-note spans, and continued segments after a system break, while leaving brackets over in-staff notes at their natural height.
+
+  ![Before: 8va prints on top of the high C6 noteheads](changelog/media/ottava-high-notes-before.png)
+
+  ![After: 8va lifts clear of the high C6 noteheads while G5 stays put](changelog/media/ottava-high-notes-after.png)
+
+- **Octave lines pair by musical time.** An 8va or 8vb bracket now draws and shifts its notes to written pitch even when a `<backup>` places the `stop` ahead of the start in document order.
+
+  ![Before: the 8va bracket in measure 1 is missing and the notes print at sounding pitch.](changelog/media/ottava-stop-first-before.png)
+
+  ![After: the 8va bracket draws in measure 1 and shifts its notes to written pitch.](changelog/media/ottava-stop-first-after.png)
+
+- **Paired slurs draw on both sides.** When two slurs join the same notes or chords with opposite placements, both bows now draw instead of dropping the second.
+
+  ![Before: only the lower slur draws on the chord pair](changelog/media/paired-slurs-both-sides-before.png)
+
+  ![After: both the lower and upper slurs draw on the chord pair](changelog/media/paired-slurs-both-sides-after.png)
+
+- **Pedal marks draw under the staff they name.** Pedal start, change, and stop directions written in the right-hand stream with `<staff>2</staff>` now anchor to the bass staff at the same beats instead of drawing between the staves.
+
+  ![Before: bars 2 and 3 pedal lines drawn under the treble staff](changelog/media/pedal-named-staff-before.png)
+
+  ![After: all three bars' pedal lines drawn below the bass staff](changelog/media/pedal-named-staff-after.png)
+
+- **Pickup measures size proportionally to their notes.** Explicit `<measure implicit="yes">` bars and incomplete opening measures (shorter than the time signature, excluding empty bars and whole-measure rests) now size their note area to their beats with a one-beat (`noteSpacing`) minimum floor instead of stretching to a full bar width.
+
+  ![Before: 1-beat pickup bar in 4/4 wider than full 4-beat bars](changelog/media/pickup-measure-width-before.png)
+
+  ![After: 1-beat pickup bar sized proportionally to its single beat](changelog/media/pickup-measure-width-after.png)
+
+- **Progressive rendering keeps single barlines on mid-score systems.** Under `progressive: true`, mid-score systems now draw ordinary single barlines and keep system-break courtesy signatures and repeats intact, reserving the final double barline and last-system state for the true end of the score.
+
+  ![Before: progressive rendering drawing thick final double barlines at the end of mid-score systems 2, 3, and 4](changelog/media/progressive-midscore-final-barline-before.png)
+
+  ![After: progressive rendering drawing ordinary single barlines on mid-score systems and the final double barline only at the end of the score](changelog/media/progressive-midscore-final-barline-after.png)
+
+- **Signature changes clear back-to-back repeats.** When a measure after a backward repeat opens with a forward repeat and a clef, key, or time change, the repeat splits so the change prints between the backward and forward repeats instead of over the right half of a joined sign.
+
+  ![Before: clef, key, and time changes printing over the right half of a joined repeat](changelog/media/repeat-both-signature-change-before.png)
+
+  ![After: the repeat split around each clef, key, and time change](changelog/media/repeat-both-signature-change-after.png)
+
+- **Mid-bar clefs in a second or later voice print before the note they govern.** Multi-voice staves now assign each mid-measure clef change to the voice with the earliest note at or after its beat instead of always attaching it to voice 1, so clefs no longer pile up at a later beat or at the barline.
+
+  ![Before: bass and treble clefs pile up at the barline in bar 1 and collide at beat 3 in bar 2](changelog/media/second-voice-clef-before.png)
+
+  ![After: each mid-bar clef prints once right before the note it governs](changelog/media/second-voice-clef-after.png)
+
+- **Single-note trill wavy lines draw to note end.** A trill `<wavy-line>` that starts and stops on the same note now draws its wavy extension line from `tr` to before the next note or rest in the bar, or to the barline when it ends the measure.
+
+  ![Before: whole note E5 with trill mark and no wavy extension line](changelog/media/single-note-trill-wavy-line-before.png)
+
+  ![After: whole note E5 with wavy extension line running from tr to the barline](changelog/media/single-note-trill-wavy-line-after.png)
+
+- **Glissandos and slides cross system breaks.** A glissando or slide whose two notes fall on different systems now splits into an outgoing half at the end of the first system and an incoming half at the start of the next, on both notation and TAB staves, keeping the slide's slope direction.
+
+  ![Before: notation glissando and slide missing across system breaks](changelog/media/slides-system-break-before.png)
+
+  ![After: notation glissando and slide split cleanly across system breaks](changelog/media/slides-system-break-after.png)
+
+  ![Before: TAB slide drawn backwards across the first system](changelog/media/tab-slides-system-break-before.png)
+
+  ![After: TAB slide split cleanly across the system break](changelog/media/tab-slides-system-break-after.png)
+
+- **Slurs clear inner tuplets, fingerings and noteheads.** Longer slurs now arch outside number-only tuplet numerals, clear fingerings pinned under multi-measure slurs, and clear peaked interior noteheads even in narrow measures.
+
+  ![Before: slurs cut through unbracketed triplet numerals in bars 1 and 3.](changelog/media/slur-inner-clearance-before.png)
+
+  ![After: slurs arch cleanly over the triplet numerals while leaving opposite-side tuplets unchanged.](changelog/media/slur-inner-clearance-after.png)
+
+- **Octave lines and chord symbols clear slurs.** `8va` brackets now lift clear above slurs under them (`8vb` drops clear below), and chord symbols lift clear of slur ends, cross-measure slurs, and slurs resuming after a system break, while marks with no slur nearby stay at their natural height.
+
+  ![Before: slur arch runs along the dashed 8va line](changelog/media/slur-outer-clearance-before.png)
+
+  ![After: 8va label and dashed line lift cleanly above the slur arch](changelog/media/slur-outer-clearance-after.png)
+
+- **Chord-note fingerings stack vertically.** Multiple plain `<fingering>` elements attached to one note of a chord now stack outward from the stave instead of printing in a single horizontal row, while single-note fingerings and inline substitutions or alternates stay on one line.
+
+  ![Before: multiple fingerings on a chord note printed horizontally](changelog/media/stack-chord-note-fingerings-before.png)
+
+  ![After: multiple fingerings on a chord note stacked vertically outward](changelog/media/stack-chord-note-fingerings-after.png)
+
+- **Small staves shrink every mark.** On a staff with `<staff-size>`, grace notes, dots, parentheses, articulations, ornaments, tremolos, mid-bar clefs, beams, stems and TAB frets now draw at the staff's size instead of full size. Opening grace notes on those staves also stay clear of the time signature.
+
+  ![Before: full-size marks and frets crowding a 60 percent staff, with the opening grace note on top of the time signature](changelog/media/staff-size-modifiers-before.png)
+
+  ![After: the same marks and frets drawn at 60 percent, with the grace note clear of the time signature](changelog/media/staff-size-modifiers-after.png)
+
+- **Steep same-staff slurs keep full weight.** Every slur now lays its stroke weight perpendicular to the line between its endpoints rather than vertically, so steep single-staff leaps no longer thin to a hairline.
+
+  ![Before: steep same-staff slurs from A3 to C6 and back thin to a hairline on their steep half.](changelog/media/steep-slur-weight-before.png)
+
+  ![After: both steep slurs hold their full engraving weight from end to end.](changelog/media/steep-slur-weight-after.png)
+
+- **Stemless notes stay stemless.** Notes marked `<stem>none</stem>` no longer pick up stems, flags or beams when they sit in a beamed group, on grace notes, or on a TAB staff with `tabStemPlacement` set. A beam that meets a stemless note splits around it.
+
+  ![Before: stemless notes drawn with stems and beams on both staves](changelog/media/stem-none-before.png)
+
+  ![After: the same notes drawn as bare noteheads and fret numbers](changelog/media/stem-none-after.png)
+
+- **Slurs on stemless notes anchor to noteheads.** Slurs spanning `<stem>none</stem>` notes and other stemless noteheads now anchor to the notehead instead of floating at a phantom stem tip.
+
+  ![Before: an above-staff slur on stemless notes floats several staff spaces above the noteheads at a phantom stem tip.](changelog/media/stemless-slur-anchor-before.png)
+
+  ![After: the above-staff slur anchors cleanly to the stemless noteheads while below-staff slurs stay put.](changelog/media/stemless-slur-anchor-after.png)
+
+- **Keep trills, vibrato lines, and pre-bends clear of circled string numbers.** On notation staves, ornaments (`tr`), wavy lines, and pre-bend arrows now clear circled string numbers (both single notes and chord stacks, above and below the stave) while keeping the recorded stacking order (articulation, harmonic circle, fingering, string number, ornament, fermata, bowing) and leaving notes without string numbers unchanged.
+
+  ![Before: trill sign, wavy line, and pre-bend arrow collide with circled string numbers](changelog/media/string-number-clearance-before.png)
+
+  ![After: trill sign, wavy line, and pre-bend arrow clear circled string numbers](changelog/media/string-number-clearance-after.png)
+
+- **Draw every bend on TAB and notation.** TAB staves now draw bends on any member of a chord (staggering simultaneous bends so their curves stay clear), bends and releases on tied-into notes across barlines and system breaks while keeping the held fret hidden, and every stage of multi-stage bends (progressive bends, bend-release-bend, and pre-bend-release) on both TAB and standard notation.
+
+  ![Before: chord bends on non-lead notes vanish and simultaneous chord bends drop the second bend](changelog/media/tab-every-bend-chord-before.png)
+
+  ![After: every bent chord note draws its own nested bend curve and label](changelog/media/tab-every-bend-chord-after.png)
+
+  ![Before: releases and bends on tied-into TAB notes vanish](changelog/media/tab-every-bend-tied-before.png)
+
+  ![After: tied-into bends and releases draw from their held string with the fret hidden](changelog/media/tab-every-bend-tied-after.png)
+
+  ![Before: multi-stage bends drop later stages including progressive rises, re-bends, and pre-bend releases](changelog/media/tab-every-bend-multi-before.png)
+
+  ![After: every stage of progressive, bend-release-bend, and pre-bend-release chains draws left to right](changelog/media/tab-every-bend-multi-after.png)
+
+- **One- and two-line TAB staves draw barlines and a readable clef.** One-line TAB now draws its opening, measure, repeat, and final barlines at the same height as one-line percussion, and two-line TAB keeps its `TAB` clef large enough to read instead of shrinking it into a single space.
+
+  ![Before: one-line TAB missing barlines and two-line TAB with an unreadable clef](changelog/media/tab-few-lines-before.png)
+
+  ![After: one-line TAB with full barlines and two-line TAB with a readable clef](changelog/media/tab-few-lines-after.png)
+
+- **Tab-only scores keep their chords.** Hiding the notation with `showNotation: false` no longer drops the chord symbols and fret diagrams written on it. They now print above the TAB stave at the same beats.
+
+  ![Before: a tab-only guitar part with no chords](changelog/media/tab-only-chords-before.png)
+
+  ![After: chord symbols and fret diagrams above the TAB stave](changelog/media/tab-only-chords-after.png)
+
+- **Dashed and bracketed direction lines draw on TAB-only staves.** Spans like `P.M.` and `let ring` now resolve against TAB notes (including tied notes and system breaks), clear bends, stems, and annotations above or below the stave, and still draw a single line when notation and TAB appear together.
+
+  ![Before: P.M. prints on a TAB-only stave with no dashed line](changelog/media/tab-only-dashed-lines-before.png)
+
+  ![After: the dashed line continues P.M. across the frets it covers](changelog/media/tab-only-dashed-lines-after.png)
+
+- **Draw trailing and ghost-hosted TAB grace notes.** Grace notes at the end of a TAB measure, or before a rest or tied-into held note on TAB, now print their fret numbers, keep hammer-on and pull-off arcs ending on them, and align under paired notation graces.
+
+  ![Before: TAB drops the trailing grace at the end of measure 1](changelog/media/tab-trailing-grace-before.png)
+
+  ![After: TAB draws the trailing grace at the end of measure 1 while leaving leading graces unchanged](changelog/media/tab-trailing-grace-after.png)
+
+  ![Before: paired notation and TAB drops the trailing grace, hammer-on arc, and graces before a tied note or rest on TAB](changelog/media/tab-trailing-grace-paired-before.png)
+
+  ![After: paired TAB draws the trailing grace with its hammer-on arc and graces before a tied note or rest aligned under notation](changelog/media/tab-trailing-grace-paired-after.png)
+
+- **Run TAB vibrato lines to their stop note.** Vibrato `<wavy-line>` spans on tablature now run from their start note to their stop note across multiple notes, barlines, tied-into held notes, and system breaks, and read wavy lines from every member of a chord while keeping single-note TAB vibratos unchanged.
+
+  ![Before: multi-note TAB vibratos stop after the first note, upper chord vibratos vanish, and tied vibratos stop at the barline](changelog/media/tab-vibrato-span-before.png)
+
+  ![After: multi-note, upper-chord, and tied cross-barline TAB vibratos span cleanly to their stop note](changelog/media/tab-vibrato-span-after.png)
+
+  ![Before: TAB vibratos crossing a system break drop their continuation on the next system](changelog/media/tab-vibrato-break-before.png)
+
+  ![After: TAB vibratos continue across the system break to their stop note](changelog/media/tab-vibrato-break-after.png)
+
+- **Metronome marks clear chord diagrams and low words clear fermatas.** Metronome marks (and paired leading tempo words) now stack cleanly above chord diagrams on the same beat regardless of document order or staff type, and words below the staff drop clear of inverted lower-voice fermatas.
+
+  ![Before: metronome marks printing across chord diagrams](changelog/media/tempo-over-diagram-before.png)
+
+  ![After: metronome marks and tempo words stacked cleanly above chord diagrams](changelog/media/tempo-over-diagram-after.png)
+
+  ![Before: below-staff words overprinting an inverted fermata](changelog/media/words-under-fermata-before.png)
+
+  ![After: below-staff words dropped clear of the inverted fermata](changelog/media/words-under-fermata-after.png)
+
+- **Tempo words join their metronome mark.** Tempo words and a metronome mark on the same beat now print on one line even when the file stores them separately, and words after the mark follow it.
+
+  ![Before: Allegro stacked away from its metronome mark, and cresc. with no dashes](changelog/media/tempo-words-and-dashes-before.png)
+
+  ![After: Allegro and its metronome mark on one line, and cresc. dashes under the whole note](changelog/media/tempo-words-and-dashes-after.png)
+
+- **Ties clear mid-measure clefs and keys.** A tie across a clef or key change bows past it, or curves to the other side, instead of running through it.
+
+  ![Before: ties running through clefs, sharps and flats](changelog/media/ties-clear-signatures-before.png)
+
+  ![After: the same ties bowing clear of them](changelog/media/ties-clear-signatures-after.png)
+
+- **Trailing directions sit at bar end.** Dynamics, metronome marks, segnos and codas written after a bar's last note now print at the end of that bar instead of jumping back to the opening note or barline, with `To Coda` kept clear of its closing coda sign.
+
+  ![Before: trailing dynamic, metronome, coda and segno jump to the start of their bars](changelog/media/trailing-directions-before.png)
+
+  ![After: trailing dynamic, metronome, To Coda with coda sign, and segno placed at the end of their bars](changelog/media/trailing-directions-after.png)
+
+- **Transposing instruments emit sounding pitch.** `Note.getPitch()` and `readTimeline()` now apply `<transpose>` diatonic, chromatic, and octave changes so playback sounds at concert pitch while engraving stays written.
+
+- **Tuplet numbers clear fingerings and string numbers.** Tuplet numerals and brackets now step outward past same-side fingerings, right-hand pluck letters, and circled string numbers (as well as TAB text annotations) across single-voice, two-voice, chord, and nested tuplet writing.
+
+  ![Before: tuplet numbers and brackets overprinting below-stave fingerings and string numbers](changelog/media/tuplet-number-fingerings-before.png)
+
+  ![After: tuplet numbers and brackets standing clear of fingerings and string numbers](changelog/media/tuplet-number-fingerings-after.png)
+
+- **Tuplet notes align across staves.** Notes in and after a tuplet now take their timing strictly from `<time-modification>` while `<tuplet-actual>` and `<tuplet-normal>` control only the printed label, fixing alignment for TAB tuplet rests, display-ratio tuplets, unbracketed partial-bar `<time-modification>` groups, and nested tuplets.
+
+  ![Before: quintuplets with non-matching tuplet-normal note values squeeze beat 1 and pull following beats out of alignment with the bass](changelog/media/tuplet-timing-before.png)
+
+  ![After: quintuplets time from time-modification so every following beat aligns with the bass](changelog/media/tuplet-timing-after.png)
+
+- **Two-voice fingerings stay apart.** On two-voice staves, upper-voice unplaced fingerings now sit above the staff (including on bass grand staves), lower-voice unplaced fingerings sit below, and explicit `placement` fingerings stack outward past the other voice's notes, stems, and fingerings.
+
+  ![Before: two-voice bass fingerings overprinting below the staff](changelog/media/two-voice-fingerings-bass-before.png)
+
+  ![After: upper-voice bass fingerings above and lower-voice fingerings below](changelog/media/two-voice-fingerings-bass-after.png)
+
+  ![Before: explicit below fingerings landing on lower-voice noteheads and stems](changelog/media/two-voice-fingerings-below-before.png)
+
+  ![After: explicit below fingerings stacked outward past the lower voice](changelog/media/two-voice-fingerings-below-after.png)
+
+- **Two-voice rests stay visible and on their staff.** Simultaneous rests with matching base durations and different dot counts both print, merged rests keep a single upright fermata without blank space above the system, rests beside cross-staff voices stay on their own staff, and an all-hidden second voice no longer shifts visible rests or below-staff words.
+
+  ![Before: dotted half and dotted quarter rests dropped the second voice's rest](changelog/media/two-voice-rests-before.png)
+
+  ![After: both unequal-dot rests print stacked cleanly while equal rests still merge](changelog/media/two-voice-rests-after.png)
+
+- **Multi-voice heads, dots, and stems clear each other.** Two- and three-voice passages now keep explicit stem directions over whole notes, separate crossed or touching dotted chords with clear dot columns, and offset three-voice whole notes so heads never overprint.
+
+  ![Before: crossed dotted chords overprinting heads and dots](changelog/media/voice-head-collisions-before.png)
+
+  ![After: crossed dotted chords separated with clear dot columns](changelog/media/voice-head-collisions-after.png)
+
+- **Continuous volta brackets across signature changes.** Multi-measure volta brackets stay unbroken across mid-ending key and time signature changes instead of leaving a gap over the new signature.
+
+  ![Before: volta bracket breaks with a gap over a mid-ending 3-sharp key signature](changelog/media/volta-bracket-across-signatures-before.png)
+
+  ![After: volta bracket runs continuously across the mid-ending 3-sharp key signature](changelog/media/volta-bracket-across-signatures-after.png)
+
+- **Volta endings without a backward repeat do not loop.** Open or lone endings with no backward repeat play straight through without jumping back, and a backward repeat placed after an ending stop before the next ending stays grouped in the same volta instead of looping repeatedly.
+
+- **Start pedals, hairpins, dynamics, and dashed lines at beat 1 of a whole-bar rest.** Marks attached to a centered whole-bar rest now anchor at beat 1 instead of the center of the bar, and continuing pedals resume at the start of the new system while keeping the whole-bar rest centered.
+
+  ![Before: hairpin, dynamic, and dashed line starting at the centered whole-bar rest](changelog/media/whole-rest-span-start-before.png)
+
+  ![After: hairpin, dynamic, and dashed line starting at beat 1 while the whole-bar rest stays centered](changelog/media/whole-rest-span-start-after.png)
+
+- **Separate-direction words sit beside their dynamic.** Expression words written in a separate `<direction>` on the same beat, staff, and side as a dynamic now lay out inline on one baseline in document order, with bare `sub.`/`subito` placed to the right of its dynamic.
+
+  ![Before: separate-direction sub., sempre, and espr. stacking on a second line outside their dynamics](changelog/media/words-beside-dynamic-before.png)
+
+  ![After: p sub., p sempre, and f espr. aligned on one baseline beside their dynamics](changelog/media/words-beside-dynamic-after.png)
+
+- **Words clear wrapped and cross-measure slurs.** Above-stave directions lift cleanly above wrapped slurs on the opening system and keep their clearance over cross-measure slurs on the receiving system without self-nesting drift across redraws.
+
+  ![Before: wrapped slur crowds crescendo on the opening system](changelog/media/wrapped-slur-words-clearance-before.png)
+
+  ![After: crescendo and receiving-system words sit cleanly clear of both slurs](changelog/media/wrapped-slur-words-clearance-after.png)
+
+- **Metronome marks print written tempo text.** Non-numeric `<per-minute>` text such as `c. 108`, `ca. 96`, and `108-112` now renders as written across plain, parenthesised, and arrow forms, while playback uses `<sound tempo>` when present or the first number in the text instead of falling back to 120.
+
+  ![Before: c. 108, ca. 96, and 108-112 all printed as 120](changelog/media/written-tempo-text-before.png)
+
+  ![After: c. 108, ca. 96, 108-112, and 72 print as written](changelog/media/written-tempo-text-after.png)
+
 ## 2.10.1 (2026-12-28)
 
 ### Fixed

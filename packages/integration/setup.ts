@@ -28,6 +28,9 @@ export let testing: Testing;
 // An ESM binding is live, so importing tests see this assignment.
 beforeAll(async () => {
 	testing = new Testing();
+	if (process.env.VEX_TEST_SKIP_WARMUP === '1') {
+		return;
+	}
 	// One throwaway render to warm the shared machinery (browser launch, page bundle,
 	// first tab) outside any test's own timeout.
 	await testing.render('note.musicxml');

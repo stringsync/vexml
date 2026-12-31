@@ -11,5 +11,6 @@ export function smuflGlyph(
 	if (!name) {
 		return undefined;
 	}
-	return (VexFlow.Glyphs as Record<string, string>)[name];
+	const glyphs = VexFlow.Glyphs as Record<string, string>;
+	return Object.hasOwn(glyphs, name) ? glyphs[name] : undefined;
 }

@@ -440,6 +440,305 @@ describe('WavyLineBuilder and TrillLine', () => {
 		expect(calls.some((c) => c.text === '\uE26C\uE261\uE26D')).toBe(true);
 		expect(calls.some((c) => c.text === '\uE26A\uE262\uE26B')).toBe(true);
 	});
+
+	it('continues a 3-system trill line on every system when stop lands after beat 1 of system 3', async () => {
+		const { chords, connectors } =
+			await buildFixture(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><type>half</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><trill-mark/><wavy-line type="start"/></ornaments></notations></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>16</duration><type>whole</type></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>half</type></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><wavy-line type="stop"/></ornaments></notations></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const stave1 = new Stave(0, 40, 220);
+		const stave2 = new Stave(0, 160, 220);
+		const stave3 = new Stave(0, 280, 220);
+		const n1 = makeStaveNote(stave1, 40, { key: 'c/5' });
+		const n2 = makeStaveNote(stave1, 130, { key: 'e/5', trill: true });
+		const n3 = makeStaveNote(stave2, 40, { key: 'e/5' });
+		const n4 = makeStaveNote(stave3, 40, { key: 'e/5' });
+		const n5 = makeStaveNote(stave3, 130, { key: 'c/5' });
+		const lines = new WavyLineBuilder(connectors).build(
+			chords,
+			mapByLead(chords, [n1, n2, n3, n4, n5]),
+		) as TrillLine[];
+		expect(lines).toHaveLength(3);
+		expect(lines[0]?.continued).toBe(false);
+		expect(lines[0]?.end).toEqual({ kind: 'barline', stave: stave1 });
+		expect(lines[1]?.continued).toBe(true);
+		expect(lines[1]?.end).toEqual({ kind: 'barline', stave: stave2 });
+		expect(lines[1]?.inkRect()?.x).toBe(stave2.getNoteStartX());
+		expect(lines[2]?.continued).toBe(true);
+		expect(lines[2]?.end).toEqual({ kind: 'before-note', note: n5 });
+		expect(lines[2]?.inkRect()?.x).toBe(stave3.getNoteStartX());
+	});
+
+	it('resumes a 3-system trill on system 2 and stops at system 2 barline when untied stop is beat 1 of system 3', async () => {
+		const { chords, connectors } =
+			await buildFixture(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><type>half</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><trill-mark/><wavy-line type="start"/></ornaments></notations></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>16</duration><type>whole</type></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><wavy-line type="stop"/></ornaments></notations></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><type>half</type></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const stave1 = new Stave(0, 40, 220);
+		const stave2 = new Stave(0, 160, 220);
+		const stave3 = new Stave(0, 280, 220);
+		const n1 = makeStaveNote(stave1, 40, { key: 'c/5' });
+		const n2 = makeStaveNote(stave1, 130, { key: 'e/5', trill: true });
+		const n3 = makeStaveNote(stave2, 40, { key: 'e/5' });
+		const n4 = makeStaveNote(stave3, 40, { key: 'e/5' });
+		const n5 = makeStaveNote(stave3, 130, { key: 'c/5' });
+		const lines = new WavyLineBuilder(connectors).build(
+			chords,
+			mapByLead(chords, [n1, n2, n3, n4, n5]),
+		) as TrillLine[];
+		expect(lines).toHaveLength(2);
+		expect(lines[0]?.end).toEqual({ kind: 'barline', stave: stave1 });
+		expect(lines[1]?.continued).toBe(true);
+		expect(lines[1]?.end).toEqual({ kind: 'barline', stave: stave2 });
+	});
+
+	it('continues a tied 3-system trill across the tied stop note on system 3 and preserves below placement', async () => {
+		const { chords, connectors } =
+			await buildFixture(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>16</duration><tie type="start"/><type>whole</type><notations><tied type="start"/><ornaments><wavy-line placement="below" type="start"/></ornaments></notations></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>16</duration><tie type="stop"/><tie type="start"/><type>whole</type><notations><tied type="stop"/><tied type="start"/></notations></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><tie type="stop"/><type>half</type><notations><tied type="stop"/><ornaments><wavy-line placement="below" type="stop"/></ornaments></notations></note>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><type>half</type></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const stave1 = new Stave(0, 40, 220);
+		const stave2 = new Stave(0, 160, 220);
+		const stave3 = new Stave(0, 280, 220);
+		const n1 = makeStaveNote(stave1, 40, { key: 'e/5' });
+		const n2 = makeStaveNote(stave2, 40, { key: 'e/5' });
+		const n3 = makeStaveNote(stave3, 40, { key: 'e/5' });
+		const n4 = makeStaveNote(stave3, 130, { key: 'c/5' });
+		const lines = new WavyLineBuilder(connectors).build(
+			chords,
+			mapByLead(chords, [n1, n2, n3, n4]),
+		) as TrillLine[];
+		expect(lines).toHaveLength(3);
+		expect(lines.every((l) => l.below)).toBe(true);
+		expect(lines[2]?.end).toEqual({ kind: 'before-note', note: n4 });
+	});
+
+	it('renders a 3-system hairpin and 3-system trill line on every system they span', async () => {
+		const document =
+			await new DefaultScoreParser().parse(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+      <direction placement="below"><direction-type><wedge type="crescendo"/></direction-type></direction>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><ornaments><trill-mark/><wavy-line type="start"/></ornaments></notations></note>
+    </measure>
+    <measure number="2">
+      <print new-system="yes"/>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type></note>
+    </measure>
+    <measure number="3">
+      <print new-system="yes"/>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>
+      <direction placement="below"><direction-type><wedge type="stop"/></direction-type></direction>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice><type>half</type><notations><ornaments><wavy-line type="stop"/></ornaments></notations></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const { score, stage } = await renderedScore(document);
+		const hairpins = score
+			.getElements()
+			.markings()
+			.filter((m) => m.getKind() === 'hairpin');
+		expect(hairpins).toHaveLength(3);
+		const ops = stage.engravings.at(-1)?.ops ?? [];
+		const trillOps = ops.filter(
+			(op) => op.element?.kind === 'trill-line' && op.bounds !== null,
+		);
+		expect(trillOps).toHaveLength(3);
+	});
+
+	it('runs a same-note start/stop trill wavy line from tr to the barline when it ends the measure', async () => {
+		const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1">
+<measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>1</staves><clef number="1"><sign>G</sign><line>2</line></clef></attributes>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>1</staff><notations><ornaments><trill-mark/><wavy-line type="start"/></ornaments><ornaments><wavy-line type="stop"/></ornaments></notations></note>
+</measure>
+<measure number="2"><note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+</measure>
+<measure number="3"><note><pitch><step>C</step><octave>5</octave></pitch><duration>16</duration><voice>1</voice><type>whole</type><staff>1</staff></note>
+</measure>
+</part></score-partwise>`;
+		const { chords, connectors } = await buildFixture(xml);
+		const stave1 = new Stave(0, 40, 220);
+		const stave2 = new Stave(220, 40, 140);
+		const stave3 = new Stave(360, 40, 140);
+		const n1 = makeStaveNote(stave1, 40, { key: 'e/5', trill: true });
+		const n2 = makeStaveNote(stave2, 40, { key: 'c/5' });
+		const n3 = makeStaveNote(stave3, 40, { key: 'c/5' });
+		const [line] = new WavyLineBuilder(connectors).build(
+			chords,
+			mapByLead(chords, [n1, n2, n3]),
+		);
+		expect(line).toBeInstanceOf(TrillLine);
+		const trillLine = line as TrillLine;
+		expect(trillLine.end).toEqual({ kind: 'barline', stave: stave1 });
+
+		const trill = n1
+			.getModifiers()
+			.find((m): m is StaveOrnament => m instanceof StaveOrnament && m.isTrill);
+		const { calls } = recordDrawnText(trillLine);
+		expect(calls).toHaveLength(1);
+		const drawn = calls[0];
+		if (!trill || !drawn) {
+			throw new Error('expected trill modifier and drawn wavy line');
+		}
+		const trBox = trill.getBoundingBox();
+		expect(drawn.x).toBeGreaterThan(trBox.getX() + trBox.getW());
+		expect(drawn.x + drawn.text.length * 6).toBeLessThan(
+			stave1.getX() + stave1.getWidth(),
+		);
+
+		const document = await new DefaultScoreParser().parse(xml);
+		const { score, stage } = await renderedScore(document);
+		const engraving = stage.engravings.at(-1);
+		const ops = engraving?.ops ?? [];
+		const trillOps = ops.filter(
+			(op): op is typeof op & { bounds: NonNullable<typeof op.bounds> } =>
+				op.element?.kind === 'trill-line' && op.bounds !== null,
+		);
+		const ornamentOps = ops.filter(
+			(op): op is typeof op & { bounds: NonNullable<typeof op.bounds> } =>
+				op.element?.kind === 'ornament' && op.bounds !== null,
+		);
+		expect(trillOps).toHaveLength(1);
+		expect(ornamentOps.length).toBeGreaterThan(0);
+		const m1Stave = score.getParts()[0]?.getMeasures()[0]?.getStaves()[0];
+		const trillOp = trillOps[0];
+		const ornamentOp = ornamentOps[0];
+		if (!m1Stave || !trillOp || !ornamentOp) {
+			throw new Error('expected rendered measure 1 stave and trill bounds');
+		}
+		const originX = engraving?.origin.x ?? 0;
+		expect(trillOp.bounds.left + originX).toBeGreaterThan(
+			ornamentOp.bounds.left + originX,
+		);
+		expect(trillOp.bounds.right + originX).toBeLessThanOrEqual(
+			m1Stave.getRect().right,
+		);
+		expect(trillOp.bounds.right + originX).toBeGreaterThan(
+			m1Stave.getRect().right - 20,
+		);
+	});
+
+	it('stops a same-note start/stop trill wavy line before a following note or rest in the same bar', async () => {
+		const { chords, connectors } =
+			await buildFixture(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/></ornaments></notations></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>8</duration><type>half</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/></ornaments></notations></note>
+      <note><rest/><duration>8</duration><type>half</type></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const stave1 = new Stave(0, 40, 220);
+		const stave2 = new Stave(220, 40, 220);
+		const n1 = makeStaveNote(stave1, 40, { key: 'e/5', trill: true });
+		const n2 = makeStaveNote(stave1, 140, { key: 'f/5' });
+		const n3 = makeStaveNote(stave2, 40, { key: 'e/5', trill: true });
+		const rest = new StaveNote({ keys: ['b/4'], duration: 'hr' }).setStave(
+			stave2,
+		);
+		new TickContext().addTickable(rest).preFormat().setX(140);
+
+		const lines = new WavyLineBuilder(connectors).build(
+			chords,
+			mapByLead(chords, [n1, n2, n3, rest]),
+		) as TrillLine[];
+		expect(lines).toHaveLength(2);
+		expect(lines[0]?.end).toEqual({ kind: 'before-note', note: n2 });
+		expect(lines[1]?.end).toEqual({ kind: 'before-note', note: rest });
+	});
+
+	it('honors placement="below", accidental-marks, hidden-note suppression, and plain trill-mark control on single notes', async () => {
+		const { chords, connectors } =
+			await buildFixture(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><wavy-line placement="below" type="start"/><wavy-line placement="below" type="stop"/></ornaments></notations></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><trill-mark/></ornaments></notations></note>
+    </measure>
+    <measure number="2">
+      <note print-object="no"><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/></ornaments></notations></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>8</duration><type>half</type><notations><ornaments><wavy-line type="start"/><accidental-mark placement="above">sharp</accidental-mark><wavy-line type="stop"/></ornaments></notations></note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const stave1 = new Stave(0, 40, 220);
+		const stave2 = new Stave(220, 40, 220);
+		const n1 = makeStaveNote(stave1, 40, { key: 'c/5' });
+		const n2 = makeStaveNote(stave1, 140, { key: 'd/5', trill: true });
+		const n3 = makeStaveNote(stave2, 40, { key: 'e/5', trill: true });
+		const n4 = makeStaveNote(stave2, 140, { key: 'f/5' });
+
+		const lines = new WavyLineBuilder(connectors).build(
+			chords,
+			mapByLead(chords, [n1, n2, n3, n4]),
+		) as TrillLine[];
+		expect(lines).toHaveLength(2);
+		expect(lines[0]?.below).toBe(true);
+		expect(lines[0]?.end).toEqual({ kind: 'before-note', note: n2 });
+		expect(lines[1]?.below).toBe(false);
+		expect(lines[1]?.end).toEqual({ kind: 'barline', stave: stave2 });
+		expect(lines[1]?.accidentals).toHaveLength(1);
+		expect(lines[1]?.accidentals[0]?.code).toBe('#');
+	});
 });
 
 interface StaveNoteOptions {

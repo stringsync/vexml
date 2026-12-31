@@ -27,6 +27,7 @@ import {
 import type { DurationTranslator } from './duration-translator';
 import { extraFlagStemPx } from './flag-stem';
 import { isDiamondHarmonic, isTouchingPitchHarmonic } from './harmonic-kind';
+import { isSameSpellingTie } from './inferred-accidentals';
 import { InvisibleStaveNote } from './invisible-stave-note';
 import { LowerVoiceDot } from './lower-voice-dot';
 import { staffMiddleLine, stemFromKeyLines } from './middle-line-stem';
@@ -34,7 +35,7 @@ import type { NotationTranslator } from './notation-translator';
 import { resolveCustomNoteheadGlyph } from './notehead-glyphs';
 import { NoteheadText, type NoteheadTextRun } from './notehead-text';
 import { RestParenthesis } from './rest-parenthesis';
-import type { NoteStyle, ScoreReader } from './score-reader';
+import { colorOf, type NoteStyle, type ScoreReader } from './score-reader';
 import { UnisonAccidental } from './unison-accidental';
 import { VexmlGraceNote } from './vexml-grace-note';
 import { VexmlStaveNote } from './vexml-stave-note';
@@ -149,9 +150,10 @@ export class ChordTranslator {
 				octaveShift,
 				// slash="yes" on the <grace> element marks an acciaccatura (a stroke
 				// through the stem/flag); its absence is a plain appoggiatura.
-				slash: lead.graceSlash,
+				slash: lead.graceSlash && lead.stem !== 'none',
 				stemDirection: direction ? STEM[direction] : Stem.UP,
 			});
+			this.applyStemNone(grace, lead);
 			this.hideNoneNoteheads(grace, chord);
 			this.applyCustomNoteheads(grace, chord);
 			const graceScale = this.appearance.noteSize(
@@ -161,6 +163,7 @@ export class ChordTranslator {
 				grace.applyCustomScale(graceScale);
 			}
 			this.addAccidentals(grace, chord);
+			this.addParentheses(grace, chord);
 			this.notations.attachGrace(grace, chord);
 			return grace;
 		}
@@ -337,14 +340,17 @@ export class ChordTranslator {
 		if (lead.isRest) {
 			const restKey = this.pitchedRestKey(lead);
 			// A whole rest hangs from the fourth line (d/5 in vexflow's clef-independent
-			// default treble coordinates), except on a three-line stave where it hangs from
-			// the middle line (b/4, Behind Bars p. 284). A half rest sits on the middle line
-			// (b/4) and a breve rest fills the space above it (Behind Bars pp. 34-35).
+			// default treble coordinates), except on a one- or three-line stave where it
+			// hangs from the middle line (b/4, Behind Bars pp. 284-285). A half rest sits
+			// on the middle line (b/4) and a breve rest fills the space above it (Behind
+			// Bars pp. 34-35).
 			return {
 				keys: [
 					restKey ??
 						(defaultStem ? VOICE_REST_KEY[defaultStem] : undefined) ??
-						(duration === 'w' && staffLines !== 3 ? 'd/5' : 'b/4'),
+						(duration === 'w' && staffLines !== 3 && staffLines !== 1
+							? 'd/5'
+							: 'b/4'),
 				],
 				duration: `${duration}r`,
 				dots: lead.isMeasureRest ? 0 : this.reader.dotsOf(lead),
@@ -428,13 +434,13 @@ export class ChordTranslator {
 	 */
 	applyNoteColors(staveNote: StaveNote, chord: Chord): void {
 		const lead = chord.lead;
-		const noteColor = lead.color;
+		const noteColor = colorOf(lead);
 		if (noteColor) {
 			staveNote.setStyle({ fillStyle: noteColor, strokeStyle: noteColor });
 			staveNote.setLedgerLineStyle({ strokeStyle: noteColor });
 		}
 		chord.notes.forEach((note, index) => {
-			const color = note.notehead?.color ?? note.color;
+			const color = colorOf(note.child('notehead')) ?? colorOf(note);
 			if (color) {
 				staveNote.noteHeads[index]?.setStyle({
 					fillStyle: color,
@@ -445,7 +451,7 @@ export class ChordTranslator {
 		// The stem takes its color directly: vexflow's Metrics hand every Stem a hardcoded
 		// strokeStyle, so it never inherits the note's ink (see the draw pass, which restyles
 		// stems for the same reason).
-		const stemColor = lead.stemColor ?? noteColor;
+		const stemColor = colorOf(lead.child('stem')) ?? noteColor;
 		if (stemColor) {
 			staveNote.getStem()?.setStyle({ strokeStyle: stemColor });
 		}
@@ -491,7 +497,8 @@ export class ChordTranslator {
 			return key;
 		}
 		const filled = notehead.filled;
-		const fill = filled === null ? null : NOTEHEAD_FILL_SUFFIX[notehead.value];
+		const fill =
+			filled === null ? null : own(NOTEHEAD_FILL_SUFFIX, notehead.value);
 		const suffix =
 			(fill && (filled ? fill.filled : fill.open)) ??
 			this.noteheadSuffix(note, notehead.value);
@@ -510,7 +517,7 @@ export class ChordTranslator {
 				return 'X3';
 			}
 		}
-		return NOTEHEAD_SUFFIX[value];
+		return own(NOTEHEAD_SUFFIX, value);
 	}
 
 	/*
@@ -572,12 +579,13 @@ export class ChordTranslator {
 	 * skip it. (Transcription exports sometimes emit one anyway; on a grace note it also
 	 * collides with the cross glyph instead of sitting clear to its left.)
 	 *
-	 * A tie-stop note is the same sounding pitch as its tie-start: the accidental was already
-	 * declared there and carries over, so skip it inside a system even when the MusicXML
-	 * redundantly repeats it. When the tied-into note opens a new system, Behind Bars p. 80
-	 * repeats the accidental so the reader need not look back to the previous system: honor
-	 * an explicit <accidental> if present, otherwise print a plain sign whenever the note's
-	 * alteration differs from the new system's key signature.
+	 * A tie-stop note with the same written spelling as its tie-start already declared its
+	 * accidental there, so skip it inside a system even when the MusicXML redundantly
+	 * repeats it. When the spelling changes across the tie (an enharmonic tie such as F#
+	 * to Gb), print the new accidental. When a tied-into note opens a new system, Behind
+	 * Bars p. 80 repeats the accidental so the reader need not look back to the previous
+	 * system: honor an explicit <accidental> if present, otherwise print a plain sign
+	 * whenever the note's alteration differs from the new system's key signature.
 	 *
 	 * A cautionary (reminder) accidental is wrapped in round parentheses (unless it says
 	 * parentheses="no") and an editorial one in square brackets: the two conventional "this is not from the composer" marks. Both flags
@@ -589,6 +597,10 @@ export class ChordTranslator {
 		groups: readonly number[][] = [],
 		opts: Pick<VexflowChordOptions, 'opensSystem' | 'keyAlters'> = {},
 	): void {
+		// Hidden notes draw no accidental and must not reserve horizontal or vertical room for one.
+		if (staveNote instanceof InvisibleStaveNote) {
+			return;
+		}
 		const entries = chord.notes.map((note, index) => ({ note, index }));
 		if (staveNote instanceof AlteredUnisonNote) {
 			// On the same staff line, the formatter places the first sign nearest
@@ -598,10 +610,15 @@ export class ChordTranslator {
 			);
 		}
 		entries.forEach(({ note, index: i }) => {
-			// A dead note prints no pitch, and a tied-into one isn't re-struck, so it carries
-			// no accidental inside a system (only when it opens a new system).
+			if (!note.printObject) {
+				return;
+			}
+			// A dead note prints no pitch, and a same-spelling tied-into one already showed
+			// its sign at the tie start, so suppress it inside a system (only repeat when it
+			// opens a new system). Enharmonic ties change spelling and keep their own sign.
 			const held = this.isHeld(note);
-			if (note.notehead?.value === 'x' || (held && !opts.opensSystem)) {
+			const carriedByTie = isSameSpellingTie(note, this.reader);
+			if (note.notehead?.value === 'x' || (carriedByTie && !opts.opensSystem)) {
 				return;
 			}
 			const printed = this.reader.accidentalOf(note);
@@ -612,14 +629,15 @@ export class ChordTranslator {
 				code =
 					printed.value === 'other'
 						? smuflGlyph(printed.getAttribute('smufl'))
-						: ACCIDENTAL_CODES[printed.value];
+						: own(ACCIDENTAL_CODES, printed.value);
 			} else if (
 				held &&
+				opts.opensSystem &&
 				pitch &&
 				pitch.alter !== (opts.keyAlters?.get(pitch.step) ?? 0)
 			) {
 				code = UNISON_ACCIDENTALS[pitch.alter];
-			} else if (!held && pitch) {
+			} else if (!carriedByTie && pitch) {
 				if (this.reader.infersAccidentals(note.measure.part.score)) {
 					const inferred = this.reader.inferredAccidentalOf(note);
 					if (inferred !== undefined) {
@@ -882,14 +900,14 @@ export class ChordTranslator {
 		if (run.tag !== 'accidental-text') {
 			return { kind: 'text', text };
 		}
-		const plain = ACCIDENTAL_SIGNS[text];
+		const plain = own(ACCIDENTAL_SIGNS, text);
 		if (plain) {
 			return { kind: 'text', text: plain };
 		}
 		const code =
 			text === 'other'
 				? smuflGlyph(run.getAttribute('smufl'))
-				: ACCIDENTAL_CODES[text];
+				: own(ACCIDENTAL_CODES, text);
 		if (code) {
 			return { kind: 'glyph', text: new Accidental(code).getText() };
 		}
@@ -1086,7 +1104,9 @@ export class ChordTranslator {
 	 */
 	/* The slash notehead for the chord's duration: open for a half or whole, else filled. */
 	private slashGlyph(chord: Chord): string {
-		return SLASH_GLYPHS[this.durations.code(chord.lead)] ?? SLASH_GLYPH_FILLED;
+		return (
+			own(SLASH_GLYPHS, this.durations.code(chord.lead)) ?? SLASH_GLYPH_FILLED
+		);
 	}
 
 	/* The key on the middle line of `clef`, where a rhythm slash sits whatever the pitch. */
@@ -1252,7 +1272,14 @@ export const ACCIDENTAL_CODES: Record<string, string> = {
  */
 export function smuflGlyph(name: string | null): string | undefined {
 	const glyphs: Record<string, string> = VexFlow.Glyphs;
-	return name ? glyphs[name] : undefined;
+	return name && Object.hasOwn(glyphs, name) ? glyphs[name] : undefined;
+}
+
+function own<T>(
+	table: Readonly<Record<string, T>>,
+	key: string,
+): T | undefined {
+	return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
 /* The settings ChordTranslator.staveNote applies to one chord. */

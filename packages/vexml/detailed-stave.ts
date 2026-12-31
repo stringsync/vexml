@@ -74,6 +74,13 @@ export class DetailedStave extends Stave {
 		useDocumentBarlines(this, this.modifiers);
 	}
 
+	setNoteEndX(x: number): void {
+		if (!this.formatted) {
+			this.format();
+		}
+		this.endX = x;
+	}
+
 	private drawStyledLine(
 		ctx: ReturnType<Stave['checkContext']>,
 		line: LineStyle,

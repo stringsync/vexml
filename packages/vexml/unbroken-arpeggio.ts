@@ -1,4 +1,9 @@
-import { Element, Stroke, type Note as VexNote } from 'vexflow/core';
+import {
+	Element,
+	type StaveNote,
+	Stroke,
+	type Note as VexNote,
+} from 'vexflow/core';
 
 const WIGGLE_UP = '\uEAAA';
 const WIGGLE_DOWN = '\uEAAB';
@@ -11,12 +16,16 @@ export interface ArpeggioRange {
 	indices?: readonly number[];
 }
 
+export type ArpeggioJoinScope = 'none' | 'same-staff' | 'cross-staff';
+
 /*
  * An arpeggio roll line that extends VexFlow's Stroke with two MusicXML capabilities:
  * 1. Cross-voice and cross-staff joining: one roll line running across chords sharing the
- *    same beat and `number` (via `unbroken="yes"` or an explicit `number` attribute). Every
- *    chord it marks carries one of these so each stave reserves the same width left of its
- *    noteheads; only the topmost chord draws, and the rest stay silent.
+ *    same beat (plain unnumbered `<arpeggiate/>` joins voices on the same staff; `unbroken="yes"`
+ *    or an explicit `number` joins across staves too). Every chord it marks carries one of these
+ *    so each voice and stave reserves width left of its noteheads and accidentals; only the
+ *    topmost chord draws, at the leftmost formatted stroke x across all joined chords, and the
+ *    rest stay silent.
  * 2. `range`: when an arpeggio covers only a subset of a chord's noteheads (a partial
  *    arpeggio or multiple numbered rolls on one chord), each roll draws only across its own
  *    marked noteheads.
@@ -29,16 +38,51 @@ export class UnbrokenArpeggio extends Stroke {
 	constructor(
 		type: number,
 		readonly number = 1,
-		readonly unbroken = true,
+		readonly joinScope: ArpeggioJoinScope = 'cross-staff',
 		private readonly range?: ArpeggioRange,
 	) {
 		super(type, { allVoices: false });
 	}
 
+	get direction(): 'up' | 'down' | null {
+		if (this.type === Stroke.Type.ROLL_DOWN) {
+			return 'up';
+		}
+		if (this.type === Stroke.Type.ROLL_UP) {
+			return 'down';
+		}
+		return null;
+	}
+
+	get isDrawing(): boolean {
+		return this.drawsLine;
+	}
+
 	/* Join `lower`'s arpeggio to this one: this chord draws the line, `lower` draws nothing. */
 	join(lower: UnbrokenArpeggio, lowerNote: VexNote): void {
 		lower.drawsLine = false;
+		if (
+			this.type === Stroke.Type.ARPEGGIO_DIRECTIONLESS &&
+			lower.type !== Stroke.Type.ARPEGGIO_DIRECTIONLESS
+		) {
+			this.type = lower.type;
+		}
 		this.below.push({ stroke: lower, note: lowerNote });
+	}
+
+	private ownStrokeX(note: VexNote): number {
+		return (
+			note.getModifierStartXY(this.position, this.index).x + this.xShift - 5
+		);
+	}
+
+	/* Uses the leftmost joined chord so lower-voice accidentals and displaced heads stay clear. */
+	joinedX(note: VexNote = this.checkAttachedNote()): number {
+		let x = this.ownStrokeX(note);
+		for (const { stroke, note: lowerNote } of this.below) {
+			x = Math.min(x, stroke.ownStrokeX(lowerNote));
+		}
+		return x;
 	}
 
 	private spannedYs(note: VexNote): number[] {
@@ -60,6 +104,7 @@ export class UnbrokenArpeggio extends Stroke {
 			return;
 		}
 		if (!this.range && this.below.every((entry) => !entry.stroke.range)) {
+			const note = this.checkAttachedNote();
 			// Stroke stretches its wiggle over one end note's heads besides its own; lend it the
 			// lowest of the chords joined below, so the line runs from this chord to the bottom one.
 			const lowest = this.below.reduce<VexNote | undefined>(
@@ -72,7 +117,14 @@ export class UnbrokenArpeggio extends Stroke {
 			if (lowest !== undefined) {
 				this.addEndNote(lowest);
 			}
-			super.draw();
+			const deltaX = this.joinedX(note) - this.ownStrokeX(note);
+			const prevXShift = this.xShift;
+			this.xShift = prevXShift + deltaX;
+			try {
+				super.draw();
+			} finally {
+				this.xShift = prevXShift;
+			}
 			return;
 		}
 		this.drawRanged();
@@ -91,8 +143,7 @@ export class UnbrokenArpeggio extends Stroke {
 		if (ys.length === 0) {
 			return;
 		}
-		const start = note.getModifierStartXY(this.position, this.index);
-		const x = start.x + this.xShift - 5;
+		const x = this.joinedX(note);
 		const space = note.checkStave().getSpacingBetweenLines();
 		// Slightly tighter overhang than full-chord rolls so two stacked rolls on one chord
 		// leave a clear break between their notehead groups.
@@ -128,6 +179,74 @@ export class UnbrokenArpeggio extends Stroke {
 		if (arrowGlyph) {
 			const arrow = new Element().setText(arrowGlyph);
 			arrow.renderText(ctx, x - arrow.getWidth() / 2, arrowY);
+		}
+	}
+}
+
+export interface ArpeggioJoinCandidate {
+	beat: number;
+	staff: number;
+	stroke: UnbrokenArpeggio;
+	staveNote: StaveNote;
+}
+
+/*
+ * Chain joinable arpeggios starting on the same beat into one continuous wavy line: the
+ * topmost chord draws it and the rest go quiet.
+ * - `cross-staff` (`unbroken="yes"` or explicit `number`): joins across voices and staves
+ *   sharing the same arpeggio number.
+ * - `same-staff` (plain unnumbered `<arpeggiate/>`): joins across voices on the same staff
+ *   while keeping different staves separate.
+ * Opposing explicit directions (`up` vs `down`) stay separate; identical directions or one
+ * directed + one undirected join using that direction.
+ */
+export function joinArpeggios(
+	candidates: readonly ArpeggioJoinCandidate[],
+): void {
+	const byKey = new Map<string, ArpeggioJoinCandidate[]>();
+	for (const candidate of candidates) {
+		if (candidate.stroke.joinScope === 'none') {
+			continue;
+		}
+		const key =
+			candidate.stroke.joinScope === 'cross-staff'
+				? `cross:${candidate.beat}:${candidate.stroke.number}`
+				: `staff:${candidate.beat}:${candidate.staff}`;
+		const group = byKey.get(key) ?? [];
+		group.push(candidate);
+		byKey.set(key, group);
+	}
+	const topLine = (note: StaveNote): number => {
+		const props = note.getKeyProps();
+		return props.length > 0
+			? Math.max(...props.map((p) => p.line))
+			: Number.NEGATIVE_INFINITY;
+	};
+	const joinGroup = (entries: ArpeggioJoinCandidate[]): void => {
+		entries.sort(
+			(a, b) =>
+				a.staff - b.staff || topLine(b.staveNote) - topLine(a.staveNote),
+		);
+		const [top, ...rest] = entries;
+		if (!top) {
+			return;
+		}
+		for (const lower of rest) {
+			top.stroke.join(lower.stroke, lower.staveNote);
+		}
+	};
+	for (const group of byKey.values()) {
+		if (group.length < 2) {
+			continue;
+		}
+		const hasUp = group.some((e) => e.stroke.direction === 'up');
+		const hasDown = group.some((e) => e.stroke.direction === 'down');
+		if (hasUp && hasDown) {
+			// Opposing explicit directions stay separate; same-direction voices still join.
+			joinGroup(group.filter((e) => e.stroke.direction === 'up'));
+			joinGroup(group.filter((e) => e.stroke.direction === 'down'));
+		} else {
+			joinGroup(group);
 		}
 	}
 }

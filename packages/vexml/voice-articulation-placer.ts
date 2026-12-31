@@ -1,4 +1,10 @@
-import { Modifier, StaveNote, Stem, type Tickable } from 'vexflow/core';
+import {
+	GraceNoteGroup,
+	Modifier,
+	StaveNote,
+	Stem,
+	type Tickable,
+} from 'vexflow/core';
 import { FingeringAnnotation } from './fingering-annotation';
 import { NoteheadArticulation } from './notehead-articulation';
 import { StaveArticulation } from './stave-articulation';
@@ -8,8 +14,8 @@ import { StringNumberAnnotation } from './string-number-annotation';
 /*
  * Moves a notehead-side articulation to the stem side when another voice on the stave
  * strikes a note on the mark's side at the same moment, places an unplaced lower-voice
- * trill below the stave (Behind Bars p. 135), inverts a lower-voice default fermata
- * below the stave in double-stemmed writing (Behind Bars p. 189), and routes unplaced
+ * ornament below the stave (Behind Bars p. 135), inverts a lower-voice default fermata, on a
+ * note or a rest, below the stave in double-stemmed writing (Behind Bars p. 189), and routes unplaced
  * lower-voice fingerings, string designations, open-string marks, and left-hand pizzicato
  * `+` signs below the stave (Behind Bars pp. 309, 394–395, 412).
  *
@@ -21,23 +27,28 @@ import { StringNumberAnnotation } from './string-number-annotation';
  * the stem side) stays where the single-voice rule puts it.
  */
 export class VoiceArticulationPlacer {
-	place(voices: ReadonlyArray<{ getTickables(): Tickable[] }>): void {
+	/*
+	 * `defaultStems` is parallel to `voices`: the side each voice takes on the stave. A rest
+	 * has no stem of its own to read, so a voice of rests alone is upper or lower by this.
+	 */
+	place(
+		voices: ReadonlyArray<{ getTickables(): Tickable[] }>,
+		defaultStems: readonly ('up' | 'down' | undefined)[] = [],
+	): void {
 		if (voices.length < 2) {
 			return;
 		}
 		const onsets = voices.map((voice) => this.onsets(voice.getTickables()));
+		this.invertRestFermatas(voices, onsets, defaultStems);
 		onsets.forEach((notes, voiceIndex) => {
 			const hasOtherVoice = onsets.some(
 				(other, index) => index !== voiceIndex && other.size > 0,
 			);
 			for (const [tick, note] of notes) {
 				if (hasOtherVoice && note.getStemDirection() === Stem.DOWN) {
+					const flippedFingerings: FingeringAnnotation[] = [];
 					for (const mod of note.getModifiers()) {
-						if (
-							mod instanceof StaveOrnament &&
-							mod.isTrill &&
-							!mod.explicitPlacement
-						) {
+						if (mod instanceof StaveOrnament && !mod.explicitPlacement) {
 							mod.setPosition(Modifier.Position.BELOW);
 						} else if (mod instanceof StaveArticulation && mod.fermata) {
 							mod.invertFermata();
@@ -46,9 +57,26 @@ export class VoiceArticulationPlacer {
 						} else if (mod instanceof StringNumberAnnotation) {
 							mod.placeLowerVoiceBelow();
 						} else if (mod instanceof FingeringAnnotation) {
+							const wasBelow = mod.below;
 							mod.placeLowerVoiceBelow();
+							if (mod.below !== wasBelow) {
+								flippedFingerings.push(mod);
+							}
 						}
 					}
+					this.reverseModifiers(note, flippedFingerings);
+				} else if (hasOtherVoice && note.getStemDirection() === Stem.UP) {
+					const flippedFingerings: FingeringAnnotation[] = [];
+					for (const mod of note.getModifiers()) {
+						if (mod instanceof FingeringAnnotation) {
+							const wasBelow = mod.below;
+							mod.placeUpperVoiceAbove();
+							if (mod.below !== wasBelow) {
+								flippedFingerings.push(mod);
+							}
+						}
+					}
+					this.reverseModifiers(note, flippedFingerings);
 				}
 				const marks = note
 					.getModifiers()
@@ -67,7 +95,100 @@ export class VoiceArticulationPlacer {
 				}
 			}
 		});
+		this.placeGraceVoiceTechnicals(voices, onsets);
 		this.deduplicateSharedBeats(onsets);
+	}
+
+	private placeGraceVoiceTechnicals(
+		voices: ReadonlyArray<{ getTickables(): Tickable[] }>,
+		onsets: Map<number, StaveNote>[],
+	): void {
+		voices.forEach((voice, voiceIndex) => {
+			const hasOtherVoice = onsets.some(
+				(other, index) => index !== voiceIndex && other.size > 0,
+			);
+			if (!hasOtherVoice) {
+				return;
+			}
+			for (const tickable of voice.getTickables()) {
+				for (const mod of tickable.getModifiers()) {
+					if (!(mod instanceof GraceNoteGroup)) {
+						continue;
+					}
+					for (const grace of mod.getGraceNotes()) {
+						if (!(grace instanceof StaveNote)) {
+							continue;
+						}
+						if (grace.getStemDirection() === Stem.DOWN) {
+							const flippedFingerings: FingeringAnnotation[] = [];
+							for (const gmod of grace.getModifiers()) {
+								if (gmod instanceof StringNumberAnnotation) {
+									gmod.placeLowerVoiceBelow();
+								} else if (gmod instanceof FingeringAnnotation) {
+									const wasBelow = gmod.below;
+									gmod.placeLowerVoiceBelow();
+									if (gmod.below !== wasBelow) {
+										flippedFingerings.push(gmod);
+									}
+								}
+							}
+							this.reverseModifiers(grace, flippedFingerings);
+						} else if (grace.getStemDirection() === Stem.UP) {
+							const flippedFingerings: FingeringAnnotation[] = [];
+							for (const gmod of grace.getModifiers()) {
+								if (gmod instanceof FingeringAnnotation) {
+									const wasBelow = gmod.below;
+									gmod.placeUpperVoiceAbove();
+									if (gmod.below !== wasBelow) {
+										flippedFingerings.push(gmod);
+									}
+								}
+							}
+							this.reverseModifiers(grace, flippedFingerings);
+						}
+					}
+				}
+			}
+		});
+	}
+
+	private invertRestFermatas(
+		voices: ReadonlyArray<{ getTickables(): Tickable[] }>,
+		onsets: Map<number, StaveNote>[],
+		defaultStems: readonly ('up' | 'down' | undefined)[],
+	): void {
+		const rests = voices.map((voice) =>
+			voice
+				.getTickables()
+				.filter(
+					(tickable): tickable is StaveNote =>
+						tickable instanceof StaveNote &&
+						tickable.isRest() &&
+						tickable.renderOptions.draw !== false,
+				),
+		);
+		rests.forEach((own, voiceIndex) => {
+			const shared = voices.some(
+				(_, other) =>
+					other !== voiceIndex &&
+					((onsets[other]?.size ?? 0) > 0 || (rests[other]?.length ?? 0) > 0),
+			);
+			const notes = [...(onsets[voiceIndex]?.values() ?? [])];
+			const lower =
+				notes.length > 0
+					? notes.every((note) => note.getStemDirection() === Stem.DOWN)
+					: defaultStems[voiceIndex] === 'down';
+			if (!shared || !lower) {
+				return;
+			}
+			for (const rest of own) {
+				for (const mod of rest.getModifiers()) {
+					if (mod instanceof StaveArticulation && mod.fermata) {
+						mod.invertFermata();
+					}
+				}
+			}
+		});
 	}
 
 	/*
@@ -171,6 +292,37 @@ export class VoiceArticulationPlacer {
 		}
 		const top = Math.max(...lines(note));
 		return others.some((o) => lines(o).some((line) => line > top));
+	}
+
+	/*
+	 * Flipping a chord's fingerings from above to below (or vice versa) reverses the direction
+	 * SystemFormatter.pinTechnicals grows the column, so reverse their modifier slots to keep
+	 * top-to-bottom digit order matching high-to-low chord pitch order.
+	 */
+	private reverseModifiers(
+		note: StaveNote,
+		targets: readonly Modifier[],
+	): void {
+		if (targets.length < 2) {
+			return;
+		}
+		const mods = note.getModifiers();
+		const slots = targets
+			.map((target) => mods.indexOf(target))
+			.filter((index) => index !== -1);
+		for (let i = 0; i < Math.floor(slots.length / 2); i++) {
+			const a = slots[i];
+			const b = slots[slots.length - 1 - i];
+			if (a === undefined || b === undefined) {
+				continue;
+			}
+			const first = mods[a];
+			const second = mods[b];
+			if (first !== undefined && second !== undefined) {
+				mods[a] = second;
+				mods[b] = first;
+			}
+		}
 	}
 
 	private onsets(tickables: Tickable[]): Map<number, StaveNote> {

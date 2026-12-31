@@ -1,4 +1,4 @@
-import { extname } from 'node:path';
+import { extname, resolve, sep } from 'node:path';
 import type { BunPlugin } from 'bun';
 import { type Fs, NodeFs } from 'core/system';
 
@@ -14,35 +14,14 @@ export function fileUrl(path: string): string {
 	return `${FILE_ORIGIN}${path}`;
 }
 
-const CONTENT_TYPES: Record<string, string> = {
+const FONT_CONTENT_TYPES: Record<string, string> = {
 	'.woff2': 'font/woff2',
 	'.woff': 'font/woff',
 	'.ttf': 'font/ttf',
 	'.otf': 'font/otf',
-	'.svg': 'image/svg+xml',
-	'.json': 'application/json',
-	'.js': 'text/javascript',
-	'.css': 'text/css',
-	'.png': 'image/png',
-	'.xml': 'application/xml',
-	'.musicxml': 'application/xml',
 };
 
-/** The response fields for a file served under FILE_ORIGIN: 404 when it is missing. */
-export async function readServedFile(
-	fs: Fs,
-	path: string,
-): Promise<{ status: number; contentType: string; body: Buffer }> {
-	if (!(await fs.exists(path))) {
-		return { status: 404, contentType: 'text/plain', body: Buffer.alloc(0) };
-	}
-	return {
-		status: 200,
-		contentType:
-			CONTENT_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
-		body: Buffer.from(await fs.readBytes(path)),
-	};
-}
+const DEFAULT_ALLOWED_ROOTS = [resolve(import.meta.dir, '../..')];
 
 /** Bundle a browser-side entry file and everything it imports into one script to pass
  * in OpenOptions.scripts. Whatever it registers on globalThis is ready by the time
@@ -71,6 +50,36 @@ export async function bundle(entrypoint: string): Promise<string> {
 	return `(() => {\nvar __require;\n${text}\n})();\n`;
 }
 
+/** The response fields for a file served under FILE_ORIGIN: 403 when outside the
+ * allowlisted roots or extensions, 404 when missing. */
+export async function readServedFile(
+	fs: Fs,
+	path: string,
+	allowedRoots: readonly string[] = DEFAULT_ALLOWED_ROOTS,
+): Promise<{ status: number; contentType: string; body: Buffer }> {
+	if (path.includes('\0')) {
+		return { status: 403, contentType: 'text/plain', body: Buffer.alloc(0) };
+	}
+	const ext = extname(path).toLowerCase();
+	const contentType = FONT_CONTENT_TYPES[ext];
+	if (!contentType) {
+		return { status: 403, contentType: 'text/plain', body: Buffer.alloc(0) };
+	}
+	const resolved = resolve(path);
+	const canonicalRoots = allowedRoots.map((root) => resolve(root));
+	if (!isWithinRoots(resolved, canonicalRoots)) {
+		return { status: 403, contentType: 'text/plain', body: Buffer.alloc(0) };
+	}
+	if (!(await fs.exists(resolved))) {
+		return { status: 404, contentType: 'text/plain', body: Buffer.alloc(0) };
+	}
+	return {
+		status: 200,
+		contentType,
+		body: Buffer.from(await fs.readBytes(resolved)),
+	};
+}
+
 // A classic script cannot mention import.meta at all (a SyntaxError for the whole
 // bundle), so each module's is replaced with its path under FILE_ORIGIN.
 const fs: Fs = new NodeFs();
@@ -91,3 +100,13 @@ const importMetaUrl: BunPlugin = {
 		});
 	},
 };
+
+function isWithinRoots(candidate: string, roots: readonly string[]): boolean {
+	for (const root of roots) {
+		const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+		if (candidate.startsWith(prefix)) {
+			return true;
+		}
+	}
+	return false;
+}

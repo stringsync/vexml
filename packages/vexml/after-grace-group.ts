@@ -28,6 +28,11 @@ export class AfterGraceGroup extends GraceNoteGroup {
 		this.reach = px;
 	}
 
+	/** Current target x-offset past the host note's tick x. */
+	getReach(): number {
+		return this.reach;
+	}
+
 	override getLayoutElements(): (Note | Beam | StaveTie)[] {
 		const elements = super.getLayoutElements();
 		this.slide();

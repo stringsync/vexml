@@ -154,6 +154,38 @@ describe('VoiceScheduler software-damper and speed-scaled playback', () => {
 		expect(target.sounding[0]?.expression.velocity).toBe(0.85);
 	});
 
+	test('keeps a rolled note its place in the roll after its grace notes, within its span', () => {
+		const target = new FakePlaybackTarget();
+		const timer = new FakePlaybackTimer();
+		const scheduler = new VoiceScheduler(target, timer);
+		const rolled = () =>
+			new FakePlayableNote('G/4', 'P1', { onsetDelayMs: 50, gate: 1 }, [
+				new FakePlayableNote('F#/4'),
+			]);
+
+		scheduler.attack(rolled(), { spanMs: 400 });
+		expect(timer.pendingDelays()).toEqual([0, GRACE_DURATION_MS + 50]);
+		timer.fireAll();
+		expect(target.soundingPitches()).toEqual(['G/4']);
+
+		scheduler.attack(rolled(), { spanMs: 120 });
+		expect(timer.pendingDelays()).toEqual([0, 120 - MIN_AFTER_DELAY_MS]);
+	});
+
+	test('holds a fermata note through the whole span the timeline gives it', () => {
+		const target = new FakePlaybackTarget();
+		const timer = new FakePlaybackTimer();
+		const scheduler = new VoiceScheduler(target, timer);
+		const held = new FakePlayableNote('C/4', 'P1', {
+			gate: 1,
+			techniques: ['fermata'],
+		});
+
+		scheduler.attack(held, { spanMs: 3500 });
+		expect(timer.pendingDelays()).toEqual([]);
+		expect(target.sounding[0]?.expression.durationMs).toBe(3500);
+	});
+
 	test('keeps letRing notes sounding past release until restrike or releaseAll', () => {
 		const target = new FakePlaybackTarget();
 		const timer = new FakePlaybackTimer();

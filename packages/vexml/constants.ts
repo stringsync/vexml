@@ -363,6 +363,13 @@ export const HARMONY_Y_OFFSET = 14;
  * sits over, so the symbol lifts clear instead of colliding with the notehead. */
 export const HARMONY_NOTE_CLEARANCE = 8;
 
+/** Minimum horizontal gap (px) kept between neighboring chord symbols sharing one row. */
+export const HARMONY_HORIZ_GAP = 8;
+
+/** Natural horizontal footprint (px) of an ordinary note context; chord spans no wider
+ * than this per covered onset add no extra reservation so sparse bars stay untouched. */
+export const HARMONY_NATURAL_NOTE_SPAN = 18;
+
 /** Extra clearance below a chord symbol, so it lifts off a note under it. */
 export const HARMONY_PADDING =
 	// Extra clearance below a chord symbol, so it lifts off a note under it.
@@ -472,6 +479,9 @@ export const HAIRPIN_CHAIN_GAP = 4;
 
 /** Air between a dynamic and the hairpin that starts past it. */
 export const HAIRPIN_DYNAMIC_GAP = 3;
+
+/** Minimum horizontal air (px) kept between neighbouring dynamics on the same side of a staff. */
+export const DYNAMIC_NEIGHBOUR_GAP = 4;
 
 /** The shortest hairpin, in staff spaces, a bar is widened to hold between its dynamics. */
 export const HAIRPIN_MIN_SPACES = 3;
@@ -673,6 +683,10 @@ export const SLUR_ACCIDENTAL_GAP = 4;
 export const SLUR_FERMATA_GAP = 6;
 /** Minimum vertical air an above-staff slur arc keeps above an intermediate upward flag tip. */
 export const SLUR_FLAG_GAP = 6;
+/** Minimum vertical air a slur keeps outside a fingering sitting under it. */
+export const SLUR_FINGERING_GAP = 4;
+/** Minimum vertical air a same-stave slur guarantees over an interior notehead in a narrow bar. */
+export const SLUR_NOTEHEAD_GAP = 6;
 /** The air a slur end keeps past an articulation on its own note (a staccato it starts or
  * ends over), in px. Tighter than SLUR_MARGIN: the end is meant to read as attached to the
  * note, just clear of the mark. */

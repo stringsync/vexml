@@ -16,6 +16,7 @@ export class LyricExtendAnnotation extends Modifier implements LyricExtendMark {
 		public verseIndex: number,
 		readonly extendType: 'continue' | 'stop',
 		readonly placement: LyricPlacement = 'below',
+		public verseKey?: string,
 	) {
 		super();
 		this.setPosition(
@@ -30,6 +31,14 @@ export class LyricExtendAnnotation extends Modifier implements LyricExtendMark {
 
 	shiftVerses(rows: number): void {
 		this.verseIndex += rows;
+	}
+
+	setVerseIndex(index: number): void {
+		this.verseIndex = index;
+	}
+
+	setVerseKey(verseKey: string): void {
+		this.verseKey = verseKey;
 	}
 
 	override draw(): void {

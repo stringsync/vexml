@@ -127,4 +127,109 @@ describe('VexmlGraceNote', () => {
 		expect(slash.x1).toBeLessThan(first.getStemX());
 		expect(slash.x2).toBeGreaterThan(first.getStemX());
 	});
+
+	it('draws one slash on the first note across beamed groups of 2, 3, and 4 with stems up or down and 8th or 16th beams', () => {
+		const cases: {
+			keys: string[];
+			duration: '8' | '16';
+			stemDirection: number;
+			slashed: boolean[];
+		}[] = [
+			{
+				keys: ['f/5', 'g/5'],
+				duration: '8',
+				stemDirection: Stem.UP,
+				slashed: [true, true],
+			},
+			{
+				keys: ['e/4', 'f/4'],
+				duration: '8',
+				stemDirection: Stem.DOWN,
+				slashed: [true, true],
+			},
+			{
+				keys: ['d/5', 'e/5', 'f/5'],
+				duration: '8',
+				stemDirection: Stem.UP,
+				slashed: [true, true, true],
+			},
+			{
+				keys: ['c/5', 'd/5', 'e/5', 'f/5'],
+				duration: '16',
+				stemDirection: Stem.UP,
+				slashed: [true, true, true, true],
+			},
+			{
+				keys: ['d/4', 'e/4', 'f/4'],
+				duration: '16',
+				stemDirection: Stem.DOWN,
+				slashed: [false, true, false],
+			},
+		];
+
+		const actual = cases.map(({ keys, duration, stemDirection, slashed }) => {
+			const stave = new Stave(0, 40, 200);
+			const notes = keys.map(
+				(key, i) =>
+					new VexmlGraceNote({
+						keys: [key],
+						duration,
+						clef: 'treble',
+						stemDirection,
+						slash: slashed[i],
+					}),
+			);
+			notes.forEach((n, i) => {
+				placeOnStave(n, stave, 50 + i * 12);
+			});
+			const beam = new Beam(notes);
+			beam.renderOptions.beamWidth = 3;
+			beam.postFormat();
+			return notes.map((n) => n.getSlash() !== undefined);
+		});
+
+		expect(actual).toEqual([
+			[true, false],
+			[true, false],
+			[true, false, false],
+			[true, false, false, false],
+			[true, false, false],
+		]);
+	});
+
+	it('omits slashes on unslashed beamed groups and preserves slashes on unbeamed neighbouring graces', () => {
+		const stave = new Stave(0, 40, 200);
+		const unslashed = ['f/5', 'g/5'].map(
+			(key) =>
+				new VexmlGraceNote({
+					keys: [key],
+					duration: '8',
+					clef: 'treble',
+					slash: false,
+				}),
+		);
+		unslashed.forEach((n, i) => {
+			placeOnStave(n, stave, 50 + i * 12);
+		});
+		const beam = new Beam(unslashed);
+		beam.postFormat();
+		expect(unslashed.map((n) => n.getSlash())).toEqual([undefined, undefined]);
+
+		const unbeamed = ['f/5', 'g/5'].map(
+			(key) =>
+				new VexmlGraceNote({
+					keys: [key],
+					duration: '8',
+					clef: 'treble',
+					slash: true,
+				}),
+		);
+		unbeamed.forEach((n, i) => {
+			placeOnStave(n, stave, 100 + i * 16);
+		});
+		expect(unbeamed.map((n) => n.getSlash() !== undefined)).toEqual([
+			true,
+			true,
+		]);
+	});
 });

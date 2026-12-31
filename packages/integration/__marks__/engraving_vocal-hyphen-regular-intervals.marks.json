@@ -1,16 +1,16 @@
 {
 	"screenshot": "engraving_vocal-hyphen-regular-intervals.png",
 	"width": 932,
-	"height": 897,
+	"height": 899,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
+				"x": 202,
+				"y": 353
+			},
+			"to": {
 				"x": 205,
-				"y": 353
-			},
-			"to": {
-				"x": 208,
 				"y": 354
 			},
 			"label": "Melisma hyphen",
@@ -21,11 +21,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 281,
+				"x": 279,
 				"y": 353
 			},
 			"to": {
-				"x": 284,
+				"x": 282,
 				"y": 354
 			},
 			"label": "Melisma hyphen",
@@ -36,11 +36,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 372,
+				"x": 370,
 				"y": 353
 			},
 			"to": {
-				"x": 375,
+				"x": 373,
 				"y": 354
 			},
 			"label": "Melisma hyphen",
@@ -51,11 +51,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 460,
+				"x": 458,
 				"y": 353
 			},
 			"to": {
-				"x": 463,
+				"x": 461,
 				"y": 354
 			},
 			"label": "Melisma hyphen",
@@ -66,11 +66,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 547,
+				"x": 546,
 				"y": 353
 			},
 			"to": {
-				"x": 551,
+				"x": 549,
 				"y": 354
 			},
 			"label": "Melisma hyphen",
@@ -81,7 +81,7 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 635,
+				"x": 634,
 				"y": 353
 			},
 			"to": {

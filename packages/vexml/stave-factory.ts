@@ -32,6 +32,7 @@ import {
 } from './detailed-stave';
 import { DocumentTabStave } from './document-tab-stave';
 import { ExtendedTimeSignature } from './extended-time-signature';
+import { colorOf } from './score-reader';
 import {
 	type KeyCancel,
 	type SignatureTranslator,
@@ -39,10 +40,17 @@ import {
 	setClefGlyph,
 } from './signature-translator';
 import { scaleTimeSignature, staveRatio } from './staff-key-signature';
-import type { StavePlan } from './stave-plan';
+import {
+	effectiveStaffDetails,
+	measureHasNotesOnStaff,
+	type StavePlan,
+} from './stave-plan';
 
 /* The staff-size percent a cue staff draws at when it states none. */
 const SMALL_STAFF_SIZE = 75;
+/* Half-span in TAB spaces for a one-line TAB barline, matching one-line percussion (2 notation spaces above/below). */
+const ONE_LINE_TAB_BARLINE_HALF_SPAN =
+	(2 * STAVE_LINE_DISTANCE) / TAB_LINE_DISTANCE;
 
 /* A freshly placed stave, before any clef, key or barline is set on it. */
 export interface PlacedStave {
@@ -66,11 +74,7 @@ export class StaveFactory {
 		measure: Measure,
 		staffNumber: string,
 	): StaffDetails | null {
-		const beatZero = measure
-			.staffDetailsChanges(staffNumber)
-			.filter((change) => change.beat <= EPSILON)
-			.at(-1)?.staffDetails;
-		return beatZero ?? measure.getStaffDetails(staffNumber);
+		return effectiveStaffDetails(measure, staffNumber);
 	}
 
 	/* The `<staff-lines>` count in effect at beat 0 of `measure` for `staffNumber`. */
@@ -79,21 +83,33 @@ export class StaveFactory {
 			.staffDetailsChanges(staffNumber)
 			.filter((change) => change.beat <= EPSILON)
 			.at(-1)?.staffDetails;
-		return beatZero?.staffLines ?? measure.getStaveLines(staffNumber);
+		const raw = beatZero?.staffLines ?? measure.getStaveLines(staffNumber);
+		if (!Number.isFinite(raw)) {
+			return 5;
+		}
+		return Math.max(0, Math.min(16, Math.round(raw)));
 	}
 
 	static staffSizing(measure: Measure, staffNumber: string) {
 		const details = StaveFactory.effectiveStaffDetails(measure, staffNumber);
 		const staffType = details?.child('staff-type')?.text?.trim();
-		const size =
-			details?.staffSize ?? (staffType === 'cue' ? SMALL_STAFF_SIZE : 100);
+		const rawSize = details?.staffSize;
+		const defaultSize = staffType === 'cue' ? SMALL_STAFF_SIZE : 100;
+		const unclampedSize =
+			rawSize !== null &&
+			rawSize !== undefined &&
+			Number.isFinite(rawSize) &&
+			rawSize > 0
+				? rawSize
+				: defaultSize;
+		const size = Math.max(10, Math.min(400, unclampedSize));
 		const rawScaling = details?.staffScaling;
 		const scaling =
 			rawScaling !== null &&
 			rawScaling !== undefined &&
 			Number.isFinite(rawScaling) &&
 			rawScaling > 0
-				? rawScaling
+				? Math.max(10, Math.min(400, rawScaling))
 				: size;
 		return { staffType, size, scaling };
 	}
@@ -145,13 +161,20 @@ export class StaveFactory {
 		const styled = details.flatMap((detail) =>
 			detail.style ? [detail.style] : [],
 		);
+		// Only hide staff lines on <staff-details print-object="no"/> when the measure has
+		// actual notes (cutaway notation). Rest-only measures that stay visible on a system
+		// (partial-system reflow or all-hidden guard) draw normal staff lines instead of
+		// floating rests/clefs.
+		const hideLinesOnly =
+			effectiveDetails?.printObject === false &&
+			measureHasNotesOnStaff(measure, staffNumber);
 		const segments = isTab
 			? []
 			: this.midMeasureSegments(
 					measure,
 					staffNumber,
 					staveLines,
-					effectiveDetails?.printObject === false,
+					hideLinesOnly,
 					initialLineDetails,
 				);
 		const tabSpacing = (TAB_LINE_DISTANCE * size) / 100;
@@ -163,8 +186,17 @@ export class StaveFactory {
 					{
 						numLines: tabLines,
 						spacingBetweenLinesPx: tabSpacing,
+						...(tabLines === 1
+							? {
+									barlineSpan: {
+										top: -ONE_LINE_TAB_BARLINE_HALF_SPAN,
+										bottom: ONE_LINE_TAB_BARLINE_HALF_SPAN,
+									},
+								}
+							: {}),
 					},
 					styled,
+					scaling / 100,
 				)
 			: new DetailedStave(
 					x,
@@ -212,8 +244,9 @@ export class StaveFactory {
 			for (const { row } of details) {
 				stave.setConfigForLine(row, { visible: false });
 			}
-			// staff-details print-object="no" hides the lines; clef, key and notes stay.
-			if (effectiveDetails?.printObject === false) {
+			// staff-details print-object="no" on a note-bearing measure hides the lines; clef,
+			// key and notes stay.
+			if (hideLinesOnly) {
 				const count = isTab ? tabLines : 5;
 				for (let line = 0; line < count; line++) {
 					stave.setConfigForLine(line, { visible: false });
@@ -326,7 +359,7 @@ export class StaveFactory {
 				continue;
 			}
 			const width = detail.width;
-			const color = detail.getAttribute('color');
+			const color = colorOf(detail);
 			const dash = this.dashOf(detail);
 			if (width === null && !color && dash.length === 0) {
 				continue;
@@ -358,11 +391,10 @@ export class StaveFactory {
 		cancel?: KeyCancel,
 		openingClef?: Clef | null,
 	): void {
-		const { stave, isTab, tabLines } = placed;
+		const { stave, isTab } = placed;
 		if (isTab) {
 			const tabStave = stave as TabStave;
 			tabStave.addTabGlyph();
-			this.resizeTabClef(tabStave, tabLines);
 			// Tab staves carry no key signature.
 			return;
 		}
@@ -597,27 +629,5 @@ export class StaveFactory {
 		const ratio = staveRatio(stave);
 		setClefGlyph(clef, glyph);
 		scaleClefGlyph(clef, scale * ratio);
-	}
-
-	/*
-	 * The "TAB" glyph is sized and centered for a 6-line staff. For a shorter tab staff
-	 * (e.g. a 4-string bass) shrink and re-center it to fit. Reaches into vexflow's clef
-	 * modifier directly: there's no public API for this.
-	 */
-	private resizeTabClef(stave: TabStave, tabLines: number): void {
-		if (tabLines === 6) {
-			return;
-		}
-		const [tabClef] = stave.getModifiers(
-			undefined,
-			'Clef',
-		) as unknown as Array<{
-			line: number;
-			fontInfo: { size: number };
-		}>;
-		if (tabClef) {
-			tabClef.fontInfo.size *= (tabLines - 1) / 5;
-			tabClef.line = (tabLines - 1) / 2;
-		}
 	}
 }

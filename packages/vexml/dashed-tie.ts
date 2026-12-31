@@ -1,6 +1,15 @@
 import { Rect } from 'core/geometry';
 import { Dot, StaveNote, StaveTie, TabNote, type TieNotes } from 'vexflow/core';
 import type { DocumentBezier } from './score-reader';
+import {
+	arcClearance,
+	type FittedArc,
+	NO_CLEARANCE,
+	sampleArc,
+	TIE_SHOULDER,
+	type TieClearance,
+	widerClearance,
+} from './tie-arc';
 
 export type DashedTieOptions = {
 	dash?: number[] | null;
@@ -11,41 +20,11 @@ export type DashedTieOptions = {
 	fit?: boolean;
 	/** Extra stave-spaces to push a chord tie outward when an inner tie curving the same way claims its space. */
 	extraOff?: number;
+	/** Length (px) of a short open tie coming in to `lastNote` with no first note; null runs it from the stave's start. */
+	incomingReach?: number | null;
+	/** Drawn boxes of the mid-measure clefs and key signatures a fitted tie bows clear of. */
+	signatures?: readonly Rect[];
 };
-
-/* A solid tie's engraved shape, in staff spaces. The arc stands off its ends by
- * TIE_RISE * sqrt(length), up to TIE_MAX_RISE, so it deepens slowly as it lengthens. */
-const TIE_RISE = 0.255;
-const TIE_MAX_RISE = 1.35;
-/* Width at the middle and at the blunt ends; the ribbon barely thins along its length. */
-const TIE_MIDDLE = 0.215;
-const TIE_TIP = 0.125;
-/* Where the control points sit along the tie, as a fraction of its length from each end. */
-const TIE_SHOULDER = 0.24;
-/* How far a lone note's tie stands off the notehead's centre, wherever that falls on the stave. */
-const TIE_OFF_HEAD = 0.91;
-/* A chord's ties sit in the spaces: a line note's end sits this far past its line into the
- * adjacent space; a space note's end stays in its own space, this far shy of the line on the
- * tie's side (0.5 - TIE_OFF_LINE off its centre). */
-export const TIE_OFF_LINE = 0.32;
-/* A displaced second's tie curving away from its partner into another same-direction tie
- * starts clear of its own head in the space between the heads, pushing the outer tie clear
- * of its own head as well. */
-export const TIE_OFF_DISPLACED = 1 - TIE_OFF_LINE;
-/* How far a free end tucks in under its notehead, from the inner edge (between centre and edge). */
-const TIE_TUCK = 0.24;
-/* The gap to whatever a blocked end must start beside: a head level with it, or else a stem or
- * another head of the chord. */
-const TIE_GAP_LEVEL = 0.05;
-const TIE_GAP_BLOCKED = 0.2;
-/* White space between an incoming system-break tie and a repeated accidental it curves past. */
-const TIE_ACCIDENTAL_CLEARANCE = 0.25;
-/* White space left between an outgoing system-break tie and the system's closing barline
- * (Behind Bars p. 65). */
-const TIE_BARLINE_GAP = 0.4;
-/* Horizontal span of a short open laissez-vibrer tie (<tied type="let-ring"/>), in staff spaces
- * (Behind Bars p. 72). */
-export const TIE_LV_LENGTH = 2;
 
 /*
  * A tie that can be dashed or dotted (<tied line-type>). vexflow fills a tie as a lens between
@@ -63,6 +42,9 @@ export class DashedTie extends StaveTie {
 	private readonly bezier: DocumentBezier | null;
 	private readonly fit: boolean;
 	private readonly extraOff: number;
+	private readonly incomingReach: number | null;
+	private readonly signatures: readonly Rect[];
+	private clearance = NO_CLEARANCE;
 	constructor(notes: TieNotes, opts: DashedTieOptions = {}) {
 		super(notes);
 		this.dash = opts.dash ?? null;
@@ -70,6 +52,8 @@ export class DashedTie extends StaveTie {
 		this.bezier = opts.bezier ?? null;
 		this.fit = opts.fit ?? false;
 		this.extraOff = opts.extraOff ?? 0;
+		this.incomingReach = opts.incomingReach ?? null;
+		this.signatures = opts.signatures ?? [];
 	}
 
 	override setNotes(notes: TieNotes): this {
@@ -95,6 +79,20 @@ export class DashedTie extends StaveTie {
 			return this;
 		}
 		return super.setNotes(notes);
+	}
+
+	override getFirstX(): number {
+		const x = super.getFirstX();
+		const { firstNote, lastNote } = this.getNotes();
+		if (this.incomingReach === null || firstNote || !lastNote) {
+			return x;
+		}
+		const space = lastNote.checkStave().getSpacingBetweenLines();
+		const lastX = this.getLastX();
+		return Math.min(
+			lastX - TIE_MIN_OPEN * space,
+			Math.max(x, lastX - this.incomingReach),
+		);
 	}
 
 	override getLastX(): number {
@@ -255,13 +253,93 @@ export class DashedTie extends StaveTie {
 	 * and tucks in under it. A chord's ties sit in the staff's spaces, since a neighbouring head
 	 * leaves no room to tuck, and an end starts beside whatever blocks it.
 	 */
-	private renderFitted(params: {
-		firstX: number;
-		lastX: number;
-		firstYs: number[];
-		lastYs: number[];
-		direction: number;
-	}): void {
+	private renderFitted(params: TieParams): void {
+		const dir = params.direction;
+		const ctx = this.checkContext();
+		for (const arc of this.fittedArcs(params)) {
+			const { firstX, lastX, tip, middle } = arc;
+			const { lift, shift } = this.clearance;
+			const firstY = arc.firstY + dir * shift;
+			const lastY = arc.lastY + dir * shift;
+			const length = Math.abs(lastX - firstX);
+			const nearLift = arc.nearLift + lift;
+			const farLift = arc.farLift + lift;
+			const x0 = firstX + length * TIE_SHOULDER;
+			const x1 = lastX - length * TIE_SHOULDER;
+			ctx.beginPath();
+			ctx.moveTo(firstX, firstY - dir * tip);
+			ctx.bezierCurveTo(
+				x0,
+				firstY - dir * tip + dir * nearLift,
+				x1,
+				lastY - dir * tip + dir * nearLift,
+				lastX,
+				lastY - dir * tip,
+			);
+			ctx.lineTo(lastX, lastY + dir * tip);
+			ctx.bezierCurveTo(
+				x1,
+				lastY + dir * tip + dir * farLift,
+				x0,
+				firstY + dir * tip + dir * farLift,
+				firstX,
+				firstY + dir * tip,
+			);
+			ctx.closePath();
+			ctx.fill();
+			const ys = [
+				firstY - dir * tip,
+				lastY + dir * tip,
+				(firstY + lastY) / 2 + dir * (arc.rise + middle),
+			];
+			if (lift > 0) {
+				// A lifted tie between uneven ends peaks away from its middle.
+				ys.push(
+					...sampleArc(arc, dir, this.clearance).map((point) => point.farY),
+				);
+			}
+			const bounds = new Rect(
+				Math.min(firstX, lastX),
+				Math.min(...ys),
+				length,
+				Math.max(...ys) - Math.min(...ys),
+			);
+			this.inkBounds = this.inkBounds ? this.inkBounds.union(bounds) : bounds;
+		}
+	}
+
+	/**
+	 * How this tie has to change to clear its signatures when curving in `direction`, or null
+	 * when no reasonable arc gets past them. Pass the result to {@link bowPast}.
+	 */
+	clearanceIn(direction: number): TieClearance | null {
+		let clearance = NO_CLEARANCE;
+		if (!this.fit || this.dash || this.bezier || this.signatures.length === 0) {
+			return clearance;
+		}
+		for (const arc of this.fittedArcs({
+			firstX: this.getFirstX(),
+			lastX: this.getLastX(),
+			firstYs: this.getFirstYs(),
+			lastYs: this.getLastYs(),
+			direction,
+		})) {
+			const needed = arcClearance(arc, direction, this.signatures);
+			if (!needed) {
+				return null;
+			}
+			clearance = widerClearance(clearance, needed);
+		}
+		return clearance;
+	}
+
+	/** Bow a fitted tie deeper and stand it further off its heads, as `clearance` asks. */
+	bowPast(clearance: TieClearance): this {
+		this.clearance = clearance;
+		return this;
+	}
+
+	private fittedArcs(params: TieParams): FittedArc[] {
 		const notes = this.getNotes();
 		const first = notes.firstNote;
 		const last = notes.lastNote;
@@ -269,21 +347,26 @@ export class DashedTie extends StaveTie {
 		const lastIndexes = notes.lastIndexes ?? [];
 		const stave = (first ?? last)?.checkStave();
 		if (!stave) {
-			return;
+			return [];
 		}
 		const space = stave.getSpacingBetweenLines();
 		const dir = params.direction;
 		const lv = notes.laissezVibrer !== undefined;
-		const ctx = this.checkContext();
-		for (let i = 0; i < firstIndexes.length; i++) {
-			const firstIndex = firstIndexes[i] as number;
+		return firstIndexes.map((firstIndex, i) => {
 			const lastIndex = lastIndexes[i] as number;
 			const firstHead = params.firstYs[firstIndex] ?? 0;
 			const lastHead = params.lastYs[lastIndex] ?? 0;
-			const firstOff = this.offHead(first, firstHead, dir, stave);
-			const lastOff = lv
-				? firstOff
-				: this.offHead(last, lastHead, dir, last?.getStave() ?? stave);
+			const lastOff = this.offHead(
+				lv ? first : last,
+				lastHead,
+				dir,
+				last?.getStave() ?? stave,
+			);
+			// An open incoming tie leaves the air at the height it arrives.
+			const firstOff =
+				!first && this.incomingReach !== null
+					? lastOff
+					: this.offHead(first, firstHead, dir, stave);
 			const firstX = first
 				? this.startX(first, firstIndex, firstOff, dir, params.firstX, space)
 				: params.firstX;
@@ -320,42 +403,19 @@ export class DashedTie extends StaveTie {
 				firstY += dir * shift;
 				lastY += dir * shift;
 			}
-			const x0 = firstX + length * TIE_SHOULDER;
-			const x1 = lastX - length * TIE_SHOULDER;
-			ctx.beginPath();
-			ctx.moveTo(firstX, firstY - dir * tip);
-			ctx.bezierCurveTo(
-				x0,
-				firstY - dir * tip + dir * nearLift,
-				x1,
-				lastY - dir * tip + dir * nearLift,
-				lastX,
-				lastY - dir * tip,
-			);
-			ctx.lineTo(lastX, lastY + dir * tip);
-			ctx.bezierCurveTo(
-				x1,
-				lastY + dir * tip + dir * farLift,
-				x0,
-				firstY + dir * tip + dir * farLift,
+			return {
 				firstX,
-				firstY + dir * tip,
-			);
-			ctx.closePath();
-			ctx.fill();
-			const ys = [
-				firstY - dir * tip,
-				lastY + dir * tip,
-				(firstY + lastY) / 2 + dir * (rise + middle),
-			];
-			const bounds = new Rect(
-				Math.min(firstX, lastX),
-				Math.min(...ys),
-				length,
-				Math.max(...ys) - Math.min(...ys),
-			);
-			this.inkBounds = this.inkBounds ? this.inkBounds.union(bounds) : bounds;
-		}
+				lastX,
+				firstY,
+				lastY,
+				nearLift,
+				farLift,
+				rise,
+				tip,
+				middle,
+				space,
+			};
+		});
 	}
 
 	/* How many spaces a tie's end stands off its notehead's centre. */
@@ -661,6 +721,49 @@ export class DashedTie extends StaveTie {
 		}
 	}
 }
+
+type TieParams = {
+	firstX: number;
+	lastX: number;
+	firstYs: number[];
+	lastYs: number[];
+	direction: number;
+};
+
+/* A solid tie's engraved shape, in staff spaces. The arc stands off its ends by
+ * TIE_RISE * sqrt(length), up to TIE_MAX_RISE, so it deepens slowly as it lengthens. */
+const TIE_RISE = 0.255;
+const TIE_MAX_RISE = 1.35;
+/* Width at the middle and at the blunt ends; the ribbon barely thins along its length. */
+const TIE_MIDDLE = 0.215;
+const TIE_TIP = 0.125;
+/* How far a lone note's tie stands off the notehead's centre, wherever that falls on the stave. */
+const TIE_OFF_HEAD = 0.91;
+/* A chord's ties sit in the spaces: a line note's end sits this far past its line into the
+ * adjacent space; a space note's end stays in its own space, this far shy of the line on the
+ * tie's side (0.5 - TIE_OFF_LINE off its centre). */
+export const TIE_OFF_LINE = 0.32;
+/* A displaced second's tie curving away from its partner into another same-direction tie
+ * starts clear of its own head in the space between the heads, pushing the outer tie clear
+ * of its own head as well. */
+export const TIE_OFF_DISPLACED = 1 - TIE_OFF_LINE;
+/* How far a free end tucks in under its notehead, from the inner edge (between centre and edge). */
+const TIE_TUCK = 0.24;
+/* The gap to whatever a blocked end must start beside: a head level with it, or else a stem or
+ * another head of the chord. */
+const TIE_GAP_LEVEL = 0.05;
+const TIE_GAP_BLOCKED = 0.2;
+/* White space between an incoming system-break tie and a repeated accidental it curves past. */
+const TIE_ACCIDENTAL_CLEARANCE = 0.25;
+/* The shortest an open tie gets, in staff spaces, when a barline, signature or other note
+ * stands close to its own. */
+export const TIE_MIN_OPEN = 1;
+/* White space left between an outgoing system-break tie and the system's closing barline
+ * (Behind Bars p. 65). */
+const TIE_BARLINE_GAP = 0.4;
+/* Horizontal span of a short open laissez-vibrer tie (<tied type="let-ring"/>), in staff spaces
+ * (Behind Bars p. 72). */
+export const TIE_LV_LENGTH = 2;
 
 /* TAB laissez-vibrer tie proportions in TAB staff spaces (typically ~13px vs 10px on standard
  * staves): shorter rise and standoff keep each arc cleanly inside the gap between string lines. */

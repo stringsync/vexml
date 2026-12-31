@@ -1,4 +1,5 @@
 import { Font, PedalMarking, type StaveNote } from 'vexflow/core';
+import { noteAnchorX } from './note-anchor';
 
 // The SMuFL pedal glyphs (vexflow/core doesn't export its Glyphs table).
 const GLYPHS = {
@@ -79,7 +80,7 @@ export class PedalLine extends PedalMarking {
 	private drawLine(y: number): void {
 		const ctx = this.checkContext();
 		const top = y - this.renderOptions.bracketHeight;
-		let x = this.pedal.startX ?? this.down.getAbsoluteX();
+		let x = this.pedal.startX ?? noteAnchorX(this.down);
 		ctx.beginPath();
 		if (this.pedal.resumed) {
 			ctx.moveTo(x, y);
@@ -91,7 +92,7 @@ export class PedalLine extends PedalMarking {
 			ctx.lineTo(x, y);
 		}
 		for (const change of this.changes) {
-			const cx = change.getAbsoluteX();
+			const cx = noteAnchorX(change);
 			ctx.lineTo(cx - NOTCH, y);
 			ctx.lineTo(cx, top);
 			ctx.lineTo(cx + NOTCH, y);
@@ -115,12 +116,12 @@ export class PedalLine extends PedalMarking {
 		const signGap = 2;
 		let minReleaseX = -Infinity;
 		if (!this.pedal.resumed) {
-			const startX = this.pedal.startX ?? this.down.getAbsoluteX();
+			const startX = this.pedal.startX ?? noteAnchorX(this.down);
 			const depressWidth = this.drawDepressSign(startX, y);
 			minReleaseX = startX + depressWidth + signGap;
 		}
 		for (const change of this.changes) {
-			const cx = change.getAbsoluteX();
+			const cx = noteAnchorX(change);
 			const changeReleaseX = Math.max(minReleaseX, cx - releaseWidth - NOTCH);
 			ctx.fillText(release, changeReleaseX, y);
 			const changeDepressX = Math.max(

@@ -14,8 +14,8 @@ import { testing } from './setup';
  * A new case's first `vex test` run WILL pass (the screenshot becomes its own baseline): review
  * the image, then accept it with `vex test <name> --update`.
  *
- * A stave with no <clef> engraves as treble and a part with no <time> opens in 4/4, so many
- * minimal fixtures show both; only <senza-misura> gives a blank meter (time_senza_misura).
+ * A stave with no <clef> engraves as treble, while a part with no <time> prints no time
+ * signature (matching <senza-misura>, as in time_senza_misura).
  */
 
 describe('render voices-beams-tuplets', () => {

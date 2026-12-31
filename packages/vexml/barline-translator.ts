@@ -79,7 +79,9 @@ export class BarlineTranslator {
 	 * width, painted over by the draw pass (see DrawPass.paintBarStyle).
 	 */
 	midBarNote(style: string, color?: string | null): BarNote {
-		const type = BAR_STYLE_TYPES[style];
+		const type = Object.hasOwn(BAR_STYLE_TYPES, style)
+			? BAR_STYLE_TYPES[style]
+			: undefined;
 		if (type === undefined) {
 			return new DocumentBarNote(Barline.type.NONE)
 				.setColor(color ?? null)

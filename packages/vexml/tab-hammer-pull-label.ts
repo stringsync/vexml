@@ -16,6 +16,7 @@ import {
 import { Ink } from './ink';
 import type { MarkingCurve } from './marking';
 import { TabBend } from './tab-bend';
+import { TabMark } from './tab-mark';
 import { TabTextAnnotation } from './tab-text-annotation';
 
 /** One resolved "H" or "P" label anchored to a pair of TAB notes (or an opening
@@ -35,6 +36,7 @@ export interface TabHammerPullDrawOptions {
 	labelFont: string;
 	curves: readonly MarkingCurve[];
 	rowNotes: readonly TabNote[];
+	vibratoRects?: readonly Rect[];
 	placed: Rect[];
 }
 
@@ -105,6 +107,7 @@ export function tabObstaclesTopInRange(
 	right: number,
 	curves: readonly MarkingCurve[],
 	rowNotes: readonly TabNote[],
+	vibratoRects: readonly Rect[] = [],
 ): number | null {
 	const pad = TAB_HAMMER_PULL_X_GAP;
 	const lo = left - pad;
@@ -117,6 +120,12 @@ export function tabObstaclesTopInRange(
 		const top = curveTopInRange(curve, lo, hi);
 		if (top !== null && top < lineTop) {
 			minTop = Math.min(minTop, top);
+		}
+	}
+
+	for (const rect of vibratoRects) {
+		if (rect.right >= lo && rect.left <= hi && rect.top < lineTop) {
+			minTop = Math.min(minTop, rect.top);
 		}
 	}
 
@@ -177,6 +186,11 @@ export function tabObstaclesTopInRange(
 						minTop = Math.min(minTop, baseline - 14);
 					}
 				}
+			} else if (mod instanceof TabMark && mod.side === 'above') {
+				const rect = mod.inkRect(noteX);
+				if (rect && rect.right >= lo && rect.left <= hi) {
+					minTop = Math.min(minTop, rect.top);
+				}
 			} else if (mod instanceof Vibrato) {
 				const w = mod.getWidth();
 				if (noteX + w >= lo && noteX <= hi) {
@@ -202,7 +216,7 @@ export function drawTabHammerPullLabel(
 	if (!stave) {
 		return null;
 	}
-	const { context, labelFont, curves, rowNotes, placed } = opts;
+	const { context, labelFont, curves, rowNotes, vibratoRects, placed } = opts;
 	const firstX = spec.firstNote.getTieRightX();
 	const lastX = spec.lastNote
 		? spec.lastNote.getTieLeftX()
@@ -236,6 +250,7 @@ export function drawTabHammerPullLabel(
 			right,
 			curves,
 			rowNotes,
+			vibratoRects,
 		);
 		if (obstacleTop !== null) {
 			baselineY = Math.min(baselineY, obstacleTop - TAB_HAMMER_PULL_CURVE_GAP);

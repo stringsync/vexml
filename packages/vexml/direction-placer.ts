@@ -9,12 +9,14 @@ import type {
 import { Rect } from 'core/geometry';
 import {
 	Barline,
+	Clef,
 	Element,
 	type RenderContext,
 	type Stave,
 	StaveModifierPosition,
 	StaveNote,
 	StaveTempo,
+	type StemmableNote,
 	TabNote,
 	TimeSignature,
 } from 'vexflow/core';
@@ -26,7 +28,11 @@ import {
 	openingRepeatLeftOffset,
 } from './barline-widths';
 import { ChordDiagramGlyph, type ChordFrame } from './chord-diagram-glyph';
-import { type CollisionKind, CollisionResolver } from './collision-resolver';
+import {
+	type Collidable,
+	type CollisionKind,
+	CollisionResolver,
+} from './collision-resolver';
 import {
 	ACCORDION_REGISTRATION_SIZE,
 	BARLINE_FERMATA_FONT_SIZE,
@@ -79,6 +85,7 @@ import {
 	metronomeNoteGlyph,
 	type TempoModulation,
 } from './metronome-glyph';
+import { noteAnchorX } from './note-anchor';
 import type { PaintVoice } from './paint-op';
 import { RecordingCanvasContext } from './recording-canvas-context';
 import type {
@@ -105,6 +112,8 @@ type RehearsalOptions = {
 interface DrawTempoOptions {
 	afterWord?: Rect;
 	isSystemStart?: boolean;
+	/** Words printed after the mark on its baseline, placed with it as one box. */
+	trailing?: MeasuredRuns;
 }
 
 interface FinishSystemOptions {
@@ -161,6 +170,9 @@ export class DirectionPlacer {
 	private readonly scratchViewport: Rect;
 	private readonly appearance: Appearance;
 	private readonly enclosureWidth: number | undefined;
+	private readonly harmonyOffsets: ReadonlyMap<string, number>;
+	private readonly observedHarmonyOffsets = new Map<string, number>();
+	private readonly steppedHarmonySystems = new Set<number>();
 
 	// The sustained dynamic level currently sounding on each staff side (keyed by the
 	// caller's `<partIndex>:<staffNumber>:<side>`), and the measure it was last STATED in
@@ -185,8 +197,12 @@ export class DirectionPlacer {
 	// whether it collided with any of them (see SpannerResolver.observeStackedOttava).
 	private readonly aboveMarks = new Map<Stave, Rect[]>();
 
-	// Every dynamic placed so far, by its stave: a hairpin resolved later that starts under
-	// one begins past it instead of running through its glyph (see SpannerResolver).
+	// Every below-stave annotation placed so far (dynamics, words, harmonies, figured bass),
+	// by its stave: a below-stave direction line resolved later clears them alongside lyrics.
+	private readonly belowMarks = new Map<Stave, Rect[]>();
+
+	// Every dynamic placed so far, by its stave: a hairpin resolved later that starts or
+	// ends at one stops short of it instead of running through its glyph (see SpannerResolver).
 	private readonly placedDynamics = new Map<Stave, Rect[]>();
 
 	// Open <figured-bass><figure><extend type="start|continue"> lines awaiting a matching
@@ -221,6 +237,54 @@ export class DirectionPlacer {
 		this.scratchViewport = opts.scratchViewport;
 		this.appearance = opts.appearance ?? Appearance.NONE;
 		this.enclosureWidth = this.appearance.lineWidth('enclosure') ?? undefined;
+		this.harmonyOffsets = opts.harmonyOffsets ?? new Map();
+	}
+
+	/** Drop per-system harmony baseline observations when a system is rewound for redraw. */
+	forgetSystem(system: number): void {
+		const prefix = `${system}:`;
+		for (const key of this.observedHarmonyOffsets.keys()) {
+			if (key.startsWith(prefix)) {
+				this.observedHarmonyOffsets.delete(key);
+			}
+		}
+		this.steppedHarmonySystems.delete(system);
+	}
+
+	/** Measured harmony baseline offsets for `system`, keyed `<system>:<band>:<placement>`. */
+	observedHarmonyOffsetsOf(system: number): Map<string, number> {
+		const prefix = `${system}:`;
+		const out = new Map<string, number>();
+		for (const [key, value] of this.observedHarmonyOffsets) {
+			if (key.startsWith(prefix)) {
+				out.set(key, value);
+			}
+		}
+		return out;
+	}
+
+	/** Whether harmonies on a staff row of `system` sat at different heights and need pass two. */
+	harmoniesStepped(system: number): boolean {
+		return this.steppedHarmonySystems.has(system);
+	}
+
+	private observeHarmonyOffset(
+		system: number,
+		band: number | undefined,
+		placement: Placement,
+		offset: number,
+	): void {
+		const key = `${system}:${band ?? 0}:${placement}`;
+		const seen = this.observedHarmonyOffsets.get(key);
+		if (seen !== undefined && Math.abs(seen - offset) > 0.5) {
+			this.steppedHarmonySystems.add(system);
+		}
+		const max = Math.max(seen ?? -Infinity, offset);
+		this.observedHarmonyOffsets.set(key, max);
+		const carried = this.harmonyOffsets.get(key);
+		if (carried !== undefined && max > carried + 0.5) {
+			this.steppedHarmonySystems.add(system);
+		}
 	}
 
 	/* The cross-measure direction state as it stands, for {@link rewind}. */
@@ -297,9 +361,27 @@ export class DirectionPlacer {
 		return redundant;
 	}
 
-	/* The dynamics placed on a stave, for the hairpins that start beside them. */
+	/** Clear the sounding dynamic for `key` when a hairpin, `cresc.`/`dim.`, or same-beat word intervenes. */
+	resetDynamic(key: string): void {
+		this.soundingDynamic.delete(key);
+	}
+
+	/* The dynamics placed on a stave, for the hairpins that start or end beside them: each as
+	 * wide as its ink and as tall as its font em. */
 	dynamicsOn(stave: Stave): readonly Rect[] {
 		return this.placedDynamics.get(stave) ?? [];
+	}
+
+	/* An italic f hangs out of its text box on both sides, so a marking that stops at the box
+	 * would touch the glyph. */
+	private recordDynamic(stave: Stave, box: Rect, ink: Rect): void {
+		const rect = new Rect(ink.x, box.y, ink.w, box.h);
+		const onStave = this.placedDynamics.get(stave);
+		if (onStave) {
+			onStave.push(rect);
+		} else {
+			this.placedDynamics.set(stave, [rect]);
+		}
 	}
 
 	/* A hairpin resolves after the words beside it were placed, so it asks which it ran
@@ -320,12 +402,27 @@ export class DirectionPlacer {
 		return this.aboveMarks.get(stave) ?? [];
 	}
 
+	/* Below-stave annotations placed on `stave`, for below-stave direction lines resolved
+	 * later to clear dynamics, words, harmonies, and figured bass. */
+	belowAnnotationsOn(stave: Stave): readonly Rect[] {
+		return this.belowMarks.get(stave) ?? [];
+	}
+
 	private recordAboveMark(stave: Stave, rect: Rect): void {
 		const marks = this.aboveMarks.get(stave);
 		if (marks) {
 			marks.push(rect);
 		} else {
 			this.aboveMarks.set(stave, [rect]);
+		}
+	}
+
+	private recordBelowMark(stave: Stave, rect: Rect): void {
+		const marks = this.belowMarks.get(stave);
+		if (marks) {
+			marks.push(rect);
+		} else {
+			this.belowMarks.set(stave, [rect]);
 		}
 	}
 
@@ -344,17 +441,13 @@ export class DirectionPlacer {
 		// document says otherwise. A dynamic stays centered on its note whatever its halign:
 		// exporters pair that with a default-x offset, which alone it would misplace.
 		const qualified = new Map<Direction, { box: Rect; placement: Placement }>();
-		// Group non-positioned words sharing a `<direction>` with a dynamic so
-		// compound `<words>` + `<dynamics>` lay out inline in document order.
-		// Bare `sub.`/`subito` before a dynamic keeps the Behind Bars p. 107
-		// post-dynamic path via `qualified`.
+		// Group non-positioned words paired with a dynamic (same direction or
+		// same beat/staff/side) so compound `<words>` + `<dynamics>` lay out
+		// inline in document order (with bare `sub.`/`subito` placed right after
+		// its dynamic per Behind Bars p. 107).
 		const compoundDynamicWords = new Map<Direction, WordsTask[]>();
 		for (const word of column.words) {
-			if (
-				word.dynamicDirection &&
-				!word.subitoAfterDynamic &&
-				!this.followed(word.position)
-			) {
+			if (word.dynamicDirection && !this.followed(word.position)) {
 				const list = compoundDynamicWords.get(word.dynamicDirection);
 				if (list) {
 					list.push(word);
@@ -397,13 +490,16 @@ export class DirectionPlacer {
 				}
 			}
 			const placement = this.sideOf(d.placement, d.position);
-			const interpolated = this.interpolateAnchorX(
-				d.stave,
-				d.anchor,
-				d.subBeat,
-				true,
-			);
-			const anchor = interpolated ?? d.anchor;
+			const interpolated = d.closesBar
+				? undefined
+				: this.interpolateAnchorX(d.stave, d.anchor, d.subBeat, true);
+			const anchor = d.closesBar
+				? this.closingBarlineX(d.stave, placement, column, d.closingBar)
+				: (interpolated ??
+					(d.anchor?.isCenterAligned()
+						? noteAnchorX(d.anchor, d.stave)
+						: d.anchor));
+			const align = d.closesBar ? 'right' : 'center';
 			const placed = RecordingCanvasContext.withVoice(
 				this.context,
 				d.voice ?? null,
@@ -419,7 +515,7 @@ export class DirectionPlacer {
 									size: DYNAMICS_FONT_SIZE * (d.format?.scale ?? 1),
 									italic: false,
 									color: d.format?.color ?? this.notationColor,
-									align: 'center',
+									align,
 									clearsLyrics: false,
 									keepsGap: true,
 									subBeatAnchored: interpolated !== undefined,
@@ -432,7 +528,7 @@ export class DirectionPlacer {
 									italic: d.format?.italic ?? true,
 									bold: d.format?.bold ?? false,
 									color: d.format?.color ?? undefined,
-									align: 'center',
+									align,
 									clearsLyrics: false,
 									keepsGap: true,
 									subBeatAnchored: interpolated !== undefined,
@@ -441,12 +537,7 @@ export class DirectionPlacer {
 								},
 					),
 			);
-			const onStave = this.placedDynamics.get(d.stave);
-			if (onStave) {
-				onStave.push(placed);
-			} else {
-				this.placedDynamics.set(d.stave, [placed]);
-			}
+			this.recordDynamic(d.stave, placed, this.lastWordInk ?? placed);
 			this.recordMarking(
 				'dynamic',
 				d.stave,
@@ -474,10 +565,20 @@ export class DirectionPlacer {
 				t.direction && !this.followed(t.position) ? [t.direction] : [],
 			),
 		);
+		const trailingWords = new Map<Direction, WordsTask[]>();
 		for (const word of column.words) {
+			const mark = word.afterTempoDirection;
+			if (
+				mark &&
+				tempoTaskDirections.has(mark) &&
+				!this.followed(word.position) &&
+				word.placement !== 'below'
+			) {
+				trailingWords.set(mark, [...(trailingWords.get(mark) ?? []), word]);
+				continue;
+			}
 			if (
 				word.dynamicDirection &&
-				!word.subitoAfterDynamic &&
 				handledCompoundDirections.has(word.dynamicDirection)
 			) {
 				continue;
@@ -500,6 +601,7 @@ export class DirectionPlacer {
 				otherWords.push(word);
 			}
 		}
+		const deferredTempoWords: Array<WordsTask | WordsTask[]> = [];
 		for (let i = 0; i < otherWords.length; i++) {
 			const word = otherWords[i] as WordsTask;
 			if (word.direction && !this.followed(word.position) && !word.glyph) {
@@ -519,18 +621,19 @@ export class DirectionPlacer {
 					}
 				}
 				if (group.length > 1) {
-					const placed = this.placeCompoundWords(column, group);
 					const tempoDir = group.find((w) => w.tempoDirection)?.tempoDirection;
 					if (tempoDir && tempoTaskDirections.has(tempoDir)) {
-						tempoWords.set(tempoDir, placed);
+						deferredTempoWords.push(group);
+					} else {
+						this.placeCompoundWords(column, group);
 					}
 					continue;
 				}
 			}
-			const placed = this.placeWord(column, word);
 			if (word.tempoDirection && tempoTaskDirections.has(word.tempoDirection)) {
-				tempoWords.set(word.tempoDirection, placed);
+				deferredTempoWords.push(word);
 			} else {
+				const placed = this.placeWord(column, word);
 				this.recordMarking(
 					word.tempo ? 'tempo' : 'text',
 					word.stave,
@@ -663,13 +766,18 @@ export class DirectionPlacer {
 		// has to leave room for the ones still to come rather than take the edge for itself.
 		// Counted down as they place: `pending` is the room (boxes + gaps) owed to this
 		// column's right.
-		let pending = column.harmonies.filter((h) => h.frame).length;
+		// An alternate stacks over its primary, so it takes no room of its own.
+		let pending = column.harmonies.filter(
+			(h) => h.frame && !h.alternate,
+		).length;
 		for (const h of column.harmonies) {
 			// A <harmony> with a <frame> draws as a fret box (chord name as its title)
 			// above the stave; one without draws as the plain chord-symbol text.
-			const stave = h.frame ? (h.stave ?? h.staveNote.getStave()) : null;
+			const stave = h.frame ? (h.stave ?? h.staveNote?.getStave()) : null;
 			if (h.frame && stave) {
-				pending--;
+				if (!h.alternate) {
+					pending--;
+				}
 				const doc = this.followed(h.framePosition);
 				const harmonyDoc = this.followed(h.position);
 				const pinned = this.pins(doc ?? harmonyDoc);
@@ -678,9 +786,7 @@ export class DirectionPlacer {
 					stave.getYForLine(0) - CHORD_DIAGRAM_GAP - CHORD_DIAGRAM_HEIGHT,
 					doc,
 				);
-				const baseX =
-					this.interpolateAnchorX(stave, h.staveNote, h.subBeat) ??
-					h.staveNote.getAbsoluteX();
+				const baseX = this.harmonyX(stave, h.staveNote, h.subBeat);
 				const anchor = this.xOf(stave, baseX, harmonyDoc);
 				// Size to the frame: one column per string, its <frame-frets> rows (4 when
 				// absent), grown to hold the deepest dot/barre if the frame undercounts.
@@ -717,7 +823,10 @@ export class DirectionPlacer {
 							CHORD_DIAGRAM_HEIGHT + CHORD_DIAGRAM_PADDING,
 						),
 						CHORD_DIAGRAM_GAP,
-						{ kinds: TEXT_CLEAR_KINDS, band },
+						{
+							kinds: h.alternate ? ALTERNATE_CLEAR_KINDS : TEXT_CLEAR_KINDS,
+							band,
+						},
 					);
 				// Recover the real (unpadded) box; the padding only extended the probe.
 				const unpad = (box: Rect) =>
@@ -820,7 +929,7 @@ export class DirectionPlacer {
 					title: h.text || null,
 				});
 				if ((h.frame.barres?.length ?? 0) > 0) {
-					const diagramStave = h.stave ?? h.staveNote.getStave();
+					const diagramStave = h.stave ?? h.staveNote?.getStave();
 					if (diagramStave) {
 						this.recordMarking(
 							'barre',
@@ -837,14 +946,16 @@ export class DirectionPlacer {
 					h.staveNote,
 					h.symbol,
 					placement,
+					column.systemIndex,
 					h.position,
 					h.stave,
 					h.subBeat,
 					h.color,
 					h.format,
+					h.alternate,
 				);
 				if (placed) {
-					const harmonyStave = h.stave ?? h.staveNote.getStave();
+					const harmonyStave = h.stave ?? h.staveNote?.getStave();
 					if (harmonyStave) {
 						this.recordMarking(
 							'chord',
@@ -863,18 +974,40 @@ export class DirectionPlacer {
 				}
 			}
 		}
-		// The tempo mark goes last so it stacks on top of anything else above the stave. A
-		// chord symbol and a metronome mark in the same measure both anchor at the first
-		// note, so they land in the same spot; engraving convention (and MuseScore) puts the
-		// symbol nearest the staff and the tempo above it, which is what drawing last gives.
+		// The tempo mark (and any leading tempo word sharing its <direction>) goes last so it
+		// stacks on top of anything else above the stave, chord symbols and fret diagrams
+		// alike. Engraving convention (and MuseScore) puts the chord nearest the staff and
+		// the tempo above it, which is what drawing after harmonies gives.
+		for (const item of deferredTempoWords) {
+			if (Array.isArray(item)) {
+				const placed = this.placeCompoundWords(column, item, true);
+				const tempoDir = item.find((w) => w.tempoDirection)?.tempoDirection;
+				if (tempoDir) {
+					tempoWords.set(tempoDir, placed);
+				}
+			} else {
+				const placed = this.placeWord(column, item, undefined, true);
+				if (item.tempoDirection) {
+					tempoWords.set(item.tempoDirection, placed);
+				}
+			}
+		}
 		for (const t of column.tempos) {
 			const afterWord =
 				t.direction && !this.followed(t.position)
 					? tempoWords.get(t.direction)
 					: undefined;
+			const trailing = t.direction && trailingWords.get(t.direction);
 			const placed = this.drawTempo(t.stave, t, {
 				afterWord,
 				isSystemStart: column.isSystemStart,
+				...(trailing
+					? {
+							trailing: this.measureRuns(
+								trailing.map((word) => this.wordToRun(word)),
+							),
+						}
+					: {}),
 			});
 			this.recordMarking(
 				'tempo',
@@ -1085,7 +1218,9 @@ export class DirectionPlacer {
 	): void {
 		this.context.openGroup('vexml-fermata');
 		try {
-			const faces = FERMATA_GLYPHS[f.shape] ?? NORMAL_FERMATA_GLYPHS;
+			const faces = Object.hasOwn(FERMATA_GLYPHS, f.shape)
+				? (FERMATA_GLYPHS[f.shape] ?? NORMAL_FERMATA_GLYPHS)
+				: NORMAL_FERMATA_GLYPHS;
 			const x = this.barlineX(f.stave, f.location, f.source, midBarlineX);
 			const placed = this.drawWords(
 				f.stave,
@@ -1219,20 +1354,14 @@ export class DirectionPlacer {
 					: bottom - formatted.h;
 			const natural = new Rect(x, top, formatted.w, formatted.h);
 			const band = this.reporter.rowOf(stave);
-			const placed = this.collisionResolver.nudgeInsideX(
-				this.pins(doc)
-					? natural
-					: this.collisionResolver.liftClear(
-							natural,
-							REHEARSAL_NOTE_CLEARANCE,
-							{
-								kinds: TEXT_CLEAR_KINDS,
-								band,
-							},
-						),
-				this.scratchViewport,
-				PAGE_MARGIN_X,
-			);
+			const inside = this.insidePage(natural);
+			const placed = this.pins(doc)
+				? inside
+				: this.collisionResolver.liftClear(inside, REHEARSAL_NOTE_CLEARANCE, {
+						kinds: TEXT_CLEAR_KINDS,
+						band,
+						xMargin: pulledGap(natural, inside),
+					});
 			this.reporter.recordAnnotationSpill(stave, placed);
 			formatted.draw(placed);
 			this.context.restore();
@@ -1303,39 +1432,46 @@ export class DirectionPlacer {
 				item.offsetX = cursorX;
 				cursorX += item.formatted.w;
 			}
-			// Keep italic or glyph overhangs inside the shared enclosure.
+			// Keep italic, glyph overhangs, and real ink height inside the shared enclosure.
 			let inkLeft = 0;
 			let trailingOverhang = 0;
-			const head = measured[0];
-			const tail = measured[measured.length - 1];
-			if (enclosure && head && tail) {
-				const headInk = new Element()
-					.setFont(
-						head.font.family,
-						head.font.size,
-						head.font.weight,
-						head.font.fontStyle,
-					)
-					.setText(head.run.text)
-					.getTextMetrics();
-				inkLeft = Math.max(headInk.actualBoundingBoxLeft, 0);
-				const tailInk = new Element()
-					.setFont(
-						tail.font.family,
-						tail.font.size,
-						tail.font.weight,
-						tail.font.fontStyle,
-					)
-					.setText(tail.run.text)
-					.getTextMetrics();
-				trailingOverhang = Math.max(
-					0,
-					tailInk.actualBoundingBoxRight - tail.formatted.w,
+			let maxAscent = 0;
+			let maxDescent = 0;
+			if (enclosure) {
+				const inks = measured.map((item) =>
+					new Element()
+						.setFont(
+							item.font.family,
+							item.font.size,
+							item.font.weight,
+							item.font.fontStyle,
+						)
+						.setText(item.run.text)
+						.getTextMetrics(),
 				);
+				const headInk = inks[0];
+				const tailInk = inks[inks.length - 1];
+				const tail = measured[measured.length - 1];
+				if (headInk) {
+					inkLeft = Math.max(headInk.actualBoundingBoxLeft, 0);
+				}
+				if (tailInk && tail) {
+					trailingOverhang = Math.max(
+						0,
+						tailInk.actualBoundingBoxRight - tail.formatted.w,
+					);
+				}
+				for (const ink of inks) {
+					maxAscent = Math.max(maxAscent, ink.actualBoundingBoxAscent);
+					maxDescent = Math.max(maxDescent, ink.actualBoundingBoxDescent);
+				}
 			}
 			const textW = inkLeft + cursorX + trailingOverhang;
 			const maxSize = Math.max(...measured.map((m) => m.size));
-			const innerH = Math.max(...measured.map((m) => m.formatted.h));
+			const nominalH = Math.max(...measured.map((m) => m.formatted.h));
+			const inkH = maxAscent + maxDescent;
+			const hasVerticalInk = inkH > 0;
+			const innerH = hasVerticalInk ? Math.max(nominalH, inkH) : nominalH;
 			const boxSize = enclosure
 				? enclosure.size(textW, innerH)
 				: { w: textW, h: innerH };
@@ -1348,13 +1484,11 @@ export class DirectionPlacer {
 			}
 			const natural = new Rect(x, bottom - boxSize.h, boxSize.w, boxSize.h);
 			const band = this.reporter.rowOf(stave);
-			const placed = this.collisionResolver.nudgeInsideX(
-				this.collisionResolver.liftClear(natural, REHEARSAL_NOTE_CLEARANCE, {
-					kinds: TEXT_CLEAR_KINDS,
-					band,
-				}),
-				this.scratchViewport,
-				PAGE_MARGIN_X,
+			const inside = this.insidePage(natural);
+			const placed = this.collisionResolver.liftClear(
+				inside,
+				REHEARSAL_NOTE_CLEARANCE,
+				{ kinds: TEXT_CLEAR_KINDS, band, xMargin: pulledGap(natural, inside) },
 			);
 			this.reporter.recordAnnotationSpill(stave, placed);
 			if (enclosure) {
@@ -1365,7 +1499,9 @@ export class DirectionPlacer {
 			const inner = enclosure
 				? enclosure.textBox(placed, textW, innerH)
 				: placed;
-			const baselineY = inner.y + maxSize * (enclosure ? ENCLOSED_BASELINE : 1);
+			const baselineY = hasVerticalInk
+				? inner.y + (innerH - inkH) / 2 + maxAscent
+				: inner.y + maxSize * (enclosure ? ENCLOSED_BASELINE : 1);
 			for (const item of measured) {
 				const color = item.run.format.color ?? this.textColor;
 				this.context.setFont(
@@ -1442,7 +1578,7 @@ export class DirectionPlacer {
 					advance(glyph.setText(metronomeNoteGlyph(tempo.duration2))) +
 					(tempo.dots2 ?? 0) * advance(dot);
 			} else {
-				w += advance(text.setText(String(tempo.bpm)));
+				w += advance(text.setText(tempo.bpmText ?? String(tempo.bpm)));
 			}
 			if (tempo.parenthesis) {
 				w += text.setText(')').getWidth();
@@ -1490,7 +1626,7 @@ export class DirectionPlacer {
 		task: TempoTask,
 		opts: DrawTempoOptions = {},
 	): Rect {
-		const { afterWord, isSystemStart = false } = opts;
+		const { afterWord, isSystemStart = false, trailing } = opts;
 		this.context.openGroup('vexml-tempo');
 		try {
 			// The mark stands on vexflow's top text line, on the document's baseline, or on the
@@ -1514,9 +1650,23 @@ export class DirectionPlacer {
 			// the stave's top-text y + this.yShift); solving s·(passed) = target gives the
 			// compensated inputs below.
 			const metrics = this.measureTempo(task);
+			const width =
+				metrics.width + (trailing ? TEMPO_WORD_METRONOME_GAP + trailing.w : 0);
+			const ascent = Math.max(metrics.ascent, trailing?.ascent ?? 0);
+			const descent = Math.max(metrics.descent, trailing?.descent ?? 0);
 			let targetX: number;
 			if (afterWord) {
 				targetX = afterWord.right + TEMPO_WORD_METRONOME_GAP;
+			} else if (task.closesBar) {
+				const endBar =
+					typeof stave.getModifiers === 'function'
+						? stave.getModifiers(StaveModifierPosition.END, Barline.CATEGORY)[0]
+						: undefined;
+				const barlineX =
+					endBar && endBar.getX() > 0
+						? endBar.getX()
+						: stave.getX() + stave.getWidth();
+				targetX = this.xOf(stave, barlineX - width, doc);
 			} else if (task.anchor) {
 				const anchorX =
 					this.interpolateAnchorX(stave, task.anchor, task.subBeat) ??
@@ -1539,8 +1689,7 @@ export class DirectionPlacer {
 					stave.getX() + shiftX + 10;
 				// `justify` aligns the mark within the measure: left sits it on the anchor, right ends
 				// it at the stave's right edge, center splits the space between. Never left of the anchor.
-				const free =
-					stave.getX() + stave.getWidth() - 10 - anchorX - metrics.width;
+				const free = stave.getX() + stave.getWidth() - 10 - anchorX - width;
 				targetX = this.xOf(
 					stave,
 					anchorX + Math.max(0, alignOffsetOf(task.justify, free)),
@@ -1550,15 +1699,18 @@ export class DirectionPlacer {
 			const band = this.reporter.rowOf(stave);
 			const natural = new Rect(
 				targetX,
-				baseY - metrics.ascent,
-				metrics.width,
-				metrics.ascent + metrics.descent,
+				baseY - ascent,
+				width,
+				ascent + descent,
 			);
+			const inside = this.insidePage(natural, doc);
 			const placed = this.pins(doc)
-				? natural
-				: this.collisionResolver.liftClear(natural, TEMPO_NOTE_CLEARANCE, {
-						kinds: UNDER_VOLTA_CLEAR_KINDS,
+				? inside
+				: this.collisionResolver.liftClear(inside, TEMPO_NOTE_CLEARANCE, {
+						kinds: TEMPO_CLEAR_KINDS,
 						band,
+						xMargin: pulledGap(natural, inside),
+						yMargin: trailing ? WORDS_NOTE_CLEARANCE : 0,
 					});
 			// liftClear only translates, so the box's rise is the mark's y-shift.
 			const shiftY = placed.y - natural.y;
@@ -1571,14 +1723,14 @@ export class DirectionPlacer {
 			}
 			this.context.scale(scale, scale);
 			// Everything below is drawn in the scaled space, so its coordinates are pre-divided too.
-			let cursor = targetX / scale;
+			let cursor = placed.x / scale;
 			const tempo = task.tempo;
 			if (tempo) {
 				const staveTempo = new StaveTempo(
 					{
 						duration: tempo.duration,
 						dots: tempo.dots,
-						bpm: tempo.bpm,
+						bpm: tempo.bpmText ?? tempo.bpm,
 						// StaveTempo prints the bpm only when there is no second unit, so the
 						// metric-modulation form drops the number on its own.
 						duration2: tempo.duration2 ?? undefined,
@@ -1616,8 +1768,21 @@ export class DirectionPlacer {
 				cursor += group.width + TEMPO_MARK_GAP;
 			}
 			this.context.restore();
+			if (trailing) {
+				this.context.save();
+				this.drawRuns(
+					trailing,
+					placed.x + metrics.width + TEMPO_WORD_METRONOME_GAP,
+					baseY + shiftY,
+				);
+				this.context.restore();
+			}
 			this.collisionResolver.add({ rect: placed, kind: 'tempo', band });
 			this.recordAboveMark(stave, placed);
+			if (trailing) {
+				// Long words reach into later measures, whose slurs are only drawn after them.
+				this.aboveWords.set(stave, [...this.aboveWordsOn(stave), placed]);
+			}
 			return placed;
 		} finally {
 			this.context.closeGroup();
@@ -1826,27 +1991,27 @@ export class DirectionPlacer {
 	 * and below-stave marks in its column, reporting the drop for the crop.
 	 */
 	private drawHarmony(
-		staveNote: StaveNote | TabNote,
+		staveNote: HarmonyTask['staveNote'],
 		symbol: HarmonySymbol,
 		placement: Placement,
+		systemIndex: number,
 		position?: DocumentPosition | null,
 		targetStave?: Stave,
 		subBeat?: SubBeatTarget,
 		color?: string | null,
 		format?: TextFormat,
+		alternate?: boolean,
 	): Rect | null {
 		this.context.openGroup('vexml-harmony');
 		try {
-			const stave = targetStave ?? staveNote.getStave();
+			const stave = targetStave ?? staveNote?.getStave();
 			if (!stave) {
 				return null;
 			}
 			const below = placement === 'below';
 			// The document's position, when followed: its default-y is the symbol's baseline.
 			const doc = this.followed(position);
-			const baseX =
-				this.interpolateAnchorX(stave, staveNote, subBeat) ??
-				staveNote.getAbsoluteX();
+			const baseX = this.harmonyX(stave, staveNote, subBeat);
 			const x = this.xOf(stave, baseX, doc);
 			this.context.save();
 			this.context.setFillStyle(color ?? format?.color ?? this.textColor);
@@ -1859,26 +2024,50 @@ export class DirectionPlacer {
 				format,
 			);
 			const band = this.reporter.rowOf(stave);
+			const carriedKey = `${systemIndex}:${band ?? 0}:${below ? 'below' : 'above'}`;
+			const carried =
+				doc?.y == null ? this.harmonyOffsets.get(carriedKey) : undefined;
 			let placed: Rect;
 			if (below) {
+				const baseDrop = Math.max(WORDS_Y_OFFSET, carried ?? WORDS_Y_OFFSET);
 				const baseline = this.baselineOf(
 					stave,
-					stave.getBottomLineY() + WORDS_Y_OFFSET + height,
+					stave.getBottomLineY() + baseDrop + height,
 					doc,
 				);
 				const natural = new Rect(x, baseline - height, width, height + depth);
-				placed = this.pins(doc)
-					? natural
+				const inside = this.insidePage(natural, doc);
+				const sideGap = pulledGap(natural, inside);
+				const rowCleared = this.pins(doc)
+					? inside
 					: this.clearCrossBeam(
 							stave,
-							this.collisionResolver.dropClear(natural, WORDS_NOTE_CLEARANCE, {
-								kinds: TEXT_CLEAR_KINDS,
+							this.collisionResolver.dropClear(inside, WORDS_NOTE_CLEARANCE, {
+								kinds: HARMONY_ROW_CLEAR_KINDS,
 								band,
+								xMargin: sideGap,
+								yMargin: HARMONY_NOTE_CLEARANCE,
 							}),
 							band,
-							{ below: true, kinds: TEXT_CLEAR_KINDS },
+							{ below: true, kinds: HARMONY_ROW_CLEAR_KINDS, sideGap },
 						);
+				if (!alternate && doc?.y == null && !this.pins(doc)) {
+					this.observeHarmonyOffset(
+						systemIndex,
+						band,
+						'below',
+						rowCleared.y - stave.getBottomLineY(),
+					);
+				}
+				placed = this.pins(doc)
+					? rowCleared
+					: this.collisionResolver.dropClear(rowCleared, WORDS_NOTE_CLEARANCE, {
+							kinds: ['harmony'],
+							band,
+							xMargin: sideGap,
+						});
 				this.reporter.recordAnnotationDrop(stave, placed);
+				this.recordBelowMark(stave, placed);
 				this.harmonyLayout(symbol, placed.x, placed.y + height, true, format);
 			} else {
 				// Pad the box below the text baseline so liftClear's downward probe reaches a
@@ -1886,9 +2075,13 @@ export class DirectionPlacer {
 				// nudges the symbol clear of it, leaving a little breathing room. The drawn
 				// baseline stays HARMONY_PADDING above the box bottom, so with nothing in the way
 				// the symbol keeps its default position.
+				const baseRise = Math.max(
+					HARMONY_Y_OFFSET,
+					carried ?? HARMONY_Y_OFFSET,
+				);
 				const baseY = this.baselineOf(
 					stave,
-					stave.getYForLine(0) - HARMONY_Y_OFFSET,
+					stave.getYForLine(0) - baseRise,
 					doc,
 				);
 				const natural = new Rect(
@@ -1897,20 +2090,42 @@ export class DirectionPlacer {
 					width,
 					height + depth + HARMONY_PADDING,
 				);
-				placed = this.pins(doc)
-					? natural
+				const inside = this.insidePage(natural, doc);
+				const sideGap = pulledGap(natural, inside);
+				const rowKinds = alternate
+					? ALTERNATE_ROW_CLEAR_KINDS
+					: HARMONY_ROW_CLEAR_KINDS;
+				const rowCleared = this.pins(doc)
+					? inside
 					: this.clearCrossBeam(
 							stave,
-							this.collisionResolver.liftClear(
-								natural,
-								HARMONY_NOTE_CLEARANCE,
-								{
-									kinds: TEXT_CLEAR_KINDS,
-									band,
-								},
-							),
+							this.collisionResolver.liftClear(inside, HARMONY_NOTE_CLEARANCE, {
+								kinds: rowKinds,
+								band,
+								xMargin: sideGap,
+							}),
 							band,
-							{ below: false, kinds: TEXT_CLEAR_KINDS },
+							{ below: false, kinds: HARMONY_ROW_CLEAR_KINDS, sideGap },
+						);
+				if (!alternate && doc?.y == null && !this.pins(doc)) {
+					const drawnBaseline = rowCleared.bottom - HARMONY_PADDING - depth;
+					this.observeHarmonyOffset(
+						systemIndex,
+						band,
+						'above',
+						stave.getYForLine(0) - drawnBaseline,
+					);
+				}
+				placed = this.pins(doc)
+					? rowCleared
+					: this.collisionResolver.liftClear(
+							rowCleared,
+							HARMONY_NOTE_CLEARANCE,
+							{
+								kinds: ['harmony'],
+								band,
+								xMargin: sideGap,
+							},
 						);
 				this.reporter.recordAnnotationSpill(stave, placed);
 				this.harmonyLayout(
@@ -1922,8 +2137,9 @@ export class DirectionPlacer {
 				);
 			}
 			this.context.restore();
-			// Register the placed symbol so a later annotation in this system stacks clear of it.
-			this.collisionResolver.add({ rect: placed, kind: 'annotation', band });
+			// Register as 'harmony' so other annotations clear it while primary harmonies measure
+			// their shared system row against non-harmony obstacles only.
+			this.collisionResolver.add({ rect: placed, kind: 'harmony', band });
 			if (!below) {
 				this.recordAboveMark(stave, placed);
 			}
@@ -1949,15 +2165,19 @@ export class DirectionPlacer {
 			return this.directiveX(stave);
 		}
 		if (task.closesBar) {
-			const barlineX = stave.getX() + stave.getWidth();
-			if (!this.barlineCrosses(stave, task.placement, column)) {
-				return barlineX;
+			const closingX = this.closingBarlineX(
+				stave,
+				task.placement,
+				column,
+				task.closingBar,
+			);
+			if (task.placement !== 'below') {
+				const navLeft = this.closingNavigationLeft(stave, column);
+				if (navLeft !== undefined) {
+					return Math.min(closingX, navLeft);
+				}
 			}
-			const spacing = stave.getSpacingBetweenLines();
-			const inset = task.closingBar
-				? closingBarlineInset(task.closingBar, spacing, this.appearance)
-				: 0;
-			return barlineX - inset - spacing * CLOSING_WORDS_BARLINE_GAP;
+			return closingX;
 		}
 		const interpolated = this.interpolateAnchorX(stave, anchor, task.subBeat);
 		if (interpolated !== undefined) {
@@ -1972,6 +2192,65 @@ export class DirectionPlacer {
 		return task.opensBar && anchor?.isCenterAligned()
 			? stave.getNoteStartX()
 			: anchor;
+	}
+
+	private closingBarlineX(
+		stave: Stave,
+		placement: Placement,
+		column: DirectionColumn,
+		closingBar?: ClosingBar,
+	): number {
+		const endBar =
+			typeof stave.getModifiers === 'function'
+				? stave.getModifiers(StaveModifierPosition.END, Barline.CATEGORY)[0]
+				: undefined;
+		const barlineX =
+			endBar && endBar.getX() > 0
+				? endBar.getX()
+				: stave.getX() + stave.getWidth();
+		if (!this.barlineCrosses(stave, placement, column)) {
+			return barlineX;
+		}
+		const spacing = stave.getSpacingBetweenLines();
+		const inset = closingBar
+			? closingBarlineInset(closingBar, spacing, this.appearance)
+			: 0;
+		return barlineX - inset - spacing * CLOSING_WORDS_BARLINE_GAP;
+	}
+
+	private closingNavigationLeft(
+		stave: Stave,
+		column: DirectionColumn,
+	): number | undefined {
+		if (stave !== column.topStave || !column.measure) {
+			return undefined;
+		}
+		const closingNavs = this.reader
+			.navigationsOf(column.measure)
+			.filter((nav) => nav.location === 'right' && !nav.lead);
+		if (closingNavs.length === 0) {
+			return undefined;
+		}
+		let minLeft = Number.POSITIVE_INFINITY;
+		for (const nav of closingNavs) {
+			const glyph = NAVIGATION_GLYPHS[nav.kind];
+			this.context.save();
+			this.context.setFont(
+				this.notationFont,
+				NAVIGATION_FONT_SIZE,
+				'normal',
+				'normal',
+			);
+			const width = this.context.measureText(glyph).width;
+			this.context.restore();
+			const x = this.barlineX(stave, 'right', nav.source, column.midBarlineX);
+			const natural = new Rect(x - width / 2, 0, width, 1);
+			const inside = this.insidePage(natural, this.followed(nav.position));
+			minLeft = Math.min(minLeft, inside.x);
+		}
+		return Number.isFinite(minLeft)
+			? minLeft - NAVIGATION_TEXT_GAP - 1
+			: undefined;
 	}
 
 	/* Whether the closing barline runs through the gap `placement` puts text in: another
@@ -1994,22 +2273,41 @@ export class DirectionPlacer {
 	 */
 	private interpolateAnchorX(
 		stave: Stave,
-		anchor: StaveNote | TabNote | undefined,
+		anchor: StemmableNote | undefined,
 		subBeat: SubBeatTarget | undefined,
 		centerNoteHead = false,
 	): number | undefined {
 		if (!subBeat || !anchor) {
 			return undefined;
 		}
-		const noteX = (note: StaveNote | TabNote) =>
-			centerNoteHead && note instanceof StaveNote
+		const noteX = (note: StemmableNote) => {
+			if (note.isCenterAligned()) {
+				return noteAnchorX(note, stave);
+			}
+			return centerNoteHead && note instanceof StaveNote
 				? (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2
 				: note.getAbsoluteX();
+		};
 		const startX = noteX(anchor);
 		const endX = subBeat.nextAnchor
 			? noteX(subBeat.nextAnchor)
 			: stave.getNoteEndX();
 		return startX + subBeat.fraction * (endX - startX);
+	}
+
+	private harmonyX(
+		stave: Stave,
+		anchor: HarmonyTask['staveNote'],
+		subBeat: SubBeatTarget | undefined,
+	): number {
+		if (!anchor) {
+			const startX = stave.getNoteStartX();
+			return startX + (subBeat?.fraction ?? 0) * (stave.getNoteEndX() - startX);
+		}
+		return (
+			this.interpolateAnchorX(stave, anchor, subBeat) ??
+			noteAnchorX(anchor, stave)
+		);
 	}
 
 	/* Where a bar-opening tempo or metronome mark anchors before falling back to the first
@@ -2155,10 +2453,10 @@ export class DirectionPlacer {
 			if (!f || !resolved) {
 				continue;
 			}
-			const { interpolated, anchorX } = resolved;
+			const { anchorX } = resolved;
 			const placement = this.sideOf(f.placement ?? 'below', f.position);
 			const below = placement === 'below';
-			const anchor = interpolated ?? f.anchor;
+			const stackAnchorX = this.figuredBassStackAnchorX(f, anchorX);
 			const staffKey = f.staffKey ?? `row:${this.reporter.rowOf(f.stave)}`;
 
 			// Find the next stack on the same stave & side in this measure so bare extenders
@@ -2207,16 +2505,26 @@ export class DirectionPlacer {
 				const open = this.openFiguredBassExtends.get(key);
 
 				if (fig.text.length > 0) {
-					const placed = this.drawWords(f.stave, fig.text, anchor, placement, {
-						font: this.faceOf(f.format),
-						size: WORDS_FONT_SIZE * (f.format?.scale ?? 1),
-						italic: f.format?.italic ?? false,
-						bold: f.format?.bold ?? false,
-						color: f.color ?? f.format?.color ?? undefined,
-						align: 'center',
-						position: i === 0 ? f.position : null,
-						...this.decorationOf(f.format),
-					});
+					const placed = this.drawWords(
+						f.stave,
+						fig.text,
+						stackAnchorX,
+						placement,
+						{
+							font: this.faceOf(f.format),
+							size: WORDS_FONT_SIZE * (f.format?.scale ?? 1),
+							italic: f.format?.italic ?? false,
+							bold: f.format?.bold ?? false,
+							color: f.color ?? f.format?.color ?? undefined,
+							align: 'center',
+							centerOn: fig.core
+								? { lead: fig.lead ?? '', core: fig.core }
+								: undefined,
+							keepsGap: true,
+							position: i === 0 ? f.position : null,
+							...this.decorationOf(f.format),
+						},
+					);
 					if (!below) {
 						this.reporter.growPageTop(placed.y);
 						this.spill.growDecorationTop(column.systemIndex, placed.y);
@@ -2348,6 +2656,82 @@ export class DirectionPlacer {
 		}
 	}
 
+	/*
+	 * Compute the shared numeral-column x for a figured-bass stack so hanging prefixes can
+	 * extend left of noteStartX without breaking column alignment, while still clearing real
+	 * left obstacles (clefs, begin-repeat barlines, page margins) by shifting the whole stack.
+	 */
+	private figuredBassStackAnchorX(f: FiguredBassTask, anchorX: number): number {
+		if (this.followed(f.position)?.x != null) {
+			return anchorX;
+		}
+		const size = WORDS_FONT_SIZE * (f.format?.scale ?? 1);
+		const font = {
+			family: this.faceOf(f.format),
+			size,
+			weight: f.format?.bold ? 'bold' : 'normal',
+			fontStyle: f.format?.italic ? 'italic' : 'normal',
+		};
+		const decoration = this.decorationOf(f.format);
+		let maxLeftExtent = 0;
+		let maxRightExtent = 0;
+		this.context.save();
+		try {
+			this.context.setFont(font.family, font.size, font.weight, font.fontStyle);
+			for (const fig of f.figures) {
+				if (fig.text.length === 0) {
+					continue;
+				}
+				const formatted = new FormattedText(this.context, fig.text, {
+					font,
+					textHeight: size,
+					underline: decoration.underline,
+					overline: decoration.overline,
+					lineThrough: decoration.lineThrough,
+					letterSpacing: decoration.letterSpacing,
+					lineHeight: decoration.lineHeight,
+					dir: decoration.dir,
+					rotation: decoration.rotation,
+					enclosure: decoration.enclosure,
+					padding: ENCLOSURE_PADDING,
+					enclosureWidth: this.enclosureWidth,
+				});
+				const leftExtent = fig.core
+					? formatted.centerOffset(fig.lead ?? '', fig.core)
+					: formatted.w / 2;
+				maxLeftExtent = Math.max(maxLeftExtent, leftExtent);
+				maxRightExtent = Math.max(maxRightExtent, formatted.w - leftExtent);
+			}
+		} finally {
+			this.context.restore();
+		}
+		const minLeftX = this.figuredBassLeftBound(f.stave);
+		const maxRightX = this.scratchViewport.right - PAGE_MARGIN_X;
+		let shiftedX = anchorX;
+		if (shiftedX - maxLeftExtent < minLeftX) {
+			shiftedX = minLeftX + maxLeftExtent;
+		} else if (shiftedX + maxRightExtent > maxRightX) {
+			shiftedX = Math.max(minLeftX + maxLeftExtent, maxRightX - maxRightExtent);
+		}
+		return shiftedX;
+	}
+
+	private figuredBassLeftBound(stave: Stave): number {
+		let minX = this.scratchViewport.x + PAGE_MARGIN_X;
+		for (const modifier of stave.getModifiers(StaveModifierPosition.BEGIN)) {
+			if (
+				modifier instanceof Clef ||
+				(modifier instanceof Barline &&
+					modifier.getType() === Barline.type.REPEAT_BEGIN)
+			) {
+				const width =
+					typeof modifier.getWidth === 'function' ? modifier.getWidth() : 0;
+				minX = Math.max(minX, modifier.getX() + width);
+			}
+		}
+		return minX;
+	}
+
 	private resolveFiguredBassExtendEndX(
 		stave: Stave,
 		extendEnd: FiguredBassExtendEndTarget | undefined,
@@ -2418,6 +2802,7 @@ export class DirectionPlacer {
 		});
 		if (placement === 'below') {
 			this.reporter.recordAnnotationDrop(stave, bandRect);
+			this.recordBelowMark(stave, bandRect);
 		} else {
 			this.reporter.recordAnnotationSpill(stave, bandRect);
 			this.recordAboveMark(stave, bandRect);
@@ -2436,6 +2821,9 @@ export class DirectionPlacer {
 			return null;
 		}
 		const placement = this.sideOf(primary.placement, primary.position);
+		const lastDynamicOrder = Math.max(
+			...dynamics.map((task, idx) => task.directionOrder ?? idx),
+		);
 		const ordered = [
 			...dynamics.map((task, idx) => ({
 				order: task.directionOrder ?? idx,
@@ -2443,28 +2831,42 @@ export class DirectionPlacer {
 				run: this.dynamicToRun(task),
 			})),
 			...words.map((task, idx) => ({
-				order: task.directionOrder ?? dynamics.length + idx,
+				order: task.subitoAfterDynamic
+					? lastDynamicOrder + 0.5
+					: (task.directionOrder ?? dynamics.length + idx),
 				subOrder: dynamics.length + idx,
 				run: this.wordToRun(task),
 			})),
 		]
 			.sort((a, b) => a.order - b.order || a.subOrder - b.subOrder)
 			.map((entry) => entry.run);
-		const interpolated = this.interpolateAnchorX(
-			primary.stave,
-			primary.anchor,
-			primary.subBeat,
-			true,
-		);
-		const anchor = interpolated ?? primary.anchor;
+		const interpolated = primary.closesBar
+			? undefined
+			: this.interpolateAnchorX(
+					primary.stave,
+					primary.anchor,
+					primary.subBeat,
+					true,
+				);
+		const anchor = primary.closesBar
+			? this.closingBarlineX(
+					primary.stave,
+					placement,
+					column,
+					primary.closingBar,
+				)
+			: (interpolated ??
+				(primary.anchor?.isCenterAligned()
+					? noteAnchorX(primary.anchor, primary.stave)
+					: primary.anchor));
 		const { placed, results } = this.drawCompoundRuns(
 			primary.stave,
 			ordered,
 			anchor,
 			placement,
 			{
-				align: 'center',
-				centerOnDynamic: true,
+				align: primary.closesBar ? 'right' : 'center',
+				centerOnDynamic: !primary.closesBar,
 				kinds: DYNAMIC_CLEAR_KINDS,
 				keepsGap: true,
 				subBeatAnchored: interpolated !== undefined,
@@ -2477,12 +2879,7 @@ export class DirectionPlacer {
 				if (!firstDynRect) {
 					firstDynRect = item.rect;
 				}
-				const onStave = this.placedDynamics.get(d.stave);
-				if (onStave) {
-					onStave.push(item.rect);
-				} else {
-					this.placedDynamics.set(d.stave, [item.rect]);
-				}
+				this.recordDynamic(d.stave, item.rect, item.ink);
 				this.recordMarking(
 					'dynamic',
 					d.stave,
@@ -2531,6 +2928,7 @@ export class DirectionPlacer {
 	private placeCompoundWords(
 		column: DirectionColumn,
 		words: readonly WordsTask[],
+		clearsDiagrams = false,
 	): Rect {
 		const first = words[0];
 		if (!first) {
@@ -2539,7 +2937,10 @@ export class DirectionPlacer {
 		const placement = this.sideOf(first.placement, first.position);
 		const runs = words.map((w) => this.wordToRun(w));
 		const underVolta = placement !== 'below';
-		const clearBase = underVolta ? UNDER_VOLTA_CLEAR_KINDS : TEXT_CLEAR_KINDS;
+		let clearBase = TEXT_CLEAR_KINDS;
+		if (underVolta) {
+			clearBase = clearsDiagrams ? TEMPO_CLEAR_KINDS : UNDER_VOLTA_CLEAR_KINDS;
+		}
 		const { placed, results } = this.drawCompoundRuns(
 			first.stave,
 			runs,
@@ -2656,9 +3057,119 @@ export class DirectionPlacer {
 		if (next.enclosure) {
 			return COMPOUND_DYNAMIC_GAP;
 		}
+		if (next.wordTask?.subitoAfterDynamic) {
+			return WORDS_NOTE_CLEARANCE;
+		}
 		return /^\s/.test(next.rawText)
 			? COMPOUND_DYNAMIC_SPACE_PAD
 			: COMPOUND_DYNAMIC_GAP;
+	}
+
+	/* Lay `runs` out side by side on one baseline. Sets the context font. */
+	private measureRuns(runs: readonly CompoundRun[]): MeasuredRuns {
+		let cursorX = 0;
+		const items = runs.map((run, i) => {
+			this.context.setFont(
+				run.font.family,
+				run.font.size,
+				run.font.weight,
+				run.font.fontStyle,
+			);
+			const formatted = new FormattedText(this.context, run.text, {
+				font: run.font,
+				textHeight: run.textHeight,
+				underline: run.underline,
+				overline: run.overline,
+				lineThrough: run.lineThrough,
+				letterSpacing: run.letterSpacing,
+				lineHeight: run.lineHeight,
+				dir: run.dir,
+				rotation: run.rotation,
+				enclosure: run.enclosure,
+				padding: ENCLOSURE_PADDING,
+				enclosureWidth: this.enclosureWidth,
+			});
+			const prev = runs[i - 1];
+			if (prev) {
+				cursorX += this.compoundRunGap(prev, run);
+				// Unenclosed SMuFL dynamics (e.g. `f`) have a slanted tail that hangs left of
+				// their origin; reserve that overhang when another run precedes them so the tail
+				// never kisses a preceding word or enclosure border.
+				if (run.kind === 'dynamic' && !run.enclosure) {
+					const metrics = new Element()
+						.setFont(
+							run.font.family,
+							run.font.size,
+							run.font.weight,
+							run.font.fontStyle,
+						)
+						.setText(run.text)
+						.getTextMetrics();
+					cursorX += Math.max(metrics.actualBoundingBoxLeft, 0);
+				}
+			}
+			const offsetX = cursorX;
+			cursorX += formatted.w;
+			return {
+				run,
+				formatted,
+				ascent: -formatted.topAt(0, 'baseline'),
+				offsetX,
+			};
+		});
+		return {
+			items,
+			w: cursorX,
+			ascent: Math.max(...items.map((item) => item.ascent)),
+			descent: Math.max(...items.map((item) => item.formatted.h - item.ascent)),
+		};
+	}
+
+	/* Draw measured runs from `x` on `baseline`. Leaves the context font and colors changed. */
+	private drawRuns(
+		measured: MeasuredRuns,
+		x: number,
+		baseline: number,
+	): {
+		run: CompoundRun;
+		rect: Rect;
+		ink: Rect;
+		glyph: NoteGlyph | null;
+	}[] {
+		return measured.items.map(({ run, formatted, ascent, offsetX }) => {
+			const rect = new Rect(
+				x + offsetX,
+				baseline - ascent,
+				formatted.w,
+				formatted.h,
+			);
+			this.context.openGroup('vexml-words');
+			try {
+				RecordingCanvasContext.withVoice(
+					this.context,
+					run.voice ?? null,
+					() => {
+						this.context.setFont(
+							run.font.family,
+							run.font.size,
+							run.font.weight,
+							run.font.fontStyle,
+						);
+						this.context.setFillStyle(run.color);
+						this.context.setStrokeStyle(run.color);
+						formatted.draw(rect);
+					},
+				);
+			} finally {
+				this.context.closeGroup();
+			}
+			return {
+				run,
+				rect,
+				ink: formatted.inkRect(rect),
+				glyph: formatted.glyphAt(rect),
+			};
+		});
 	}
 
 	private drawCompoundRuns(
@@ -2676,101 +3187,33 @@ export class DirectionPlacer {
 			glyph: NoteGlyph | null;
 		}[];
 	} {
-		this.context.openGroup('vexml-words');
+		const below = placement === 'below';
+		const baseY = below
+			? stave.getBottomLineY() + WORDS_Y_OFFSET
+			: stave.getYForLine(0) - WORDS_Y_OFFSET;
+		let anchorX =
+			typeof anchor === 'number'
+				? anchor
+				: (anchor?.getAbsoluteX() ?? stave.getNoteStartX());
+		if (
+			anchor instanceof StaveNote &&
+			(opts.centerOnDynamic || opts.align === 'center')
+		) {
+			anchorX = (anchor.getNoteHeadBeginX() + anchor.getNoteHeadEndX()) / 2;
+		}
+		this.context.save();
 		try {
-			const below = placement === 'below';
-			const baseY = below
-				? stave.getBottomLineY() + WORDS_Y_OFFSET
-				: stave.getYForLine(0) - WORDS_Y_OFFSET;
-			let anchorX =
-				typeof anchor === 'number'
-					? anchor
-					: (anchor?.getAbsoluteX() ?? stave.getNoteStartX());
-			if (
-				anchor instanceof StaveNote &&
-				(opts.centerOnDynamic || opts.align === 'center')
-			) {
-				anchorX = (anchor.getNoteHeadBeginX() + anchor.getNoteHeadEndX()) / 2;
-			}
-			this.context.save();
-			const measured = runs.map((run) => {
-				this.context.setFont(
-					run.font.family,
-					run.font.size,
-					run.font.weight,
-					run.font.fontStyle,
-				);
-				const formatted = new FormattedText(this.context, run.text, {
-					font: run.font,
-					textHeight: run.textHeight,
-					underline: run.underline,
-					overline: run.overline,
-					lineThrough: run.lineThrough,
-					letterSpacing: run.letterSpacing,
-					lineHeight: run.lineHeight,
-					dir: run.dir,
-					rotation: run.rotation,
-					enclosure: run.enclosure,
-					padding: ENCLOSURE_PADDING,
-					enclosureWidth: this.enclosureWidth,
-				});
-				const ascent = -formatted.topAt(0, 'baseline');
-				const descent = formatted.h - ascent;
-				// Unenclosed SMuFL dynamics (e.g. `f`) have a slanted tail that hangs left of
-				// their origin; reserve that overhang when another run precedes them so the tail
-				// never kisses a preceding word or enclosure border.
-				let inkLeft = 0;
-				if (run.kind === 'dynamic' && !run.enclosure) {
-					const metrics = new Element()
-						.setFont(
-							run.font.family,
-							run.font.size,
-							run.font.weight,
-							run.font.fontStyle,
-						)
-						.setText(run.text)
-						.getTextMetrics();
-					inkLeft = Math.max(metrics.actualBoundingBoxLeft, 0);
-				}
-				return {
-					run,
-					formatted,
-					ascent,
-					descent,
-					inkLeft,
-					offsetX: 0,
-					offsetY: 0,
-				};
-			});
-			let cursorX = 0;
-			for (let i = 0; i < measured.length; i++) {
-				const item = measured[i];
-				if (!item) {
-					continue;
-				}
-				const prev = i > 0 ? measured[i - 1] : undefined;
-				if (prev) {
-					cursorX += this.compoundRunGap(prev.run, item.run) + item.inkLeft;
-				}
-				item.offsetX = cursorX;
-				cursorX += item.formatted.w;
-			}
-			const totalW = cursorX;
-			const maxAscent = Math.max(...measured.map((m) => m.ascent));
-			const maxDescent = Math.max(...measured.map((m) => m.descent));
-			const totalH = maxAscent + maxDescent;
-			for (const item of measured) {
-				item.offsetY = maxAscent - item.ascent;
-			}
-			let naturalX = anchorX - alignOffsetOf(opts.align, totalW);
+			const measured = this.measureRuns(runs);
+			const totalH = measured.ascent + measured.descent;
+			let naturalX = anchorX - alignOffsetOf(opts.align, measured.w);
 			if (opts.centerOnDynamic) {
-				const firstDyn = measured.find((m) => m.run.kind === 'dynamic');
+				const firstDyn = measured.items.find((m) => m.run.kind === 'dynamic');
 				if (firstDyn) {
 					naturalX = anchorX - (firstDyn.offsetX + firstDyn.formatted.w / 2);
 				}
 			}
 			const textTop = below ? baseY : baseY - totalH;
-			const natural = new Rect(naturalX, textTop, totalW, totalH);
+			const natural = new Rect(naturalX, textTop, measured.w, totalH);
 			const placed = this.placeBeside(
 				stave,
 				natural,
@@ -2782,39 +3225,14 @@ export class DirectionPlacer {
 					registerKind: opts.underVolta ? 'tempo' : 'annotation',
 				},
 			);
-			const results = measured.map((item) => {
-				const rect = new Rect(
-					placed.x + item.offsetX,
-					placed.y + item.offsetY,
-					item.formatted.w,
-					item.formatted.h,
-				);
-				RecordingCanvasContext.withVoice(
-					this.context,
-					item.run.voice ?? null,
-					() => {
-						this.context.setFont(
-							item.run.font.family,
-							item.run.font.size,
-							item.run.font.weight,
-							item.run.font.fontStyle,
-						);
-						this.context.setFillStyle(item.run.color);
-						this.context.setStrokeStyle(item.run.color);
-						item.formatted.draw(rect);
-					},
-				);
-				return {
-					run: item.run,
-					rect,
-					ink: item.formatted.inkRect(rect),
-					glyph: item.formatted.glyphAt(rect),
-				};
-			});
-			this.context.restore();
+			const results = this.drawRuns(
+				measured,
+				placed.x,
+				placed.y + measured.ascent,
+			);
 			return { placed, results };
 		} finally {
-			this.context.closeGroup();
+			this.context.restore();
 		}
 	}
 
@@ -2822,6 +3240,7 @@ export class DirectionPlacer {
 		column: DirectionColumn,
 		w: WordsTask,
 		dynamic?: { box: Rect; placement: Placement },
+		clearsDiagrams = false,
 	): Rect {
 		// A tab fret glyph is drawn CENTERED on its column x, but a notation notehead is
 		// drawn FROM it, so text left-anchored at that x starts at the fret's middle and
@@ -2866,6 +3285,7 @@ export class DirectionPlacer {
 								color: w.format?.color ?? undefined,
 								align: w.format?.align ?? this.wordsAlign(w),
 								clearsHairpins: true,
+								clearsDiagrams,
 								clearsLyrics: !dynamic,
 								keepsGap: true,
 								underVolta: placement !== 'below',
@@ -2983,9 +3403,12 @@ export class DirectionPlacer {
 						? right
 						: dynamic.x - WORDS_NOTE_CLEARANCE - w;
 			}
+			const xOffset =
+				style.centerOn && !style.besideDynamic
+					? formatted.centerOffset(style.centerOn.lead, style.centerOn.core)
+					: alignOffsetOf(style.besideDynamic ? 'left' : style.align, w);
 			const natural = new Rect(
-				this.xOf(stave, anchorX, doc) -
-					alignOffsetOf(style.besideDynamic ? 'left' : style.align, w),
+				this.xOf(stave, anchorX, doc) - xOffset,
 				textTop,
 				w,
 				h,
@@ -2995,7 +3418,9 @@ export class DirectionPlacer {
 			if (style.clearsLyrics === false) {
 				clearBase = DYNAMIC_CLEAR_KINDS;
 			} else if (underVolta) {
-				clearBase = UNDER_VOLTA_CLEAR_KINDS;
+				clearBase = style.clearsDiagrams
+					? TEMPO_CLEAR_KINDS
+					: UNDER_VOLTA_CLEAR_KINDS;
 			}
 			const naturalInk = formatted.inkRect(natural);
 			const placed = this.placeBeside(
@@ -3399,179 +3824,8 @@ export class DirectionPlacer {
 		noteAnchored: boolean,
 		opts: PlaceBesideOptions,
 	): Rect {
-		const { below, kinds } = opts;
+		const { below } = opts;
 		const band = this.reporter.rowOf(stave);
-		let cleared = natural;
-		if (!opts.pinned) {
-			const clear = { kinds, band, xMargin: opts.sideGap };
-			cleared = below
-				? this.collisionResolver.dropClear(natural, WORDS_NOTE_CLEARANCE, clear)
-				: this.collisionResolver.liftClear(natural, WORDS_NOTE_CLEARANCE, {
-						...clear,
-						yMargin: opts.keepsGap ? WORDS_NOTE_CLEARANCE : 0,
-					});
-			cleared = this.clearCrossBeam(stave, cleared, band, opts);
-			// A below-staff mark (e.g. a dynamic) shares the inter-stave gap with
-			// above-staff technical annotations (such as TAB "P.M.") on row + 1.
-			// If it still overlaps one, lift it into any spare room above without
-			// crossing its own stave's obstacles.
-			if (below && band !== undefined) {
-				const adjHits = this.collisionResolver
-					.query(cleared)
-					.filter(
-						(c) => c.other.kind === 'annotation' && c.other.band === band + 1,
-					);
-				if (adjHits.length > 0) {
-					const adjTop = Math.min(...adjHits.map((c) => c.other.rect.y));
-					const ownColumn = this.collisionResolver
-						.query(
-							new Rect(
-								cleared.x - (opts.sideGap ?? 0),
-								stave.getBottomLineY(),
-								cleared.w + 2 * (opts.sideGap ?? 0),
-								Math.max(0, cleared.y - stave.getBottomLineY()),
-							),
-						)
-						.filter(
-							(c) =>
-								(c.other.band === undefined || c.other.band === band) &&
-								(!kinds || kinds.includes(c.other.kind)),
-						);
-					const ownFloor = ownColumn.reduce(
-						(max, c) => Math.max(max, c.other.rect.bottom),
-						stave.getBottomLineY(),
-					);
-					const ceiling = ownFloor + WORDS_NOTE_CLEARANCE;
-					const targetY = Math.max(
-						ceiling,
-						adjTop - WORDS_NOTE_CLEARANCE - cleared.h,
-					);
-					if (targetY < cleared.y) {
-						cleared = cleared.translate(0, targetY - cleared.y);
-					}
-				}
-				const inkTop = opts.inkTopOffset ?? 0;
-				const inkBottom = opts.inkBottomOffset ?? 0;
-				const pad = 6;
-				const slurProbe = new Rect(
-					cleared.x - pad,
-					cleared.y + inkTop - pad,
-					cleared.w + 2 * pad,
-					Math.max(1, cleared.h - inkTop - inkBottom) + 2 * pad,
-				);
-				const risingHits = this.collisionResolver
-					.query(slurProbe)
-					.filter(
-						(c) => c.other.kind === 'cross-slur' && c.other.band === band + 1,
-					);
-				if (risingHits.length > 0) {
-					const slurTop = Math.min(...risingHits.map((c) => c.other.rect.y));
-					const staffBottom = stave.getYForLine(stave.getNumLines() - 1);
-					const ownColumn = this.collisionResolver
-						.query(
-							new Rect(
-								cleared.x - (opts.sideGap ?? 0),
-								staffBottom,
-								cleared.w + 2 * (opts.sideGap ?? 0),
-								Math.max(0, cleared.y + inkTop - staffBottom),
-							),
-						)
-						.filter(
-							(c) =>
-								(c.other.band === undefined || c.other.band === band) &&
-								(!kinds || kinds.includes(c.other.kind)),
-						);
-					const ownFloor = ownColumn.reduce(
-						(max, c) => Math.max(max, c.other.rect.bottom),
-						staffBottom,
-					);
-					const ceiling = ownFloor + 8 - inkTop;
-					const targetY = Math.max(
-						ceiling,
-						slurTop - pad - (cleared.h - inkBottom),
-					);
-					if (targetY < cleared.y) {
-						cleared = cleared.translate(0, targetY - cleared.y);
-					}
-				} else {
-					const fallingHits = this.collisionResolver
-						.query(slurProbe)
-						.filter(
-							(c) => c.other.kind === 'cross-slur' && c.other.band === band,
-						);
-					if (fallingHits.length > 0) {
-						const slurBottom = Math.max(
-							...fallingHits.map((c) => c.other.rect.bottom),
-						);
-						const targetY = slurBottom + pad - inkTop;
-						if (targetY > cleared.y) {
-							cleared = cleared.translate(0, targetY - cleared.y);
-						}
-					}
-				}
-			} else if (!below && band !== undefined) {
-				const inkTop = opts.inkTopOffset ?? 0;
-				const inkBottom = opts.inkBottomOffset ?? 0;
-				const pad = 6;
-				const slurProbe = new Rect(
-					cleared.x - pad,
-					cleared.y + inkTop - pad,
-					cleared.w + 2 * pad,
-					Math.max(1, cleared.h - inkTop - inkBottom) + 2 * pad,
-				);
-				const fallingHits =
-					band > 0
-						? this.collisionResolver
-								.query(slurProbe)
-								.filter(
-									(c) =>
-										c.other.kind === 'cross-slur' && c.other.band === band - 1,
-								)
-						: [];
-				if (fallingHits.length > 0) {
-					const slurBottom = Math.max(
-						...fallingHits.map((c) => c.other.rect.bottom),
-					);
-					const staffTop = stave.getYForLine(0);
-					const ownColumn = this.collisionResolver
-						.query(
-							new Rect(
-								cleared.x - (opts.sideGap ?? 0),
-								cleared.bottom - inkBottom,
-								cleared.w + 2 * (opts.sideGap ?? 0),
-								Math.max(0, staffTop - (cleared.bottom - inkBottom)),
-							),
-						)
-						.filter(
-							(c) =>
-								(c.other.band === undefined || c.other.band === band) &&
-								(!kinds || kinds.includes(c.other.kind)),
-						);
-					const ownCeiling = ownColumn.reduce(
-						(min, c) => Math.min(min, c.other.rect.y),
-						staffTop,
-					);
-					const floorY = ownCeiling - 8 - (cleared.h - inkBottom);
-					const targetY = Math.min(floorY, slurBottom + pad - inkTop);
-					if (targetY > cleared.y) {
-						cleared = cleared.translate(0, targetY - cleared.y);
-					}
-				} else {
-					const risingHits = this.collisionResolver
-						.query(slurProbe)
-						.filter(
-							(c) => c.other.kind === 'cross-slur' && c.other.band === band,
-						);
-					if (risingHits.length > 0) {
-						const slurTop = Math.min(...risingHits.map((c) => c.other.rect.y));
-						const targetY = slurTop - pad - (cleared.h - inkBottom);
-						if (targetY < cleared.y) {
-							cleared = cleared.translate(0, targetY - cleared.y);
-						}
-					}
-				}
-			}
-		}
 		// The stave's opening modifiers own everything left of the note start x: clef, key,
 		// time, and a begin-repeat's bars, which on a multi-stave system a connector carries
 		// straight up through the band this text sits in (no lift can clear a line that spans
@@ -3585,42 +3839,50 @@ export class DirectionPlacer {
 		const bounded =
 			noteAnchored && !opts.pinnedX
 				? this.collisionResolver.nudgeInsideX(
-						cleared,
+						natural,
 						new Rect(
 							stave.getNoteStartX(),
-							cleared.y,
+							natural.y,
 							this.scratchViewport.right - stave.getNoteStartX(),
-							cleared.h,
+							natural.h,
 						),
 						0,
 					)
-				: cleared;
+				: natural;
+		// A mark anchored near the right edge would run off the canvas and be clipped (there's
+		// no horizontal crop-growth knob), so pull it back inside. Before clearing, not after:
+		// the column it lands in can hold taller notes than the one it was anchored over.
+		const inside = opts.pinnedX ? bounded : this.insidePage(bounded);
+		const clearOpts = {
+			...opts,
+			sideGap: Math.max(opts.sideGap ?? 0, pulledGap(bounded, inside)),
+		};
+		const cleared = opts.pinned
+			? inside
+			: this.clearBeside(stave, inside, band, clearOpts);
 		// A cross-staff stem spans too far for a vertical lift/drop to clear without
 		// carrying the mark past another stave. Move beside its thin column instead.
 		const stemmed = this.collisionResolver
-			.query(bounded)
+			.query(cleared)
 			.some((c) => c.other.kind === 'stem')
 			? this.collisionResolver.pushRightOf(
-					bounded,
+					cleared,
 					'stem',
 					WORDS_NOTE_CLEARANCE,
 				)
-			: bounded;
-		// A mark anchored near the right edge would run off the canvas and be clipped (there's
-		// no horizontal crop-growth knob), so pull it back inside: the same treatment a chord
-		// diagram at the edge gets.
-		let placed = opts.pinnedX
-			? bounded
-			: this.collisionResolver.nudgeInsideX(
-					stemmed,
-					this.scratchViewport,
-					PAGE_MARGIN_X,
-				);
+			: cleared;
+		let placed = opts.pinnedX ? cleared : this.insidePage(stemmed);
 		if (!opts.pinned && placed.x !== cleared.x) {
-			placed = this.clearCrossBeam(stave, placed, band, opts);
+			placed = this.clearBeside(
+				stave,
+				new Rect(placed.x, inside.y, placed.w, placed.h),
+				band,
+				clearOpts,
+			);
 		}
 		if (below) {
 			this.reporter.recordAnnotationDrop(stave, placed);
+			this.recordBelowMark(stave, placed);
 		} else {
 			this.reporter.recordAnnotationSpill(stave, placed);
 			this.recordAboveMark(stave, placed);
@@ -3631,6 +3893,206 @@ export class DirectionPlacer {
 			band,
 		});
 		return placed;
+	}
+
+	/*
+	 * Lift (or, below, drop) a beside-stave box clear of what is already in its column,
+	 * leaving its x alone.
+	 */
+	private clearBeside(
+		stave: Stave,
+		natural: Rect,
+		band: number | undefined,
+		opts: PlaceBesideOptions,
+	): Rect {
+		const { below, kinds } = opts;
+		const clear = { kinds, band, xMargin: opts.sideGap };
+		let cleared = below
+			? this.collisionResolver.dropClear(natural, WORDS_NOTE_CLEARANCE, {
+					...clear,
+					yMargin: opts.keepsGap ? HARMONY_NOTE_CLEARANCE : 0,
+				})
+			: this.collisionResolver.liftClear(natural, WORDS_NOTE_CLEARANCE, {
+					...clear,
+					yMargin: opts.keepsGap ? WORDS_NOTE_CLEARANCE : 0,
+				});
+		cleared = this.clearCrossBeam(stave, cleared, band, opts);
+		// A below-staff mark (e.g. a dynamic) shares the inter-stave gap with
+		// above-staff technical annotations (such as TAB "P.M.") on row + 1.
+		// If it still overlaps one, lift it into any spare room above without
+		// crossing its own stave's obstacles.
+		if (below && band !== undefined) {
+			const adjHits = this.collisionResolver
+				.query(cleared)
+				.filter(
+					(c) => c.other.kind === 'annotation' && c.other.band === band + 1,
+				);
+			if (adjHits.length > 0) {
+				const adjTop = Math.min(...adjHits.map((c) => c.other.rect.y));
+				const ownColumn = this.collisionResolver
+					.query(
+						new Rect(
+							cleared.x - (opts.sideGap ?? 0),
+							stave.getBottomLineY(),
+							cleared.w + 2 * (opts.sideGap ?? 0),
+							Math.max(0, cleared.y - stave.getBottomLineY()),
+						),
+					)
+					.filter(
+						(c) =>
+							(c.other.band === undefined || c.other.band === band) &&
+							(!kinds || kinds.includes(c.other.kind)),
+					);
+				const ownFloor = ownColumn.reduce(
+					(max, c) => Math.max(max, c.other.rect.bottom),
+					stave.getBottomLineY(),
+				);
+				const ceiling = ownFloor + WORDS_NOTE_CLEARANCE;
+				const targetY = Math.max(
+					ceiling,
+					adjTop - WORDS_NOTE_CLEARANCE - cleared.h,
+				);
+				if (targetY < cleared.y) {
+					cleared = cleared.translate(0, targetY - cleared.y);
+				}
+			}
+			const inkTop = opts.inkTopOffset ?? 0;
+			const inkBottom = opts.inkBottomOffset ?? 0;
+			const pad = 6;
+			const slurProbe = new Rect(
+				cleared.x - pad,
+				cleared.y + inkTop - pad,
+				cleared.w + 2 * pad,
+				Math.max(1, cleared.h - inkTop - inkBottom) + 2 * pad,
+			);
+			const risingHits = this.collisionResolver
+				.query(slurProbe)
+				.filter(
+					(c) => c.other.kind === 'cross-slur' && c.other.band === band + 1,
+				);
+			if (risingHits.length > 0) {
+				const slurTop = Math.min(...risingHits.map((c) => c.other.rect.y));
+				const staffBottom = stave.getYForLine(stave.getNumLines() - 1);
+				const ownColumn = this.collisionResolver
+					.query(
+						new Rect(
+							cleared.x - (opts.sideGap ?? 0),
+							staffBottom,
+							cleared.w + 2 * (opts.sideGap ?? 0),
+							Math.max(0, cleared.y + inkTop - staffBottom),
+						),
+					)
+					.filter(
+						(c) =>
+							(c.other.band === undefined || c.other.band === band) &&
+							(!kinds || kinds.includes(c.other.kind)),
+					);
+				const ownFloor = ownColumn.reduce(
+					(max, c) => Math.max(max, c.other.rect.bottom),
+					staffBottom,
+				);
+				const ceiling = ownFloor + 8 - inkTop;
+				const targetY = Math.max(
+					ceiling,
+					slurTop - pad - (cleared.h - inkBottom),
+				);
+				if (targetY < cleared.y) {
+					cleared = cleared.translate(0, targetY - cleared.y);
+				}
+			} else {
+				const fallingHits = this.collisionResolver
+					.query(slurProbe)
+					.filter(
+						(c) => c.other.kind === 'cross-slur' && c.other.band === band,
+					);
+				if (fallingHits.length > 0) {
+					const slurBottom = Math.max(
+						...fallingHits.map((c) => c.other.rect.bottom),
+					);
+					const targetY = slurBottom + pad - inkTop;
+					if (targetY > cleared.y) {
+						cleared = cleared.translate(0, targetY - cleared.y);
+					}
+				}
+			}
+		} else if (!below && band !== undefined) {
+			const inkTop = opts.inkTopOffset ?? 0;
+			const inkBottom = opts.inkBottomOffset ?? 0;
+			const pad = 6;
+			const slurProbe = new Rect(
+				cleared.x - pad,
+				cleared.y + inkTop - pad,
+				cleared.w + 2 * pad,
+				Math.max(1, cleared.h - inkTop - inkBottom) + 2 * pad,
+			);
+			const fallingHits =
+				band > 0
+					? this.collisionResolver
+							.query(slurProbe)
+							.filter(
+								(c) =>
+									c.other.kind === 'cross-slur' && c.other.band === band - 1,
+							)
+					: [];
+			if (fallingHits.length > 0) {
+				const slurBottom = Math.max(
+					...fallingHits.map((c) => c.other.rect.bottom),
+				);
+				const staffTop = stave.getYForLine(0);
+				const ownColumn = this.collisionResolver
+					.query(
+						new Rect(
+							cleared.x - (opts.sideGap ?? 0),
+							cleared.bottom - inkBottom,
+							cleared.w + 2 * (opts.sideGap ?? 0),
+							Math.max(0, staffTop - (cleared.bottom - inkBottom)),
+						),
+					)
+					.filter(
+						(c) =>
+							(c.other.band === undefined || c.other.band === band) &&
+							(!kinds || kinds.includes(c.other.kind)),
+					);
+				const ownCeiling = ownColumn.reduce(
+					(min, c) => Math.min(min, c.other.rect.y),
+					staffTop,
+				);
+				const floorY = ownCeiling - 8 - (cleared.h - inkBottom);
+				const targetY = Math.min(floorY, slurBottom + pad - inkTop);
+				if (targetY > cleared.y) {
+					cleared = cleared.translate(0, targetY - cleared.y);
+				}
+			} else {
+				const risingHits = this.collisionResolver
+					.query(slurProbe)
+					.filter(
+						(c) => c.other.kind === 'cross-slur' && c.other.band === band,
+					);
+				if (risingHits.length > 0) {
+					const slurTop = Math.min(...risingHits.map((c) => c.other.rect.y));
+					const targetY = slurTop - pad - (cleared.h - inkBottom);
+					if (targetY < cleared.y) {
+						cleared = cleared.translate(0, targetY - cleared.y);
+					}
+				}
+			}
+		}
+		return cleared;
+	}
+
+	/*
+	 * Pull a box that overruns the page back inside its margins. Clear it vertically
+	 * afterwards, since the move can carry it over other notes. A box whose x a 'strict'
+	 * document pins stays put.
+	 */
+	private insidePage(box: Rect, doc: DocumentPosition | null = null): Rect {
+		return doc?.x != null && this.pins(doc)
+			? box
+			: this.collisionResolver.nudgeInsideX(
+					box,
+					this.scratchViewport,
+					PAGE_MARGIN_X,
+				);
 	}
 
 	/*
@@ -3754,6 +4216,75 @@ export class DirectionPlacer {
 	}
 
 	/*
+	 * Move a direction line's `row` off what it touches, `air` px included. What already sits
+	 * clear on a further row stays there: stacking the line past it would part the line from the
+	 * notes it covers. Words standing at the line's end are what it leads to ("accel. - - Presto"),
+	 * so with `endsBeforeWords` it stops short of them instead. With `outsideWords` it goes past
+	 * every word and lyric on its side, not only those it touches, as a bracket over them must.
+	 */
+	private clearDirectionLine(
+		row: Rect,
+		obstacles: readonly Collidable[],
+		opts: ClearDirectionLineOptions,
+	): Rect {
+		const { above, air, endsBeforeWords, outsideWords, rise, hooks } = opts;
+		const scoped = new CollisionResolver(this.scratchViewport, {});
+		const pending = new Set(obstacles);
+		let natural = row;
+		let line = row;
+		for (;;) {
+			const reaches = [
+				new Rect(line.x, line.y + rise - air, line.w, 2 * air),
+				...(hooks.start
+					? [new Rect(line.x - air, line.y - air, 2 * air, line.h + 2 * air)]
+					: []),
+				...(hooks.stop
+					? [
+							new Rect(
+								line.right - air,
+								line.y - air,
+								2 * air,
+								line.h + 2 * air,
+							),
+						]
+					: []),
+			];
+			const touched = [...pending].filter(
+				({ rect, kind }) =>
+					reaches.some((reach) => reach.intersection(rect)) ||
+					(outsideWords &&
+						(kind === 'annotation' || kind === 'lyric') &&
+						rect.x < line.right &&
+						rect.right > line.x),
+			);
+			if (touched.length === 0) {
+				return line;
+			}
+			const closing = touched.find(
+				({ rect, kind }) =>
+					endsBeforeWords &&
+					kind === 'annotation' &&
+					rect.x - DIRECTION_LINE_WORD_GAP > line.x &&
+					rect.right >= line.right,
+			);
+			if (closing) {
+				const w = closing.rect.x - DIRECTION_LINE_WORD_GAP - line.x;
+				natural = new Rect(natural.x, natural.y, w, natural.h);
+				line = new Rect(line.x, line.y, w, line.h);
+				pending.delete(closing);
+				continue;
+			}
+			for (const obstacle of touched) {
+				pending.delete(obstacle);
+				scoped.add(obstacle);
+			}
+			line = above
+				? scoped.liftClear(natural, WORDS_NOTE_CLEARANCE, {})
+				: scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
+		}
+	}
+
+	/*
 	 * Draw the <bracket> and <dashes> spans: a horizontal line over (or under) the notes each
 	 * one covers, stroked solid, dashed or dotted as its line-type says, terminating in the
 	 * hook its `line-end` names. A hook points toward the staff by default ('down' above the
@@ -3764,18 +4295,18 @@ export class DirectionPlacer {
 	 * thing vexflow has, hooks only its stop end and only downward, so it can draw none of the
 	 * five bracket forms MusicXML spells out. Placement starts on vexflow's own above/below-stave
 	 * text line. They are drawn in the finish pass, after the per-system collision index has
-	 * been cleared, so a below-stave line uses a scoped resolver to drop under any words that
-	 * were pushed onto its row.
+	 * been cleared, so a line clears what it runs over with a scoped resolver. One continuing a
+	 * word leaves the word's row to do so, and is returned for the next pass to move the word too
+	 * (see SpannerResolver.observeMovedLine).
 	 * ponytail: 'arrow' draws the same tick 'down' does; an arrowhead needs its own path and no
 	 * fixture asks for one.
 	 */
 	drawDirectionLines(
 		lines: readonly DirectionLineTask[],
-		lyricObstacles?: (stave: Stave) => readonly Rect[],
-		ownerOf?: (
-			stave: Stave,
-		) => { part?: string; staff?: number; measureIndex?: number } | undefined,
-	): void {
+		opts: DirectionLineOptions = {},
+	): MovedDirectionLine[] {
+		const { obstaclesOn, ownerOf } = opts;
+		const moved: MovedDirectionLine[] = [];
 		for (const {
 			span,
 			start,
@@ -3788,10 +4319,16 @@ export class DirectionPlacer {
 			if (!stave) {
 				continue;
 			}
-			const rawLeft = leftX ?? start?.getAbsoluteX();
-			const rawRight =
-				rightX ??
-				(stop ? stop.getAbsoluteX() + stop.getGlyphWidth() : undefined);
+			const rawLeft = leftX ?? (start ? noteAnchorX(start, stave) : undefined);
+			let rawRight = rightX;
+			if (rawRight === undefined && stop) {
+				rawRight = stop.isCenterAligned()
+					? noteAnchorX(stop, stop.getStave())
+					: stop.getAbsoluteX() +
+						(stop instanceof TabNote
+							? stop.getWidth() / 2
+							: stop.getGlyphWidth());
+			}
 			if (rawLeft === undefined || rawRight === undefined) {
 				continue;
 			}
@@ -3823,12 +4360,16 @@ export class DirectionPlacer {
 				start !== undefined &&
 				(span.kind === 'dashes' ||
 					(span.startEnd === 'none' && span.dash !== null));
-			const leadingWord = continuesWord
-				? (span.above
-						? (this.aboveWords.get(stave) ?? [])
-						: (this.belowWords.get(stave) ?? [])
-					).find((rect) => left >= rect.x - 2 && left <= rect.right + 2)
-				: undefined;
+			const words = continuesWord
+				? ((span.above ? this.aboveWords : this.belowWords).get(stave) ?? [])
+				: [];
+			// An offset or a dynamic on the line's first beat ("p dim. - - -") sets its label
+			// further along.
+			const leadingWord =
+				words.find((rect) => left >= rect.x - 2 && left <= rect.right + 2) ??
+				(span.labelled
+					? words.find((rect) => rect.x > left && rect.right < right)
+					: undefined);
 			const naturalY = span.above
 				? stave.getYForTopText(DIRECTION_LINE_TEXT_LINE)
 				: stave.getYForBottomText(DIRECTION_LINE_TEXT_LINE);
@@ -3837,37 +4378,14 @@ export class DirectionPlacer {
 				left = leadingWord.right + DIRECTION_LINE_WORD_GAP;
 				// Align with the lowercase x-height middle of the word (about 28% up from baseline).
 				y = leadingWord.bottom - leadingWord.h * 0.28;
-			} else if (!span.above) {
-				const topRise = Math.max(
-					riseOf(span.startEnd, startLen),
-					riseOf(span.stopEnd, stopLen),
-				);
-				const scoped = new CollisionResolver(this.scratchViewport, {});
-				for (const rect of this.belowWordsOn(stave)) {
-					scoped.add({ rect, kind: 'annotation' });
-				}
-				for (const rect of lyricObstacles?.(stave) ?? []) {
-					scoped.add({ rect, kind: 'lyric' });
-				}
-				const placed = scoped.dropClear(
-					new Rect(
-						left,
-						naturalY - topRise,
-						Math.max(1, right - left),
-						Math.max(1, topRise),
-					),
-					WORDS_NOTE_CLEARANCE,
-					{},
-				);
-				y = placed.y + topRise;
 			}
 			if (span.kind === 'dashes' && stop) {
 				const stopStave = stop.checkStave();
-				const stopX = stop.getAbsoluteX();
+				const stopX = noteAnchorX(stop, stopStave);
 				const endingDynamic = this.dynamicsOn(stopStave).find(
 					(dyn) =>
 						dyn.x < right &&
-						dyn.right > stopX &&
+						(span.runsUntil === undefined ? dyn.right > stopX : dyn.x > left) &&
 						y >= dyn.y - 4 &&
 						y <= dyn.bottom + 4,
 				);
@@ -3878,6 +4396,63 @@ export class DirectionPlacer {
 			// Drop degenerate segments that have no horizontal room left past a leading word.
 			if (right <= left) {
 				continue;
+			}
+			const rise = Math.max(
+				riseOf(span.startEnd, startLen),
+				riseOf(span.stopEnd, stopLen),
+			);
+			const fall = Math.max(
+				0,
+				hookOf(span.startEnd, startLen),
+				hookOf(span.stopEnd, stopLen),
+			);
+			const natural = new Rect(
+				left,
+				y - rise,
+				right - left,
+				Math.max(1, rise + fall),
+			);
+			const obstacles =
+				obstaclesOn?.(stave, span.above) ??
+				(span.above
+					? this.aboveAnnotationsOn(stave)
+					: this.belowAnnotationsOn(stave)
+				).map((rect) => ({
+					rect,
+					kind: 'annotation' as const,
+				}));
+			const cleared = this.clearDirectionLine(
+				natural,
+				obstacles.filter(({ rect }) => rect !== leadingWord),
+				{
+					above: span.above,
+					air: stave.getSpacingBetweenLines() / 4,
+					endsBeforeWords: span.kind === 'dashes',
+					// Above the stave, tempo marks and rehearsal letters stay outermost.
+					outsideWords: !span.above && !leadingWord,
+					rise,
+					hooks: {
+						start: span.startEnd !== 'none',
+						stop: span.stopEnd !== 'none',
+					},
+				},
+			);
+			right = cleared.right;
+			let by = cleared.y - natural.y;
+			if (by > 0 && leadingWord) {
+				// A below-stave word only clears what overlaps it, so it cannot follow a drop
+				// smaller than its clearance.
+				by = Math.max(by, WORDS_NOTE_CLEARANCE + 1);
+			}
+			if (by !== 0) {
+				y += by;
+				moved.push({
+					stave,
+					above: span.above,
+					rect: new Rect(left, natural.y + by, right - left, natural.h),
+					by,
+					word: leadingWord,
+				});
 			}
 			RecordingCanvasContext.withVoice(this.context, span.voice ?? null, () => {
 				this.context.openGroup(
@@ -3989,6 +4564,7 @@ export class DirectionPlacer {
 				}
 			}
 		}
+		return moved;
 	}
 }
 
@@ -3998,8 +4574,16 @@ const UNDER_VOLTA_CLEAR_KINDS: CollisionKind[] = [
 	'note',
 	'tie',
 	'annotation',
+	'harmony',
 	'tempo',
 	'lyric',
+];
+
+// Tempo marks (and leading tempo words paired with a metronome) stack above chord diagrams
+// just as they stack above chord symbols, while remaining underneath volta brackets.
+const TEMPO_CLEAR_KINDS: CollisionKind[] = [
+	...UNDER_VOLTA_CLEAR_KINDS,
+	'diagram',
 ];
 
 // Above-stave text (rehearsal marks, chord symbols, navigation signs) clears notes, ties,
@@ -4008,12 +4592,27 @@ const UNDER_VOLTA_CLEAR_KINDS: CollisionKind[] = [
 // through the CollisionResolver; see AGENTS.md, "Collisions and nudges".
 const TEXT_CLEAR_KINDS: CollisionKind[] = [...UNDER_VOLTA_CLEAR_KINDS, 'volta'];
 
+// Obstacles that lift/drop a primary harmony's shared system row baseline: everything
+// TEXT_CLEAR_KINDS clears except other harmonies so fallback stacking never feeds back.
+const HARMONY_ROW_CLEAR_KINDS: CollisionKind[] = TEXT_CLEAR_KINDS.filter(
+	(kind) => kind !== 'harmony',
+);
+
+const ALTERNATE_ROW_CLEAR_KINDS: CollisionKind[] = [
+	...HARMONY_ROW_CLEAR_KINDS,
+	'diagram',
+];
+
+// An alternate chord stacks over its primary, whose fret box it must clear as well.
+const ALTERNATE_CLEAR_KINDS: CollisionKind[] = [...TEXT_CLEAR_KINDS, 'diagram'];
+
 // Dynamics (and their inline qualifiers) stay closer to the stave than lyrics and volta
 // brackets; below-stave lyrics drop beyond them on the next pass instead (Behind Bars p. 468).
 const DYNAMIC_CLEAR_KINDS: CollisionKind[] = [
 	'note',
 	'tie',
 	'annotation',
+	'harmony',
 	'tempo',
 ];
 
@@ -4043,6 +4642,15 @@ const NAVIGATION_GLYPHS: Record<'segno' | 'coda', string> = {
 
 // Number of repeated wiggle glyphs drawn for a `<barline><wavy-line>` continuation mark.
 const BARLINE_WAVY_LINE_SEGMENTS = 3;
+
+/* The side room a mark needs once the page edge has pulled it left. A note's obstacle is
+ * centered on its head's LEFT edge (SystemFormatter.noteRect), so a mark landing on the right
+ * half of a head would not see it; one sitting at its own anchor never lands there. */
+const PULLED_SIDE_GAP = 6;
+
+function pulledGap(natural: Rect, inside: Rect): number {
+	return inside.x < natural.x ? PULLED_SIDE_GAP : 0;
+}
 
 // How far a string's left edge sits left of its anchor x, for an alignment on that x.
 function alignOffsetOf(
@@ -4082,6 +4690,8 @@ type SideTextStyle = {
 	 * phrase reading rightward from its note; a dynamic centers on its notehead, and a
 	 * repeat-times label ends at the barline it labels. */
 	align?: 'left' | 'center' | 'right';
+	/** Center a substring `core` following `lead` on the anchor x instead of the whole box. */
+	centerOn?: { lead: string; core: string };
 	/** Text alignment on a followed default-y, before collision clearance. */
 	valign?: TextFormat['valign'];
 	/** Side clearance the string keeps from other marks it would otherwise abut (see
@@ -4089,6 +4699,8 @@ type SideTextStyle = {
 	sideGap?: number;
 	/** Whether the string also clears hairpins (see WORDS_CLEAR_KINDS). */
 	clearsHairpins?: boolean;
+	/** Whether an above-stave tempo string also clears chord diagrams (see TEMPO_CLEAR_KINDS). */
+	clearsDiagrams?: boolean;
 	/** Whether the string clears lyrics (true by default; false for dynamics and their inline
 	 * qualifiers, which stay closer to the stave while lyrics drop beyond them). */
 	clearsLyrics?: boolean;
@@ -4118,7 +4730,7 @@ type SideTextStyle = {
 
 /** Resolved sub-beat interpolation target for an offset landing between notes. */
 export type SubBeatTarget = {
-	nextAnchor?: StaveNote | TabNote;
+	nextAnchor?: StemmableNote;
 	fraction: number;
 };
 
@@ -4141,6 +4753,7 @@ export type TempoTask = {
 	/** Offset-shifted anchor note when `<direction><offset>` moves the tempo mid-bar. */
 	anchor?: StaveNote | TabNote;
 	subBeat?: SubBeatTarget;
+	closesBar?: boolean;
 	/** Underlying mdom `<direction>` element carrying this tempo mark. */
 	source?: MElement;
 };
@@ -4148,9 +4761,13 @@ export type TempoTask = {
 /** A queued chord symbol (or fret diagram) and what to print there. */
 export type HarmonyTask = {
 	// A notation note when the part has a notation stave, else the tab note, so a
-	// tab-only part still prints its chord symbols.
-	staveNote: StaveNote | TabNote;
+	// tab-only part still prints its chord symbols. Undefined when a hidden notation stave's
+	// symbol lands on a tab stave with nothing written in the measure: `subBeat.fraction` is
+	// then how far across the whole measure it falls.
+	staveNote: StemmableNote | undefined;
 	subBeat?: SubBeatTarget;
+	/** Whether it stacks over the chord it is an alternate of. */
+	alternate?: boolean;
 	/** Target stave when `<harmony><staff>` routes the symbol or frame to a specific staff. */
 	stave?: Stave;
 	text: string;
@@ -4214,8 +4831,11 @@ export type WordsTask = {
 	dynamicDirection?: Direction;
 	/** Bare `sub.`/`subito` written before a dynamic, kept to its right per Behind Bars p. 107. */
 	subitoAfterDynamic?: boolean;
-	/** The `<direction>` holding this word when a `<metronome>` follows it inline. */
+	/** The `<direction>` holding the `<metronome>` that follows this word inline: the word's
+	 * own, or a separate one on its beat. */
 	tempoDirection?: Direction;
+	/** The `<direction>` holding this word when it follows its `<metronome>` inline. */
+	afterTempoDirection?: Direction;
 	stave: Stave;
 	text: string;
 	/** The text is a SMuFL glyph (an <other-direction smufl>), drawn in the notation font.
@@ -4285,6 +4905,8 @@ export type DynamicsTask = {
 	anchor: StaveNote | TabNote | undefined;
 	subBeat?: SubBeatTarget;
 	placement: Placement;
+	closesBar?: boolean;
+	closingBar?: ClosingBar;
 	/** The <dynamics> element's formatting. Absent means the document asks for none. */
 	format?: TextFormat;
 	/** The <dynamics> element's document position (see ScoreReader.positionOf). Absent or
@@ -4383,12 +5005,14 @@ export type FiguredBassTask = {
 	format?: TextFormat;
 };
 
+export type DirectionLineEnd = StemmableNote;
+
 /** A <bracket>/<dashes> span with its endpoint notes as drawn; undefined when an endpoint
  * sits on a hidden staff. */
 export type DirectionLineTask = {
 	span: DirectionLineSpan;
-	start: StaveNote | undefined;
-	stop: StaveNote | undefined;
+	start: DirectionLineEnd | undefined;
+	stop: DirectionLineEnd | undefined;
 	/** Stave hosting this segment when split across a system break. */
 	stave?: Stave;
 	/** Explicit left x for a continuation segment starting at a system's note area. */
@@ -4486,6 +5110,9 @@ export interface DirectionPlacerOptions {
 	/** The document's line widths for brackets, dashes and enclosures. Absent means vexml's
 	 * own. */
 	appearance?: Appearance;
+	/** Per system stave-row side (`<system>:<band>:<above|below>`), carried harmony baseline
+	 * offset from the previous pass so all harmonies on that row share one line. */
+	harmonyOffsets?: ReadonlyMap<string, number>;
 }
 
 interface ClearCrossBeamOptions {
@@ -4494,4 +5121,45 @@ interface ClearCrossBeamOptions {
 	sideGap?: number;
 	inkTopOffset?: number;
 	inkBottomOffset?: number;
+}
+
+/** Text runs laid out side by side on one baseline, not yet placed. */
+interface MeasuredRuns {
+	items: {
+		run: CompoundRun;
+		formatted: FormattedText;
+		ascent: number;
+		offsetX: number;
+	}[];
+	w: number;
+	ascent: number;
+	descent: number;
+}
+
+interface ClearDirectionLineOptions {
+	above: boolean;
+	air: number;
+	endsBeforeWords: boolean;
+	outsideWords: boolean;
+	/** How far below the row's top the stroke runs, the rest being its end hooks. */
+	rise: number;
+	hooks: { start: boolean; stop: boolean };
+}
+
+interface DirectionLineOptions {
+	/** What a line on that side of `stave` has to clear, along its whole row. */
+	obstaclesOn?: (stave: Stave, above: boolean) => readonly Collidable[];
+	ownerOf?: (
+		stave: Stave,
+	) => { part?: string; staff?: number; measureIndex?: number } | undefined;
+}
+
+/** A direction line that moved `by` px (negative is up) to clear what it runs over. */
+export interface MovedDirectionLine {
+	stave: Stave;
+	above: boolean;
+	rect: Rect;
+	by: number;
+	/** The word the line continues, still on the row the line left. */
+	word: Rect | undefined;
 }

@@ -1,13 +1,20 @@
-import type { Measure, Part } from '@stringsync/mdom';
+import type { Measure, Part, StaffDetails } from '@stringsync/mdom';
+import type { StaffFilter, StaffFilterTarget } from './config';
 import {
 	BRACE_LEFT_OVERHANG,
 	BRACKET_GLYPH_OVERHANG,
 	BRACKET_X_SHIFT,
+	EPSILON,
 	PART_GROUP_STEP,
 	SQUARE_BRACKET_ARM,
 } from './constants';
 
 import { type PartGroup, partSymbolOf } from './score-reader';
+import { type SystemStaffMode, SystemStavePlan } from './system-stave-plan';
+
+export type { SystemStaffMode, SystemStavePlan };
+
+const MAX_STAVES_PER_PART = 16;
 
 export type PartSymbolKind = 'brace' | 'bracket' | 'square' | 'line';
 
@@ -20,11 +27,24 @@ export interface PartSymbolSpec {
 	partial: boolean;
 }
 
-/* Which kinds of stave the caller asked to see. See Config.showTabs/showNotation. */
+/* Which staves the caller asked to see. See Config.showTabs/showNotation/staffFilter. */
 export interface StaveVisibility {
 	showTabs: boolean;
 	showNotation: boolean;
+	staffFilter?: StaffFilter | null;
 }
+
+/** Deterministic, deduplicated representation of an active {@link StaffFilter} for snapshots
+ * and equality checks. */
+export type CanonicalPartStaffFilter = {
+	partId: string;
+	staves?: number[];
+};
+
+export type CanonicalStaffFilter = {
+	include?: CanonicalPartStaffFilter[];
+	exclude?: CanonicalPartStaffFilter[];
+};
 
 /*
  * Which staves a part puts on the page, and what kind each one is.
@@ -47,8 +67,20 @@ export class StavePlan {
 	// Likewise the part's connector: mdom finds <part-symbol> by scanning the part's
 	// measures, all of them when it's never declared, and buildStave asks every measure.
 	private readonly symbols = new Map<Part, PartSymbolSpec | null>();
+	private readonly includeRules: CompiledRuleMap | null;
+	private readonly excludeRules: CompiledRuleMap | null;
 
-	constructor(private readonly visibility: StaveVisibility) {}
+	constructor(private readonly visibility: StaveVisibility) {
+		const canonical = normalizeStaffFilter(visibility.staffFilter);
+		this.includeRules =
+			canonical?.include !== undefined
+				? compileTargets(canonical.include)
+				: null;
+		this.excludeRules =
+			canonical?.exclude !== undefined
+				? compileTargets(canonical.exclude)
+				: null;
+	}
 
 	/**
 	 * The open-string MIDI pitches of a tab staff's `<staff-tuning>`, indexed by string
@@ -119,13 +151,22 @@ export class StavePlan {
 		return false;
 	}
 
+	/** Per-system staff visibility after suppressing rest-only staves marked
+	 * `<staff-details print-object="no"/>` across every musical measure of the system. */
+	forSystem(
+		parts: readonly Part[],
+		measures: readonly number[],
+	): SystemStavePlan {
+		return new SystemStavePlan(this, parts, measures);
+	}
+
 	/** The part's `<staves>` count, raised to the highest numbered `<clef>` it declares: some
 	 * exporters (Partitura's piano scores) omit `<staves>` but still number two clefs and
 	 * write notes on staff 2, which would otherwise collapse onto one staff. */
-	private staveCountOf(part: Part): number {
-		let count = Math.max(part.staveCount, 1);
+	staveCountOf(part: Part): number {
+		let count = Math.max(1, Math.min(MAX_STAVES_PER_PART, part.staveCount));
 		const first = part.measures[0];
-		while (first?.getClef(String(count + 1))) {
+		while (count < MAX_STAVES_PER_PART && first?.getClef(String(count + 1))) {
 			count++;
 		}
 		return count;
@@ -133,9 +174,9 @@ export class StavePlan {
 
 	/** The staff numbers ('1', '2', …) a part renders, in order. All of them normally; with
 	 * showTabs off its tablature staves are dropped, with showNotation off its notation staves
-	 * are. A notation+tab part then shows only the kept kind, and a part of the dropped kind
-	 * alone shows nothing. Layout and draw both iterate this so their stave rows (and the
-	 * offsets/connectors keyed off them) stay aligned. */
+	 * are, and `staffFilter` further narrows by part id and 1-based staff number. Layout and
+	 * draw both iterate this so their stave rows (and the offsets/connectors keyed off them)
+	 * stay aligned. */
 	visibleNumbers(part: Part): string[] {
 		let visible = this.visible.get(part);
 		if (!visible) {
@@ -143,12 +184,131 @@ export class StavePlan {
 			const all = Array.from({ length: this.staveCountOf(part) }, (_, s) =>
 				String(s + 1),
 			);
-			visible = all.filter((n) =>
-				this.isTab(part, n) ? showTabs : showNotation,
+			visible = all.filter(
+				(n) =>
+					(this.isTab(part, n) ? showTabs : showNotation) &&
+					this.matchesStaffFilter(part.id, Number(n)),
 			);
 			this.visible.set(part, visible);
 		}
 		return visible;
+	}
+
+	/** Whether `part` renders at least one staff. */
+	isPartVisible(part: Part): boolean {
+		return this.visibleNumbers(part).length > 0;
+	}
+
+	/** The first and last visible part index within `span`, plus how many parts in it are
+	 * visible, or null when every part in `span` is hidden. */
+	visibleSpanOf(
+		parts: readonly Part[],
+		span: { fromPart: number; toPart: number },
+	): { fromPart: number; toPart: number; partCount: number } | null {
+		let fromPart = -1;
+		let toPart = -1;
+		let partCount = 0;
+		for (let i = span.fromPart; i <= span.toPart; i++) {
+			const part = parts[i];
+			if (part && this.visibleNumbers(part).length > 0) {
+				if (fromPart === -1) {
+					fromPart = i;
+				}
+				toPart = i;
+				partCount++;
+			}
+		}
+		return partCount > 0 ? { fromPart, toPart, partCount } : null;
+	}
+
+	/** The visible part span a `<part-group>` connector/label covers, or null when filtering
+	 * hides it or collapses a multi-part group or multi-stave part down to a single staff. */
+	activeGroupSpan(
+		parts: readonly Part[],
+		group: Pick<PartGroup, 'fromPart' | 'toPart'>,
+	): { fromPart: number; toPart: number } | null {
+		if (group.fromPart === group.toPart) {
+			const part = parts[group.fromPart];
+			if (!part) {
+				return null;
+			}
+			const visible = this.visibleNumbers(part).length;
+			if (visible === 0) {
+				return null;
+			}
+			// A single-part group on an originally multi-stave part (e.g. a grand-staff piano
+			// brace) drops once filtering leaves only one visible staff.
+			if (visible === 1 && this.staveCountOf(part) > 1) {
+				return null;
+			}
+			return { fromPart: group.fromPart, toPart: group.toPart };
+		}
+		const span = this.visibleSpanOf(parts, group);
+		return span && span.partCount >= 2
+			? { fromPart: span.fromPart, toPart: span.toPart }
+			: null;
+	}
+
+	private matchesStaffFilter(partId: string, staff: number): boolean {
+		if (
+			this.includeRules !== null &&
+			!matchesRuleMap(this.includeRules, partId, staff)
+		) {
+			return false;
+		}
+		if (
+			this.excludeRules !== null &&
+			matchesRuleMap(this.excludeRules, partId, staff)
+		) {
+			return false;
+		}
+		return true;
+	}
+
+	/** The TAB staff that carries the chord symbols of a notation staff the render hides: the
+	 * nearest visible one below it, else the first. Null while the staff is on screen, or when
+	 * the part shows no TAB. */
+	tabStandIn(part: Part, staffNumber: string): string | null {
+		if (this.visibility.showNotation || this.isTab(part, staffNumber)) {
+			return null;
+		}
+		const tabs = this.visibleNumbers(part);
+		return tabs.find((n) => Number(n) > Number(staffNumber)) ?? tabs[0] ?? null;
+	}
+
+	/** The hidden notation part whose chord symbols an all-TAB `part` carries, when a guitar's
+	 * notation and TAB are split across a score's only two parts. Null otherwise. */
+	hiddenNotationOf(parts: readonly Part[], part: Part): Part | null {
+		if (this.visibility.showNotation || parts.length !== 2) {
+			return null;
+		}
+		const other = parts.find((candidate) => candidate !== part);
+		const isTabOnly =
+			this.visibleNumbers(part).length === this.staveCountOf(part);
+		return other && isTabOnly && this.visibleNumbers(other).length === 0
+			? other
+			: null;
+	}
+
+	/** The visible notation part paired with an all-TAB `part`, when a guitar's notation and
+	 * TAB are split across a score's only two parts. Null otherwise. */
+	visibleNotationOf(parts: readonly Part[], part: Part): Part | null {
+		if (
+			!this.visibility.showNotation ||
+			parts.length !== 2 ||
+			!this.isAllTab(part)
+		) {
+			return null;
+		}
+		const other = parts.find((candidate) => candidate !== part);
+		if (!other) {
+			return null;
+		}
+		const otherVisible = this.visibleNumbers(other);
+		return otherVisible.length > 0 &&
+			otherVisible.every((n) => !this.isTab(other, n))
+			? other
+			: null;
 	}
 
 	/** How many staves the parts in the run `from..to` (inclusive) render. */
@@ -165,6 +325,16 @@ export class StavePlan {
 	isAllTab(part: Part): boolean {
 		const staves = this.visibleNumbers(part);
 		return staves.length > 0 && staves.every((n) => this.isTab(part, n));
+	}
+
+	/** True when this TAB stave has no visible paired notation stave (native TAB-only part,
+	 * or paired notation+TAB rendered with `showNotation: false`). */
+	isStandaloneTab(parts: Part[], part: Part, staffNumber: string): boolean {
+		return (
+			this.isTab(part, staffNumber) &&
+			this.isAllTab(part) &&
+			!this.partsPairTabWithNotation(parts)
+		);
 	}
 
 	/*
@@ -232,7 +402,7 @@ export class StavePlan {
 		return this.symbols.get(part) ?? null;
 	}
 
-	/* The symbol kind joining a multi-staff part's own staves, or null when none. */
+	/** The symbol kind joining a multi-staff part's own staves, or null when none. */
 	symbolOf(part: Part): PartSymbolKind | null {
 		return this.partSymbolOf(part)?.kind ?? null;
 	}
@@ -256,6 +426,9 @@ export class StavePlan {
 			line ||= symbol === 'line';
 		}
 		for (const group of partGroups) {
+			if (!this.activeGroupSpan(parts, group)) {
+				continue;
+			}
 			bracket ||= group.symbol === 'bracket';
 			square ||= group.symbol === 'square';
 			brace ||= group.symbol === 'brace';
@@ -284,8 +457,12 @@ export class StavePlan {
 		parts: readonly Part[],
 		partGroups: readonly PartGroup[],
 	): number {
+		const active = this.activeGroupSpan(parts, group);
+		if (!active) {
+			return 0;
+		}
 		let offset = 0;
-		for (let i = group.fromPart; i <= group.toPart; i++) {
+		for (let i = active.fromPart; i <= active.toPart; i++) {
 			const part = parts[i];
 			if (!part) {
 				continue;
@@ -302,11 +479,13 @@ export class StavePlan {
 			}
 		}
 		for (const other of partGroups) {
+			const otherSpan = this.activeGroupSpan(parts, other);
 			if (
+				!otherSpan ||
 				other.symbol === null ||
 				other.depth <= group.depth ||
-				other.fromPart > group.toPart ||
-				other.toPart < group.fromPart ||
+				otherSpan.fromPart > active.toPart ||
+				otherSpan.toPart < active.fromPart ||
 				this.isDuplicatePartBrace(other, parts)
 			) {
 				continue;
@@ -375,7 +554,11 @@ export class StavePlan {
 			}
 		}
 		for (const group of partGroups) {
-			if (group.symbol === null || this.isDuplicatePartBrace(group, parts)) {
+			if (
+				group.symbol === null ||
+				!this.activeGroupSpan(parts, group) ||
+				this.isDuplicatePartBrace(group, parts)
+			) {
 				continue;
 			}
 			const step = this.partGroupOffset(group, parts, partGroups);
@@ -494,4 +677,121 @@ function memo<T>(
 		byStaff.set(staffNumber, read());
 	}
 	return byStaff.get(staffNumber) as T;
+}
+
+/** Normalize a {@link StaffFilter} into a canonical JSON-stable shape, or null when it filters
+ * nothing. */
+export function normalizeStaffFilter(
+	filter: StaffFilter | null | undefined,
+): CanonicalStaffFilter | null {
+	if (!filter) {
+		return null;
+	}
+	const include =
+		filter.include !== undefined
+			? canonicalizeTargets(filter.include, true)
+			: undefined;
+	const exclude =
+		filter.exclude !== undefined
+			? canonicalizeTargets(filter.exclude, false)
+			: undefined;
+	const hasExclude = exclude !== undefined && exclude.length > 0;
+	if (include === undefined && !hasExclude) {
+		return null;
+	}
+	return {
+		...(include !== undefined ? { include } : {}),
+		...(hasExclude ? { exclude } : {}),
+	};
+}
+
+function canonicalizeTargets(
+	targets: readonly StaffFilterTarget[],
+	keepEmptyStaves: boolean,
+): CanonicalPartStaffFilter[] {
+	// null value means every staff of that part is matched.
+	const byPart = new Map<string, Set<number> | null>();
+	for (const target of targets) {
+		if (typeof target === 'string') {
+			byPart.set(target, null);
+			continue;
+		}
+		if (target.staves === undefined) {
+			byPart.set(target.partId, null);
+			continue;
+		}
+		const existing = byPart.get(target.partId);
+		if (existing === null) {
+			continue;
+		}
+		const set = existing ?? new Set<number>();
+		for (const staff of target.staves) {
+			if (Number.isInteger(staff) && staff >= 1) {
+				set.add(staff);
+			}
+		}
+		byPart.set(target.partId, set);
+	}
+	const entries: CanonicalPartStaffFilter[] = [];
+	for (const [partId, staves] of byPart) {
+		if (staves === null) {
+			entries.push({ partId });
+		} else if (staves.size > 0 || keepEmptyStaves) {
+			entries.push({ partId, staves: [...staves].sort((a, b) => a - b) });
+		}
+	}
+	entries.sort((a, b) => {
+		if (a.partId < b.partId) {
+			return -1;
+		}
+		return a.partId > b.partId ? 1 : 0;
+	});
+	return entries;
+}
+
+type CompiledRuleMap = Map<string, ReadonlySet<number> | null>;
+
+function compileTargets(
+	targets: readonly CanonicalPartStaffFilter[],
+): CompiledRuleMap {
+	const map: CompiledRuleMap = new Map();
+	for (const entry of targets) {
+		map.set(entry.partId, entry.staves ? new Set(entry.staves) : null);
+	}
+	return map;
+}
+
+function matchesRuleMap(
+	map: CompiledRuleMap,
+	partId: string,
+	staff: number,
+): boolean {
+	if (!map.has(partId)) {
+		return false;
+	}
+	const staves = map.get(partId);
+	return staves === null || (staves?.has(staff) ?? false);
+}
+
+/** The `<staff-details>` in effect at beat 0 of `measure` for `staffNumber`, honoring
+ * a post-`<backup>` beat-0 block when the leading `<attributes>` omits one. */
+export function effectiveStaffDetails(
+	measure: Measure,
+	staffNumber: string,
+): StaffDetails | null {
+	const beatZero = measure
+		.staffDetailsChanges(staffNumber)
+		.filter((change) => change.beat <= EPSILON)
+		.at(-1)?.staffDetails;
+	return beatZero ?? measure.getStaffDetails(staffNumber);
+}
+
+/** True when `measure` has at least one non-rest note on `staffNumber`. */
+export function measureHasNotesOnStaff(
+	measure: Measure,
+	staffNumber: string,
+): boolean {
+	return measure.notes.some(
+		(note) => note.staff === staffNumber && !note.isRest,
+	);
 }

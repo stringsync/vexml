@@ -1,4 +1,11 @@
-import type { Chord, Note, Slur } from '@stringsync/mdom';
+import {
+	Chord,
+	type Measure,
+	type Note,
+	type Slur,
+	type Tie,
+} from '@stringsync/mdom';
+import { noteMidi } from './bend-curve';
 import {
 	colorOf,
 	curveSegmentOf,
@@ -19,6 +26,8 @@ export class CurveConnectors {
 	// A note's starting ties with their partners, read once: like a slur's, a tie's partner
 	// re-pairs every tie in the part.
 	private readonly ties = new Map<Note, TieEnd[]>();
+	private readonly openStops = new Map<Note, TieEnd[]>();
+	private readonly chords = new Map<Measure, Map<Note, Chord>>();
 	private readonly reaches = new Map<Note, number>();
 	private documentCurves = false;
 
@@ -28,12 +37,17 @@ export class CurveConnectors {
 		if (enabled !== this.documentCurves) {
 			this.connectors.clear();
 			this.ties.clear();
+			this.openStops.clear();
 			this.reaches.clear();
 		}
 		this.documentCurves = enabled;
 	}
 
-	/* A note's starting and laissez-vibrer <tied>s with their partners resolved, read once per note. */
+	/*
+	 * A note's outgoing <tied>s, read once per note: its starts, laissez-vibrer ties and any
+	 * `continue` outside a start..stop run. The partner is the note the tie lands on, or null
+	 * for one that joins nothing.
+	 */
 	tiesOf(note: Note): TieEnd[] {
 		let ties = this.ties.get(note);
 		if (!ties) {
@@ -47,7 +61,8 @@ export class CurveConnectors {
 					(tie) =>
 						tie.tieType === 'start' ||
 						tie.tieType === 'let-ring' ||
-						(this.documentCurves && tie.tieType === 'continue'),
+						(tie.tieType === 'continue' &&
+							(this.documentCurves || isStandalone(tie))),
 				)
 				.map((tie) => {
 					const letRing = tie.tieType === 'let-ring';
@@ -58,7 +73,10 @@ export class CurveConnectors {
 					return {
 						partner: letRing
 							? null
-							: (segment?.end.note ?? tie.partner?.note ?? null),
+							: this.tiedNote(
+									note,
+									segment?.end.note ?? tie.partner?.note ?? null,
+								),
 						bezier: segment?.bezier ?? null,
 						dash: lineDashOf(tie),
 						orientation: tie.getAttribute('orientation'),
@@ -72,6 +90,95 @@ export class CurveConnectors {
 			this.ties.set(note, ties);
 		}
 		return ties;
+	}
+
+	/*
+	 * A note's incoming <tied>s that no start reaches, such as the one a second ending opens
+	 * with, read once per note: its unpaired stops and any `continue` outside a run.
+	 */
+	openStopsOf(note: Note): TieEnd[] {
+		let stops = this.openStops.get(note);
+		if (!stops) {
+			stops = !note.printObject
+				? []
+				: this.reader
+						.tiesOf(note)
+						.filter(
+							(tie) =>
+								(tie.tieType === 'stop' && !this.isReached(note, tie)) ||
+								(tie.tieType === 'continue' && isStandalone(tie)),
+						)
+						.map((tie) => ({
+							partner: null,
+							bezier: null,
+							dash: lineDashOf(tie),
+							orientation: tie.getAttribute('orientation'),
+							placement: tie.getAttribute('placement'),
+							letRing: false,
+							color: colorOf(tie),
+						}));
+			this.openStops.set(note, stops);
+		}
+		return stops;
+	}
+
+	/* Whether a start draws its tie to `note`, or would if its own note weren't hidden. */
+	private isReached(note: Note, stop: Tie): boolean {
+		if (stop.partner && !stop.partner.note.printObject) {
+			return true;
+		}
+		const stops = this.chordOf(note).notes.flatMap((member) =>
+			this.reader.tiesOf(member).filter((tie) => tie.tieType === 'stop'),
+		);
+		const sources = new Set(
+			stops
+				.flatMap((tie) => tie.members)
+				.flatMap((tie) => this.chordOf(tie.note).notes),
+		);
+		return [...sources].some((source) =>
+			this.tiesOf(source).some((tie) => tie.partner === note),
+		);
+	}
+
+	/*
+	 * The note a tie from `note` lands on. A tie joins two notes of one pitch, but a chord's
+	 * <tied>s usually share number "1", so mdom pairs them by order rather than by pitch, and
+	 * leaves some unpaired when only part of the chord is held. Look for the pitch in the
+	 * chord the tie, or failing that another tie of the same chord, was paired with.
+	 */
+	private tiedNote(note: Note, partner: Note | null): Note | null {
+		const source = this.chordOf(note);
+		if (partner) {
+			const member = samePitchMember(note, source, this.chordOf(partner));
+			return member ?? (isPlaced(note) && isPlaced(partner) ? null : partner);
+		}
+		for (const peer of source.notes) {
+			for (const tie of this.reader.tiesOf(peer)) {
+				const landing = tie.tieType === 'start' ? tie.partner?.note : null;
+				const member =
+					landing && samePitchMember(note, source, this.chordOf(landing));
+				if (
+					member &&
+					this.reader.tiesOf(member).some((end) => end.tieType === 'stop')
+				) {
+					return member;
+				}
+			}
+		}
+		return null;
+	}
+
+	private chordOf(note: Note): Chord {
+		let byNote = this.chords.get(note.measure);
+		if (!byNote) {
+			byNote = new Map(
+				note.measure.chords.flatMap((chord) =>
+					chord.notes.map((member) => [member, chord] as const),
+				),
+			);
+			this.chords.set(note.measure, byNote);
+		}
+		return byNote.get(note) ?? new Chord([note]);
 	}
 
 	/*
@@ -90,11 +197,6 @@ export class CurveConnectors {
 		if (cached) {
 			return cached;
 		}
-		if (!note.printObject) {
-			const empty = { slurs: [], techniques: [] };
-			this.connectors.set(note, empty);
-			return empty;
-		}
 		const resolved = {
 			slurs: note.slurs
 				.filter(
@@ -106,43 +208,48 @@ export class CurveConnectors {
 					const found = curveSegmentOf(s, (m) => this.reader.bezierScaleOf(m));
 					const segment = this.documentCurves ? found : null;
 					const partner = segment?.end.note ?? s.partner?.note ?? null;
+					const writtenPlacement = s.placement ?? placementOfOrientation(s);
 					return {
 						slurType: 'start',
 						bezier: segment?.bezier ?? null,
 						partner: partner && { note: partner },
 						placement:
-							s.placement ??
-							placementOfOrientation(s) ??
-							placementOfBezier(found?.bezier ?? null),
+							writtenPlacement ?? placementOfBezier(found?.bezier ?? null),
+						writtenPlacement,
 						dash: lineDashOf(s),
 						source: s,
 						color: colorOf(s),
 					};
-				}),
-			techniques: [
-				...note.hammerOns
-					.filter((h) => h.hammerOnType === 'start')
-					.map((h) => ({
-						slurType: h.hammerOnType,
-						bezier: null,
-						partner: h.partner,
-						placement: null,
-						dash: null,
-						technique: 'hammer-on' as const,
-						label: 'H' as const,
-					})),
-				...note.pullOffs
-					.filter((p) => p.pullOffType === 'start')
-					.map((p) => ({
-						slurType: p.pullOffType,
-						bezier: null,
-						partner: p.partner,
-						placement: null,
-						dash: null,
-						technique: 'pull-off' as const,
-						label: 'P' as const,
-					})),
-			],
+				})
+				.filter(
+					(s) => note.printObject || Boolean(s.partner?.note.printObject),
+				),
+			techniques: note.printObject
+				? [
+						...note.hammerOns
+							.filter((h) => h.hammerOnType === 'start')
+							.map((h) => ({
+								slurType: h.hammerOnType,
+								bezier: null,
+								partner: h.partner,
+								placement: null,
+								dash: null,
+								technique: 'hammer-on' as const,
+								label: 'H' as const,
+							})),
+						...note.pullOffs
+							.filter((p) => p.pullOffType === 'start')
+							.map((p) => ({
+								slurType: p.pullOffType,
+								bezier: null,
+								partner: p.partner,
+								placement: null,
+								dash: null,
+								technique: 'pull-off' as const,
+								label: 'P' as const,
+							})),
+					]
+				: [],
 		};
 		this.connectors.set(note, resolved);
 		return resolved;
@@ -199,7 +306,11 @@ export class CurveConnectors {
 		let reach = this.reaches.get(note);
 		if (reach === undefined) {
 			if (!note.printObject) {
-				reach = note.measure.index;
+				const { slurs } = this.connectorsOf(note);
+				reach = Math.max(
+					note.measure.index,
+					...slurs.map((c) => c.partner?.note.measure.index ?? -1),
+				);
 				this.reaches.set(note, reach);
 				return reach;
 			}
@@ -230,7 +341,61 @@ export class CurveConnectors {
 	}
 }
 
-/* A tie starting on a note (or an open laissez-vibrer tie with no partner). */
+/* A <tied type="continue"> no start..stop run passes through. */
+function isStandalone(tie: Tie): boolean {
+	return tie.members.length < 2 || !tie.members.includes(tie);
+}
+
+/*
+ * The member of `target` a tie from `note` lands on: the same spelling, else the same sound
+ * (C sharp held as D flat). When both chords hold a unison of that pitch, the k-th in
+ * `source` pairs to the k-th in `target`.
+ */
+function samePitchMember(
+	note: Note,
+	source: Chord,
+	target: Chord,
+): Note | null {
+	for (const same of [sameSpelling, sameSound]) {
+		const matches = target.notes.filter((member) => same(member, note));
+		const rank = source.notes
+			.filter((member) => same(member, note))
+			.indexOf(note);
+		const match = matches[rank] ?? matches[0];
+		if (match) {
+			return match;
+		}
+	}
+	return null;
+}
+
+/* Same written pitch, or for unpitched percussion the same staff position. */
+function sameSpelling(a: Note, b: Note): boolean {
+	if (a.pitch && b.pitch) {
+		return (
+			a.pitch.step === b.pitch.step &&
+			a.pitch.octave === b.pitch.octave &&
+			a.pitch.alter === b.pitch.alter
+		);
+	}
+	return (
+		a.unpitched !== null &&
+		b.unpitched !== null &&
+		a.unpitched.step === b.unpitched.step &&
+		a.unpitched.octave === b.unpitched.octave
+	);
+}
+
+function sameSound(a: Note, b: Note): boolean {
+	const sound = noteMidi(a);
+	return sound !== null && sound === noteMidi(b);
+}
+
+function isPlaced(note: Note): boolean {
+	return note.pitch !== null || note.unpitched !== null;
+}
+
+/* A tie starting or stopping on a note, or an open one with no partner. */
 export type TieEnd = {
 	bezier: DocumentBezier | null;
 	partner: Note | null;
@@ -259,6 +424,9 @@ export type SlurConnector = {
 	slurType: string;
 	partner: { note: Note } | null;
 	placement: string | null;
+	/* The side `placement` or `orientation` states outright, leaving out one inferred from
+	 * control points: on a cross-stave slur their sign follows the slant, not the side. */
+	writtenPlacement?: string | null;
 	/* The canvas dash array from <slur line-type>, or null for a solid curve. A
 	 * hammer-on/pull-off has no line-type, so it is always solid. */
 	dash: number[] | null;

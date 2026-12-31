@@ -378,13 +378,17 @@ export class ReadmeMedia {
 			viewport: { width, height },
 			deviceScaleFactor: 2,
 		});
+		// Playwright evaluates routes in reverse registration order: abort all outbound
+		// network requests by default, then allowlist bundled font assets under FILE_ORIGIN.
+		await page.route('**/*', (route) => route.abort());
 		// vexml's Bravura and the Petaluma woff2, by the path bundle() points import.meta.url at.
 		await page.route(`${FILE_ORIGIN}/**`, async (route) => {
-			const { contentType, body } = await readServedFile(
+			const { status, contentType, body } = await readServedFile(
 				this.fs,
 				decodeURIComponent(new URL(route.request().url()).pathname),
 			);
 			await route.fulfill({
+				status,
 				headers: { 'access-control-allow-origin': '*' },
 				contentType,
 				body,

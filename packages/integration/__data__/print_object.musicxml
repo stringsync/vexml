@@ -104,7 +104,7 @@
         <notations><tuplet number="1" type="stop" /></notations>
       </note>
     </measure>
-    <!-- M10: slurs starting on print-object="no" (suppressed) vs ending on one (kept). -->
+    <!-- M10: slurs starting or ending on print-object="no" (both kept). -->
     <measure number="10">
       <note print-object="no"><pitch><step>A</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slur number="1" placement="above" type="start" /></notations></note>
       <note><pitch><step>C</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><notations><slur number="1" type="stop" /></notations></note>

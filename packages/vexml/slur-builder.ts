@@ -76,7 +76,7 @@ export class SlurBuilder {
 		// A slur can start or stop on any note of a chord, not just its lead, but only a
 		// lead has a StaveNote to anchor to, so each end is read as its chord's lead. A
 		// chord slurred note-for-note into the next one then names the same two leads
-		// once per note, and draws one bow.
+		// once per note, and draws one bow per side.
 		const leadOf = new Map(
 			chords.flatMap((chord) => chord.notes.map((note) => [note, chord.lead])),
 		);
@@ -133,17 +133,24 @@ export class SlurBuilder {
 					.filter((note) => note !== chord.lead)
 					.flatMap((note) => this.connectors.connectorsOf(note).slurs),
 			];
-			const reached = new Set<Note>();
+			const reached = new Map<Note, Set<string>>();
+			const reachedSides = new Map<Note, Set<boolean>>();
 			for (const slur of connectors) {
 				if (slur.slurType !== 'start' || !slur.partner || !from) {
 					continue;
 				}
 				const partner = leadOf.get(slur.partner.note) ?? slur.partner.note;
 				const to = byLead.get(partner);
-				if (!to || reached.has(partner) || !scope.owns(from, to)) {
+				const writtenSide = slur.writtenPlacement ?? '';
+				const seen = reached.get(partner);
+				if (!to || seen?.has(writtenSide) || !scope.owns(from, to)) {
 					continue;
 				}
-				reached.add(partner);
+				if (seen) {
+					seen.add(writtenSide);
+				} else {
+					reached.set(partner, new Set([writtenSide]));
+				}
 				const j = indexOf.get(partner) ?? -1;
 				// `chords` is the whole score in document order, so the slice between two
 				// notes also sweeps up every other part, stave and voice that happens to be
@@ -211,50 +218,64 @@ export class SlurBuilder {
 				// arc's sign even when the two endpoints' stems disagree. A grace-to-main
 				// slur always hugs under (under the grace, down to the main notehead),
 				// ignoring placement: grace slurs read as a consistent underneath bow.
-				// A cross-stave slur overrides placement too, bowing away from its run's beam: its
-				// ends are a stave apart, so a bow on the beam's side has to duck under (or over)
-				// the beam and then dive most of a stave to reach the far end, which reads as a
-				// spike rather than a slur. The run beams one way (see buildPartBeams), so its
-				// first note's stem says which side the beam is on.
+				// A cross-stave slur keeps a side its `placement` or `orientation` states; one
+				// that states none takes the side crossStaffSlurBulgeUp picks.
 				// Another voice's rest sounding under the slur is as much in its way as that
 				// voice's notes: the bow on the notehead side would run through the rest, which
 				// the formatter has already parked on that side to clear its own voice.
-				const restedOver =
-					sameRow &&
-					!isGrace &&
-					notesOnStave(fromStave).some(
-						({ note: n }) =>
-							n.isRest() &&
-							voiceOf.get(n) !== voiceOf.get(from) &&
-							n.getAbsoluteX() >= from.getAbsoluteX() &&
-							n.getAbsoluteX() <= to.getAbsoluteX(),
-					);
+				const otherVoiceRests =
+					sameRow && !isGrace
+						? notesOnStave(fromStave)
+								.filter(
+									({ note: n }) =>
+										n.isRest() &&
+										voiceOf.get(n) !== undefined &&
+										voiceOf.get(n) !== voiceOf.get(from) &&
+										n.getAbsoluteX() >= from.getAbsoluteX() &&
+										n.getAbsoluteX() <= to.getAbsoluteX(),
+								)
+								.map(({ note }) => note)
+						: [];
+				const restedOver = otherVoiceRests.length > 0;
 				// A beam from the other hand can overlap the melody before its
 				// first head reaches this stave. Keep the melody on its stem side.
-				const crossingVoice =
-					sameRow &&
-					!isGrace &&
-					!slur.placement &&
-					notesOnStave(fromStave).some(({ note }) => {
-						const beam = note.getBeam();
-						if (!beam || voiceOf.get(note) === voiceOf.get(from)) {
-							return false;
-						}
-						const group = beam.getNotes();
-						return (
-							group.some((n) => n.getStave()?.getY() !== fromStave.getY()) &&
-							group.every(
-								(n) =>
-									n.isRest() ||
-									n.getStemDirection() === note.getStemDirection(),
-							) &&
-							group.some(
-								(n) =>
-									n.getAbsoluteX() >= from.getAbsoluteX() &&
-									n.getAbsoluteX() <= to.getAbsoluteX(),
-							)
-						);
-					});
+				const crossingVoiceNotes =
+					sameRow && !isGrace && !slur.placement
+						? notesOnStave(fromStave)
+								.filter(({ note }) => {
+									const beam = note.getBeam();
+									if (!beam || voiceOf.get(note) === voiceOf.get(from)) {
+										return false;
+									}
+									const group = beam.getNotes();
+									return (
+										group.some(
+											(n) => n.getStave()?.getY() !== fromStave.getY(),
+										) &&
+										group.every(
+											(n) =>
+												n.isRest() ||
+												n.getStemDirection() === note.getStemDirection(),
+										) &&
+										group.some(
+											(n) =>
+												n.getAbsoluteX() >= from.getAbsoluteX() &&
+												n.getAbsoluteX() <= to.getAbsoluteX(),
+										)
+									);
+								})
+								.map(({ note }) => note)
+						: [];
+				const crossingVoice = crossingVoiceNotes.length > 0;
+				const otherVoiceNotes = span.filter(
+					(n) =>
+						n !== to &&
+						!n.isRest() &&
+						voiceOf.get(n) !== undefined &&
+						voiceOf.get(n) !== voiceOf.get(from),
+				);
+				const hasOtherVoice =
+					crossingVoice || restedOver || otherVoiceNotes.length > 0;
 				let bulgeUp: boolean;
 				// Only a side the score leaves free is scored: a written placement, a grace and
 				// a cross-stave slur keep theirs.
@@ -285,7 +306,9 @@ export class SlurBuilder {
 						notesOnStave,
 					);
 				} else if (crossStave && fromStave && toStave) {
-					bulgeUp = crossStaffSlurBulgeUp(from, to, span, fromStave, toStave);
+					bulgeUp = slur.writtenPlacement
+						? slur.writtenPlacement === 'above'
+						: crossStaffSlurBulgeUp(from, to, span, fromStave, toStave);
 				} else if (slur.placement === 'above') {
 					bulgeUp = true;
 				} else if (slur.placement === 'below') {
@@ -293,20 +316,29 @@ export class SlurBuilder {
 				} else if (
 					(from.getStemDirection() === to.getStemDirection() ||
 						voiceOf.get(from) !== voiceOf.get(to)) &&
-					(crossingVoice ||
-						restedOver ||
-						span.some(
-							(n) =>
-								n !== to &&
-								!n.isRest() &&
-								voiceOf.get(n) !== undefined &&
-								voiceOf.get(n) !== voiceOf.get(from),
-						))
+					hasOtherVoice
 				) {
 					// Another voice sharing the stave under the slur puts it on the stem side
 					// (Gould): the notehead side is where the other voice sits, and a bow there
 					// either cuts through it or swings out around it.
 					bulgeUp = from.getStemDirection() === 1;
+				} else if (hasOtherVoice) {
+					// Mixed stems with another voice sharing the stave still bow away from
+					// the other voice: upper voice above, lower voice below.
+					const ownVoice = voiceOf.get(from);
+					const ownNotes = span.filter(
+						(n) => !n.isRest() && voiceOf.get(n) === ownVoice,
+					);
+					let otherNotes = otherVoiceNotes;
+					if (otherNotes.length === 0) {
+						otherNotes =
+							otherVoiceRests.length > 0 ? otherVoiceRests : crossingVoiceNotes;
+					}
+					bulgeUp = mixedStemVoiceBulgeUp(
+						ownNotes.length > 0 ? ownNotes : [from, to],
+						otherNotes,
+						chord.lead.voice,
+					);
 				} else {
 					// Stems disagreeing across the slur put it above the notes (Gould): a bow
 					// from a stem-up note to a stem-down one has no notehead side to follow,
@@ -323,7 +355,8 @@ export class SlurBuilder {
 				// ghost note, at its start's own height on its start's stave and directly under
 				// the stop, and draws as a level slur on that stave, bowing away from the gap.
 				// A beamed run, a document's own control points and a slur across a phrase keep
-				// their real end, since their shape is what says where they go.
+				// their real end, since their shape is what says where they go. So does one whose
+				// stated side faces the gap: a ghost end there hangs among the stems it crosses.
 				const voicesBetween = span.filter(
 					(n) =>
 						n !== from &&
@@ -331,8 +364,12 @@ export class SlurBuilder {
 						(voiceOf.get(n) === voiceOf.get(from) ||
 							voiceOf.get(n) === voiceOf.get(to)),
 				).length;
+				const ghostBulgeUp = Boolean(
+					fromStave && toStave && toStave.getY() > fromStave.getY(),
+				);
 				const mayGhost =
 					crossStave &&
+					(isGrace || !slur.writtenPlacement || bulgeUp === ghostBulgeUp) &&
 					!from.hasBeam() &&
 					!to.hasBeam() &&
 					!slur.bezier &&
@@ -342,11 +379,17 @@ export class SlurBuilder {
 					Math.abs(to.getAbsoluteX() - from.getAbsoluteX()) <
 						Math.abs(from.getStemExtents().baseY - to.getStemExtents().baseY) *
 							SLUR_GHOST_STEEPNESS;
-				const ghostBulgeUp = Boolean(
-					fromStave && toStave && toStave.getY() > fromStave.getY(),
-				);
 				if (ghost && !(isGrace && slur.placement)) {
 					bulgeUp = ghostBulgeUp;
+				}
+				const drawnSides = reachedSides.get(partner);
+				if (drawnSides?.has(bulgeUp)) {
+					continue;
+				}
+				if (drawnSides) {
+					drawnSides.add(bulgeUp);
+				} else {
+					reachedSides.set(partner, new Set([bulgeUp]));
 				}
 				candidates.push({
 					from,
@@ -671,12 +714,21 @@ export class SlurBuilder {
 					: []),
 			];
 
+			// A bow held to its real end clears its own voices only: rising over a melody
+			// in another voice would send it through that melody, not between the parts.
+			const ownVoices = new Set([voiceOf.get(from), voiceOf.get(to)]);
+			const passedBy = ({ ghost }: SlurBow) => {
+				if (ghost) {
+					return span.filter((n) => n.getStave()?.getY() === fromStave?.getY());
+				}
+				return c.crossStave && !c.mayGhost && !c.isGrace
+					? span.filter((n) => ownVoices.has(voiceOf.get(n)))
+					: span;
+			};
 			const solve = () =>
 				new SlurShape(
 					bow,
-					bow.ghost
-						? span.filter((n) => n.getStave()?.getY() === fromStave?.getY())
-						: span,
+					passedBy(bow),
 					{
 						xL: from.getAbsoluteX(),
 						xR: to.getAbsoluteX(),
@@ -687,8 +739,11 @@ export class SlurBuilder {
 				);
 			let shape = solve();
 			if (c.mayGhost && !bow.ghost && !c.isGrace && shape.blocked) {
-				bow.takeSide(!bow.bulgeUp);
-				shape = solve();
+				// A stated side is never traded for a clearer one.
+				if (!slur.writtenPlacement) {
+					bow.takeSide(!bow.bulgeUp);
+					shape = solve();
+				}
 				if (shape.blocked) {
 					bow.ghost = true;
 					bow.takeSide(
@@ -698,9 +753,14 @@ export class SlurBuilder {
 				}
 			}
 			// A ghost end is only useful if it clears the intervening ink. When it
-			// cannot, omit the slur rather than draw a detached bow through the notes.
+			// cannot, omit the slur rather than draw a detached bow through the notes,
+			// unless its side is stated: that one is drawn to its real end.
 			if (bow.ghost && shape.blocked) {
-				continue;
+				if (!slur.writtenPlacement) {
+					continue;
+				}
+				bow.ghost = false;
+				shape = solve();
 			}
 			if (canNest) {
 				nesting.record({
@@ -837,4 +897,56 @@ function crossStaffSlurBulgeUp(
 		return true;
 	}
 	return from.getStemDirection() !== 1;
+}
+
+/*
+ * When a slur's end stems disagree while another voice sounds under or over it,
+ * bow away from the other voice: upper voice above, lower voice below. Staff-relative
+ * notehead height handles stemless whole notes and system breaks; stem direction and
+ * voice number break exact-unison ties.
+ */
+function mixedStemVoiceBulgeUp(
+	ownNotes: readonly StaveNote[],
+	otherNotes: readonly StaveNote[],
+	ownVoiceId: string,
+): boolean {
+	const meanRelativeY = (notes: readonly StaveNote[]): number => {
+		let sum = 0;
+		for (const note of notes) {
+			const { yTop, yBottom } = note.getNoteHeadBounds();
+			sum += (yTop + yBottom) / 2 - (note.getStave()?.getY() ?? 0);
+		}
+		return sum / notes.length;
+	};
+	if (otherNotes.length > 0) {
+		const ownY = meanRelativeY(ownNotes);
+		const otherY = meanRelativeY(otherNotes);
+		if (Math.abs(ownY - otherY) > 1e-3) {
+			return ownY < otherY;
+		}
+		const otherStems = new Set(
+			otherNotes
+				.filter((n) => !n.isRest() && n.hasStem())
+				.map((n) => n.getStemDirection()),
+		);
+		if (otherStems.size === 1) {
+			return !otherStems.has(1);
+		}
+	}
+	let up = 0;
+	let down = 0;
+	for (const note of ownNotes) {
+		if (!note.hasStem()) {
+			continue;
+		}
+		if (note.getStemDirection() === 1) {
+			up += 1;
+		} else if (note.getStemDirection() === -1) {
+			down += 1;
+		}
+	}
+	if (up !== down) {
+		return up > down;
+	}
+	return ownVoiceId === '1';
 }

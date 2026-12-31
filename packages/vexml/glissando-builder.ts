@@ -1,10 +1,15 @@
 import type { Chord, Note } from '@stringsync/mdom';
-import type { StaveNote } from 'vexflow/core';
+import type { Stave, StaveNote } from 'vexflow/core';
 import { SINGLE_SLIDE_GAP } from './constants';
 import { NotationSlide } from './notation-slide';
 import { lineDashOf } from './score-reader';
 import { SingleSlide } from './single-slide';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
+
+export type GlissandoOptions = {
+	scope?: SpanScope;
+	wraps?: (from: StaveNote, to: StaveNote) => boolean;
+};
 
 /* Builds the glissando and slide lines of a notation stave. */
 export class GlissandoBuilder {
@@ -15,11 +20,18 @@ export class GlissandoBuilder {
 	 * `number` and resolved over the whole score so a slide can cross a barline. The
 	 * grace lead is in byLead too, so this covers a grace note that slides into the
 	 * main note it precedes.
+	 * `wraps` tells a later system from another stave of the same one (a downward
+	 * cross-staff glissando sits lower on the page without wrapping); without it, a
+	 * lower stave wraps.
 	 */
 	build(
 		chords: Chord[],
 		byLead: Map<Note, StaveNote>,
-		scope: SpanScope = WHOLE_SCORE,
+		{
+			scope = WHOLE_SCORE,
+			wraps = (from, to) =>
+				(to.getStave()?.getY() ?? 0) > (from.getStave()?.getY() ?? 0),
+		}: GlissandoOptions = {},
 	): Array<NotationSlide | SingleSlide> {
 		if (
 			!chords.some((c) =>
@@ -41,6 +53,29 @@ export class GlissandoBuilder {
 			}
 		}
 
+		const stavesByY = new Map<number, Set<Stave>>();
+		for (const other of byLead.values()) {
+			const otherStave = other.getStave();
+			if (!otherStave) {
+				continue;
+			}
+			const y = otherStave.getY();
+			let set = stavesByY.get(y);
+			if (!set) {
+				set = new Set();
+				stavesByY.set(y, set);
+			}
+			set.add(otherStave);
+		}
+		const rowStaves = (staveNote: StaveNote): Stave[] => {
+			const stave = staveNote.getStave();
+			if (!stave) {
+				return [];
+			}
+			const set = stavesByY.get(stave.getY());
+			return set ? [...set] : [stave];
+		};
+
 		const lines: Array<NotationSlide | SingleSlide> = [];
 		for (const chord of chords) {
 			for (const note of chord.notes) {
@@ -54,14 +89,12 @@ export class GlissandoBuilder {
 						partner: s.partner,
 						dash: lineDashOf(s),
 						lineType: s.lineType,
-						text: s.text,
 					})),
 					...note.glissandos.map((g) => ({
 						type: g.glissandoType,
 						partner: g.partner,
 						dash: lineDashOf(g),
 						lineType: g.lineType,
-						text: g.text,
 					})),
 				];
 				for (const marker of markers) {
@@ -88,18 +121,45 @@ export class GlissandoBuilder {
 							continue;
 						}
 						const lineType = marker.lineType ?? marker.partner.lineType;
-						const label =
-							marker.text?.trim() || marker.partner.text?.trim() || undefined;
-						lines.push(
-							new NotationSlide(at.staveNote, to.staveNote, {
-								fromIndex: at.index,
-								toIndex: to.index,
-								dash: marker.dash ?? lineDashOf(marker.partner),
-								wavy: lineType === 'wavy',
-								text: label,
-								direction: sameLetterDirection(note, marker.partner.note),
-							}),
-						);
+						const common = {
+							fromIndex: at.index,
+							toIndex: to.index,
+							dash: marker.dash ?? lineDashOf(marker.partner),
+							wavy: lineType === 'wavy',
+							direction: sameLetterDirection(note, marker.partner.note),
+						};
+						if (wraps(at.staveNote, to.staveNote)) {
+							const outStaves = rowStaves(at.staveNote);
+							const inStaves = rowStaves(to.staveNote);
+							if (outStaves.length > 0 && inStaves.length > 0) {
+								const outEdgeX = Math.max(
+									...outStaves.map((s) => s.getTieEndX()),
+								);
+								const inEdgeX = Math.min(
+									...inStaves.map((s) => s.getTieStartX()),
+								);
+								lines.push(
+									new NotationSlide(at.staveNote, to.staveNote, {
+										...common,
+										segment: {
+											side: 'out',
+											edgeX: outEdgeX,
+											otherEdgeX: inEdgeX,
+										},
+									}),
+									new NotationSlide(at.staveNote, to.staveNote, {
+										...common,
+										segment: {
+											side: 'in',
+											edgeX: inEdgeX,
+											otherEdgeX: outEdgeX,
+										},
+									}),
+								);
+								continue;
+							}
+						}
+						lines.push(new NotationSlide(at.staveNote, to.staveNote, common));
 					} else if (marker.type === 'stop' && !marker.partner) {
 						// Stop with no start: a slide *into* this note (a "/" tick left of
 						// the head), the notation counterpart of the tab slide-in.

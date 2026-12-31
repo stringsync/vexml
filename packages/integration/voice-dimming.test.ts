@@ -20,7 +20,7 @@ interface VoiceDimReport {
 
 describe('paint-time voice dimming', () => {
 	it.concurrent('dims inactive voice notation in place while keeping shared structural ink crisp', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'lyrics_two_voices.musicxml',
 			{ width: 640 },
 			inspectVoiceDimming,

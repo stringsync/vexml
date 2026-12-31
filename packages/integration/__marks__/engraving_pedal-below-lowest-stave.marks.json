@@ -7,11 +7,11 @@
 			"kind": "box",
 			"from": {
 				"x": 115,
-				"y": 252
+				"y": 266
 			},
 			"to": {
 				"x": 248,
-				"y": 267
+				"y": 281
 			},
 			"label": "8vb bracket",
 			"note": "8vb bracket",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 117,
-				"y": 283
+				"y": 297
 			},
 			"to": {
 				"x": 265,
-				"y": 306
+				"y": 320
 			},
 			"label": "Pedal",
 			"note": "Pedal",

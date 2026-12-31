@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_guitar-single-note-tremolo-fingering.png",
 	"width": 932,
-	"height": 474,
+	"height": 475,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 825,
-				"y": 94
+				"y": 95
 			},
 			"to": {
 				"x": 857,
-				"y": 123
+				"y": 124
 			},
 			"label": "Tremolo 1",
 			"note": "Tremolo 1",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 864,
-				"y": 82
+				"y": 83
 			},
 			"to": {
 				"x": 876,
-				"y": 148
+				"y": 149
 			},
 			"label": "Tremolo 2",
 			"note": "Tremolo 2",

@@ -1,7 +1,15 @@
 import { DEFAULT_TEMPO_BPM } from './constants';
 
-/** One stretch of the timeline played at a constant rate, in quarter-note beats. */
-export type TempoSegment = { startBeat: number; endBeat: number; bpm: number };
+/**
+ * One stretch of the timeline, in quarter-note beats. It plays at `bpm` throughout, or glides
+ * evenly over its beats from `bpm` to `endBpm` when that is set (a rit. or an accel.).
+ */
+export type TempoSegment = {
+	startBeat: number;
+	endBeat: number;
+	bpm: number;
+	endBpm?: number;
+};
 
 /**
  * The score's tempo map: the contiguous, ordered rate segments playback runs on, and the two
@@ -17,7 +25,7 @@ export class TempoMap {
 	/**
 	 * Quarter-note beats -> milliseconds. Folds the elapsed time of every segment the beat spans,
 	 * plus the partial of the segment it lands in. A beat past the last segment extrapolates at
-	 * the last segment's rate.
+	 * the rate the last segment ends on.
 	 */
 	msAt(beats: number): number {
 		const last = this.segments.at(-1);
@@ -29,11 +37,10 @@ export class TempoMap {
 			if (beats <= seg.startBeat) {
 				break;
 			}
-			const upto = Math.min(beats, seg.endBeat);
-			ms += ((upto - seg.startBeat) / seg.bpm) * 60000;
+			ms += msInto(seg, Math.min(beats, seg.endBeat) - seg.startBeat);
 		}
 		if (beats > last.endBeat) {
-			ms += ((beats - last.endBeat) / last.bpm) * 60000;
+			ms += ((beats - last.endBeat) / (last.endBpm ?? last.bpm)) * 60000;
 		}
 		return ms;
 	}
@@ -46,12 +53,34 @@ export class TempoMap {
 		}
 		let elapsed = 0;
 		for (const seg of this.segments) {
-			const segMs = ((seg.endBeat - seg.startBeat) / seg.bpm) * 60000;
+			const segMs = msInto(seg, seg.endBeat - seg.startBeat);
 			if (ms <= elapsed + segMs) {
-				return seg.startBeat + ((ms - elapsed) / 60000) * seg.bpm;
+				return seg.startBeat + beatsInto(seg, ms - elapsed);
 			}
 			elapsed += segMs;
 		}
-		return last.endBeat + ((ms - elapsed) / 60000) * last.bpm;
+		return last.endBeat + ((ms - elapsed) / 60000) * (last.endBpm ?? last.bpm);
 	}
+}
+
+// How much a gliding segment's rate changes per beat, as a fraction of its opening rate: 0 for
+// a constant one. The rate is linear in beats, so elapsed time is its reciprocal's integral, a
+// logarithm; log1p and expm1 keep both directions exact for a glide that barely moves.
+function growthPerBeat(seg: TempoSegment): number {
+	const beats = seg.endBeat - seg.startBeat;
+	return seg.endBpm === undefined || beats <= 0
+		? 0
+		: (seg.endBpm / seg.bpm - 1) / beats;
+}
+
+function msInto(seg: TempoSegment, beats: number): number {
+	const growth = growthPerBeat(seg);
+	const evenBeats = growth === 0 ? beats : Math.log1p(growth * beats) / growth;
+	return (evenBeats / seg.bpm) * 60000;
+}
+
+function beatsInto(seg: TempoSegment, ms: number): number {
+	const growth = growthPerBeat(seg);
+	const evenBeats = (ms / 60000) * seg.bpm;
+	return growth === 0 ? evenBeats : Math.expm1(growth * evenBeats) / growth;
 }

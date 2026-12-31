@@ -103,7 +103,7 @@ export function drawBarConnector(
 	try {
 		const spacing = top.getSpacingBetweenLines();
 		const left = type === 'singleLeft' || type === 'boldDoubleLeft';
-		const x = top.getX() + (left ? xShift : top.getWidth());
+		const x = top.getX() + (left ? xShift : top.getWidth() + xShift);
 		if (type === 'singleLeft' && !BarlineWidths.custom()) {
 			new StaveConnector(top, bottom).setType(type).setContext(ctx).draw();
 			return;
@@ -129,8 +129,11 @@ export function drawBarConnector(
 				rects = [[0, BarlineWidths.current().light]];
 				break;
 		}
-		const topY = top.getYForLine(0);
-		const botY = bottom.getYForLine(bottom.getNumLines() - 1);
+		const topY = Math.min(top.getYForLine(0), top.getBarlineBounds().topY);
+		const botY = Math.max(
+			bottom.getYForLine(bottom.getNumLines() - 1),
+			bottom.getBarlineBounds().botY - (bottom.getStyle().lineWidth ?? 1),
+		);
 		fillRects(ctx, x, topY, botY, rects);
 	} finally {
 		ctx.closeGroup();

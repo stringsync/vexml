@@ -26,6 +26,8 @@ export interface FakeLyricMarkOptions {
 	hyphenated?: boolean;
 	/** Whether the syllable continues a divided word. Default false. */
 	continues?: boolean;
+	/** Stable `(voice, verse)` key across gaps and system breaks. */
+	verseKey?: string;
 }
 
 /*
@@ -44,6 +46,7 @@ export class FakeLyricMark implements LyricMark {
 	readonly extendColor: string | null;
 	readonly hyphenated: boolean;
 	readonly continues: boolean;
+	verseKey?: string;
 	/** The x of each hyphen the placer drew, in order. */
 	readonly hyphens: number[] = [];
 	readonly documentPosition: DocumentPosition | null;
@@ -63,6 +66,9 @@ export class FakeLyricMark implements LyricMark {
 		this.extendColor = opts.extendColor ?? null;
 		this.hyphenated = opts.hyphenated ?? false;
 		this.continues = opts.continues ?? false;
+		if (opts.verseKey !== undefined) {
+			this.verseKey = opts.verseKey;
+		}
 		this.width = opts.width ?? 20;
 		this.justify = opts.justify ?? 'center';
 	}
@@ -101,5 +107,13 @@ export class FakeLyricMark implements LyricMark {
 
 	shiftVerses(rows: number): void {
 		this.verseIndex += rows;
+	}
+
+	setVerseIndex(index: number): void {
+		this.verseIndex = index;
+	}
+
+	setVerseKey(verseKey: string): void {
+		this.verseKey = verseKey;
 	}
 }

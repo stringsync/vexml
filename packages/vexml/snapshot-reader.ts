@@ -183,6 +183,7 @@ export class SnapshotReader {
 					...(gap ? { gap: { rect: rect(gap.rect), radius: gap.radius } } : {}),
 				})),
 				pedals: sequence.pedals ?? [],
+				...(sequence.multiRests ? { multiRests: sequence.multiRests } : {}),
 			},
 		};
 	}

@@ -14,6 +14,7 @@ import {
 	NO_HIDDEN_NOTE_HEADS,
 	trimFormatterRightShiftOverlap,
 	type VexmlNoteOverrides,
+	withBrushOrnamentRoom,
 } from './vexml-overrides';
 
 const LEDGER_SLASH_CLEARANCE_SPACES = 0.25;
@@ -98,9 +99,17 @@ export class VexmlGraceNote extends GraceNote implements VexmlNoteOverrides {
 	}
 
 	override getMetrics() {
-		return trimFormatterRightShiftOverlap(
-			super.getMetrics(),
-			this.formatterRightShiftOverlap,
+		const flagRightPx =
+			this.stemDirection === Stem.UP && this.hasFlag()
+				? (this.flag?.getWidth() ?? 0)
+				: 0;
+		return withBrushOrnamentRoom(
+			this,
+			trimFormatterRightShiftOverlap(
+				super.getMetrics(),
+				this.formatterRightShiftOverlap,
+			),
+			flagRightPx,
 		);
 	}
 
@@ -155,12 +164,18 @@ export class VexmlGraceNote extends GraceNote implements VexmlNoteOverrides {
 	override getSlash():
 		| { x1: number; y1: number; x2: number; y2: number }
 		| undefined {
-		if (!this.slash || !this.stem) {
+		if (!this.stem) {
 			return undefined;
 		}
 		const scale = this.getFontScale();
 		const beam = this.beam;
 		if (beam) {
+			if (
+				beam.notes[0] !== this ||
+				!beam.notes.some((note) => note instanceof VexmlGraceNote && note.slash)
+			) {
+				return undefined;
+			}
 			if (!beam.postFormatted) {
 				beam.postFormat();
 			}
@@ -192,6 +207,9 @@ export class VexmlGraceNote extends GraceNote implements VexmlNoteOverrides {
 				x2: slashBBox.x2 ?? 0,
 				y2: slashBBox.y2 ?? 0,
 			};
+		}
+		if (!this.slash) {
+			return undefined;
 		}
 		if (this.stemSideLedgerBoundary() === null) {
 			return super.getSlash();

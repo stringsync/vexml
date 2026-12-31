@@ -6,12 +6,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 122,
-				"y": 158
+				"x": 123,
+				"y": 137
 			},
 			"to": {
-				"x": 261,
-				"y": 252
+				"x": 264,
+				"y": 250
 			},
 			"label": "Cross-staff slur 1",
 			"note": "Cross-staff slur 1",
@@ -21,12 +21,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 310,
-				"y": 155
+				"x": 307,
+				"y": 132
 			},
 			"to": {
-				"x": 449,
-				"y": 245
+				"x": 448,
+				"y": 242
 			},
 			"label": "Cross-staff slur 2",
 			"note": "Cross-staff slur 2",

@@ -528,7 +528,7 @@ describe('SpannerResolver tab hammer-pull label integration', () => {
 				} as unknown as VoiceTranslator,
 				spill,
 				directionPlacer: {
-					drawDirectionLines: () => {},
+					drawDirectionLines: () => [],
 					belowWordsOn: () => [],
 					aboveWordsOn: (s: unknown) => (s === stave2 ? [crossBarWords] : []),
 					aboveAnnotationsOn: (s: unknown) =>

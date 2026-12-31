@@ -15,7 +15,7 @@ import type {
 } from './extended-time-signature';
 import type { MidKeySpec } from './mid-key-note';
 import type { MidTimeSpec } from './mid-time-note';
-import { theoreticalKeySpec } from './theoretical-key';
+import { fifthsKeySpec } from './theoretical-key';
 
 /*
  * Translates an mdom clef, key and time to the specs vexflow draws a stave's signature from.
@@ -33,15 +33,21 @@ export class SignatureTranslator {
 
 	/*
 	 * The vexflow spec a <key> draws from, or null when it has no <fifths> to draw (a
-	 * non-traditional key, or none). VexFlow keys the tonic note for major but wants an 'm'
-	 * suffix for minor ('Am', 'G#m'); the bare minor tonic ('G#') is rejected as a bad key spec.
-	 * A theoretical key past ±7 has no tonic spec, so it goes by its count ('flats_8').
+	 * non-traditional key, or none). Traditional keys derive their spec from <fifths> so church
+	 * modes draw the exact sharps/flats given by <fifths> regardless of modal tonic; theoretical
+	 * keys past ±7 go by count ('flats_8'). Falls back to rootNote only when fifths is absent.
 	 */
 	vexflowKeySpec(key: Key | null): string | null {
-		if (key?.rootNote) {
+		if (!key) {
+			return null;
+		}
+		if (key.fifths !== null && key.fifths !== undefined) {
+			return fifthsKeySpec(key.fifths);
+		}
+		if (key.rootNote) {
 			return key.mode === 'minor' ? `${key.rootNote}m` : key.rootNote;
 		}
-		return theoreticalKeySpec(key?.fifths ?? null);
+		return null;
 	}
 
 	/*
@@ -158,7 +164,7 @@ export class SignatureTranslator {
 	): KeyCancel | null {
 		const cancel = key?.child('cancel');
 		const cancelled = Number(cancel?.text?.trim());
-		const spec = FIFTHS_KEYS[cancelled + 7] ?? theoreticalKeySpec(cancelled);
+		const spec = fifthsKeySpec(cancelled);
 		if (cancel && spec) {
 			const location = cancel.getAttribute('location');
 			return {
@@ -526,25 +532,6 @@ const KEY_ALTER_CODES: Record<string, string> = {
 	'1.5': '++', // three-quarters-sharp
 	'2': '##',
 };
-
-// A <cancel>'s fifths -> the major key it names, for vexflow's key spec.
-const FIFTHS_KEYS = [
-	'Cb',
-	'Gb',
-	'Db',
-	'Ab',
-	'Eb',
-	'Bb',
-	'F',
-	'C',
-	'G',
-	'D',
-	'A',
-	'E',
-	'B',
-	'F#',
-	'C#',
-];
 
 const SHARP_STEPS = ['F', 'C', 'G', 'D', 'A', 'E', 'B'] as const;
 const FLAT_STEPS = ['B', 'E', 'A', 'D', 'G', 'C', 'F'] as const;

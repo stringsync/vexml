@@ -36,7 +36,7 @@ import type { KeyCancel, SignatureTranslator } from './signature-translator';
 import type { SpillTracker } from './spill-tracker';
 import { scaleTimeSignature, staveRatio } from './staff-key-signature';
 import { StaveFactory } from './stave-factory';
-import type { StavePlan } from './stave-plan';
+import type { StavePlan, SystemStavePlan } from './stave-plan';
 
 /*
  * Builds one measure-column stave at a time: the vexflow Stave/TabStave placed at its
@@ -74,6 +74,8 @@ export class StaveBuilder {
 	private readonly multiRests: ReadonlyMap<number, number>;
 	// Lead measure indexes whose <multiple-rest> draws old-style rest symbols, not the bar.
 	private readonly multiRestSymbols: ReadonlySet<number>;
+	// Whether TAB staves draw rhythm stems (enables time signatures on standalone TAB).
+	private readonly tabStems: boolean;
 	// The stave itself and the clef/key a system opens with, shared with the sticky fold.
 	private readonly factory: StaveFactory;
 
@@ -104,6 +106,7 @@ export class StaveBuilder {
 		const multiRests = this.reader.multiRestsOf(this.parts);
 		this.multiRests = multiRests.leads;
 		this.multiRestSymbols = multiRests.symbols;
+		this.tabStems = opts.tabStems ?? false;
 		this.factory = new StaveFactory(this.signatures, staves);
 	}
 
@@ -163,7 +166,6 @@ export class StaveBuilder {
 		next: Measure | undefined,
 		measure: Measure,
 		staffNumber: string,
-		opensScore: boolean,
 	): { time: Time; spec: string } | null {
 		const nextTime = next?.getTime(staffNumber) ?? null;
 		if (!next || !nextTime || nextTime.getAttribute('print-object') === 'no') {
@@ -174,18 +176,12 @@ export class StaveBuilder {
 			return null;
 		}
 		const curTime = this.reader.timeAtEndOf(measure, staffNumber);
-		const curKey =
-			this.signatures.timeSignatureKey(curTime) ??
-			(opensScore && !curTime ? '4/4' : null);
+		const curKey = this.signatures.timeSignatureKey(curTime);
 		return this.signatures.timeSignatureKey(nextTime) !== curKey
 			? { time: nextTime, spec: nextSpec }
 			: null;
 	}
 
-	/*
-	 * The printed clef change opening `next` relative to the clef in effect at the end of `prev`,
-	 * or null when the clef is unchanged or hidden (`print-object="no"`).
-	 */
 	private clefChangeAt(
 		next: Measure | undefined,
 		prev: Measure | undefined,
@@ -260,14 +256,19 @@ export class StaveBuilder {
 		// Repeat signs are the exception to the multi-stave suppression: no StaveConnector type
 		// draws repeat dots, so every stave draws the whole sign itself and drawConnectors
 		// retraces just the bars across the system.
+		const systemStaveCount =
+			column.systemStaves?.totalStaves ?? this.totalStaves;
+		const isSystemTop = column.systemStaves
+			? column.staveRow === column.systemStaves.topRow
+			: column.staveRow === 0;
 		const repeatBegin =
 			column.decoration.repeatBegin && !column.suppressBegRepeat;
 		let begBarType = Barline.type.NONE;
 		if (repeatBegin) {
 			begBarType = Barline.type.REPEAT_BEGIN;
 		} else if (
-			(isTab && this.totalStaves === 1 && column.isSystemStart) ||
-			(column.hasLeadingGap && this.totalStaves === 1)
+			(isTab && systemStaveCount === 1 && column.isSystemStart) ||
+			(column.hasLeadingGap && systemStaveCount === 1)
 		) {
 			begBarType = Barline.type.SINGLE;
 		}
@@ -289,7 +290,7 @@ export class StaveBuilder {
 			endBarType = Barline.type.REPEAT_BOTH;
 		} else if (column.decoration.repeatEnd) {
 			endBarType = Barline.type.REPEAT_END;
-		} else if (this.totalStaves > 1) {
+		} else if (systemStaveCount > 1) {
 			endBarType = Barline.type.NONE;
 		} else if (column.barStyle) {
 			endBarType = styled ?? Barline.type.NONE;
@@ -309,22 +310,25 @@ export class StaveBuilder {
 		// measured on the previous pass and arrives per system in voltaLifts. Per SYSTEM, not
 		// per measure: one bracket spans its measures as separate BEGIN/MID/END stave voltas,
 		// and heights that disagree would draw it as a staircase.
-		const fallbackVolta =
-			column.staveRow === 0 ? column.decoration.volta : null;
+		const fallbackVolta = isSystemTop ? column.decoration.volta : null;
 		const volta = column.volta !== undefined ? column.volta : fallbackVolta;
 		const voltaBase = stave.getYForLine(0) - VOLTA_STAVE_GAP;
 		const voltaTop =
 			voltaBase -
-			(column.staveRow === 0
-				? (this.voltaLifts.get(column.systemIndex) ?? 0)
-				: 0);
+			(isSystemTop ? (this.voltaLifts.get(column.systemIndex) ?? 0) : 0);
 		if (volta) {
 			stave.addModifier(
 				new EndingVolta(
 					volta,
 					stave.getX(),
 					voltaTop - stave.getYForTopText(stave.getNumLines()),
-					{ lineWidth: this.appearance.lineWidth('ending') },
+					{
+						lineWidth: this.appearance.lineWidth('ending'),
+						flushLeft:
+							!column.isSystemStart &&
+							column.prevOnSameSystem &&
+							!column.hasLeadingGap,
+					},
 				),
 			);
 		}
@@ -472,26 +476,20 @@ export class StaveBuilder {
 		// Unlike clef and key, the time signature is not re-stated at every
 		// system start: only at the piece start and wherever the meter changes
 		// (a change that lands on a system break still redraws here).
-		//
-		// A part that states no <time> anywhere opens in 4/4, the meter a reader assumes when
-		// none is printed: the counterpart of the treble-clef fallback above. An explicit
-		// <senza-misura> is a different thing and still prints nothing.
-		// ponytail: the DEFAULT is display-only: meterBeats still reports 0 for an absent
-		// <time>, so an unmetered measure is sized by its own content rather than padded out
-		// to four beats. Printing an assumed meter is a convention; spacing to one would be
-		// guessing at the music.
+		// A part that states no <time> prints no time signature (matching
+		// <senza-misura>), while beaming, rests and playback keep their 4/4 fallback.
 		const partIndex = this.parts.indexOf(part);
 		const span = this.groupTimeSpans.findIndex(
 			(s) => partIndex >= s.fromPart && partIndex <= s.toPart,
 		);
+		const drawsTabTime =
+			isTab &&
+			this.tabStems &&
+			this.staves.isStandaloneTab(this.parts, part, staffNumber);
+		const drawsTime = !isTab || drawsTabTime;
 		const cautionaryTime =
-			column.nextOnNextSystem && !isTab && !this.gaps.has(m + 1) && span < 0
-				? this.cautionaryTimeOf(
-						nextMeasure,
-						measure,
-						staffNumber,
-						column.opensScore,
-					)
+			column.nextOnNextSystem && drawsTime && !this.gaps.has(m + 1) && span < 0
+				? this.cautionaryTimeOf(nextMeasure, measure, staffNumber)
 				: null;
 		if (cautionaryTime) {
 			this.factory.addEndTimeSignature(
@@ -501,18 +499,14 @@ export class StaveBuilder {
 			);
 		}
 		const time = measure.getTime(staffNumber);
-		const timeSpec =
-			this.signatures.timeSignatureSpec(time) ??
-			(column.opensScore && !time ? '4/4' : null);
-		const timeKey =
-			this.signatures.timeSignatureKey(time) ??
-			(column.opensScore && !time ? '4/4' : null);
+		const timeSpec = this.signatures.timeSignatureSpec(time);
+		const timeKey = this.signatures.timeSignatureKey(time);
 		const prevTimeKey = this.signatures.timeSignatureKey(
 			this.reader.timeAtEndOf(prevMeasure, staffNumber),
 		);
 		if (
 			timeSpec &&
-			!isTab &&
+			drawsTime &&
 			time?.getAttribute('print-object') !== 'no' &&
 			(column.opensScore || timeKey !== prevTimeKey)
 		) {
@@ -524,16 +518,15 @@ export class StaveBuilder {
 			if (span >= 0) {
 				// The group's first stave decides what the group prints; the rest reserve the
 				// same room, and the connector draws the one large signature.
+				const groupCount = (column.systemStaves ?? this.staves).groupStaveCount(
+					this.parts,
+					this.groupTimeSpans[span] ?? { fromPart: 0, toPart: 0 },
+				);
 				const group =
 					column.groupTimes.get(span) ??
 					new GroupTimeSignature(
 						{ make },
-						GroupTimeSignature.scaleFor(
-							this.staves.groupStaveCount(
-								this.parts,
-								this.groupTimeSpans[span] ?? { fromPart: 0, toPart: 0 },
-							),
-						) * staveRatio(stave),
+						GroupTimeSignature.scaleFor(groupCount) * staveRatio(stave),
 					);
 				column.groupTimes.set(span, group);
 				stave.addModifier(group.placeholder());
@@ -561,6 +554,7 @@ export class StaveBuilder {
 				staffNumber,
 				m,
 				column.isSystemStart,
+				column.systemStaves,
 			);
 		// A bracket (drawn below) has a top curl that sits where vexflow's
 		// setMeasure centers the measure number, so the number gets occluded: true
@@ -571,32 +565,48 @@ export class StaveBuilder {
 		// the barline and lifted above the curl; the curly brace doesn't reach that
 		// high, so it keeps vexflow's placement. A curl only tops a part's first stave, and
 		// the system bracket only the top part's.
-		const partTop = this.staves.visibleNumbers(part)[0] === staffNumber;
-		const partSym = this.staves.partSymbolOf(part);
+		const activePlan = column.systemStaves ?? this.staves;
+		const partTop = activePlan.visibleNumbers(part)[0] === staffNumber;
+		const partSym = activePlan.partSymbolOf(part);
+		const firstVisiblePart = column.systemStaves
+			? column.systemStaves.firstVisiblePartIndex
+			: this.parts.findIndex(
+					(candidate) => this.staves.visibleNumbers(candidate).length > 0,
+				);
 		const numberOccluded =
 			column.isSystemStart &&
 			((visibleCount > 1 &&
 				partSym?.kind === 'bracket' &&
 				partSym.topStaff === staffNumber) ||
 				(partTop &&
-					partIndex === 0 &&
-					this.staves.partsPairTabWithNotation(this.parts)) ||
+					partIndex === firstVisiblePart &&
+					activePlan.partsPairTabWithNotation(this.parts)) ||
 				(partTop &&
 					this.partGroups.some(
 						(group) =>
-							group.symbol === 'bracket' && group.fromPart === partIndex,
+							group.symbol === 'bracket' &&
+							activePlan.activeGroupSpan(this.parts, group)?.fromPart ===
+								partIndex,
 					)));
 		// Below the system's top stave, the system's connector and the part's barlines climb
 		// past the stave's top, through a number centered on its x, so there the number sits
 		// left-aligned just right of the line, at vexflow's height.
-		const numberBeside = !numberOccluded && column.staveRow > 0;
+		const numberBeside = !numberOccluded && !isSystemTop;
 		const numberLabel =
 			measure.text || (measure.number === '0' ? '' : measure.number);
 		let measureNumberRect: Rect | null = null;
 		let measureNumberGlyph: NoteGlyph | null = null;
 		if (showNumber && numberLabel) {
 			const centered = !numberOccluded && !numberBeside;
-			const baseline = stave.getYForTopText(0) + (numberOccluded ? -14 : 3);
+			const defaultBaseline =
+				stave.getYForTopText(0) + (numberOccluded ? -14 : 3);
+			// On a 1-line TAB stave the barline extends above line 0, so lift the measure number
+			// clear of the barline's top without shifting staves whose barline ends at the top line.
+			const barTop = stave.getBarlineBounds().topY;
+			const baseline =
+				barTop < stave.getTopLineTopY()
+					? Math.min(defaultBaseline, barTop - 7)
+					: defaultBaseline;
 			this.context.save();
 			this.context.setFont(stave.fontInfo);
 			if (!centered) {
@@ -640,7 +650,7 @@ export class StaveBuilder {
 				kind: 'volta',
 				band: column.staveRow,
 			});
-			if (column.staveRow === 0) {
+			if (isSystemTop) {
 				this.spill.growDecorationTop(column.systemIndex, rect.y);
 				this.spill.growHighestTop(column.systemIndex, rect.y);
 			} else {
@@ -677,7 +687,7 @@ export class StaveBuilder {
 			stave,
 			isTab,
 			volta:
-				volta && column.staveRow === 0
+				volta && isSystemTop
 					? {
 							box: new Rect(
 								stave.getX(),
@@ -862,6 +872,8 @@ export interface StaveBuilderOptions {
 	voltaLifts: ReadonlyMap<number, number>;
 	/** The document's line widths (staff, leger, ending), or Appearance.NONE. */
 	appearance: Appearance;
+	/** Whether TAB staves draw rhythm stems (enables time signatures on standalone TAB). */
+	tabStems?: boolean;
 }
 
 /*
@@ -880,6 +892,8 @@ export interface StaveColumn {
 	systemY: number;
 	/** Which stave row (counted over the whole system) this stave lands on. */
 	staveRow: number;
+	/** Per-system staff visibility after suppressing empty print-object="no" staves. */
+	systemStaves?: SystemStavePlan;
 	isSystemStart: boolean;
 	/** True when `<print><measure-layout><measure-distance>` separated this measure from the previous one. */
 	hasLeadingGap?: boolean;

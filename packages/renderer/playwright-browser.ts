@@ -56,6 +56,10 @@ export class PlaywrightBrowser implements Browser {
 	async open({ html, scripts = [], width, height }: OpenOptions): Promise<Tab> {
 		const page = await this.newPage({ viewport: { width, height } });
 		try {
+			// Playwright evaluates routes in reverse registration order, so registering the
+			// catch-all abort first blocks all external and localhost egress while letting
+			// the allowlisted FILE_ORIGIN route registered below fulfill font assets.
+			await page.route('**/*', (route) => route.abort());
 			// Files a bundled module asks for by import.meta.url (see bundle.ts). CORS-open,
 			// since the page's setContent origin differs and fonts are fetched in cors mode.
 			await page.route(`${FILE_ORIGIN}/**`, async (route) => {
@@ -73,12 +77,6 @@ export class PlaywrightBrowser implements Browser {
 					body,
 				});
 			});
-			// vexml's default text face comes from Google Fonts; refused, so renders use the
-			// Source Sans 3 the image installs and never depend on the network.
-			await page.route(
-				/^https:\/\/fonts\.(googleapis|gstatic)\.com\//,
-				(route) => route.abort(),
-			);
 			await page.setContent(html);
 			for (const content of scripts) {
 				// addScriptTag resolves after the (classic) script has executed, so a script's

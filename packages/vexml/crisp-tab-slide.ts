@@ -4,6 +4,8 @@ import { drawWavyLine } from './notation-slide';
 export type CrispTabSlideStyle = {
 	dash?: number[] | null;
 	wavy?: boolean;
+	/** Open-end X coordinate when the slide wraps across a system break. */
+	edgeX?: number;
 };
 
 /*
@@ -16,6 +18,7 @@ export type CrispTabSlideStyle = {
 export class CrispTabSlide extends TabSlide {
 	private readonly dash: number[] | null;
 	private readonly wavy: boolean;
+	private readonly edgeX?: number;
 
 	constructor(
 		notes: TieNotes,
@@ -25,6 +28,21 @@ export class CrispTabSlide extends TabSlide {
 		super(notes, direction);
 		this.dash = style.dash ?? null;
 		this.wavy = style.wavy ?? false;
+		this.edgeX = style.edgeX;
+	}
+
+	override getFirstX(): number {
+		if (!this.getNotes().firstNote && this.edgeX !== undefined) {
+			return this.edgeX;
+		}
+		return super.getFirstX();
+	}
+
+	override getLastX(): number {
+		if (!this.getNotes().lastNote && this.edgeX !== undefined) {
+			return this.edgeX;
+		}
+		return super.getLastX();
 	}
 
 	override renderTie(params: {
@@ -34,6 +52,10 @@ export class CrispTabSlide extends TabSlide {
 		firstYs: number[];
 		lastYs: number[];
 	}): void {
+		if (params.lastX <= params.firstX) {
+			this.setRendered();
+			return;
+		}
 		const ctx = this.checkContext();
 		ctx.save();
 		if (this.dash && !this.wavy) {

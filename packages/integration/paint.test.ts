@@ -42,17 +42,14 @@ describe('paint', () => {
 			createCanvas(1, 1),
 			{ fonts: FONTS, fontRegistry: GlobalFonts },
 		);
-		const { image } = await testing.eval(
-			'score_amazing_grace.musicxml',
-			{},
-			paintOnly,
-			{ arg: { config: CONFIG, snapshot } },
-		);
+		const { image } = await testing.eval('note.musicxml', {}, paintOnly, {
+			arg: { config: CONFIG, snapshot },
+		});
 		expect(image).toMatchScreenshot('headless_amazing_grace.png');
 	});
 
 	it.concurrent('hands its tiles to a render of the same snapshot', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'score_schubert_gute_nacht.musicxml',
 			{},
 			paintThenRender,
@@ -69,7 +66,7 @@ describe('paint', () => {
 	});
 
 	it.concurrent('leaves its tiles for a render in other colors', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'score_amazing_grace.musicxml',
 			{},
 			paintThenRender,
@@ -93,7 +90,7 @@ describe('paint', () => {
 	});
 
 	it.concurrent('refuses a snapshot of another version untouched', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'score_amazing_grace.musicxml',
 			{},
 			paintMismatched,
@@ -103,7 +100,7 @@ describe('paint', () => {
 	});
 
 	it.concurrent('puts the container back when disposed', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'score_amazing_grace.musicxml',
 			{},
 			paintDisposed,

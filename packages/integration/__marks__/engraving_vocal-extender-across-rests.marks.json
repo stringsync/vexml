@@ -6,11 +6,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 97,
+				"x": 89,
 				"y": 314
 			},
 			"to": {
-				"x": 122,
+				"x": 113,
 				"y": 324
 			},
 			"label": "Syllable",
@@ -21,11 +21,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 125,
+				"x": 117,
 				"y": 324
 			},
 			"to": {
-				"x": 529,
+				"x": 527,
 				"y": 325
 			},
 			"label": "Extender across rests",

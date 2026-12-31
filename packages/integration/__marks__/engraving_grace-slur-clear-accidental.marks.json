@@ -7,11 +7,11 @@
 			"kind": "box",
 			"from": {
 				"x": 80,
-				"y": 558
+				"y": 557
 			},
 			"to": {
-				"x": 122,
-				"y": 598
+				"x": 124,
+				"y": 600
 			},
 			"label": "Slur above accidental",
 			"note": "Slur above accidental",

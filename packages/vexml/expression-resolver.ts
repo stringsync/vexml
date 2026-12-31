@@ -4,6 +4,10 @@ import type {
 	Part as MPart,
 } from '@stringsync/mdom';
 import { noteMidi, resolvePitchContour } from './bend-curve';
+import {
+	ornamentTechniqueOf,
+	resolveMeasureOrnaments,
+} from './ornament-resolver';
 import { type MeasurePedalMark, PartDirections } from './part-directions';
 import {
 	type AttackStyle,
@@ -12,19 +16,13 @@ import {
 	DEFAULT_VELOCITY,
 	isDefaultExpression,
 	type NoteExpression,
+	type OrnamentPlayback,
 	type PlaybackTechnique,
 	type VibratoSpec,
 } from './playback-expression';
 
-const FERMATA_GATES: Readonly<Record<string, number>> = {
-	angled: 1.35,
-	normal: 1.75,
-	square: 2.25,
-	'double-angled': 1.25,
-	'double-square': 2.5,
-};
-
 const ARPEGGIO_STEP_MS = 25;
+const BEAT_EPSILON = 1e-6;
 const STANDARD_VIBRATO: VibratoSpec = Object.freeze({
 	depthSemitones: 0.25,
 	rateHz: 5.5,
@@ -44,7 +42,7 @@ export type { MeasurePedalMark } from './part-directions';
  * per measure.
  *
  * One pass per part tracks carried state (dynamics, hairpins, slurs, vibrato
- * spans, palm-mute/let-ring/pizzicato spans, tied bends, arpeggio chords) so
+ * spans, palm-mute/let-ring/pizzicato spans, tied bends, arpeggio rolls) so
  * rendered scores, cached snapshots, and headless `readTimeline` calls all
  * report identical playback instructions.
  */
@@ -90,6 +88,7 @@ export class ExpressionResolver {
 			arpeggioDelayMs: 0,
 			hasArpeggio: note.arpeggiate !== null,
 			hasNotations: note.child('notations') !== null,
+			ornament: null,
 		}).expression;
 	}
 
@@ -103,11 +102,16 @@ export class ExpressionResolver {
 
 		const activeSlurs = new Map<string, Set<string>>();
 		const activeVibratos = new Map<string, Map<string, VibratoSpec>>();
+		const activeTrillWavyLines = new Map<string, Set<string>>();
+		const activeTrills = new Map<string, OrnamentPlayback>();
 		const tiedBendByPitch = new Map<string, number>();
 
 		for (const measure of part.measures) {
-			for (const chord of groupChords(measure)) {
-				const arpDelays = computeArpeggioDelays(chord);
+			const chords = groupChords(measure);
+			const posOf = (note: MNote) => directions.posOf(note);
+			const arpDelays = arpeggioDelays(chords, posOf);
+			const measureOrnaments = resolveMeasureOrnaments(measure, chords, posOf);
+			for (const chord of chords) {
 				const hasArpeggio = chord.some((n) => n.arpeggiate !== null);
 
 				for (const note of chord) {
@@ -144,30 +148,68 @@ export class ExpressionResolver {
 						activeSlurs.set(voiceKey, slurs);
 					}
 
-					// Standalone <wavy-line> (not paired with <trill-mark>) marks vibrato.
+					// Standalone <wavy-line> (not paired with <trill-mark> or continuing a trill's
+					// extension line) marks vibrato.
 					const vibMap = activeVibratos.get(voiceKey);
 					let vibratoOnNote: VibratoSpec | null = null;
+					let trillStoppedOnNote = false;
 					if (hasNotations) {
 						const wavyLines = note.wavyLines;
-						if (
-							wavyLines.length > 0 &&
-							!note.ornaments.some((o) => o.ornamentType === 'trill-mark')
-						) {
-							const map = vibMap ?? new Map<string, VibratoSpec>();
+						if (wavyLines.length > 0) {
+							const hasTrillMark = note.ornaments.some(
+								(o) => o.ornamentType === 'trill-mark',
+							);
+							const trillWavies =
+								activeTrillWavyLines.get(voiceKey) ?? new Set<string>();
+							const vibratoWavies = [];
 							for (const wavy of wavyLines) {
-								const spec = vibratoSpecOf(wavy.getAttribute('smufl'));
-								if (
-									wavy.wavyLineType === 'start' ||
-									wavy.wavyLineType === 'continue'
-								) {
-									map.set(wavy.number, spec);
-									vibratoOnNote = spec;
-								} else if (wavy.wavyLineType === 'stop') {
-									vibratoOnNote = map.get(wavy.number) ?? spec;
-									map.delete(wavy.number);
+								if (hasTrillMark) {
+									if (
+										wavy.wavyLineType === 'start' ||
+										wavy.wavyLineType === 'continue'
+									) {
+										trillWavies.add(wavy.number);
+									} else if (wavy.wavyLineType === 'stop') {
+										trillWavies.delete(wavy.number);
+										if (trillWavies.size === 0) {
+											trillStoppedOnNote = true;
+										}
+									}
+									continue;
 								}
+								if (trillWavies.has(wavy.number)) {
+									if (wavy.wavyLineType === 'stop') {
+										trillWavies.delete(wavy.number);
+										if (trillWavies.size === 0) {
+											trillStoppedOnNote = true;
+										}
+									}
+									continue;
+								}
+								vibratoWavies.push(wavy);
 							}
-							activeVibratos.set(voiceKey, map);
+							if (trillWavies.size > 0) {
+								activeTrillWavyLines.set(voiceKey, trillWavies);
+							} else {
+								activeTrillWavyLines.delete(voiceKey);
+							}
+							if (vibratoWavies.length > 0) {
+								const map = vibMap ?? new Map<string, VibratoSpec>();
+								for (const wavy of vibratoWavies) {
+									const spec = vibratoSpecOf(wavy.getAttribute('smufl'));
+									if (
+										wavy.wavyLineType === 'start' ||
+										wavy.wavyLineType === 'continue'
+									) {
+										map.set(wavy.number, spec);
+										vibratoOnNote = spec;
+									} else if (wavy.wavyLineType === 'stop') {
+										vibratoOnNote = map.get(wavy.number) ?? spec;
+										map.delete(wavy.number);
+									}
+								}
+								activeVibratos.set(voiceKey, map);
+							}
 						}
 					}
 					if (!vibratoOnNote && vibMap && vibMap.size > 0) {
@@ -194,6 +236,11 @@ export class ExpressionResolver {
 						}
 					}
 
+					let ornament = measureOrnaments.get(note) ?? null;
+					if (ornament === null && isTieStop && tieKey !== null) {
+						ornament = activeTrills.get(tieKey) ?? null;
+					}
+
 					const { expression, endSemitones } = resolveSingleNote(note, chord, {
 						baseVelocity: directions.velocityAt(note, pos, staff),
 						inSlur: slurs.size > 0,
@@ -207,6 +254,7 @@ export class ExpressionResolver {
 						arpeggioDelayMs: arpDelays.get(note) ?? 0,
 						hasArpeggio,
 						hasNotations,
+						ornament,
 					});
 
 					if (expression !== DEFAULT_NOTE_EXPRESSION) {
@@ -218,6 +266,15 @@ export class ExpressionResolver {
 							tiedBendByPitch.set(tieKey, endSemitones);
 						} else if (!isTieStart) {
 							tiedBendByPitch.delete(tieKey);
+						}
+						if (
+							isTieStart &&
+							ornament?.kind === 'trill' &&
+							!trillStoppedOnNote
+						) {
+							activeTrills.set(tieKey, ornament);
+						} else {
+							activeTrills.delete(tieKey);
 						}
 					}
 				}
@@ -239,6 +296,7 @@ interface SingleNoteContext {
 	readonly arpeggioDelayMs: number;
 	readonly hasArpeggio: boolean;
 	readonly hasNotations: boolean;
+	readonly ornament: OrnamentPlayback | null;
 }
 
 function resolveSingleNote(
@@ -400,8 +458,11 @@ function resolveSingleNote(
 	}
 
 	if (ctx.hasNotations && note.fermata !== null) {
-		const shape = note.fermataShape ?? 'normal';
-		gate *= FERMATA_GATES[shape] ?? 1.75;
+		// The timeline holds the beat (see fermataHolds), so an unshortened note only has to
+		// sound through all of it.
+		if (gate >= DEFAULT_GATE) {
+			gate = 1.0;
+		}
 		addTechnique('fermata');
 	}
 
@@ -422,6 +483,10 @@ function resolveSingleNote(
 		addTechnique('vibrato');
 	}
 
+	if (ctx.ornament) {
+		addTechnique(ornamentTechniqueOf(ctx.ornament.kind));
+	}
+
 	const expression: NoteExpression = {
 		velocity: round3(Math.min(1.0, Math.max(0.05, velocity))),
 		gate: round3(Math.max(0.05, gate)),
@@ -432,6 +497,7 @@ function resolveSingleNote(
 		vibrato,
 		letRing,
 		techniques,
+		ornament: ctx.ornament,
 	};
 
 	return {
@@ -463,26 +529,101 @@ function groupChords(measure: MMeasure): MNote[][] {
 	return chords;
 }
 
-function computeArpeggioDelays(chord: readonly MNote[]): Map<MNote, number> {
+function arpeggioDelays(
+	chords: readonly MNote[][],
+	beatOf: (note: MNote) => number,
+): Map<MNote, number> {
 	const delays = new Map<MNote, number>();
-	const arp = chord.find((n) => n.arpeggiate !== null)?.arpeggiate;
-	if (!arp || chord.length < 2) {
-		return delays;
-	}
-	const pitched = chord
-		.map((note) => ({ note, midi: noteMidi(note) }))
-		.filter(
-			(entry): entry is { note: MNote; midi: number } => entry.midi !== null,
-		);
-	if (pitched.length < 2) {
-		return delays;
-	}
-	const down = arp.direction === 'down';
-	pitched.sort((a, b) => (down ? b.midi - a.midi : a.midi - b.midi));
-	for (const [rank, entry] of pitched.entries()) {
-		delays.set(entry.note, rank * ARPEGGIO_STEP_MS);
+	for (const { members, down } of arpeggioRolls(chords, beatOf)) {
+		const pitched = members
+			.flatMap((note) => {
+				const midi = note.isCue ? null : noteMidi(note);
+				return midi === null ? [] : [{ note, midi }];
+			})
+			.sort((a, b) => (down ? b.midi - a.midi : a.midi - b.midi));
+		let rank = -1;
+		let previous: number | null = null;
+		for (const { note, midi } of pitched) {
+			// Two staves can write one pitch: it is one key, struck once.
+			if (midi !== previous) {
+				rank++;
+			}
+			previous = midi;
+			delays.set(note, rank * ARPEGGIO_STEP_MS);
+		}
 	}
 	return delays;
+}
+
+interface ArpeggioRoll {
+	readonly members: readonly MNote[];
+	readonly down: boolean;
+}
+
+/*
+ * The notes each arpeggio of a measure rolls through. Per MusicXML 4.0 the marks on one beat of
+ * a part are one arpeggio, whichever voice or staff they are written on, unless their `number`
+ * tells them apart or `unbroken="no"` keeps a chord to itself. Marks heading opposite ways are
+ * two rolls, and one with no direction follows the others. A chord marked on some of its notes
+ * rolls whole: exporters often mark only the first.
+ */
+function arpeggioRolls(
+	chords: readonly MNote[][],
+	beatOf: (note: MNote) => number,
+): ArpeggioRoll[] {
+	type Mark = { notes: MNote[]; direction: 'up' | 'down' | null };
+	const marksByRoll = new Map<string, Mark[]>();
+	for (const [i, chord] of chords.entries()) {
+		const byNumber = new Map<number, Mark>();
+		const unmarked: MNote[] = [];
+		let alone = false;
+		for (const note of chord) {
+			const arpeggiate = note.arpeggiate;
+			if (!arpeggiate) {
+				unmarked.push(note);
+				continue;
+			}
+			const number = arpeggiate.number ?? 1;
+			const mark = byNumber.get(number) ?? { notes: [], direction: null };
+			mark.notes.push(note);
+			mark.direction ??= arpeggiate.direction;
+			byNumber.set(number, mark);
+			alone ||=
+				note
+					.child('notations')
+					?.child('arpeggiate')
+					?.getAttribute('unbroken') === 'no';
+		}
+		const lead = chord[0];
+		if (!lead || byNumber.size === 0) {
+			continue;
+		}
+		byNumber
+			.values()
+			.next()
+			.value?.notes.push(...unmarked);
+		const place =
+			alone || lead.isGrace
+				? `chord ${i}`
+				: `beat ${Math.round(beatOf(lead) / BEAT_EPSILON)}`;
+		for (const [number, mark] of byNumber) {
+			const key = `${place}:${number}`;
+			marksByRoll.set(key, [...(marksByRoll.get(key) ?? []), mark]);
+		}
+	}
+	return [...marksByRoll.values()].flatMap((marks) => {
+		const isDown = (mark: Mark) => mark.direction === 'down';
+		const up = marks.filter((mark) => mark.direction === 'up');
+		const down = marks.filter(isDown);
+		const rolls =
+			up.length > 0 && down.length > 0
+				? [marks.filter((mark) => !isDown(mark)), down]
+				: [marks];
+		return rolls.map((roll) => ({
+			members: roll.flatMap((mark) => mark.notes),
+			down: roll.some(isDown),
+		}));
+	});
 }
 
 function vibratoSpecOf(smufl: string | null): VibratoSpec {

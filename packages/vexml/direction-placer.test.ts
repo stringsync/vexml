@@ -73,6 +73,7 @@ describe('DirectionPlacer', () => {
 			getYForLine: () => 100,
 			getBottomLineY: () => 140,
 			getNoteStartX: () => 60,
+			getNoteEndX: () => 340,
 			getSpacingBetweenLines: () => 10,
 			getYForTopText: () => 80,
 			getYForBottomText: () => 160,
@@ -299,6 +300,13 @@ describe('DirectionPlacer', () => {
 		expect(placer.suppressesDynamic('0:1:below', 'pp', 0)).toBe(false);
 		expect(placer.suppressesDynamic('0:1:above', 'pp', 1)).toBe(true);
 		expect(placer.suppressesDynamic('0:1:below', 'pp', 1)).toBe(true);
+	});
+
+	it('prints a repeated dynamic after resetDynamic clears the sounding level', () => {
+		const { placer } = makePlacer();
+		expect(placer.suppressesDynamic('0:1:below', 'p', 0)).toBe(false);
+		placer.resetDynamic('0:1:below');
+		expect(placer.suppressesDynamic('0:1:below', 'p', 1)).toBe(false);
 	});
 
 	it('left-anchors an above-stave directive at its note and reports the rise', () => {
@@ -803,6 +811,106 @@ describe('DirectionPlacer', () => {
 		expect(segments[1]?.x2).toBeGreaterThanOrEqual(180);
 	});
 
+	it('lines up stacked figured-bass numerals in one column with hanging prefixes and suffixes', () => {
+		const { placer, texts } = makePlacer();
+		const s = stave();
+		placer.placeColumn(
+			column({
+				figuredBasses: [
+					{
+						stave: s,
+						figures: [
+							{ text: '♭6', lead: '♭', core: '6', extend: null },
+							{ text: '4', extend: null },
+						],
+						anchor: note(62, s),
+					},
+					{
+						stave: s,
+						figures: [
+							{ text: '6/', lead: '', core: '6', extend: null },
+							{ text: '♯4', lead: '♯', core: '4', extend: null },
+						],
+						anchor: note(160, s),
+					},
+					{
+						stave: s,
+						placement: 'above',
+						figures: [
+							{ text: '(♭6)', lead: '(♭', core: '6', extend: null },
+							{ text: '4', extend: null },
+						],
+						anchor: note(220, s),
+					},
+					{
+						stave: s,
+						figures: [{ text: '♯', extend: null }],
+						anchor: note(280, s),
+					},
+				],
+			}),
+		);
+
+		const flatSix = texts.find((t) => t.text === '♭6');
+		const beatOneFour = texts.find((t) => t.text === '4' && t.x < 100);
+		expect(flatSix).toBeDefined();
+		expect(beatOneFour).toBeDefined();
+		expect((flatSix?.x ?? 0) + 15).toBe(62);
+		expect((beatOneFour?.x ?? 0) + 5).toBe(62);
+
+		const sixSlash = texts.find((t) => t.text === '6/');
+		const sharpFour = texts.find((t) => t.text === '♯4');
+		expect(sixSlash).toBeDefined();
+		expect(sharpFour).toBeDefined();
+		expect((sixSlash?.x ?? 0) + 5).toBe(160);
+		expect((sharpFour?.x ?? 0) + 15).toBe(160);
+
+		const parenFlatSix = texts.find((t) => t.text === '(♭6)');
+		const aboveFour = texts.find((t) => t.text === '4' && t.x > 180);
+		expect(parenFlatSix).toBeDefined();
+		expect(aboveFour).toBeDefined();
+		expect((parenFlatSix?.x ?? 0) + 25).toBe(220);
+		expect((aboveFour?.x ?? 0) + 5).toBe(220);
+		expect(parenFlatSix?.y).toBeLessThan(aboveFour?.y ?? 0);
+
+		const standaloneSharp = texts.find((t) => t.text === '♯');
+		expect(standaloneSharp).toBeDefined();
+		expect((standaloneSharp?.x ?? 0) + 5).toBe(280);
+	});
+
+	it('shifts a figured-bass stack together when a hanging prefix would hit a begin-repeat barline', () => {
+		const { placer, texts } = makePlacer();
+		const repeat = new Barline(Barline.type.REPEAT_BEGIN);
+		repeat.setX(40);
+		const s = {
+			...stave(),
+			getModifiers: (position?: StaveModifierPosition) =>
+				position === StaveModifierPosition.BEGIN ? [repeat] : [],
+		} as unknown as Stave;
+		placer.placeColumn(
+			column({
+				figuredBasses: [
+					{
+						stave: s,
+						figures: [
+							{ text: '♭6', lead: '♭', core: '6', extend: null },
+							{ text: '4', extend: null },
+						],
+						anchor: note(55, s),
+					},
+				],
+			}),
+		);
+
+		const flatSix = texts.find((t) => t.text === '♭6');
+		const four = texts.find((t) => t.text === '4');
+		expect(flatSix).toBeDefined();
+		expect(four).toBeDefined();
+		const repeatRight = repeat.getX() + repeat.getWidth();
+		expect(flatSix?.x).toBeGreaterThanOrEqual(repeatRight);
+		expect((flatSix?.x ?? 0) + 15).toBe((four?.x ?? 0) + 5);
+	});
+
 	it('kerns a chord-symbol accidental tight against its root letter', () => {
 		const { placer, texts, spills, pageTops } = makePlacer();
 		placer.placeColumn(
@@ -855,6 +963,7 @@ describe('DirectionPlacer', () => {
 	});
 
 	it('boxes a rehearsal mark at the measure left edge over the top stave', () => {
+		Element.setTextMeasurementCanvas(undefined as unknown as HTMLCanvasElement);
 		const { placer, texts, spills, pageTops } = makePlacer({
 			navigationsOf: () => [],
 			rehearsalsOf: () => [{ text: 'A', format: PLAIN, position: null }],
@@ -964,6 +1073,29 @@ describe('DirectionPlacer', () => {
 		expect(pageBottoms).toEqual([y + DIRECTION_LINE_HOOK]);
 	});
 
+	it('keeps below-stave dashes without a word outside lyrics on a further row', () => {
+		const { placer, segments } = makePlacer();
+		const anchorStave = stave();
+		const lyric = new Rect(100, 180, 90, 20);
+		placer.drawDirectionLines(
+			[
+				{
+					span: {
+						kind: 'dashes',
+						above: false,
+						dash: [5, 5],
+						startEnd: 'none',
+						stopEnd: 'none',
+					} as unknown as DirectionLineSpan,
+					start: note(100, anchorStave),
+					stop: note(200, anchorStave),
+				},
+			],
+			{ obstaclesOn: () => [{ rect: lyric, kind: 'lyric' }] },
+		);
+		expect(segments[0]?.y1).toBe(lyric.bottom + WORDS_NOTE_CLEARANCE);
+	});
+
 	it('drops a below-stave bracket and dashes clear of lyrics, including upward hooks', () => {
 		const { placer, segments } = makePlacer();
 		const anchorStave = stave();
@@ -993,7 +1125,7 @@ describe('DirectionPlacer', () => {
 					stop: note(200, anchorStave),
 				},
 			],
-			() => [lyric],
+			{ obstaclesOn: () => [{ rect: lyric, kind: 'lyric' }] },
 		);
 		const dashY = lyric.bottom + WORDS_NOTE_CLEARANCE;
 		const bracketY = lyric.bottom + WORDS_NOTE_CLEARANCE + DIRECTION_LINE_HOOK;
@@ -1759,6 +1891,46 @@ describe('DirectionPlacer', () => {
 		expect(downbeatBox.y).toBeGreaterThan(upper.getBottomLineY());
 		expect(downbeatBox.bottom).toBeLessThan(lower.getYForLine(0));
 		expect(downbeatBox.x).toBe(upper.getNoteStartX());
+	});
+
+	it('starts chord symbols over a centered whole-bar rest at getNoteStartX and interpolates sub-beats from there', () => {
+		const s = stave();
+		const wholeRest = note(200, s, true);
+		const { placer, spills } = makePlacer();
+		placer.placeColumn(
+			column({
+				harmonies: [
+					{
+						staveNote: wholeRest,
+						stave: s,
+						text: 'C',
+						symbol: { text: 'C', head: 'C', stack: [], tail: '', hang: false },
+						frame: null,
+						placement: 'above',
+						source: {} as never,
+					},
+					{
+						staveNote: wholeRest,
+						stave: s,
+						subBeat: { fraction: 0.5 },
+						text: 'G7',
+						symbol: {
+							text: 'G7',
+							head: 'G7',
+							stack: [],
+							tail: '',
+							hang: false,
+						},
+						frame: null,
+						placement: 'above',
+						source: {} as never,
+					},
+				],
+			}),
+		);
+		expect(spills).toHaveLength(2);
+		expect(spills[0]?.x).toBe(s.getNoteStartX());
+		expect(spills[1]?.x).toBe((s.getNoteStartX() + s.getNoteEndX()) / 2);
 	});
 
 	it('places above-stave words below a volta obstacle and lifts rehearsal marks above both', () => {

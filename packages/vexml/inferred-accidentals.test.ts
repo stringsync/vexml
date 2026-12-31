@@ -145,6 +145,34 @@ describe('supports accidental=no inference', () => {
 		expect(m2?.[0]).toEqual([[], ['#']]);
 	});
 
+	it('infers the new accidental on an enharmonic tie and updates bar-local state', () => {
+		const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <identification>
+    <encoding>
+      <supports element="accidental" type="no"/>
+    </encoding>
+  </identification>
+  <part-list><score-part id="P1"><part-name/></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>3</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><tie type="start"/><notations><tied type="start"/></notations></note>
+      <note><pitch><step>G</step><alter>-1</alter><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><tie type="stop"/><notations><tied type="stop"/></notations></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+		const [m1] = translateAll(xml);
+		expect(m1?.[0]).toEqual([['#'], ['b'], ['n']]);
+	});
+
 	it('does not infer plain accidentals when supports accidental=no is absent or attribute-scoped', () => {
 		const withoutSupports = `<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="4.0">

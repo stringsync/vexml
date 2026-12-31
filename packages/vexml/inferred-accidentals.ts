@@ -1,7 +1,81 @@
 import type { Chord, Measure, Note, Score } from '@stringsync/mdom';
+import { noteMidi } from './bend-curve';
 import { EPSILON } from './constants';
 import type { ScoreReader } from './score-reader';
 import { keyAltersOf } from './signature-translator';
+
+/*
+ * Whether `note` is tied-into from a note with the same written step and alteration (or has no
+ * paired start, as in an open second-ending tie). An enharmonically respelled tie (e.g. F#4 tied
+ * to Gb4) changes spelling across the tie, so its accidental must still print inside a system.
+ */
+export function isSameSpellingTie(note: Note, reader: ScoreReader): boolean {
+	const stops = reader.tiesOf(note).filter((tie) => tie.tieType === 'stop');
+	if (stops.length === 0) {
+		return false;
+	}
+	const pitch = note.pitch;
+	if (!pitch) {
+		return true;
+	}
+	return stops.every((tie) => {
+		const from = tiedSourceNote(note, tie.partner?.note ?? null, reader);
+		if (!from?.pitch) {
+			return true;
+		}
+		return from.pitch.step === pitch.step && from.pitch.alter === pitch.alter;
+	});
+}
+
+function tiedSourceNote(
+	note: Note,
+	partner: Note | null,
+	reader: ScoreReader,
+): Note | null {
+	if (!partner) {
+		return null;
+	}
+	const pitch = note.pitch;
+	if (
+		pitch &&
+		partner.pitch &&
+		partner.pitch.step === pitch.step &&
+		partner.pitch.octave === pitch.octave &&
+		partner.pitch.alter === pitch.alter
+	) {
+		return partner;
+	}
+	// Multi-note chord <tied> markers often share number "1", so mdom pairs them by document order
+	// rather than pitch; resolve by same spelling first, then same sounding pitch.
+	const sourceChord = partner.measure.chords.find((c) =>
+		c.notes.includes(partner),
+	);
+	if (!sourceChord || sourceChord.notes.length <= 1) {
+		return partner;
+	}
+	const starts = sourceChord.notes.filter((member) =>
+		reader.tiesOf(member).some((tie) => tie.tieType === 'start'),
+	);
+	if (pitch) {
+		const sameSpelled = starts.find(
+			(member) =>
+				member.pitch?.step === pitch.step &&
+				member.pitch.octave === pitch.octave &&
+				member.pitch.alter === pitch.alter,
+		);
+		if (sameSpelled) {
+			return sameSpelled;
+		}
+	}
+	const sound = noteMidi(note);
+	if (sound !== null) {
+		const enharmonic = starts.find((member) => noteMidi(member) === sound);
+		if (enharmonic) {
+			return enharmonic;
+		}
+	}
+	return partner;
+}
 
 // Mid-measure barlines that divide a measure without resetting bar-local accidentals.
 const NON_RESETTING_BARLINES = new Set([
@@ -124,8 +198,7 @@ export function inferMeasureAccidentals(
 			if (note.isRest || !pitch || note.notehead?.value === 'x') {
 				continue;
 			}
-			const held = reader.tiesOf(note).some((tie) => tie.tieType === 'stop');
-			if (held) {
+			if (isSameSpellingTie(note, reader)) {
 				continue;
 			}
 			const pitchKey = `${pitch.step}/${pitch.octave}`;

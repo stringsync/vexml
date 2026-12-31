@@ -3,13 +3,19 @@ import { Rect } from 'core/geometry';
 import { DEFAULT_TEMPO_BPM } from './constants';
 import { isCueNote } from './cue-note';
 import { ExpressionResolver } from './expression-resolver';
+import {
+	type FermataHold,
+	fermataHoldRatio,
+	fermataHolds,
+} from './fermata-hold';
 import type { Gaps } from './gaps';
 import type { RawNote } from './geometry-collector';
 import { MeasureSequenceIterator } from './measure-sequence-iterator';
 import { MNoteFacts } from './mnote-facts';
 import type { Note, NoteKey } from './note';
+import { expandOrnament } from './ornament-playback';
 import { type MeasurePedalMark, readPartPedals } from './part-directions';
-import type { PedalEvent } from './playback-expression';
+import type { NoteExpression, PedalEvent } from './playback-expression';
 import type { RawGeometry } from './score-drawer';
 import type { ScoreReader, Swing } from './score-reader';
 import {
@@ -21,6 +27,7 @@ import {
 	type SequenceNote,
 	type Step,
 	type TempoChange,
+	type TempoCue,
 } from './sequence';
 import {
 	SequencePlacer,
@@ -28,9 +35,10 @@ import {
 	type StepSkeleton,
 } from './sequence-placer';
 import { SoundingNotes } from './sounding-notes';
-import { StavePlan } from './stave-plan';
+import { StavePlan, type StaveVisibility } from './stave-plan';
 import { SwingWarp } from './swing-warp';
 import { TempoMap, type TempoSegment } from './tempo-map';
+import { type TempoPass, TempoPlanner } from './tempo-planner';
 import { Timeline, type TimelineNote, type TimelineStep } from './timeline';
 
 const BEAT_EPSILON = 1e-6;
@@ -38,6 +46,8 @@ const BEAT_EPSILON = 1e-6;
 const GRACE_MS = 65;
 
 type Span = { onset: number; end: number };
+
+type UnrolledPass = TempoPass & { readonly fineEndBeat?: number };
 
 // What buildInput asks of every note, read off the document once.
 type NoteRead = { grace: boolean; chordMember: boolean; voice: string };
@@ -68,13 +78,26 @@ export class SequenceFactory {
 		parts: Part[],
 		geometry: RawGeometry,
 		notesByMnote: ReadonlyMap<NoteKey, Note>,
+		playbackOnlyNotes: readonly RawNote[] = [],
+		staves?: StavePlan,
 	): Sequence {
+		const effectiveGeometry =
+			playbackOnlyNotes.length > 0
+				? { ...geometry, notes: [...geometry.notes, ...playbackOnlyNotes] }
+				: geometry;
+		const unpositioned =
+			playbackOnlyNotes.length > 0
+				? new Set(playbackOnlyNotes.map((rn) => rn.mnote))
+				: undefined;
 		return this.createFromInput(
 			this.buildInput(
 				parts,
-				geometry,
+				effectiveGeometry,
 				notesByMnote,
 				(mnote) => notesByMnote.get(mnote)?.isSwingExempt() ?? null,
+				undefined,
+				unpositioned,
+				staves,
 			),
 		);
 	}
@@ -134,6 +157,7 @@ export class SequenceFactory {
 			firstStepOfNote,
 			firstStepOfMeasure,
 			pedals,
+			new Map(model.multiRests ?? []),
 		);
 	}
 
@@ -151,12 +175,25 @@ export class SequenceFactory {
 		parts: Part[],
 		geometry: RawGeometry,
 		notesByMnote: ReadonlyMap<NoteKey, Note>,
+		playbackOnlyNotes: readonly RawNote[] = [],
+		staves?: StavePlan,
 	): SequencePlacer {
+		const effectiveGeometry =
+			playbackOnlyNotes.length > 0
+				? { ...geometry, notes: [...geometry.notes, ...playbackOnlyNotes] }
+				: geometry;
+		const unpositioned =
+			playbackOnlyNotes.length > 0
+				? new Set(playbackOnlyNotes.map((rn) => rn.mnote))
+				: undefined;
 		const input = this.buildInput(
 			parts,
-			geometry,
+			effectiveGeometry,
 			notesByMnote,
 			(mnote) => notesByMnote.get(mnote)?.isSwingExempt() ?? null,
+			undefined,
+			unpositioned,
+			staves,
 		);
 		return new SequencePlacer(this.skeletonOf(input), notesByMnote);
 	}
@@ -237,6 +274,8 @@ export class SequenceFactory {
 					depth: mark.depth,
 				});
 			}
+			let hasNotes = false;
+			let hasOnsetAtStart = false;
 			for (const sn of notesByMeasure.get(measure.index) ?? []) {
 				let noteBeats = sn.beats;
 				if (fineEndBeat !== undefined) {
@@ -255,13 +294,22 @@ export class SequenceFactory {
 						continue;
 					}
 				}
+				hasNotes = true;
 				const startBeat = measureStart + sn.measureBeat;
-				intervals.push({
-					note: sn.note,
-					startBeat,
-					endBeat: startBeat + noteBeats,
-				});
-				ends.push({ beat: startBeat + noteBeats, measureIndex: measure.index });
+				if (sn.measureBeat <= BEAT_EPSILON) {
+					hasOnsetAtStart = true;
+				}
+				if (!sn.silent) {
+					intervals.push({
+						note: sn.note,
+						startBeat,
+						endBeat: startBeat + noteBeats,
+					});
+					ends.push({
+						beat: startBeat + noteBeats,
+						measureIndex: measure.index,
+					});
+				}
 				const existing = onsets.get(startBeat);
 				if (existing) {
 					existing.notes.push(sn.note);
@@ -270,6 +318,26 @@ export class SequenceFactory {
 						measureIndex: measure.index,
 						kind: 'notes',
 						notes: [sn.note],
+					});
+				}
+			}
+			// Measures with no drawn notes (empty bars, multi-measure rests, rest-only TAB bars,
+			// empty measure repeats, or cue-only bars) still need a measure-anchored step so the
+			// cursor traverses their own box and click-to-time resolves anywhere in them. Measures
+			// whose first drawn note sits after beat 0 (e.g. a TAB bar opening with an undrawn
+			// rest) get a left-edge step so the cursor enters the bar on beat 0.
+			if (playedBeats > BEAT_EPSILON && !onsets.has(measureStart)) {
+				if (!hasNotes) {
+					onsets.set(measureStart, {
+						measureIndex: measure.index,
+						kind: 'measure',
+						notes: [],
+					});
+				} else if (!hasOnsetAtStart) {
+					onsets.set(measureStart, {
+						measureIndex: measure.index,
+						kind: 'left',
+						notes: [],
 					});
 				}
 			}
@@ -374,22 +442,25 @@ export class SequenceFactory {
 	/* Build the timeline's timing alone, with no geometry or note elements: every mdom note
 	 * sounds and reads its swing exemption off the document, which is what the rendered notes
 	 * report, so the numbers equal create()'s for the same parts and gaps. */
-	timeline(parts: Part[]): Timeline {
+	timeline(parts: Part[], visibility?: StaveVisibility): Timeline {
 		// No note is drawn, so each mdom note gets a stand-in that is only an identity: the
 		// sequence reads nothing off a Note but who it is, and which ones tie.
 		const notesByMnote = new Map<NoteKey, Note>();
 		const sources = new Map<Note, MNote>();
 		const rawNotes: RawNote[] = [];
-		// The notes the render would draw, not every note in the document: a tab stave prints
-		// no rest or tied-into fret and a multi-measure rest or measure repeat no notes, and
-		// the render's steps follow only what is drawn (except tied-into tab bend continuations,
-		// which carry active pitch curves for headless playback).
+		// The notes the render would draw, plus written notes inside measure styles (measure
+		// repeats, beat repeats, and slashes) and tied-into tab bend continuations so headless
+		// playback sounds them while multi-measure rests remain silent.
 		const expressions = new ExpressionResolver(parts);
+		const staves = new StavePlan(
+			visibility ?? { showTabs: true, showNotation: true },
+		);
 		const sounding = new SoundingNotes(
 			this.reader,
-			new StavePlan({ showTabs: true, showNotation: true }),
+			staves,
 			parts,
 			expressions,
+			true,
 		);
 		for (const [measureIndex] of (parts[0]?.measures ?? []).entries()) {
 			for (const { mnote } of sounding.of(measureIndex)) {
@@ -413,6 +484,8 @@ export class SequenceFactory {
 			notesByMnote,
 			(mnote) => new MNoteFacts(mnote, []).swingExempt,
 			expressions,
+			undefined,
+			staves,
 		);
 		const { measures } = input;
 		const { passes, segments, totalBeats } = this.unroll(measures);
@@ -433,66 +506,64 @@ export class SequenceFactory {
 			};
 		});
 		const { steps: skeleton, tiedFrom, pedals } = this.skeletonOf(input);
-		const noteOf = (stand: Note): TimelineNote[] => {
-			const mnote = sources.get(stand);
-			const pitch = mnote ? new MNoteFacts(mnote, []).pitch : null;
-			return mnote && pitch !== null
-				? [
-						{
-							pitch,
-							partId: mnote.part.id,
-							expression: expressions.of(mnote),
-						},
-					]
-				: [];
-		};
-		// Each step as the rendered sequence's classify(previous step, this step) sees it.
-		const steps = skeleton.map((step, i): TimelineStep => {
-			const { started, sustained } = Sequence.classifyTransition(
-				i === 0 ? null : (skeleton[i - 1]?.active ?? null),
-				step.active,
-				tiedFrom,
-			);
-			return {
-				startMs: tempo.msAt(step.startBeat),
-				endMs: tempo.msAt(step.endBeat),
-				started: started.flatMap(noteOf),
-				sustained: sustained.flatMap(noteOf),
+		const hasOrnament = [...sources.values()].some(
+			(mnote) =>
+				mnote.printObject && (expressions.of(mnote).ornament ?? null) !== null,
+		);
+		if (!hasOrnament) {
+			const noteOf = (stand: Note): TimelineNote[] => {
+				const mnote = sources.get(stand);
+				const pitch = mnote ? new MNoteFacts(mnote, []).pitch : null;
+				return mnote && pitch !== null
+					? [
+							{
+								pitch,
+								partId: mnote.part.id,
+								expression: expressions.of(mnote),
+							},
+						]
+					: [];
 			};
-		});
+			// Each step as the rendered sequence's classify(previous step, this step) sees it.
+			const steps = skeleton.map((step, i): TimelineStep => {
+				const { started, sustained } = Sequence.classifyTransition(
+					i === 0 ? null : (skeleton[i - 1]?.active ?? null),
+					step.active,
+					tiedFrom,
+				);
+				return {
+					startMs: tempo.msAt(step.startBeat),
+					endMs: tempo.msAt(step.endBeat),
+					started: started.flatMap(noteOf),
+					sustained: sustained.flatMap(noteOf),
+				};
+			});
+			return new Timeline(tempo, totalBeats, bars, gaps, steps, pedals);
+		}
+		const steps = expandTimelineSteps(
+			skeleton,
+			tempo,
+			tiedFrom,
+			sources,
+			expressions,
+		);
 		return new Timeline(tempo, totalBeats, bars, gaps, steps, pedals);
 	}
 
 	/*
 	 * Walk the measures in playback order (repeats and voltas expanded), one pass per time a
-	 * measure plays, accumulating each pass's start beat and the tempo segments. A measure's
-	 * tempo changes (at beat 0 or mid-measure, optionally filtered by `time-only`) split the
-	 * pass into contiguous rate segments; null/empty carries the previous rate (default 120),
-	 * and a back-jump re-applies marks as written. A gap plays for exactly gapMs: its segment
-	 * gets the bpm that maps its nominal beats to that time, without touching the carried tempo
-	 * (the next measure resumes at the rate in effect before the gap).
+	 * measure plays, accumulating each pass's start beat, then time the passes (see
+	 * TempoPlanner). A measure's tempo changes, words and holds apply on every pass their
+	 * `time-only` filter allows: a back-jump re-applies marks as written. A gap plays for
+	 * exactly gapMs, without touching the tempo carried across it.
 	 */
 	private unroll(measures: readonly MeasureInfo[]): {
-		passes: {
-			measure: MeasureInfo;
-			startBeat: number;
-			endBeat: number;
-			playedBeats: number;
-			fineEndBeat?: number;
-		}[];
+		passes: UnrolledPass[];
 		segments: TempoSegment[];
 		totalBeats: number;
 	} {
-		const passes: {
-			measure: MeasureInfo;
-			startBeat: number;
-			endBeat: number;
-			playedBeats: number;
-			fineEndBeat?: number;
-		}[] = [];
-		const segments: TempoSegment[] = [];
+		const passes: UnrolledPass[] = [];
 		let totalBeats = 0;
-		let bpm = DEFAULT_TEMPO_BPM;
 		for (const pass of new MeasureSequenceIterator(measures).passes()) {
 			const measure = measures[pass.index];
 			if (!measure) {
@@ -503,37 +574,9 @@ export class SequenceFactory {
 					? (pass.fineEndBeat ?? measure.beats)
 					: measure.beats;
 			const endBeat = totalBeats + playedBeats;
-			if (measure.gapMs !== undefined) {
-				segments.push({
-					startBeat: totalBeats,
-					endBeat,
-					bpm: (playedBeats * 60000) / measure.gapMs,
-				});
-			} else {
-				const changes = this.applicableTempoChanges(measure, pass.visit);
-				let cursor = 0;
-				for (const change of changes) {
-					const at = Math.max(0, Math.min(playedBeats, change.beat));
-					if (at > cursor + BEAT_EPSILON) {
-						segments.push({
-							startBeat: totalBeats + cursor,
-							endBeat: totalBeats + at,
-							bpm,
-						});
-						cursor = at;
-					}
-					bpm = change.bpm;
-				}
-				if (playedBeats > cursor + BEAT_EPSILON || cursor === 0) {
-					segments.push({
-						startBeat: totalBeats + cursor,
-						endBeat,
-						bpm,
-					});
-				}
-			}
 			passes.push({
 				measure,
+				visit: pass.visit,
 				startBeat: totalBeats,
 				endBeat,
 				playedBeats,
@@ -543,23 +586,11 @@ export class SequenceFactory {
 			});
 			totalBeats = endBeat;
 		}
-		return { passes, segments, totalBeats };
-	}
-
-	/* Applicable tempo changes for a measure on a given 1-based visit, ordered by beat. */
-	private applicableTempoChanges(
-		measure: MeasureInfo,
-		visit: number,
-	): TempoChange[] {
-		if (measure.tempoChanges !== undefined) {
-			return measure.tempoChanges
-				.filter((c) => !c.passes || c.passes.includes(visit))
-				.sort((a, b) => a.beat - b.beat);
-		}
-		if (measure.tempoBpm !== null) {
-			return [{ beat: 0, bpm: measure.tempoBpm }];
-		}
-		return [];
+		return {
+			passes,
+			segments: new TempoPlanner(passes).segments(),
+			totalBeats,
+		};
 	}
 
 	private buildInput(
@@ -569,6 +600,8 @@ export class SequenceFactory {
 		// A note's swing exemption, or null when it doesn't sound (has no rendered note).
 		swingExemptOf: (mnote: MNote) => boolean | null,
 		expressions?: ExpressionResolver,
+		unpositionedNotes?: ReadonlySet<MNote>,
+		staves?: StavePlan,
 	): SequenceInput {
 		const systemRectByIndex = new Map<number, Rect>();
 		const gapCardByIndex = new Map<number, { rect: Rect; radius: number }>();
@@ -576,6 +609,12 @@ export class SequenceFactory {
 			systemRectByIndex.set(measure.index, measure.rect);
 			if (measure.gapCard) {
 				gapCardByIndex.set(measure.index, measure.gapCard);
+			}
+		}
+		const multiRestLeadByIndex = new Map<number, number>();
+		for (const [lead, count] of this.reader.multiRestsOf(parts).leads) {
+			for (let swallowed = lead + 1; swallowed < lead + count; swallowed++) {
+				multiRestLeadByIndex.set(swallowed, lead);
 			}
 		}
 
@@ -790,6 +829,38 @@ export class SequenceFactory {
 			return beats;
 		};
 
+		// The measure's fermata holds, off the document's notes rather than the drawn ones: a tab
+		// stave draws no rest, and a hold must last as long however the score is shown.
+		const holdsIn = (i: number): FermataHold[] => {
+			const notes = notesOf.flatMap((partMeasures) =>
+				(partMeasures[i] ?? []).filter((n) => !readOf(n).grace),
+			);
+			const ratios = new Map(notes.map((n) => [n, fermataHoldRatio(n)]));
+			if (![...ratios.values()].some((ratio) => ratio !== null)) {
+				return [];
+			}
+			return fermataHolds(
+				notes.flatMap((n) => {
+					const onset = this.reader.measureBeatOf(n);
+					const beats = this.reader.beatsOf(n);
+					if (onset === null || beats === null) {
+						return [];
+					}
+					const warp = (beat: number) =>
+						new MNoteFacts(n, []).swingExempt ? beat : swung(i, beat);
+					const from = warp(onset);
+					const to = warp(onset + beats);
+					return [
+						{
+							onset: from + madeBefore(i, from, true),
+							end: to + madeBefore(i, to, false),
+							holdRatio: ratios.get(n) ?? null,
+						},
+					];
+				}),
+			);
+		};
+
 		const measures: MeasureInfo[] = [];
 		for (let i = 0; i < measureCount; i++) {
 			const gap = gaps.get(i);
@@ -797,6 +868,23 @@ export class SequenceFactory {
 				...c,
 				beat: swung(i, c.beat) + madeBefore(i, c.beat, false),
 			}));
+			const cues = gap
+				? []
+				: this.tempoCuesAt(parts, i).map((cue) => ({
+						...cue,
+						beat: swung(i, cue.beat) + madeBefore(i, cue.beat, false),
+						...(cue.until
+							? {
+									until: {
+										measureIndex: cue.until.measureIndex,
+										beat:
+											swung(cue.until.measureIndex, cue.until.beat) +
+											madeBefore(cue.until.measureIndex, cue.until.beat, false),
+									},
+								}
+							: {}),
+					}));
+			const holds = gap ? [] : holdsIn(i);
 			const startTempo =
 				changes.find((c) => !c.passes && c.beat <= BEAT_EPSILON)?.bpm ?? null;
 			const measureJumps = this.resolveFineJumps(
@@ -808,6 +896,7 @@ export class SequenceFactory {
 			// A gap's beats are nominal (1): createFromInput maps them to gapMs through the
 			// gap's own tempo segment, so its musical length never depends on the meter the
 			// empty measure inherits.
+			const multiRestLead = multiRestLeadByIndex.get(i);
 			measures.push({
 				index: i,
 				beats: gap
@@ -816,10 +905,14 @@ export class SequenceFactory {
 						madeBefore(i, Number.POSITIVE_INFINITY, false),
 				tempoBpm: startTempo,
 				...(changes.length > 0 ? { tempoChanges: changes } : {}),
+				...(cues.length > 0 ? { tempoCues: cues } : {}),
+				...(holds.length > 0 ? { holds } : {}),
 				jumps: measureJumps,
-				systemRect: systemRectByIndex.get(i) ?? new Rect(0, 0, 0, 0),
+				systemRect:
+					systemRectByIndex.get(multiRestLead ?? i) ?? new Rect(0, 0, 0, 0),
 				...(gap ? { gapMs: gap.durationMs } : {}),
 				...(gapCardByIndex.has(i) ? { gapCard: gapCardByIndex.get(i) } : {}),
+				...(multiRestLead !== undefined ? { multiRestLead } : {}),
 			});
 		}
 
@@ -859,16 +952,27 @@ export class SequenceFactory {
 			if (!played || played.end <= played.onset) {
 				continue;
 			}
+			const silent = rn.mnote.printObject === false;
 			notes.push({
 				note,
 				measureIndex: rn.measureIndex,
 				measureBeat: played.onset,
 				beats: played.end - played.onset,
-				x: rn.rect.x,
-				tiedFrom: this.tiedFromOf(rn.mnote, notesByMnote, chordSiblings),
+				x: unpositionedNotes?.has(rn.mnote) ? null : rn.rect.x,
+				tiedFrom: silent
+					? null
+					: this.tiedFromOf(rn.mnote, notesByMnote, chordSiblings),
+				...(silent ? { silent: true } : {}),
 			});
 		}
 
+		const visiblePartIds = staves
+			? new Set(
+					parts
+						.filter((part) => staves.visibleNumbers(part).length > 0)
+						.map((part) => part.id),
+				)
+			: null;
 		const rawPedals = expressions
 			? Array.from({ length: measureCount }, (_, i) =>
 					expressions.pedalsOf(i),
@@ -876,7 +980,10 @@ export class SequenceFactory {
 			: readPartPedals(parts);
 		const pedals: MeasurePedalMark[] = [];
 		for (const mark of rawPedals) {
-			if (gaps.has(mark.measureIndex)) {
+			if (
+				gaps.has(mark.measureIndex) ||
+				(visiblePartIds && !visiblePartIds.has(mark.partId))
+			) {
 				continue;
 			}
 			pedals.push({
@@ -1196,6 +1303,22 @@ export class SequenceFactory {
 		return [...byKey.values()].sort((a, b) => a.beat - b.beat);
 	}
 
+	/* The tempo words at measure `index`. A score prints one over every part it speaks to, so the
+	 * same instruction at the same beat counts once. */
+	private tempoCuesAt(parts: Part[], index: number): TempoCue[] {
+		const byKey = new Map<string, TempoCue>();
+		for (const part of parts) {
+			const measure = part.measures[index];
+			for (const cue of measure ? this.reader.tempoCuesOf(measure) : []) {
+				const key = `${cue.type}:${Math.round(cue.beat / BEAT_EPSILON)}:${cue.passes ?? '*'}`;
+				if (!byKey.has(key)) {
+					byKey.set(key, cue);
+				}
+			}
+		}
+		return [...byKey.values()];
+	}
+
 	/* Resolve numeric `<sound fine="..."/>` jumps to their measure-local `endBeat`: the onset of
 	 * the final note/rest before the `<sound fine>` (or the measure's last note when placed at
 	 * beat 0) plus `durationBeats`. */
@@ -1298,6 +1421,9 @@ export class SequenceFactory {
 				(chordSiblings.get(partner) ?? [partner]).find((n) =>
 					this.samePitch(n, mnote),
 				) ?? partner;
+			if (member.printObject === false) {
+				continue;
+			}
 			const target = notesByMnote.get(member);
 			if (target) {
 				return target;
@@ -1309,3 +1435,220 @@ export class SequenceFactory {
 
 const clampPercent = (value: number): number =>
 	Math.min(100, Math.max(0, value));
+
+const TIMELINE_MS_EPSILON = 1e-3;
+
+interface NoteOccurrence {
+	readonly note: Note;
+	readonly startMs: number;
+	endMs: number;
+	readonly tiedInFrom: Note | null;
+}
+
+interface ExpandedInterval {
+	readonly startMs: number;
+	readonly endMs: number;
+	readonly pitch: string;
+	readonly partId: string;
+	readonly expression: NoteExpression;
+	readonly sustainedOnStart: boolean;
+}
+
+function expandTimelineSteps(
+	skeleton: readonly StepSkeleton[],
+	tempo: TempoMap,
+	tiedFrom: ReadonlyMap<Note, Note>,
+	sources: ReadonlyMap<Note, MNote>,
+	expressions: ExpressionResolver,
+): TimelineStep[] {
+	if (skeleton.length === 0) {
+		return [];
+	}
+
+	const occurrences: NoteOccurrence[] = [];
+	const open = new Map<Note, NoteOccurrence>();
+	const rawBoundaries: number[] = [];
+	let prevActiveSet = new Set<Note>();
+
+	for (const step of skeleton) {
+		const startMs = tempo.msAt(step.startBeat);
+		const endMs = tempo.msAt(step.endBeat);
+		rawBoundaries.push(startMs, endMs);
+
+		const currActiveSet = new Set(step.active);
+		const onsetSet = new Set(step.notes);
+
+		for (const [note, occ] of open) {
+			if (!currActiveSet.has(note) || onsetSet.has(note)) {
+				occ.endMs = startMs;
+				occurrences.push(occ);
+				open.delete(note);
+			}
+		}
+
+		for (const note of step.active) {
+			const existing = open.get(note);
+			if (existing) {
+				existing.endMs = endMs;
+				continue;
+			}
+			const prior = tiedFrom.get(note) ?? null;
+			const tiedInFrom =
+				prior !== null && prior !== note && prevActiveSet.has(prior)
+					? prior
+					: null;
+			open.set(note, { note, startMs, endMs, tiedInFrom });
+		}
+
+		prevActiveSet = currActiveSet;
+	}
+	for (const occ of open.values()) {
+		occurrences.push(occ);
+	}
+	occurrences.sort((a, b) => a.startMs - b.startMs);
+
+	// Expand ornamented occurrences into sub-note intervals while keeping unornamented notes intact.
+	const intervals: ExpandedInterval[] = [];
+	const lastPitchByNote = new Map<Note, string>();
+	const pitchCache = new Map<MNote, string | null>();
+	const pitchOf = (mnote: MNote): string | null => {
+		let cached = pitchCache.get(mnote);
+		if (cached === undefined) {
+			cached = new MNoteFacts(mnote, []).pitch;
+			pitchCache.set(mnote, cached);
+		}
+		return cached;
+	};
+
+	for (const occ of occurrences) {
+		const mnote = sources.get(occ.note);
+		const pitch = mnote ? pitchOf(mnote) : null;
+		if (!mnote || pitch === null || occ.endMs <= occ.startMs) {
+			continue;
+		}
+		const partId = mnote.part.id;
+		const expression = expressions.of(mnote);
+		const ornament = expression.ornament ?? null;
+
+		if (!ornament) {
+			const sustainedOnStart =
+				occ.tiedInFrom !== null &&
+				(lastPitchByNote.get(occ.tiedInFrom) ?? pitch) === pitch;
+			intervals.push({
+				startMs: occ.startMs,
+				endMs: occ.endMs,
+				pitch,
+				partId,
+				expression,
+				sustainedOnStart,
+			});
+			lastPitchByNote.set(occ.note, pitch);
+			continue;
+		}
+
+		const spanMs = occ.endMs - occ.startMs;
+		let flipStart = false;
+		if (ornament.kind === 'trill' && occ.tiedInFrom !== null) {
+			const prevPitch = lastPitchByNote.get(occ.tiedInFrom) ?? null;
+			const firstCandidate =
+				expandOrnament(pitch, ornament, spanMs)[0]?.pitches[0] ?? null;
+			flipStart = prevPitch !== null && firstCandidate === prevPitch;
+		}
+
+		const subNotes = expandOrnament(pitch, ornament, spanMs, { flipStart });
+		for (const [idx, sub] of subNotes.entries()) {
+			const isLast = idx === subNotes.length - 1;
+			const subStart = occ.startMs + sub.startMs;
+			const subEnd = isLast
+				? occ.endMs
+				: occ.startMs + sub.startMs + sub.durationMs;
+			if (subEnd <= subStart) {
+				continue;
+			}
+			rawBoundaries.push(subStart, subEnd);
+			const subExpression: NoteExpression = {
+				...expression,
+				onsetDelayMs: idx === 0 ? expression.onsetDelayMs : 0,
+				gate: isLast ? expression.gate : 1,
+				attack:
+					idx === 0 || ornament.kind === 'tremolo'
+						? expression.attack
+						: 'legato',
+				letRing: isLast ? expression.letRing : false,
+				pitchCurve: isLast ? expression.pitchCurve : [],
+				vibrato: isLast ? expression.vibrato : null,
+				ornament: null,
+			};
+			for (const subPitch of sub.pitches) {
+				intervals.push({
+					startMs: subStart,
+					endMs: subEnd,
+					pitch: subPitch,
+					partId,
+					expression: subExpression,
+					sustainedOnStart: false,
+				});
+			}
+			if (isLast && sub.pitches.length > 0) {
+				lastPitchByNote.set(occ.note, sub.pitches[0] ?? pitch);
+			}
+		}
+	}
+
+	rawBoundaries.sort((a, b) => a - b);
+	const boundaries: number[] = [];
+	for (const t of rawBoundaries) {
+		const prev = boundaries.at(-1);
+		if (prev === undefined || t - prev > TIMELINE_MS_EPSILON) {
+			boundaries.push(t);
+		}
+	}
+
+	intervals.sort((a, b) => a.startMs - b.startMs);
+	const steps: TimelineStep[] = [];
+	let joined = 0;
+	let active: ExpandedInterval[] = [];
+
+	for (let i = 0; i < boundaries.length - 1; i++) {
+		const startMs = boundaries[i];
+		const endMs = boundaries[i + 1];
+		if (
+			startMs === undefined ||
+			endMs === undefined ||
+			endMs - startMs <= TIMELINE_MS_EPSILON
+		) {
+			continue;
+		}
+		while (
+			joined < intervals.length &&
+			(intervals[joined] as ExpandedInterval).startMs <=
+				startMs + TIMELINE_MS_EPSILON
+		) {
+			active.push(intervals[joined] as ExpandedInterval);
+			joined++;
+		}
+		active = active.filter((iv) => iv.endMs > startMs + TIMELINE_MS_EPSILON);
+
+		const started: TimelineNote[] = [];
+		const sustained: TimelineNote[] = [];
+		for (const iv of active) {
+			const note: TimelineNote = {
+				pitch: iv.pitch,
+				partId: iv.partId,
+				expression: iv.expression,
+			};
+			if (Math.abs(iv.startMs - startMs) <= TIMELINE_MS_EPSILON) {
+				if (iv.sustainedOnStart) {
+					sustained.push(note);
+				} else {
+					started.push(note);
+				}
+			} else {
+				sustained.push(note);
+			}
+		}
+		steps.push({ startMs, endMs, started, sustained });
+	}
+
+	return steps;
+}

@@ -86,20 +86,24 @@ export class MidKeyNote extends Note {
 		});
 	}
 
+	/** Drawn boxes of the signature's accidentals in scratch space. */
+	accidentalRects(): Rect[] {
+		return this.getStave()
+			? this.keySignature
+					.getAccidentals()
+					.map((acc) => new Rect(acc.x, acc.y, acc.w, acc.h))
+			: [];
+	}
+
 	/** Drawn box of the inline key signature in scratch space, or null when nothing drew. */
 	drawnRect(): Rect | null {
 		const stave = this.getStave();
 		if (!stave) {
 			return null;
 		}
-		const accidentals = this.keySignature.getAccidentals();
+		const accidentals = this.accidentalRects();
 		if (accidentals.length > 0) {
-			let box: Rect | null = null;
-			for (const acc of accidentals) {
-				const r = new Rect(acc.x, acc.y, acc.w, acc.h);
-				box = box ? box.union(r) : r;
-			}
-			return box;
+			return accidentals.reduce((box, rect) => box.union(rect));
 		}
 		const w = this.keySignature.getWidth();
 		if (w <= 0) {

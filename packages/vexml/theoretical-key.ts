@@ -12,6 +12,16 @@
 /* The most a key can carry: seven doubles. */
 const MAX_FIFTHS = 14;
 
+/* vexflow's spec for any integer <fifths>: major key name for -7..+7, or 'flats_N'/'sharps_N' for ±8..±14. */
+export function fifthsKeySpec(
+	fifths: number | null | undefined,
+): string | null {
+	if (fifths === null || fifths === undefined || !Number.isInteger(fifths)) {
+		return null;
+	}
+	return FIFTHS_KEYS[fifths + 7] ?? theoreticalKeySpec(fifths);
+}
+
 /* vexflow's spec for a theoretical <fifths>, or null for a traditional one (or past ±14). */
 export function theoreticalKeySpec(fifths: number | null): string | null {
 	if (fifths === null || !Number.isInteger(fifths)) {
@@ -50,3 +60,21 @@ export function doubleFlatCount(fifths: number | null): number {
 		? theoreticalKey(`flats_${-fifths}`).doubles.length
 		: 0;
 }
+
+const FIFTHS_KEYS = [
+	'Cb',
+	'Gb',
+	'Db',
+	'Ab',
+	'Eb',
+	'Bb',
+	'F',
+	'C',
+	'G',
+	'D',
+	'A',
+	'E',
+	'B',
+	'F#',
+	'C#',
+];

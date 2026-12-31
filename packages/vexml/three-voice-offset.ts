@@ -23,14 +23,17 @@ export function offsetThreeVoices(
 	}
 	const [a, b, c] = notes as [StaveNote, StaveNote, StaveNote];
 	if (
-		!plainStemmedNote(a) ||
-		!plainStemmedNote(b) ||
-		!plainStemmedNote(c) ||
+		!plainVisibleNote(a) ||
+		!plainVisibleNote(b) ||
+		!plainVisibleNote(c) ||
 		a.getVoice() === b.getVoice() ||
 		a.getVoice() === c.getVoice() ||
 		b.getVoice() === c.getVoice()
 	) {
 		return false;
+	}
+	if (!plainStemmedNote(a) || !plainStemmedNote(b) || !plainStemmedNote(c)) {
+		return offsetThreeVoicesWithStemless(context, members, [a, b, c]);
 	}
 
 	const up = notes.filter((n) => n.getStemDirection() === Stem.UP);
@@ -125,10 +128,169 @@ function comparePitch(a: StaveNote, b: StaveNote): number {
 	return Math.min(...aLines) - Math.min(...bLines);
 }
 
+type PlacedNote = {
+	note: StaveNote;
+	x: number;
+};
+
+function offsetThreeVoicesWithStemless(
+	context: ModifierContext,
+	members: ReturnType<ModifierContext['getMembers']>,
+	notes: [StaveNote, StaveNote, StaveNote],
+): boolean {
+	const stemmed = notes.filter(plainStemmedNote);
+	const stemless = notes.filter((n) => !plainStemmedNote(n));
+	const placed: PlacedNote[] = [];
+
+	if (stemmed.length === 2) {
+		const [s1, s2] = stemmed as [StaveNote, StaveNote];
+		placeTwoStemmed(s1, s2, placed);
+	} else if (stemmed[0]) {
+		placed.push({ note: stemmed[0], x: 0 });
+	}
+
+	for (const w of stemless) {
+		const x = findClearX(w, placed);
+		placed.push({ note: w, x });
+	}
+
+	const firstWidth = notes[0].getVoiceShiftWidth();
+	let maxRight = firstWidth;
+	for (const { note, x } of placed) {
+		if (x > 0) {
+			note.setXShift(x);
+		}
+		maxRight = Math.max(maxRight, x + noteRightExtent(note));
+	}
+	const extraRight = maxRight - firstWidth;
+	if (extraRight > 0) {
+		context.getState().rightShift += extraRight;
+	}
+
+	const tail = members.splice(1);
+	try {
+		context.preFormat();
+	} finally {
+		members.push(...tail);
+	}
+	return true;
+}
+
+function placeTwoStemmed(
+	s1: StaveNote,
+	s2: StaveNote,
+	placed: PlacedNote[],
+): void {
+	if (s1.getStemDirection() === s2.getStemDirection()) {
+		const [higher, lower] = comparePitch(s1, s2) >= 0 ? [s1, s2] : [s2, s1];
+		const flagBeamOverride = hasFlagOrBeam(higher) && !hasFlagOrBeam(lower);
+		const left = flagBeamOverride ? lower : higher;
+		const right = flagBeamOverride ? higher : lower;
+		const headsCollide = keyLines(left).some((l) =>
+			keyLines(right).some((r) => Math.abs(l - r) < 1),
+		);
+		const fullShift =
+			Math.max(left.getVoiceShiftWidth(), right.getVoiceShiftWidth()) + 2;
+		const headWidth = Math.max(left.getGlyphWidth(), right.getGlyphWidth());
+		const shift =
+			flagBeamOverride || headsCollide
+				? fullShift
+				: Math.max(headWidth * 0.5, Stem.WIDTH + 3);
+		placed.push({ note: left, x: 0 }, { note: right, x: shift });
+		return;
+	}
+
+	const [up, down] = s1.getStemDirection() === Stem.UP ? [s1, s2] : [s2, s1];
+	const upLines = keyLines(up);
+	const downLines = keyLines(down);
+	const gap = Math.min(...upLines) - Math.max(...downLines);
+	if (gap >= 1) {
+		placed.push({ note: up, x: 0 }, { note: down, x: 0 });
+		return;
+	}
+	if (gap < 0) {
+		const shift = Math.max(up.getGlyphWidth(), down.getGlyphWidth()) + 2;
+		placed.push({ note: down, x: 0 }, { note: up, x: shift });
+		return;
+	}
+	const shift =
+		Math.max(up.getVoiceShiftWidth(), down.getVoiceShiftWidth()) + 2;
+	placed.push({ note: up, x: 0 }, { note: down, x: shift });
+}
+
+function findClearX(note: StaveNote, placed: PlacedNote[]): number {
+	const wLines = keyLines(note);
+	const wWidth = noteRightExtent(note);
+	let x = 0;
+	const maxIter = placed.length + 1;
+	for (let iter = 0; iter < maxIter; iter++) {
+		let nextX = x;
+		for (const other of placed) {
+			if (collidesAt(wLines, x, wWidth, other.note, other.x)) {
+				nextX = Math.max(nextX, other.x + noteRightExtent(other.note) + 2);
+			}
+		}
+		if (!Number.isFinite(nextX) || nextX <= x) {
+			return x;
+		}
+		x = nextX;
+	}
+	return x;
+}
+
+function collidesAt(
+	wLines: number[],
+	wx: number,
+	wWidth: number,
+	other: StaveNote,
+	ox: number,
+): boolean {
+	const oLeft = ox - noteLeftExtent(other);
+	const oRight = ox + noteRightExtent(other);
+	const horizOverlap = wx < oRight + 1 && wx + wWidth > oLeft - 1;
+	if (!horizOverlap) {
+		return false;
+	}
+	const oLines = keyLines(other);
+	if (wLines.some((w) => oLines.some((o) => Math.abs(w - o) < 1))) {
+		return true;
+	}
+	if (!plainStemmedNote(other)) {
+		return false;
+	}
+	const stemLen = other.getStemLength() / 10;
+	const stemDir = other.getStemDirection();
+	const stemX =
+		ox + (stemDir === Stem.UP ? other.getGlyphWidth() - Stem.WIDTH : 0);
+	if (wx > stemX + Stem.WIDTH || wx + wWidth < stemX) {
+		return false;
+	}
+	const stemMin =
+		stemDir === Stem.UP ? Math.min(...oLines) : Math.min(...oLines) - stemLen;
+	const stemMax =
+		stemDir === Stem.UP ? Math.max(...oLines) + stemLen : Math.max(...oLines);
+	return wLines.some((w) => w >= stemMin - 0.5 && w <= stemMax + 0.5);
+}
+
+function noteLeftExtent(note: StaveNote): number {
+	return note.getStemDirection() === Stem.DOWN
+		? note.getVoiceShiftWidth() - note.getGlyphWidth()
+		: 0;
+}
+
+function noteRightExtent(note: StaveNote): number {
+	return note.getStemDirection() === Stem.UP
+		? note.getVoiceShiftWidth()
+		: note.getGlyphWidth();
+}
+
+function plainVisibleNote(note: StaveNote): boolean {
+	return note.renderOptions.draw !== false && !note.isRest();
+}
+
 function plainStemmedNote(note: StaveNote): boolean {
 	return (
-		note.renderOptions.draw !== false &&
-		!note.isRest() &&
+		plainVisibleNote(note) &&
 		note.hasStem() &&
 		note.getStem()?.isVisible() === true
 	);

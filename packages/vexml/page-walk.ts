@@ -2,6 +2,9 @@ import type { PageSize } from './document-layout';
 import type { SystemExtent } from './draw-pass';
 import type { DocumentPlacement, PagePlan } from './page-planner';
 
+const MAX_BLANK_PAGES = 16;
+const MAX_PAGES = 4096;
+
 /* One page's frame: where it starts in the drawing, how tall it is and its vertical margins. */
 type Page = {
 	top: number;
@@ -65,7 +68,11 @@ export class PageWalk {
 		if (this.index > 0 && (forced || (fitsTo > pageBottom && top > pageTop))) {
 			// Blank pages the document asks for sit between, at the default frame.
 			if (forced) {
-				for (let b = 0; b < (document?.system.blankPages ?? 0); b++) {
+				const rawBlank = document?.system.blankPages ?? 0;
+				const blankCount = Number.isFinite(rawBlank)
+					? Math.max(0, Math.min(MAX_BLANK_PAGES, Math.floor(rawBlank)))
+					: 0;
+				for (let b = 0; b < blankCount && this.pages.length < MAX_PAGES; b++) {
 					const last = this.pages.at(-1) as Page;
 					this.pages.push(this.openPage(last.top + last.height, null));
 				}
@@ -87,7 +94,13 @@ export class PageWalk {
 		// A system too tall for its page ends on a later one; the next system goes there too.
 		for (;;) {
 			const last = this.pages.at(-1) as Page;
-			if (this.bottom < last.top + last.height + last.marginTop) {
+			if (
+				!Number.isFinite(this.bottom) ||
+				!Number.isFinite(last.height) ||
+				last.height <= 0 ||
+				this.pages.length >= MAX_PAGES ||
+				this.bottom < last.top + last.height + last.marginTop
+			) {
 				break;
 			}
 			this.pages.push(this.openPage(last.top + last.height, null));
@@ -130,7 +143,13 @@ export class PageWalk {
 		const pages = [...this.pages];
 		for (;;) {
 			const last = pages.at(-1) as Page;
-			if (this.bottom + last.marginBottom <= last.top + last.height) {
+			if (
+				!Number.isFinite(this.bottom) ||
+				!Number.isFinite(last.height) ||
+				last.height <= 0 ||
+				pages.length >= MAX_PAGES ||
+				this.bottom + last.marginBottom <= last.top + last.height
+			) {
 				break;
 			}
 			pages.push(this.openPage(last.top + last.height, null));

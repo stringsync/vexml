@@ -8,6 +8,19 @@ import {
 } from './loaded-images';
 
 const DATA_URI_SCHEME = /^data:/i;
+const DATA_URI_MIME =
+	/^data:([a-z0-9.+-]+\/[a-z0-9.+-]+)(?:;[a-z0-9.+-]+=[a-z0-9.+-]+)*(?:;base64)?,/i;
+const SAFE_IMAGE_MIMES = new Set([
+	'image/png',
+	'image/jpeg',
+	'image/jpg',
+	'image/gif',
+	'image/webp',
+	'image/bmp',
+	'image/avif',
+	'image/x-icon',
+	'image/vnd.microsoft.icon',
+]);
 const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const DEFAULT_IMAGE_TIMEOUT = Duration.ms(5000);
 const BASE64_CHUNK_SIZE = 0x8000;
@@ -95,10 +108,11 @@ export class DefaultImageLoader implements ImageLoader {
 		}
 		return Promise.all(
 			uris.map(async (uri) => {
-				if (!DATA_URI_SCHEME.test(uri.trim())) {
+				const trimmed = uri.trim();
+				if (!isSafeImageDataUri(trimmed)) {
 					return null;
 				}
-				const loaded = await this.decode(uri.trim());
+				const loaded = await this.decode(trimmed);
 				return loaded ? loaded.image : null;
 			}),
 		);
@@ -110,7 +124,7 @@ export class DefaultImageLoader implements ImageLoader {
 		archive: MArchive | null,
 	): string | null {
 		if (DATA_URI_SCHEME.test(source)) {
-			return source;
+			return isSafeImageDataUri(source) ? source : null;
 		}
 		// ponytail: external URLs (http/https/protocol-relative/other schemes) are skipped rather
 		// than fetched because a cross-origin image without CORS taints the canvas.
@@ -121,10 +135,10 @@ export class DefaultImageLoader implements ImageLoader {
 		if (!entry) {
 			return null;
 		}
-		const mime =
-			entry.mimeType ??
-			(fallbackType?.trim() || null) ??
-			'application/octet-stream';
+		const mime = safeImageMime(entry.mimeType) ?? safeImageMime(fallbackType);
+		if (!mime) {
+			return null;
+		}
 		return `data:${mime};base64,${encodeBase64(entry.bytes)}`;
 	}
 
@@ -173,6 +187,17 @@ export class DefaultImageLoader implements ImageLoader {
 			}
 		});
 	}
+}
+
+function safeImageMime(raw: string | null | undefined): string | null {
+	const mime = raw?.trim().toLowerCase() ?? '';
+	return SAFE_IMAGE_MIMES.has(mime) ? mime : null;
+}
+
+function isSafeImageDataUri(uri: string): boolean {
+	const match = DATA_URI_MIME.exec(uri);
+	const mime = match?.[1]?.toLowerCase();
+	return mime !== undefined && SAFE_IMAGE_MIMES.has(mime);
 }
 
 function encodeBase64(bytes: Uint8Array): string {

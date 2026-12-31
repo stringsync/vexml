@@ -14,8 +14,8 @@ import { testing } from './setup';
  * A new case's first `vex test` run WILL pass (the screenshot becomes its own baseline): review
  * the image, then accept it with `vex test <name> --update`.
  *
- * A stave with no <clef> engraves as treble and a part with no <time> opens in 4/4, so many
- * minimal fixtures show both; only <senza-misura> gives a blank meter (time_senza_misura).
+ * A stave with no <clef> engraves as treble, while a part with no <time> prints no time
+ * signature (matching <senza-misura>, as in time_senza_misura).
  */
 
 describe('render articulations', () => {
@@ -112,6 +112,13 @@ describe('render articulations', () => {
 		);
 	});
 
+	// <fermata>s on rests in two voices: the lower voice inverts unless marked upright; one voice alone stays above.
+	it.concurrent('renders fermata_rest_voices.png', async () => {
+		expect(
+			await testing.render('fermata_rest_voices.musicxml'),
+		).toMatchScreenshot('fermata_rest_voices.png');
+	});
+
 	// <arpeggiate unbroken="yes"> joins both grand-staff hands into one roll; plain stays per stave.
 	it.concurrent('renders arpeggio_unbroken.png', async () => {
 		expect(
@@ -159,6 +166,13 @@ describe('render articulations', () => {
 		expect(
 			await testing.render('arpeggio_numbered.musicxml'),
 		).toMatchScreenshot('arpeggio_numbered.png');
+	});
+
+	// Plain unnumbered same-staff multi-voice <arpeggiate/> joins clear of lower-voice accidentals; opposing directions and unbroken="no" stay separate.
+	it.concurrent('renders arpeggio_voices.png', async () => {
+		expect(await testing.render('arpeggio_voices.musicxml')).toMatchScreenshot(
+			'arpeggio_voices.png',
+		);
 	});
 
 	// Woodwind <hole> shapes, types, and half-closed locations, plus two-headed, extended-style, and circular <arrow>s.

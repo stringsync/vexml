@@ -14,6 +14,11 @@ import {
 } from 'vexflow/core';
 import { noteValueGlyph } from './metronome-glyph';
 import { StaveArticulation } from './stave-articulation';
+import { TabMark } from './tab-mark';
+import { TabTextAnnotation } from './tab-text-annotation';
+import { TabTremolo } from './tab-tremolo';
+import { TechnicalAnnotation } from './technical-annotation';
+import { VexmlStaveNote } from './vexml-stave-note';
 
 /* A note value as <tuplet-type>/<normal-type> name it, with its dot count. */
 export type TupletNoteValue = { type: string; dots: number };
@@ -31,8 +36,13 @@ export type DisplayTupletOptions = TupletOptions & {
 	 * when absent. */
 	bracketWidth?: number | null;
 	/* Whether to rescale the notes' ticks by notesOccupied / numNotes (vexflow's default).
-	 * False for a single-note tremolo whose written value already equals its sounding duration. */
+	 * False for a single-note tremolo whose written value already equals its sounding duration,
+	 * detaching the tuplet from its notes. */
 	rescale?: boolean;
+	/* Whether to keep vexflow's attach-time tick multiplier on the notes (default true).
+	 * False when ticks are rescaled per-note from <time-modification> while keeping the
+	 * tuplet attached to each note's tupletStack for nesting and collision geometry. */
+	applyTicks?: boolean;
 };
 
 /* SMuFL metAugmentationDot, drawn after a metNote*Up glyph. */
@@ -61,6 +71,7 @@ export class DisplayTuplet extends Tuplet {
 	private readonly curved: boolean;
 	private readonly bracketWidth: number | null;
 	private readonly runs: LabelRun[] | null;
+	private readonly initialYOffset: number;
 	private slopedRange: { top: number; bottom: number } | null = null;
 
 	constructor(
@@ -75,14 +86,24 @@ export class DisplayTuplet extends Tuplet {
 			curved,
 			bracketWidth,
 			rescale,
+			applyTicks,
 			...rest
 		} = opts;
 		super(notes, rest);
 		if (rescale === false) {
 			this.detach();
+		} else if (applyTicks === false) {
+			for (const note of this.notes) {
+				note.applyTickMultiplier(
+					this.options.numNotes,
+					this.options.notesOccupied,
+				);
+				note.getTickMultiplier().simplify();
+			}
 		}
 		this.curved = curved ?? false;
 		this.bracketWidth = bracketWidth ?? null;
+		this.initialYOffset = rest.yOffset ?? 0;
 		const ratioed = this.options.ratioed;
 		const typeActual = showType === 'actual' || showType === 'both';
 		const typeNormal = showType === 'both';
@@ -91,8 +112,11 @@ export class DisplayTuplet extends Tuplet {
 		const hasNoteGlyphs = actualGlyphs !== '' || normalGlyphs !== '';
 		if (hasNoteGlyphs) {
 			const showDigits = showNumber !== 'none';
-			const actualDigits = showDigits ? digits(this.options.numNotes) : '';
-			const normalDigits = showDigits ? digits(this.options.notesOccupied) : '';
+			const actualNum = this.options.displayRatio?.[0] ?? this.options.numNotes;
+			const normalNum =
+				this.options.displayRatio?.[1] ?? this.options.notesOccupied;
+			const actualDigits = showDigits ? digits(actualNum) : '';
+			const normalDigits = showDigits ? digits(normalNum) : '';
 			const showNormal =
 				(ratioed && showDigits) || (typeNormal && normalGlyphs !== '');
 			const runs: LabelRun[] = [];
@@ -133,12 +157,16 @@ export class DisplayTuplet extends Tuplet {
 		) {
 			y = Math.max(y, stave.getYForLine(stave.getNumLines() + 0.5));
 		}
-		if (stave && !(stave instanceof TabStave)) {
+		if (stave) {
 			const above = this.getLocation() === Tuplet.LOCATION_TOP;
 			const modPos = above ? Modifier.Position.ABOVE : Modifier.Position.BELOW;
+			const labelHalfHeight =
+				this.runs !== null
+					? this.numeralHeight(this.runs) / 2
+					: this.textElement.getHeight() / 2;
 			const hook = this.options.bracketed
 				? Metrics.get('Tuplet.bracket.legLength')
-				: this.textElement.getHeight() / 2;
+				: labelHalfHeight;
 			const padding = hook + stave.getSpacingBetweenLines() / 4;
 			const extra =
 				this.getNestedTupletCount() *
@@ -147,24 +175,53 @@ export class DisplayTuplet extends Tuplet {
 				(this.options.yOffset ?? 0);
 			const baseY = y - extra;
 			let adjusted = baseY;
+			const isTab = stave instanceof TabStave;
 			for (const note of this.notes) {
-				const members =
-					note.getModifierContext()?.getMembers('Articulation') ?? [];
-				for (const mark of members) {
-					if (
-						!(mark instanceof Articulation) ||
-						mark.getPosition() !== modPos ||
-						mark.checkAttachedNote().getStave() !== stave
-					) {
-						continue;
+				if (!isTab) {
+					const members =
+						note.getModifierContext()?.getMembers('Articulation') ?? [];
+					for (const mark of members) {
+						if (
+							!(mark instanceof Articulation) ||
+							mark.getPosition() !== modPos ||
+							mark.checkAttachedNote().getStave() !== stave
+						) {
+							continue;
+						}
+						const box =
+							mark instanceof StaveArticulation
+								? mark.inkBounds()
+								: mark.getInkBounds();
+						adjusted = above
+							? Math.min(adjusted, box.y - padding)
+							: Math.max(adjusted, box.y + box.h + padding);
 					}
-					const box =
-						mark instanceof StaveArticulation
-							? mark.inkBounds()
-							: mark.getInkBounds();
-					adjusted = above
-						? Math.min(adjusted, box.y - padding)
-						: Math.max(adjusted, box.y + box.h + padding);
+				}
+				for (const mark of note.getModifiers()) {
+					if (mark instanceof TechnicalAnnotation && mark.below === !above) {
+						const bounds = mark.inkVerticalBounds();
+						if (bounds) {
+							adjusted = above
+								? Math.min(adjusted, bounds.top - padding)
+								: Math.max(adjusted, bounds.bottom + padding);
+						}
+					} else if (above && mark instanceof TabTextAnnotation) {
+						const bounds = mark.inkVerticalBounds();
+						if (bounds) {
+							adjusted = Math.min(adjusted, bounds.top - padding);
+						}
+					} else if (
+						(mark instanceof TabMark &&
+							mark.side === (above ? 'above' : 'below')) ||
+						(!above && mark instanceof TabTremolo)
+					) {
+						const bounds = mark.inkVerticalBounds();
+						if (bounds) {
+							adjusted = above
+								? Math.min(adjusted, bounds.top - padding)
+								: Math.max(adjusted, bounds.bottom + padding);
+						}
+					}
 				}
 			}
 			y = adjusted + extra;
@@ -303,8 +360,48 @@ export class DisplayTuplet extends Tuplet {
 		return Boolean(this.options.bracketed);
 	}
 
+	hasVisibleLabel(): boolean {
+		if (this.runs !== null) {
+			return this.runs.length > 0;
+		}
+		return this.textElement.getText() !== '';
+	}
+
+	getLabelWidth(): number {
+		return this.runs
+			? measureRuns(this.runs, Metrics.get('Tuplet.suffix.extraSpacing'))
+			: this.textElement.getWidth();
+	}
+
 	shiftYOffset(delta: number): void {
 		this.options.yOffset = (this.options.yOffset ?? 0) + delta;
+	}
+
+	/** Signed nesting offset (VexFlow's nesting step plus any initial nesting yOffset). */
+	getNestingOffset(): number {
+		return (
+			this.getNestedTupletCount() *
+				Tuplet.NESTING_OFFSET *
+				-this.options.location +
+			this.initialYOffset
+		);
+	}
+
+	/** Bracket (or numeral) centerline Y at horizontal coordinate `x`, accounting for beam slope. */
+	bracketYAt(x: number): number {
+		const first = this.notes[0];
+		const last = this.notes[this.notes.length - 1];
+		if (!first || !last) {
+			return this.getYPosition();
+		}
+		const sloped = this.resolveSlopedBracket(first, last);
+		if (sloped === null) {
+			return this.getYPosition();
+		}
+		const xPos = first.getTieLeftX() - TEXT_GAP;
+		const bodyWidth = last.getTieRightX() - xPos + TEXT_GAP;
+		const center = xPos + bodyWidth / 2;
+		return sloped.yCenter + sloped.slope * (x - center);
 	}
 
 	private numeralHeight(runs: LabelRun[]): number {
@@ -362,6 +459,21 @@ export class DisplayTuplet extends Tuplet {
 				const stemY = stemClearanceY(topY, baseY, above, up, space);
 				if (stemY !== undefined) {
 					req = above ? Math.min(req, stemY) : Math.max(req, stemY);
+				}
+				if (note instanceof VexmlStaveNote) {
+					const opposite = note.getOppositeStemExtents();
+					if (opposite) {
+						const oppY = stemClearanceY(
+							opposite.topY,
+							opposite.baseY,
+							above,
+							!up,
+							space,
+						);
+						if (oppY !== undefined) {
+							req = above ? Math.min(req, oppY) : Math.max(req, oppY);
+						}
+					}
 				}
 				if (above) {
 					const mc = note.getModifierContext();
@@ -421,6 +533,32 @@ export class DisplayTuplet extends Tuplet {
 				req = above
 					? Math.min(req, ink.y - modPad)
 					: Math.max(req, ink.y + ink.h + modPad);
+			}
+			for (const mark of note.getModifiers()) {
+				if (mark instanceof TechnicalAnnotation && mark.below === !above) {
+					const bounds = mark.inkVerticalBounds();
+					if (bounds) {
+						req = above
+							? Math.min(req, bounds.top - modPad)
+							: Math.max(req, bounds.bottom + modPad);
+					}
+				} else if (above && mark instanceof TabTextAnnotation) {
+					const bounds = mark.inkVerticalBounds();
+					if (bounds) {
+						req = Math.min(req, bounds.top - modPad);
+					}
+				} else if (
+					(mark instanceof TabMark &&
+						mark.side === (above ? 'above' : 'below')) ||
+					(!above && mark instanceof TabTremolo)
+				) {
+					const bounds = mark.inkVerticalBounds();
+					if (bounds) {
+						req = above
+							? Math.min(req, bounds.top - modPad)
+							: Math.max(req, bounds.bottom + modPad);
+					}
+				}
 			}
 			if (!Number.isFinite(req)) {
 				continue;

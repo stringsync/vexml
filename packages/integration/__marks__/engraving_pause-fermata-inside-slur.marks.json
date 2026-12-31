@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_pause-fermata-inside-slur.png",
 	"width": 932,
-	"height": 412,
+	"height": 416,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 359,
-				"y": 242
+				"y": 246
 			},
 			"to": {
 				"x": 383,
-				"y": 255
+				"y": 259
 			},
 			"label": "Fermata",
 			"note": "Fermata",
@@ -21,12 +21,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 345,
-				"y": 230
+				"x": 344,
+				"y": 234
 			},
 			"to": {
-				"x": 420,
-				"y": 259
+				"x": 419,
+				"y": 265
 			},
 			"label": "Slur",
 			"note": "Slur",

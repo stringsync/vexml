@@ -92,6 +92,52 @@ describe('VoiceArticulationPlacer', () => {
 		expect(explicitAbove.getPosition()).toBe(Modifier.Position.ABOVE);
 	});
 
+	it.each(['mordent', 'turn', 'mordent_inverted'])(
+		'places an unplaced lower-voice %s below the stave',
+		(type) => {
+			const upper = note('e/5', 'h', 1);
+			const upperOrnament = new StaveOrnament(type);
+			upper.addModifier(upperOrnament);
+
+			const lower = note('g/4', 'h', -1);
+			const lowerOrnament = new StaveOrnament(type);
+			lower.addModifier(lowerOrnament);
+
+			new VoiceArticulationPlacer().place([voiceOf(upper), voiceOf(lower)]);
+			expect(upperOrnament.getPosition()).toBe(Modifier.Position.ABOVE);
+			expect(lowerOrnament.getPosition()).toBe(Modifier.Position.BELOW);
+		},
+	);
+
+	it.each(['mordent', 'turn', 'mordent_inverted'])(
+		'keeps a lower-voice %s above for a single voice, a resting other voice, or explicit placement="above"',
+		(type) => {
+			const single = note('d/5', 'h', -1);
+			const singleOrnament = new StaveOrnament(type);
+			single.addModifier(singleOrnament);
+			new VoiceArticulationPlacer().place([voiceOf(single)]);
+			expect(singleOrnament.getPosition()).toBe(Modifier.Position.ABOVE);
+
+			const restingOther = note('g/4', 'h', -1);
+			const restingOrnament = new StaveOrnament(type);
+			restingOther.addModifier(restingOrnament);
+			new VoiceArticulationPlacer().place([
+				voiceOf(note('b/4', 'hr', 1)),
+				voiceOf(restingOther),
+			]);
+			expect(restingOrnament.getPosition()).toBe(Modifier.Position.ABOVE);
+
+			const lowerExplicit = note('g/4', 'h', -1);
+			const explicitAbove = new StaveOrnament(type, 'above');
+			lowerExplicit.addModifier(explicitAbove);
+			new VoiceArticulationPlacer().place([
+				voiceOf(note('e/5', 'h', 1)),
+				voiceOf(lowerExplicit),
+			]);
+			expect(explicitAbove.getPosition()).toBe(Modifier.Position.ABOVE);
+		},
+	);
+
 	it('inverts a lower-voice default fermata below the stave in double-stemmed writing', () => {
 		const upper = note('e/5', 'h', 1);
 		const upperFermata = new StaveArticulation('a@a')
@@ -110,6 +156,50 @@ describe('VoiceArticulationPlacer', () => {
 		expect(upperFermata.getText()).toBe('\uE4C0');
 		expect(lowerFermata.getPosition()).toBe(Modifier.Position.BELOW);
 		expect(lowerFermata.getText()).toBe('\uE4C1');
+	});
+
+	const fermataRest = (explicitType = false) => {
+		const rest = note('b/4', 'qr', 1);
+		const fermata = new StaveArticulation('a@a')
+			.markFermata({ belowGlyph: '\uE4C1', explicitType })
+			.setPosition(Modifier.Position.ABOVE) as StaveArticulation;
+		rest.addModifier(fermata);
+		return { rest, fermata };
+	};
+
+	it('inverts a fermata on a rest in the lower voice only', () => {
+		const upper = fermataRest();
+		const lower = fermataRest();
+		new VoiceArticulationPlacer().place([
+			voiceOf(upper.rest, note('e/5', 'q', 1)),
+			voiceOf(lower.rest, note('g/4', 'q', -1)),
+		]);
+		expect(upper.fermata.getPosition()).toBe(Modifier.Position.ABOVE);
+		expect(lower.fermata.getPosition()).toBe(Modifier.Position.BELOW);
+		expect(lower.fermata.getText()).toBe('\uE4C1');
+	});
+
+	it('reads the side of a voice of rests alone from its default stem', () => {
+		const lower = fermataRest();
+		new VoiceArticulationPlacer().place(
+			[voiceOf(note('e/5', 'h', 1)), voiceOf(lower.rest)],
+			['up', 'down'],
+		);
+		expect(lower.fermata.getPosition()).toBe(Modifier.Position.BELOW);
+	});
+
+	it('keeps a rest’s fermata above when marked upright or alone on the stave', () => {
+		const upright = fermataRest(true);
+		new VoiceArticulationPlacer().place([
+			voiceOf(note('e/5', 'h', 1)),
+			voiceOf(upright.rest, note('g/4', 'q', -1)),
+		]);
+		const alone = fermataRest();
+		new VoiceArticulationPlacer().place([
+			voiceOf(alone.rest, note('g/4', 'q', -1)),
+		]);
+		expect(upright.fermata.getPosition()).toBe(Modifier.Position.ABOVE);
+		expect(alone.fermata.getPosition()).toBe(Modifier.Position.ABOVE);
 	});
 
 	it('keeps an explicit upright fermata above the stave in the lower voice', () => {
@@ -268,6 +358,56 @@ describe('VoiceArticulationPlacer', () => {
 
 		new VoiceArticulationPlacer().place([voiceOf(single)]);
 		expect(fingering.below).toBe(false);
+	});
+
+	it('places an unplaced upper-voice fingering above the stave when it defaulted below', () => {
+		const upper = note('d/4', 'h', 1);
+		const upperFingering = new FingeringAnnotation('1', true, {
+			lowerVoiceBelow: true,
+		});
+		upper.addModifier(upperFingering);
+
+		const lower = note('g/3', 'h', -1);
+		const lowerFingering = new FingeringAnnotation('5', true, {
+			lowerVoiceBelow: true,
+		});
+		lower.addModifier(lowerFingering);
+
+		new VoiceArticulationPlacer().place([voiceOf(upper), voiceOf(lower)]);
+		expect(upperFingering.below).toBe(false);
+		expect(lowerFingering.below).toBe(true);
+	});
+
+	it('keeps an explicit placement="below" fingering below in the upper voice', () => {
+		const upper = note('e/5', 'h', 1);
+		const explicitBelow = new FingeringAnnotation('1', true, {
+			explicitPlacement: true,
+			lowerVoiceBelow: true,
+		});
+		upper.addModifier(explicitBelow);
+
+		const lower = note('c/4', 'h', -1);
+
+		new VoiceArticulationPlacer().place([voiceOf(upper), voiceOf(lower)]);
+		expect(explicitBelow.below).toBe(true);
+	});
+
+	it('reverses chord fingerings when flipping sides so pitch order stays top-to-bottom', () => {
+		const upper = note('d/4', 'h', 1);
+		const topDigit = new FingeringAnnotation('1', true, {
+			lowerVoiceBelow: true,
+		});
+		const bottomDigit = new FingeringAnnotation('2', true, {
+			lowerVoiceBelow: true,
+		});
+		upper.addModifier(topDigit);
+		upper.addModifier(bottomDigit);
+
+		const lower = note('g/3', 'h', -1);
+		new VoiceArticulationPlacer().place([voiceOf(upper), voiceOf(lower)]);
+		expect(upper.getModifiers()).toEqual([bottomDigit, topDigit]);
+		expect(bottomDigit.below).toBe(false);
+		expect(topDigit.below).toBe(false);
 	});
 
 	it('deduplicates identical above-stave accents on a shared beat and keeps the highest note mark', () => {

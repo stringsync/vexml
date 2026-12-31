@@ -1,5 +1,7 @@
 import { Articulation, Modifier, type StaveNote, Stem } from 'vexflow/core';
+import { FingeringAnnotation } from './fingering-annotation';
 import { StaveArticulation } from './stave-articulation';
+import { VexmlStaveNote } from './vexml-stave-note';
 
 /** How many px cheaper the other side must score before it replaces the rules' side. */
 const PREFERRED_SIDE_BONUS = 8;
@@ -63,6 +65,13 @@ export class SlurObstacles {
 			top = Math.min(top, topY, baseY);
 			bottom = Math.max(bottom, topY, baseY);
 		}
+		if (note instanceof VexmlStaveNote) {
+			const opposite = note.getOppositeStemExtents();
+			if (opposite) {
+				top = Math.min(top, opposite.topY, opposite.baseY);
+				bottom = Math.max(bottom, opposite.topY, opposite.baseY);
+			}
+		}
 		return { top, bottom };
 	}
 
@@ -98,6 +107,33 @@ export class SlurObstacles {
 			}
 		}
 		return top === Infinity ? null : { top, bottom };
+	}
+
+	/** Pinned vertical bounds and half-width of fingerings sitting under a slur on `above` side. */
+	fingeringsOnSide(
+		note: StaveNote,
+		above: boolean,
+	): { top: number; bottom: number; halfWidth: number } | null {
+		let top = Infinity;
+		let bottom = -Infinity;
+		let halfWidth = 0;
+		for (const mod of note.getModifiers()) {
+			if (
+				!(mod instanceof FingeringAnnotation) ||
+				mod.below === above ||
+				mod.clearedOverSlur
+			) {
+				continue;
+			}
+			const bounds = mod.inkVerticalBounds();
+			if (!bounds) {
+				continue;
+			}
+			top = Math.min(top, bounds.top);
+			bottom = Math.max(bottom, bounds.bottom);
+			halfWidth = Math.max(halfWidth, mod.getWidth() / 2, 4);
+		}
+		return top === Infinity ? null : { top, bottom, halfWidth };
 	}
 
 	/** Bounding boxes of any fermatas attached on the given side of `note`. */

@@ -85,6 +85,26 @@ describe('readTimeline', () => {
 		expect(timeline.getDurationMs()).toBe(24000);
 	});
 
+	it('unrolls D.S. al Coda with repeats inside the coda', async () => {
+		const xml = scoreOf([
+			{ pitch: 'C', extra: '<sound tempo="60"/><sound segno="s"/>' },
+			{ pitch: 'D', extra: '<sound tocoda="k"/>' },
+			{ pitch: 'E', extra: '<sound dalsegno="s"/>' },
+			{
+				pitch: 'F',
+				leftBarline: '<repeat direction="forward"/>',
+				extra: '<sound coda="k"/>',
+			},
+			{ pitch: 'G', rightBarline: '<repeat direction="backward"/>' },
+			{ pitch: 'A' },
+		]);
+		const timeline = await readTimeline(xml);
+
+		expect(timeline.getBars().map((bar) => bar.measureIndex)).toEqual([
+			0, 1, 2, 0, 1, 3, 4, 3, 4, 5,
+		]);
+	});
+
 	it('unrolls D.S. al Coda with repeats skipped on the D.S. pass', async () => {
 		const xml = scoreOf([
 			{ pitch: 'C', extra: '<sound tempo="60"/>' },
@@ -230,9 +250,6 @@ describe('readTimeline', () => {
 		]);
 		const timeline = await readTimeline(xml);
 
-		// Pass 1: M0 (60bpm, 4s) -> M1 (60bpm, 4s)
-		// Pass 2: M0 (120bpm via time-only="2", 2s) -> M1 (120bpm, 2s) -> M2 (120bpm, 2s) -> D.S.
-		// Pass 3: M0 (60bpm, 4s) -> M1 (60bpm, 4s, tocoda fires on visit 3) -> M3 (60bpm, 4s)
 		expect(timeline.getBars().map((bar) => bar.measureIndex)).toEqual([
 			0, 1, 0, 1, 2, 0, 1, 3,
 		]);
@@ -348,8 +365,6 @@ describe('readTimeline', () => {
 		const timeline = await readTimeline(xml);
 		const bars = timeline.getBars();
 
-		// M0: 4b @ 60bpm = 4000ms
-		// M1: 2b @ 60bpm (2000ms) + 2b @ 120bpm (1000ms) = 3000ms -> ends at 7000ms
 		expect(bars[0]?.endMs).toBeCloseTo(4000);
 		expect(bars[1]?.endMs).toBeCloseTo(7000);
 	});
@@ -647,7 +662,451 @@ describe('readTimeline', () => {
 			'bend-release',
 		);
 	});
+
+	it('holds a fermata by its shape in every part, then goes on at the tempo it left', async () => {
+		const timeline = await readTimeline(
+			partsOf(
+				[
+					`${SOUND_60}${note('C', 2)}${note('D', 2, '<fermata/>')}`,
+					note('E', 4),
+				],
+				[`${note('C', 2)}${note('D', 1)}${note('E', 1)}`, note('G', 4)],
+			),
+		);
+
+		// The half note lasts 1.75 times its two beats, all of it after the other part's last note.
+		expect(
+			timeline.getSteps().map(({ startMs, endMs }) => [startMs, endMs]),
+		).toEqual([
+			[0, 2000],
+			[2000, 3000],
+			[3000, 5500],
+			[5500, 9500],
+		]);
+		expect(timeline.getBars()[1]?.startMs).toBe(5500);
+		expect(timeline.beatsToMs(4)).toBe(timeline.getBars()[0]?.endMs ?? 0);
+		expect(timeline.getDurationMs()).toBe(9500);
+		expect(timeline.getDurationBeats()).toBe(8);
+	});
+
+	it('holds longer for a square fermata than an angled one, and holds a rest', async () => {
+		const lengthOf = async (body: string) =>
+			(await readTimeline(partsOf([`${SOUND_60}${body}`]))).getDurationMs();
+
+		expect(await lengthOf(note('C', 4))).toBe(4000);
+		expect(
+			await lengthOf(note('C', 4, '<fermata>angled</fermata>')),
+		).toBeCloseTo(5400);
+		expect(
+			await lengthOf(note('C', 4, '<fermata>square</fermata>')),
+		).toBeCloseTo(9000);
+		expect(
+			await lengthOf(
+				'<note><rest measure="yes"/><duration>4</duration><notations><fermata/></notations></note>',
+			),
+		).toBeCloseTo(7000);
+	});
+
+	it('holds a fermata on every pass of a repeat', async () => {
+		const timeline = await readTimeline(
+			partsOf([
+				`${SOUND_60}${note('C', 4, '<fermata/>')}<barline location="right"><repeat direction="backward"/></barline>`,
+			]),
+		);
+		expect(timeline.getBars()).toEqual([
+			{ measureIndex: 0, startMs: 0, endMs: 7000 },
+			{ measureIndex: 0, startMs: 7000, endMs: 14000 },
+		]);
+	});
+
+	it('slows through a rit. onto the next tempo, the same however many parts print it', async () => {
+		const quarters = ['C', 'D', 'E', 'F'].map((step) => note(step, 1)).join('');
+		const opening = `${SOUND_60.replace('60', '120')}${words('rit.')}${quarters}`;
+		const closing = `${SOUND_60}${note('G', 4)}`;
+		const timeline = await readTimeline(
+			partsOf(
+				[opening, closing],
+				[`${words('rit.')}${quarters}`, note('G', 4)],
+			),
+		);
+		const lengths = timeline
+			.getSteps()
+			.slice(0, 4)
+			.map((step) => step.endMs - step.startMs);
+
+		expect(lengths).toEqual([...lengths].sort((a, b) => a - b));
+		expect(new Set(lengths).size).toBe(4);
+		expect(timeline.getBars()[0]?.endMs).toBeCloseTo(4000 * Math.LN2);
+		expect(timeline.getDurationMs()).toBeCloseTo(4000 * Math.LN2 + 4000);
+	});
+
+	it('plays an accel. to the end of its dashed line, and back at "a tempo"', async () => {
+		const line = (type: string) =>
+			`<direction><direction-type>${type === 'start' ? '<words>accel.</words>' : ''}</direction-type><direction-type><dashes type="${type}" number="1"/></direction-type></direction>`;
+		const timeline = await readTimeline(
+			partsOf([
+				`${SOUND_60}${line('start')}${note('C', 4)}${line('stop')}`,
+				note('D', 4),
+				`${words('a tempo')}${note('E', 4)}`,
+			]),
+		);
+		const [glide, reached, back] = timeline
+			.getBars()
+			.map((bar) => bar.endMs - bar.startMs);
+
+		expect(glide).toBeCloseTo(12000 * Math.log(4 / 3));
+		expect(reached).toBeCloseTo(3000);
+		expect(back).toBeCloseTo(4000);
+	});
+
+	it('leaves the tempo to a <sound tempo> written with the word', async () => {
+		const timeline = await readTimeline(
+			partsOf([
+				`${SOUND_60}${note('C', 4)}`,
+				`<direction><direction-type><words>rit.</words></direction-type><sound tempo="40"/></direction>${note('D', 4)}`,
+			]),
+		);
+		expect(timeline.getDurationMs()).toBe(10000);
+	});
+
+	it('keeps the music the same length around a gap inside a rit. with a fermata', async () => {
+		const xml = partsOf([
+			`${SOUND_60}${words('rit.')}${note('C', 4)}`,
+			note('D', 4, '<fermata/>'),
+			`${words('a tempo')}${note('E', 4)}`,
+		]);
+		const plain = await readTimeline(xml);
+		const gapped = await readTimeline(xml, {
+			gaps: [{ beforeMeasureIndex: 1, durationMs: 2500 }],
+		});
+		expect(gapped.getDurationMs()).toBeCloseTo(plain.getDurationMs() + 2500, 6);
+		expect(gapped.getBars()[2]?.startMs).toBeCloseTo(
+			(plain.getBars()[1]?.startMs ?? 0) + 2500,
+			6,
+		);
+	});
+
+	it('emits sounding pitch for a chromatically transposing instrument (Bb clarinet)', async () => {
+		const xml = partsOf([
+			`<attributes><transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>${note('C', 4)}`,
+		]);
+		const timeline = await readTimeline(xml);
+		expect(
+			timeline.getSteps().map((step) => step.started.map((n) => n.pitch)),
+		).toEqual([['Bb/3']]);
+	});
+
+	it('emits sounding pitch for an octave-transposing instrument (guitar)', async () => {
+		const xml = partsOf([
+			`<attributes><transpose><diatonic>0</diatonic><chromatic>0</chromatic><octave-change>-1</octave-change></transpose></attributes>${note('C', 4)}`,
+		]);
+		const timeline = await readTimeline(xml);
+		expect(
+			timeline.getSteps().map((step) => step.started.map((n) => n.pitch)),
+		).toEqual([['C/3']]);
+	});
+
+	it('applies a mid-measure <transpose> change to subsequent notes only', async () => {
+		const xml = partsOf([
+			`${note('C', 2)}<attributes><transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>${note('C', 2)}`,
+		]);
+		const timeline = await readTimeline(xml);
+		expect(
+			timeline.getSteps().map((step) => step.started.map((n) => n.pitch)),
+		).toEqual([['C/4'], ['Bb/3']]);
+	});
+
+	it('keeps written pitch for a non-transposing part', async () => {
+		const xml = partsOf([note('C', 4)]);
+		const timeline = await readTimeline(xml);
+		expect(
+			timeline.getSteps().map((step) => step.started.map((n) => n.pitch)),
+		).toEqual([['C/4']]);
+	});
+
+	it('sounds written notes under measure-repeat, beat-repeat, and slash styles while keeping multi-measure rests silent', async () => {
+		const quarters = (step: string) =>
+			Array.from(
+				{ length: 4 },
+				() =>
+					`<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>`,
+			).join('');
+
+		const measureRepeatXml = partsOf([
+			quarters('C'),
+			`<attributes><measure-style><measure-repeat type="start">1</measure-repeat></measure-style></attributes>${quarters('C')}`,
+			quarters('C'),
+			`<attributes><measure-style><measure-repeat type="stop"/></measure-style></attributes>${quarters('G')}`,
+			quarters('A'),
+		]);
+		const measureRepeat = await readTimeline(measureRepeatXml);
+		const measureRepeatStarted = measureRepeat
+			.getSteps()
+			.flatMap((step) => step.started.map((n) => n.pitch));
+		expect(measureRepeatStarted).toHaveLength(20);
+		expect(measureRepeatStarted).toEqual([
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'G/4',
+			'G/4',
+			'G/4',
+			'G/4',
+			'A/4',
+			'A/4',
+			'A/4',
+			'A/4',
+		]);
+
+		const slashXml = partsOf([
+			quarters('C'),
+			`<attributes><measure-style><slash type="start"/></measure-style></attributes>${quarters('D')}`,
+			`<attributes><measure-style><slash type="stop"/></measure-style></attributes>${quarters('E')}`,
+		]);
+		const slash = await readTimeline(slashXml);
+		const slashStarted = slash
+			.getSteps()
+			.flatMap((step) => step.started.map((n) => n.pitch));
+		expect(slashStarted).toHaveLength(12);
+		expect(slashStarted).toEqual([
+			'C/4',
+			'C/4',
+			'C/4',
+			'C/4',
+			'D/4',
+			'D/4',
+			'D/4',
+			'D/4',
+			'E/4',
+			'E/4',
+			'E/4',
+			'E/4',
+		]);
+
+		const beatRepeatXml = partsOf([
+			`<attributes><measure-style><beat-repeat type="start"/></measure-style></attributes>${quarters('F')}`,
+			`<attributes><measure-style><beat-repeat type="stop"/></measure-style></attributes>${quarters('G')}`,
+		]);
+		const beatRepeat = await readTimeline(beatRepeatXml);
+		const beatRepeatStarted = beatRepeat
+			.getSteps()
+			.flatMap((step) => step.started.map((n) => n.pitch));
+		expect(beatRepeatStarted).toEqual([
+			'F/4',
+			'F/4',
+			'F/4',
+			'F/4',
+			'G/4',
+			'G/4',
+			'G/4',
+			'G/4',
+		]);
+
+		const multiRestXml = partsOf([
+			'<attributes><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes><note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>',
+			'<note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>',
+			quarters('C'),
+		]);
+		const multiRest = await readTimeline(multiRestXml);
+		const multiRestStarted = multiRest
+			.getSteps()
+			.flatMap((step) => step.started.map((n) => n.pitch));
+		expect(multiRestStarted).toEqual(['C/4', 'C/4', 'C/4', 'C/4']);
+	});
+
+	it('does not back-jump on a lone volta ending without a backward repeat', async () => {
+		const xml = scoreOf([
+			{ pitch: 'C', extra: '<sound tempo="60"/>' },
+			{
+				pitch: 'D',
+				leftBarline: '<ending number="2" type="start"/>',
+				rightBarline: '<ending number="2" type="discontinue"/>',
+			},
+			{ pitch: 'E' },
+		]);
+		const timeline = await readTimeline(xml);
+
+		expect(timeline.getBars().map((bar) => bar.measureIndex)).toEqual([
+			0, 1, 2,
+		]);
+	});
+
+	it('keeps a volta grouped when the 1st ending stops one measure before its backward repeat', async () => {
+		const xml = scoreOf([
+			{
+				pitch: 'C',
+				leftBarline:
+					'<bar-style>heavy-light</bar-style><repeat direction="forward"/>',
+				extra: '<sound tempo="60"/>',
+			},
+			{ pitch: 'D' },
+			{
+				pitch: 'E',
+				leftBarline: '<ending number="1" type="start"/>',
+				rightBarline: '<ending number="1" type="stop"/>',
+			},
+			{
+				pitch: 'F',
+				rightBarline:
+					'<bar-style>light-heavy</bar-style><repeat direction="backward"/>',
+			},
+			{
+				pitch: 'G',
+				leftBarline: '<ending number="2" type="start"/>',
+				rightBarline: '<ending number="2" type="stop"/>',
+			},
+			{ pitch: 'A' },
+		]);
+		const timeline = await readTimeline(xml);
+
+		expect(timeline.getBars().map((bar) => bar.measureIndex)).toEqual([
+			0, 1, 2, 3, 0, 1, 4, 5,
+		]);
+	});
+
+	it('preserves standard single-measure and multi-measure 1st/2nd ending playback', async () => {
+		const single = scoreOf([
+			{
+				pitch: 'C',
+				leftBarline: '<repeat direction="forward"/>',
+				extra: '<sound tempo="60"/>',
+			},
+			{
+				pitch: 'D',
+				leftBarline: '<ending number="1" type="start"/>',
+				rightBarline:
+					'<ending number="1" type="stop"/><repeat direction="backward"/>',
+			},
+			{
+				pitch: 'E',
+				leftBarline: '<ending number="2" type="start"/>',
+				rightBarline: '<ending number="2" type="discontinue"/>',
+			},
+			{ pitch: 'F' },
+		]);
+		expect(
+			(await readTimeline(single)).getBars().map((bar) => bar.measureIndex),
+		).toEqual([0, 1, 0, 2, 3]);
+
+		const multi = scoreOf([
+			{
+				pitch: 'C',
+				leftBarline: '<repeat direction="forward"/>',
+				extra: '<sound tempo="60"/>',
+			},
+			{
+				pitch: 'D',
+				leftBarline: '<ending number="1" type="start"/>',
+			},
+			{
+				pitch: 'E',
+				rightBarline:
+					'<ending number="1" type="stop"/><repeat direction="backward"/>',
+			},
+			{
+				pitch: 'F',
+				leftBarline: '<ending number="2" type="start"/>',
+				rightBarline: '<ending number="2" type="stop"/>',
+			},
+			{ pitch: 'G' },
+		]);
+		expect(
+			(await readTimeline(multi)).getBars().map((bar) => bar.measureIndex),
+		).toEqual([0, 1, 2, 0, 3, 4]);
+	});
+
+	it('mutes print-object="no" notes while keeping their timeline beat slot', async () => {
+		const xml = partsOf([
+			`${SOUND_60}<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><lyric number="1"><text>G</text></lyric></note>` +
+				`<note print-object="no"><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><lyric number="1"><text>AInvis</text></lyric></note>` +
+				`<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><lyric number="1"><text>B</text></lyric></note>` +
+				`<note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>`,
+		]);
+		const timeline = await readTimeline(xml);
+
+		expect(
+			timeline.getSteps().map((step) => ({
+				startMs: step.startMs,
+				endMs: step.endMs,
+				started: step.started.map((n) => n.pitch),
+				sustained: step.sustained.map((n) => n.pitch),
+			})),
+		).toEqual([
+			{ startMs: 0, endMs: 1000, started: ['G/4'], sustained: [] },
+			{ startMs: 1000, endMs: 2000, started: [], sustained: [] },
+			{ startMs: 2000, endMs: 3000, started: ['B/4'], sustained: [] },
+			{ startMs: 3000, endMs: 4000, started: [], sustained: [] },
+		]);
+	});
+
+	it('keeps visible notes sounding when sharing a beat with a print-object="no" note', async () => {
+		const xml = partsOf([
+			`${SOUND_60}<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>` +
+				`<note print-object="no"><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>` +
+				`<note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>` +
+				`<note print-object="no"><chord/><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>` +
+				`<note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>` +
+				`<backup><duration>4</duration></backup>` +
+				`<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type></note>` +
+				`<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type></note>` +
+				`<note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><voice>2</voice><type>half</type></note>`,
+		]);
+		const timeline = await readTimeline(xml);
+
+		expect(
+			timeline.getSteps().map((step) => ({
+				startMs: step.startMs,
+				started: step.started.map((n) => n.pitch).sort(),
+				sustained: step.sustained.map((n) => n.pitch).sort(),
+			})),
+		).toEqual([
+			{ startMs: 0, started: ['C/4', 'G/4'], sustained: [] },
+			{ startMs: 1000, started: ['D/4'], sustained: [] },
+			{ startMs: 2000, started: ['B/4', 'E/4'], sustained: [] },
+			{ startMs: 3000, started: [], sustained: ['E/4'] },
+		]);
+	});
 });
+
+const SOUND_60 = '<sound tempo="60"/>';
+
+const words = (text: string) =>
+	`<direction><direction-type><words>${text}</words></direction-type></direction>`;
+
+const note = (step: string, beats: number, notations = '') =>
+	`<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>${beats}</duration>${
+		notations ? `<notations>${notations}</notations>` : ''
+	}</note>`;
+
+function partsOf(...parts: string[][]): string {
+	const ids = parts.map((_, i) => `P${i + 1}`);
+	const attributes =
+		'<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>';
+	return `<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list>${ids.map((id) => `<score-part id="${id}"><part-name>${id}</part-name></score-part>`).join('')}</part-list>
+  ${parts
+		.map(
+			(bodies, p) =>
+				`<part id="${ids[p]}">${bodies
+					.map(
+						(body, i) =>
+							`<measure number="${i + 1}">${i === 0 ? attributes : ''}${body}</measure>`,
+					)
+					.join('')}</part>`,
+		)
+		.join('')}
+</score-partwise>`;
+}
 
 interface MeasureSpec {
 	pitch: string;

@@ -111,10 +111,8 @@ export class ChordParenthesis extends Parenthesis {
 		if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
 			return null;
 		}
-		const space =
-			note.getStave()?.getSpacingBetweenLines() ?? STAVE_LINE_DISTANCE;
-		const scale = note.getFontScale();
-		const reach = END_REACH_SPACES * space * scale;
+		// The reach follows the head size, which getFontScale already brings to a scaled stave.
+		const reach = END_REACH_SPACES * STAVE_LINE_DISTANCE * note.getFontScale();
 		return { top: minY - reach, bottom: maxY + reach };
 	}
 

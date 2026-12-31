@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
@@ -25,26 +26,19 @@ const SCREENSHOTS_DIR = path.resolve(import.meta.dir, './__screenshots__');
 const DIFF_DIR = path.resolve(import.meta.dir, './__diffs__');
 const ROOT = path.resolve(import.meta.dir, '../..');
 const UPDATE = process.env.UPDATE_SCREENSHOTS === '1';
+const SHARD_STATE_PATH = process.env.VEX_TEST_SHARD_STATE;
 
 const log = new ConsoleLogger();
 
+let atomicSeq = 0;
+function writeFileAtomic(dest: string, data: Buffer | string): void {
+	const tmp = `${dest}.${process.pid}.${++atomicSeq}.tmp`;
+	writeFileSync(tmp, data);
+	renameSync(tmp, dest);
+}
+
 // Every diff written this run; stale ones are whatever's left over in DIFF_DIR.
 const seenDiffs = new Set<string>();
-afterAll(() => {
-	if (!existsSync(DIFF_DIR)) {
-		return;
-	}
-	for (const f of readdirSync(DIFF_DIR)) {
-		const png = f.replace(/\.json$/, '.png');
-		if ((f.endsWith('.png') || f.endsWith('.json')) && !seenDiffs.has(png)) {
-			rmSync(path.join(DIFF_DIR, f));
-			if (f.endsWith('.png')) {
-				log.info(`removed stale diff ${f}`);
-			}
-		}
-	}
-	// vex test bind-mounts this directory; removing the mount point fails with EBUSY.
-});
 
 // Every baseline touched this run; orphans are whatever's left over in SCREENSHOTS_DIR.
 const seen = new Set<string>();
@@ -54,49 +48,82 @@ const added = new Set<string>();
 const updated = new Set<string>();
 const deleted = new Set<string>();
 
-if (process.env.CLEANUP_ORPHANED_SCREENSHOTS === '1') {
+if (SHARD_STATE_PATH) {
+	// Under sharded runs, each worker exports what it saw and lets the coordinator clean stale
+	// diffs / orphaned baselines once across the merged union and print one report.
 	afterAll(() => {
-		if (existsSync(SCREENSHOTS_DIR)) {
-			for (const f of readdirSync(SCREENSHOTS_DIR)) {
-				if (f.endsWith('.png') && !seen.has(f)) {
-					rmSync(path.join(SCREENSHOTS_DIR, f));
-					deleted.add(f);
+		mkdirSync(path.dirname(SHARD_STATE_PATH), { recursive: true });
+		writeFileAtomic(
+			SHARD_STATE_PATH,
+			JSON.stringify({
+				seen: [...seen],
+				seenDiffs: [...seenDiffs],
+				added: [...added],
+				updated: [...updated],
+			}),
+		);
+	});
+} else {
+	afterAll(() => {
+		if (!existsSync(DIFF_DIR)) {
+			return;
+		}
+		for (const f of readdirSync(DIFF_DIR)) {
+			const png = f.replace(/\.json$/, '.png');
+			if ((f.endsWith('.png') || f.endsWith('.json')) && !seenDiffs.has(png)) {
+				rmSync(path.join(DIFF_DIR, f));
+				if (f.endsWith('.png')) {
+					log.info(`removed stale diff ${f}`);
 				}
 			}
 		}
+		// vex test bind-mounts this directory; removing the mount point fails with EBUSY.
+	});
+
+	if (process.env.CLEANUP_ORPHANED_SCREENSHOTS === '1') {
+		afterAll(() => {
+			if (existsSync(SCREENSHOTS_DIR)) {
+				for (const f of readdirSync(SCREENSHOTS_DIR)) {
+					if (f.endsWith('.png') && !seen.has(f)) {
+						rmSync(path.join(SCREENSHOTS_DIR, f));
+						deleted.add(f);
+					}
+				}
+			}
+		});
+	}
+
+	// Report registered last so it runs after the cleanup afterAll above.
+	afterAll(() => {
+		let first = true;
+		const report = (
+			icon: string,
+			label: string,
+			set: Set<string>,
+			dir: string,
+		) => {
+			if (set.size === 0) {
+				return;
+			}
+			if (!first) {
+				log.info('');
+			}
+			first = false;
+			log.info(`${icon} ${label} ${set.size} screenshot(s):`);
+			for (const f of [...set].sort()) {
+				log.info(`    ${path.relative(ROOT, path.join(dir, f))}`);
+			}
+		};
+		log.info(color.bold('\nScreenshot report'));
+		report(color.green('✓'), 'added', added, SCREENSHOTS_DIR);
+		report(color.yellow('↻'), 'updated', updated, SCREENSHOTS_DIR);
+		report(color.red('✗'), 'deleted', deleted, SCREENSHOTS_DIR);
+		report(color.red('Δ'), 'diffed', seenDiffs, DIFF_DIR);
+		if (added.size + updated.size + deleted.size === 0) {
+			log.info(`${color.green('✓')} no screenshot changes`);
+		}
 	});
 }
-
-// Report registered last so it runs after the cleanup afterAll above.
-afterAll(() => {
-	let first = true;
-	const report = (
-		icon: string,
-		label: string,
-		set: Set<string>,
-		dir: string,
-	) => {
-		if (set.size === 0) {
-			return;
-		}
-		if (!first) {
-			log.info('');
-		}
-		first = false;
-		log.info(`${icon} ${label} ${set.size} screenshot(s):`);
-		for (const f of [...set].sort()) {
-			log.info(`    ${path.relative(ROOT, path.join(dir, f))}`);
-		}
-	};
-	log.info(color.bold('\nScreenshot report'));
-	report(color.green('✓'), 'added', added, SCREENSHOTS_DIR);
-	report(color.yellow('↻'), 'updated', updated, SCREENSHOTS_DIR);
-	report(color.red('✗'), 'deleted', deleted, SCREENSHOTS_DIR);
-	report(color.red('Δ'), 'diffed', seenDiffs, DIFF_DIR);
-	if (added.size + updated.size + deleted.size === 0) {
-		log.info(`${color.green('✓')} no screenshot changes`);
-	}
-});
 
 expect.extend({
 	/** Diff a screenshot against its baseline; record when missing or UPDATE_SCREENSHOTS=1. */
@@ -112,7 +139,7 @@ expect.extend({
 				updated.add(filename);
 			}
 			mkdirSync(SCREENSHOTS_DIR, { recursive: true });
-			writeFileSync(baseline, buf);
+			writeFileAtomic(baseline, buf);
 			return { pass: true, message: () => `wrote baseline ${filename}` };
 		}
 
@@ -149,11 +176,11 @@ expect.extend({
 		if (mismatch > 0 || sizeMismatch) {
 			seenDiffs.add(filename);
 			mkdirSync(DIFF_DIR, { recursive: true });
-			writeFileSync(
+			writeFileAtomic(
 				path.join(DIFF_DIR, filename),
 				composite(expected, diff, got, width, height),
 			);
-			writeFileSync(
+			writeFileAtomic(
 				path.join(DIFF_DIR, filename.replace(/\.png$/, '.json')),
 				JSON.stringify({
 					...caller(),

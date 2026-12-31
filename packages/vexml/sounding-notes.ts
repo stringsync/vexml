@@ -33,6 +33,7 @@ export class SoundingNotes {
 		private readonly staves: StavePlan,
 		private readonly parts: Part[],
 		private readonly expressions?: ExpressionResolver,
+		private readonly includeMeasureStyleNotes = false,
 	) {}
 
 	/* The notes the draw will collect in measure `m`. */
@@ -44,7 +45,8 @@ export class SoundingNotes {
 		placeholders = [];
 		// A multirest lead draws the consolidated bar in place of its notes, and a stave under a
 		// measure style (a measure repeat, or beat repeats or slashes across the whole measure)
-		// draws its sign instead (see DrawPass.buildStave).
+		// draws its sign instead (see DrawPass.buildStave), though playback timelines still sound
+		// the written notes inside measure styles.
 		this.multiRests ??= this.reader.multiRestsOf(this.parts);
 		// The rest of a multirest's run is not drawn at all.
 		if (this.multiRests.hidden.has(m)) {
@@ -58,7 +60,8 @@ export class SoundingNotes {
 			for (const staffNumber of this.staves.visibleNumbers(part)) {
 				if (
 					this.multiRests.leads.has(m) ||
-					this.reader.measureStyleOf(measure, staffNumber)
+					(!this.includeMeasureStyleNotes &&
+						this.reader.measureStyleOf(measure, staffNumber))
 				) {
 					continue;
 				}

@@ -34,6 +34,13 @@ export class SpacedBeam extends Beam {
 		return this;
 	}
 
+	/* Bring a set distance down (or up) to a scaled stave's share of it. */
+	scaleDistance(ratio: number): void {
+		if (this.distance !== null) {
+			this.distance *= ratio;
+		}
+	}
+
 	setHooks(hooks: ReadonlyMap<string, BeamHookDirection>): this {
 		this.hooks = new Map(hooks);
 		return this;

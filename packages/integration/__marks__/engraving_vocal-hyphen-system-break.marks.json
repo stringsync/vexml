@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_vocal-hyphen-system-break.png",
 	"width": 932,
-	"height": 897,
+	"height": 899,
 	"marks": [
 		{
 			"kind": "box",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 139,
-				"y": 654
+				"y": 656
 			},
 			"to": {
 				"x": 143,
-				"y": 655
+				"y": 657
 			},
 			"label": "Break hyphen",
 			"note": "Break hyphen",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 162,
-				"y": 827
+				"y": 829
 			},
 			"to": {
 				"x": 165,
-				"y": 828
+				"y": 830
 			},
 			"label": "Break hyphen",
 			"note": "Break hyphen",

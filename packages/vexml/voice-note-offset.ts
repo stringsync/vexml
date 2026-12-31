@@ -103,6 +103,13 @@ function offsetPair(tickable: Tickable, ties?: VoiceTieEnds): void {
 		return;
 	}
 	if (
+		(plainStemmedNote(first) && plainStemlessNote(second)) ||
+		(plainStemmedNote(second) && plainStemlessNote(first))
+	) {
+		offsetStemmedAndStemless(context, members, first, second);
+		return;
+	}
+	if (
 		!plainStemmedNote(up) ||
 		!plainStemmedNote(down) ||
 		up.getStemDirection() !== Stem.UP ||
@@ -153,24 +160,22 @@ function offsetPair(tickable: Tickable, ties?: VoiceTieEnds): void {
 		}
 		return;
 	}
-	if (crossed && !singleNotes && upDots.length > 0 && downDots.length > 0) {
-		// Crossed dotted chords align all dots in one column after both chords
-		// on distinct staff spaces, matching MuseScore (Behind Bars p. 58).
-		context.preFormat();
-		const stemRight = up.getXShift() + up.getGlyphWidth();
-		const halfSpace = (up.getStave()?.getSpacingBetweenLines() ?? 10) / 2;
-		const extra = alignDotColumns(
-			up,
-			upDots,
-			down,
-			downDots,
-			stemRight + halfSpace,
-		);
-		if (extra > 0) {
-			context.getState().rightShift += extra;
+	if (!singleNotes && (upDots.length > 0 || downDots.length > 0)) {
+		if (
+			offsetDottedChords(
+				context,
+				members,
+				second,
+				up,
+				down,
+				upDots,
+				downDots,
+				crossed,
+				gap,
+			)
+		) {
+			return;
 		}
-		assignDotRows(up, upDots, down, downDots);
-		return;
 	}
 	const bothDottedCrossed =
 		singleNotes && upDots.length > 0 && downDots.length > 0 && gap === -0.5;
@@ -461,6 +466,186 @@ function sharedDottedHead(
 	);
 }
 
+function offsetStemmedAndStemless(
+	context: ModifierContext,
+	members: ReturnType<ModifierContext['getMembers']>,
+	first: StaveNote,
+	second: StaveNote,
+): void {
+	const [stemmed, stemless] = plainStemmedNote(first)
+		? [first, second]
+		: [second, first];
+	const sLines = stemmed.getKeyProps().map(({ line }) => line);
+	const wLines = stemless.getKeyProps().map(({ line }) => line);
+	const headCollision = sLines.some((s) =>
+		wLines.some((w) => Math.abs(s - w) < 1),
+	);
+	const stemLen = stemmed.getStemLength() / 10;
+	const stemDir = stemmed.getStemDirection();
+	const stemMin =
+		stemDir === Stem.UP ? Math.min(...sLines) : Math.min(...sLines) - stemLen;
+	const stemMax =
+		stemDir === Stem.UP ? Math.max(...sLines) + stemLen : Math.max(...sLines);
+	const stemCollision = wLines.some(
+		(w) => w >= stemMin - 0.5 && w <= stemMax + 0.5,
+	);
+	if (!headCollision && !stemCollision) {
+		// Bypass VexFlow's StaveNote.format, which flips the stemmed note when
+		// paired with a stemless whole note regardless of pitch order.
+		formatPair(context, members, second, second, 0);
+		return;
+	}
+	const left = stemless;
+	const right = stemmed;
+	const shift =
+		Math.max(left.getVoiceShiftWidth(), right.getVoiceShiftWidth()) + 2;
+	formatPair(context, members, second, right, shift);
+	const leftDots = Dot.getDots(left);
+	const rightDots = Dot.getDots(right);
+	if (leftDots.length === 0) {
+		return;
+	}
+	const rightEdge = right.getXShift() + right.getVoiceShiftWidth();
+	const halfSpace = (right.getStave()?.getSpacingBetweenLines() ?? 10) / 2;
+	if (rightDots.length > 0) {
+		LowerVoiceDot.release(left);
+		LowerVoiceDot.release(right);
+		const extra = alignDotColumns(
+			left,
+			leftDots,
+			right,
+			rightDots,
+			rightEdge + halfSpace,
+		);
+		if (extra > 0) {
+			context.getState().rightShift += extra;
+		}
+		assignDotRows(left, leftDots, right, rightDots);
+		return;
+	}
+	shiftDotColumnPast(context, left, leftDots, rightEdge + halfSpace);
+}
+
+function offsetDottedChords(
+	context: ModifierContext,
+	members: ReturnType<ModifierContext['getMembers']>,
+	second: StaveNote,
+	up: StaveNote,
+	down: StaveNote,
+	upDots: Dot[],
+	downDots: Dot[],
+	crossed: boolean,
+	gap: number,
+): boolean {
+	const collides = chordsCollideHeads(up, down);
+	const halfSpace = (up.getStave()?.getSpacingBetweenLines() ?? 10) / 2;
+	if (crossed) {
+		if (collides) {
+			const headWidth = Math.max(up.getGlyphWidth(), down.getGlyphWidth());
+			formatPair(context, members, second, up, headWidth + CROSSED_CHORD_GAP);
+		} else if (upDots.length > 0 && downDots.length > 0) {
+			// Interlocking crossed dotted chords (no same-column head collision)
+			// share one dot column after both chords (Behind Bars p. 58).
+			context.preFormat();
+		} else {
+			return false;
+		}
+		const rightEdge = collides
+			? Math.max(
+					up.getXShift() + up.getVoiceShiftWidth(),
+					down.getXShift() + down.getGlyphWidth(),
+				)
+			: up.getXShift() + up.getGlyphWidth();
+		if (upDots.length > 0 && downDots.length > 0) {
+			const extra = alignDotColumns(
+				up,
+				upDots,
+				down,
+				downDots,
+				rightEdge + halfSpace,
+			);
+			if (extra > 0) {
+				context.getState().rightShift += extra;
+			}
+			assignDotRows(up, upDots, down, downDots);
+		} else if (downDots.length > 0) {
+			shiftDotColumnPast(context, down, downDots, rightEdge + halfSpace);
+		}
+		return true;
+	}
+
+	if (!collides) {
+		return false;
+	}
+	// Uncrossed chords sharing a unison with identical duration and dot count
+	// can share the head column; otherwise separate the chords and clear dots.
+	const canShareUnison =
+		gap === 0 &&
+		up.getDuration() === down.getDuration() &&
+		upDots.length > 0 &&
+		downDots.length > 0;
+	if (canShareUnison) {
+		return false;
+	}
+	const downLeftExtra = down.getVoiceShiftWidth() - down.getGlyphWidth();
+	const shift =
+		Math.max(
+			up.getVoiceShiftWidth() + downLeftExtra,
+			down.getVoiceShiftWidth(),
+		) + 2;
+	formatPair(context, members, second, down, shift);
+	const rightEdge = down.getXShift() + down.getGlyphWidth();
+	if (upDots.length > 0 && downDots.length > 0) {
+		LowerVoiceDot.release(down);
+		const extra = alignDotColumns(
+			up,
+			upDots,
+			down,
+			downDots,
+			rightEdge + halfSpace,
+		);
+		if (extra > 0) {
+			context.getState().rightShift += extra;
+		}
+		assignDotRows(up, upDots, down, downDots);
+	} else if (upDots.length > 0) {
+		shiftDotColumnPast(context, up, upDots, rightEdge + halfSpace);
+	}
+	return true;
+}
+
+function chordsCollideHeads(up: StaveNote, down: StaveNote): boolean {
+	const upHeads = up.getKeyProps().map(({ line }, i) => ({
+		line,
+		col: up.noteHeads[i]?.isDisplaced() ? 1 : 0,
+	}));
+	const downHeads = down.getKeyProps().map(({ line }, i) => ({
+		line,
+		col: down.noteHeads[i]?.isDisplaced() ? -1 : 0,
+	}));
+	return upHeads.some((u) =>
+		downHeads.some((d) => u.col === d.col && Math.abs(u.line - d.line) < 1),
+	);
+}
+
+function shiftDotColumnPast(
+	context: ModifierContext,
+	note: StaveNote,
+	dots: Dot[],
+	minColumn: number,
+): void {
+	const [first] = dots;
+	if (!first) {
+		return;
+	}
+	const current = dotOriginX(note) + first.getXShift();
+	const delta = minColumn - current;
+	if (delta > 0) {
+		shiftDots(dots, delta);
+		context.getState().rightShift += delta;
+	}
+}
+
 function plainStemmedNote(note: StaveNote): boolean {
 	return (
 		note.renderOptions.draw !== false &&
@@ -468,4 +653,8 @@ function plainStemmedNote(note: StaveNote): boolean {
 		note.hasStem() &&
 		note.getStem()?.isVisible() === true
 	);
+}
+
+function plainStemlessNote(note: StaveNote): boolean {
+	return note.renderOptions.draw !== false && !note.isRest() && !note.hasStem();
 }

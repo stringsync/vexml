@@ -2,10 +2,12 @@ import type { Note as MNote } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import { BAR_WIDTH } from './constants';
 import type { CursorGap } from './events';
+import type { FermataHold } from './fermata-hold';
 import type { Note } from './note';
 import type { MeasurePedalMark } from './part-directions';
 import type { PedalEvent, PedalKind } from './playback-expression';
 import type { TempoMap, TempoSegment } from './tempo-map';
+import type { TempoWord } from './tempo-words';
 
 /*
  * The playback timeline: the score unrolled into a linear sequence of steps in playback order, with
@@ -35,6 +37,10 @@ export class Sequence {
 		private readonly firstStepOfNote: ReadonlyMap<Note, number>,
 		private readonly firstStepOfMeasure: ReadonlyMap<number, number>,
 		private readonly pedals: readonly PedalEvent[] = [],
+		private readonly multiRestEndOfMeasure: ReadonlyMap<
+			number,
+			number
+		> = new Map(),
 	) {
 		const link = (a: Note, b: Note) => {
 			const edges = this.tieAdjacency.get(a) ?? [];
@@ -102,6 +108,9 @@ export class Sequence {
 				pedal,
 				depth,
 			})),
+			...(this.multiRestEndOfMeasure.size > 0
+				? { multiRests: [...this.multiRestEndOfMeasure] }
+				: {}),
 		};
 	}
 
@@ -322,7 +331,8 @@ export class Sequence {
 	}
 
 	/* The first occurrence's contiguous run of steps for a measure, or null if it has none. The run
-	 * is contiguous because a measure's onsets are emitted together, in playback order. */
+	 * is contiguous because a measure's onsets are emitted together, in playback order. A
+	 * consolidated multi-measure rest lead covers all of its swallowed measures on that box. */
 	getStepRangeOfMeasure(
 		measureIndex: number,
 	): { start: number; end: number } | null {
@@ -330,8 +340,20 @@ export class Sequence {
 		if (start === undefined) {
 			return null;
 		}
+		const lastMeasure =
+			this.multiRestEndOfMeasure.get(measureIndex) ?? measureIndex;
 		let end = start;
-		while (this.steps[end + 1]?.measureIndex === measureIndex) {
+		while (end + 1 < this.steps.length) {
+			const prev = this.steps[end];
+			const next = this.steps[end + 1];
+			if (
+				!prev ||
+				!next ||
+				next.measureIndex < prev.measureIndex ||
+				next.measureIndex > lastMeasure
+			) {
+				break;
+			}
 			end++;
 		}
 		return { start, end };
@@ -428,10 +450,20 @@ export interface TempoChange {
 	passes?: number[];
 }
 
+/** One tempo word inside a measure (a rit., an "a tempo"), at a beat offset and optional 1-based
+ * pass filter. `until` is where a gradual change's dashed line ends it, when it has one. */
+export type TempoCue = TempoWord & {
+	beat: number;
+	passes?: number[];
+	until?: { measureIndex: number; beat: number };
+};
+
 /* One measure in document (visual) order. `beats` is its played length in quarter-note beats (the
  * max note end, or the meter); `tempoBpm` is the quarter-note BPM in effect at its start, or null to
  * carry the previous (the piece starts at 120 if never set). `tempoChanges`, when present, carries
  * all beat-positioned and pass-filtered tempo changes for the measure and supersedes `tempoBpm`.
+ * `tempoCues` are the words that move the tempo without stating a rate, and `holds` the stretches
+ * its fermatas lengthen (see TempoPlanner).
  * `systemRect` is the measure's full system box: the bar's vertical span and the x it clamps to at a
  * line end. */
 export interface MeasureInfo {
@@ -439,6 +471,8 @@ export interface MeasureInfo {
 	beats: number;
 	tempoBpm: number | null;
 	tempoChanges?: readonly TempoChange[];
+	tempoCues?: readonly TempoCue[];
+	holds?: readonly FermataHold[];
 	jumps: Jump[];
 	systemRect: Rect;
 	/** Set on a gap measure: it plays for exactly this many ms regardless of tempo
@@ -447,20 +481,25 @@ export interface MeasureInfo {
 	gapMs?: number;
 	/** Visual rounded card bounds for a gap measure, matching what draw-pass painted. */
 	gapCard?: StepGap;
+	/** For a measure swallowed by a consolidated `<multiple-rest>`, the lead measure's index whose box it shares. */
+	multiRestLead?: number;
 }
 
 /* A rendered, time-bearing note (a notation notehead or rest). A grace note appears here with the
  * slot it plays in, taken from a neighbor that plays shorter for it (see
  * SequenceFactory.placeGraces); tab ghosts never do. `note` is the element identity used in active
  * sets; `tiedFrom` is the note this one continues from across a tie, so a tied continuation reads as
- * a sustain rather than a re-attack. */
+ * a sustain rather than a re-attack. `x` is null for playback-only notes (written notes inside
+ * measure-repeat, beat-repeat, or slash bars that draw no notehead). */
 export interface SequenceNote {
 	note: Note;
 	measureIndex: number;
 	measureBeat: number;
 	beats: number;
-	x: number;
+	x: number | null;
 	tiedFrom: Note | null;
+	/** Hidden (`print-object="no"`) note: keeps its beat slot and x-anchor without sounding. */
+	silent?: boolean;
 }
 
 /* Everything the timeline is built from. A fake supplies plain values in tests; SequenceFactory
@@ -514,6 +553,7 @@ export interface SequenceModel {
 		pedal: PedalKind;
 		depth: number;
 	}>;
+	multiRests?: Array<[number, number]>;
 }
 
 /* What changed between two cursor positions: notes to attack (a re-struck pitch shows in both

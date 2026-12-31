@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_ea-midi-sequence-triggers.png",
 	"width": 932,
-	"height": 350,
+	"height": 353,
 	"marks": [
 		{
 			"kind": "box",
@@ -11,7 +11,7 @@
 			},
 			"to": {
 				"x": 375,
-				"y": 76
+				"y": 79
 			},
 			"label": "Seq label 1",
 			"note": "Seq label 1",
@@ -26,7 +26,7 @@
 			},
 			"to": {
 				"x": 700,
-				"y": 76
+				"y": 79
 			},
 			"label": "Seq label 2",
 			"note": "Seq label 2",

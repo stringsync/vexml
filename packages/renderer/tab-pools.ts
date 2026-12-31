@@ -2,6 +2,8 @@ import type { AsyncResource } from 'core/disposable';
 import { PlaywrightBrowser } from './playwright-browser';
 import { type PageSpec, TabPool } from './tab-pool';
 
+const DEFAULT_POOL_SIZE = 8;
+
 /**
  * The browser tabs every renderer factory borrows from, one pool per engine page. Ask
  * for a page's pool with pool(), and release everything with disposeAsync() (which
@@ -14,12 +16,25 @@ export class TabPools implements AsyncResource {
 	private browser: PlaywrightBrowser | null = null;
 	private readonly pools = new Map<string, TabPool>();
 
+	/** Positive integer tab-pool cap from `VEX_TAB_POOL_SIZE`, defaulting to 8. */
+	static configuredPoolSize(raw: string | undefined): number {
+		if (!raw) {
+			return DEFAULT_POOL_SIZE;
+		}
+		const parsed = Number.parseInt(raw, 10);
+		return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_POOL_SIZE;
+	}
+
 	/** The pool for `key`'s page, created against the shared browser on first use. */
 	pool(key: string, spec: PageSpec): TabPool {
 		let existing = this.pools.get(key);
 		if (!existing) {
 			this.browser ??= new PlaywrightBrowser();
-			existing = new TabPool(this.browser, spec);
+			existing = new TabPool(
+				this.browser,
+				spec,
+				TabPools.configuredPoolSize(process.env.VEX_TAB_POOL_SIZE),
+			);
 			this.pools.set(key, existing);
 		}
 		return existing;

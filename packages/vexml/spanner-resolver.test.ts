@@ -81,6 +81,7 @@ describe('SpannerResolver', () => {
 	const slur = (drawn: string[], opts: SlurOptions = {}) => ({
 		curve: { setContext: () => ({ drawWithStyle: () => drawn.push('slur') }) },
 		stave: opts.stave,
+		endStave: opts.endStave,
 		top: opts.top ?? 80,
 		bottom: opts.bottom ?? 150,
 		left: opts.left ?? 10,
@@ -90,6 +91,7 @@ describe('SpannerResolver', () => {
 
 	interface SlurOptions {
 		stave?: Stave;
+		endStave?: Stave;
 		top?: number;
 		bottom?: number;
 		left?: number;
@@ -148,8 +150,10 @@ describe('SpannerResolver', () => {
 			translator: { noteheadHalfWidth: () => 5 } as unknown as VoiceTranslator,
 			spill,
 			directionPlacer: {
-				drawDirectionLines: (tasks: readonly DirectionLineTask[]) =>
-					directionLines.push(...tasks),
+				drawDirectionLines: (tasks: readonly DirectionLineTask[]) => {
+					directionLines.push(...tasks);
+					return [];
+				},
 				belowWordsOn: () => [],
 				aboveWordsOn: () => [],
 				dynamicsOn: () => [],
@@ -283,6 +287,81 @@ describe('SpannerResolver', () => {
 		expect(page.top).toBe(80);
 	});
 
+	it('reports outer rise on the upper stave and outer drop on the lower stave for cross-stave slurs without inner-gap spill', () => {
+		const drawn: string[] = [];
+		const upper = stave({ y: 90, lineTop: 100, lineBottom: 140 });
+		const lower = stave({ y: 190, lineTop: 200, lineBottom: 240 });
+
+		{
+			const { resolver, spill } = resolverOf({
+				buildSlurs: () => [
+					slur(drawn, {
+						stave: upper,
+						endStave: lower,
+						top: 75,
+						bottom: 215,
+						crossStave: true,
+					}),
+				],
+			} as unknown as Partial<SpannerBuilder>);
+			resolver.registerStave(upper, 1, 0);
+			resolver.registerStave(lower, 2, 0);
+			resolver.resolve(anchors());
+			const upperSpill = spill.observedStaveSpill().get(0)?.get(1);
+			const lowerSpill = spill.observedStaveSpill().get(0)?.get(2);
+			expect(upperSpill ? Math.max(...upperSpill.rise.values()) : 0).toBe(25);
+			expect(upperSpill?.drop.size ?? 0).toBe(0);
+			expect(lowerSpill?.rise.size ?? 0).toBe(0);
+			expect(lowerSpill?.drop.size ?? 0).toBe(0);
+		}
+
+		{
+			const { resolver, spill } = resolverOf({
+				buildSlurs: () => [
+					slur(drawn, {
+						stave: lower,
+						endStave: upper,
+						top: 120,
+						bottom: 270,
+						crossStave: true,
+					}),
+				],
+			} as unknown as Partial<SpannerBuilder>);
+			resolver.registerStave(upper, 1, 0);
+			resolver.registerStave(lower, 2, 0);
+			resolver.resolve(anchors());
+			const upperSpill = spill.observedStaveSpill().get(0)?.get(1);
+			const lowerSpill = spill.observedStaveSpill().get(0)?.get(2);
+			expect(upperSpill?.rise.size ?? 0).toBe(0);
+			expect(upperSpill?.drop.size ?? 0).toBe(0);
+			expect(lowerSpill?.rise.size ?? 0).toBe(0);
+			expect(lowerSpill ? Math.max(...lowerSpill.drop.values()) : 0).toBe(30);
+		}
+
+		{
+			const { resolver, spill } = resolverOf({
+				buildSlurs: () => [
+					slur(drawn, {
+						stave: upper,
+						endStave: lower,
+						top: 110,
+						bottom: 220,
+						crossStave: true,
+					}),
+				],
+			} as unknown as Partial<SpannerBuilder>);
+			resolver.registerStave(upper, 1, 0);
+			resolver.registerStave(lower, 2, 0);
+			resolver.resolve(anchors());
+			const upperSpill = spill.observedStaveSpill().get(0)?.get(1);
+			const lowerSpill = spill.observedStaveSpill().get(0)?.get(2);
+			expect(upperSpill?.rise.size ?? 0).toBe(0);
+			expect(upperSpill?.drop.size ?? 0).toBe(0);
+			expect(lowerSpill?.rise.size ?? 0).toBe(0);
+			expect(lowerSpill?.drop.size ?? 0).toBe(0);
+		}
+	});
+
 	it('pushes a below-stave wedge down past a slur bowing into its band', () => {
 		const drawn: string[] = [];
 		const { resolver } = resolverOf({
@@ -294,6 +373,25 @@ describe('SpannerResolver', () => {
 		resolver.resolve(anchors());
 		// dropClear lands the wedge top a clearance gap under the bow's bottom.
 		expect(offset).toBe(220 + WORDS_NOTE_CLEARANCE - 210);
+	});
+
+	it('clears only the redrawn bow once a system is drawn again lower down', () => {
+		const before = stave();
+		let slurs = [slur([], { stave: before, top: 145, bottom: 230 })];
+		const { resolver } = resolverOf({
+			buildSlurs: () => slurs,
+			buildWedges: () => [wedge],
+		} as unknown as Partial<SpannerBuilder>);
+		resolver.registerStave(before, 0, 0);
+		resolver.registerStave(s, 0, 0);
+		resolver.resolve(anchors());
+		expect(offset).toBe(230 + WORDS_NOTE_CLEARANCE - 210);
+
+		resolver.forgetSystem(0);
+		slurs = [];
+		resolver.registerStave(s, 0, 0);
+		resolver.resolve(anchors());
+		expect(offset).toBe(0);
 	});
 
 	it('leaves a wedge alone when the only bow sits on another stave', () => {
@@ -631,6 +729,10 @@ describe('SpannerResolver', () => {
 					offsets.set(name, o);
 				},
 				getOffset: () => offsets.get(name) ?? 0,
+				startsOnNote: true,
+				endsOnNote: true,
+				getStartInset: () => insets.get(name)?.[0] ?? 0,
+				getEndInset: () => insets.get(name)?.[1] ?? 0,
 				setStartInset: (start: number) => {
 					const [, end] = insets.get(name) ?? [0, 0];
 					insets.set(name, [start, end]);
@@ -681,6 +783,10 @@ describe('SpannerResolver', () => {
 					offsets.set(name, o);
 				},
 				getOffset: () => offsets.get(name) ?? 0,
+				startsOnNote: true,
+				endsOnNote: true,
+				getStartInset: () => insets.get(name)?.[0] ?? 0,
+				getEndInset: () => insets.get(name)?.[1] ?? 0,
 				setStartInset: (start: number) => {
 					const [, end] = insets.get(name) ?? [0, 0];
 					insets.set(name, [start, end]);
@@ -699,7 +805,7 @@ describe('SpannerResolver', () => {
 			{ buildWedges: () => [wedge('cresc', 20), wedge('dim', 60)] },
 			{
 				directionPlacer: {
-					drawDirectionLines: () => {},
+					drawDirectionLines: () => [],
 					belowWordsOn: () => [],
 					aboveWordsOn: () => [],
 					dynamicsOn: (st: Stave) => (st === s ? [dynamic] : []),
@@ -716,7 +822,7 @@ describe('SpannerResolver', () => {
 		expect(offsets.get('dim')).toBe(13);
 	});
 
-	it('stops a crescendo at the barline before a nearby downbeat dynamic', () => {
+	it('stops a crescendo at the barline before a nearby downbeat dynamic and other hairpins at the dynamic', () => {
 		const nextStave = {
 			getX: () => 200,
 			getSpacingBetweenLines: () => 10,
@@ -739,6 +845,8 @@ describe('SpannerResolver', () => {
 				above: false,
 				opens: overrides.opens ?? true,
 				isWrapped: overrides.isWrapped ?? false,
+				startsOnNote: true,
+				endsOnNote: true,
 				endsOnDownbeat: overrides.endsOnDownbeat ?? true,
 				hasPositionedEnd: overrides.hasPositionedEnd ?? false,
 				rect: new Rect(100, 210, right - 100, 10),
@@ -763,7 +871,7 @@ describe('SpannerResolver', () => {
 				{ buildWedges: () => [w] },
 				{
 					directionPlacer: {
-						drawDirectionLines: () => {},
+						drawDirectionLines: () => [],
 						belowWordsOn: () => [],
 						aboveWordsOn: () => [],
 						dynamicsOn: (st: Stave) => (st === nextStave ? dynamics : []),
@@ -776,16 +884,12 @@ describe('SpannerResolver', () => {
 
 		// Reviewed exception: crescendo into a nearby downbeat dynamic stops at the barline (x=200).
 		expect(withDynamic(barlineWedge())).toBe(17);
-		// Diminuendo keeps the general default.
-		expect(withDynamic(barlineWedge({ opens: false }))).toBe(0);
-		// No dynamic on the downbeat keeps the general default.
-		expect(withDynamic(barlineWedge(), [])).toBe(0);
-		// Stop after beat 1 keeps the general default.
-		expect(withDynamic(barlineWedge({ endsOnDownbeat: false }))).toBe(0);
-		// Widely spaced downbeat (> 3 spaces past the barline) keeps its full span.
+		expect(withDynamic(barlineWedge({ opens: false }))).toBe(8);
+		expect(withDynamic(barlineWedge({ endsOnDownbeat: false }))).toBe(8);
 		expect(
 			withDynamic(barlineWedge({ right: 245 }), [new Rect(240, 208, 12, 16)]),
-		).toBe(0);
+		).toBe(8);
+		expect(withDynamic(barlineWedge(), [])).toBe(0);
 		// Explicitly positioned stop endpoint is preserved.
 		expect(withDynamic(barlineWedge({ hasPositionedEnd: true }))).toBe(0);
 	});
@@ -1098,7 +1202,7 @@ describe('SpannerResolver', () => {
 			} as unknown as Partial<SpannerBuilder>,
 			{
 				directionPlacer: {
-					drawDirectionLines: () => {},
+					drawDirectionLines: () => [],
 					belowWordsOn: () => [],
 					aboveWordsOn: (st: Stave) =>
 						st === top ? [new Rect(24, 66, 36, 14)] : [],
@@ -1136,7 +1240,7 @@ describe('SpannerResolver', () => {
 			} as unknown as Partial<SpannerBuilder>,
 			{
 				directionPlacer: {
-					drawDirectionLines: () => {},
+					drawDirectionLines: () => [],
 					belowWordsOn: () => [],
 					aboveWordsOn: (st: Stave) =>
 						st === secondStave ? [new Rect(280, 72, 48, 14)] : [],

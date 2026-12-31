@@ -124,6 +124,31 @@ describe('PlaywrightBrowser', () => {
 
 		await browser.disposeAsync();
 	});
+
+	it('registers catch-all abort before the FILE_ORIGIN asset route', async () => {
+		const engines: FakeEngine[] = [];
+		const browser = new PlaywrightBrowser(new FakeFs(), async () => {
+			const engine = fakeEngine(engines.length + 1);
+			engines.push(engine);
+			return engine.asEngine();
+		});
+
+		await browser.open(PAGE_OPTS);
+		const routes = engines[0]?.pages[0]?.routes ?? [];
+		expect(routes).toHaveLength(2);
+		expect(routes[0]?.pattern).toBe('**/*');
+		expect(routes[1]?.pattern).toBe('https://files.vexml.invalid/**');
+
+		let aborted = false;
+		await routes[0]?.handler({
+			abort: async () => {
+				aborted = true;
+			},
+		});
+		expect(aborted).toBe(true);
+
+		await browser.disposeAsync();
+	});
 });
 
 const PAGE_OPTS = {
@@ -133,8 +158,14 @@ const PAGE_OPTS = {
 	height: 600,
 };
 
+interface FakeRouteRecord {
+	pattern: string | RegExp;
+	handler: (route: { abort(): Promise<void> }) => Promise<void> | void;
+}
+
 interface FakePageRecord {
 	closed: boolean;
+	routes: FakeRouteRecord[];
 }
 
 interface FakeEngine {
@@ -179,12 +210,17 @@ function fakeEngine(id: number): FakeEngine {
 							'newPage: Target page, context or browser has been closed',
 						);
 					}
-					const pageRecord: FakePageRecord = { closed: false };
+					const pageRecord: FakePageRecord = { closed: false, routes: [] };
 					record.pages.push(pageRecord);
 					const page = {
 						on() {},
 						isClosed: () => pageRecord.closed,
-						async route() {},
+						async route(
+							pattern: string | RegExp,
+							handler: FakeRouteRecord['handler'],
+						) {
+							pageRecord.routes.push({ pattern, handler });
+						},
 						async setContent() {
 							if (record.failSetContent) {
 								throw new Error('setContent failed');

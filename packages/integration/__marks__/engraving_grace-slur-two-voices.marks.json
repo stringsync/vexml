@@ -10,8 +10,8 @@
 				"y": 403
 			},
 			"to": {
-				"x": 520,
-				"y": 425
+				"x": 522,
+				"y": 432
 			},
 			"label": "Upper grace slur",
 			"note": "Upper grace slur",
@@ -21,11 +21,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 492,
-				"y": 473
+				"x": 493,
+				"y": 468
 			},
 			"to": {
-				"x": 512,
+				"x": 514,
 				"y": 487
 			},
 			"label": "Lower grace slur",

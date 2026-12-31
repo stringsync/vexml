@@ -212,6 +212,13 @@ export class ScoreRecording implements SnapshotSource {
 				measureCount: model.measureCount,
 				ties: model.ties,
 				pedals: model.pedals.map((pedal) => ({ ...pedal })),
+				...(model.multiRests
+					? {
+							multiRests: model.multiRests.map(
+								([lead, last]): [number, number] => [lead, last],
+							),
+						}
+					: {}),
 			},
 			gaps: gaps.map((gap) => ({ ...gap })),
 			outlines: null,

@@ -2,6 +2,7 @@ import type { Chord, Note } from '@stringsync/mdom';
 import type { PedalMarking, Stave, StaveNote } from 'vexflow/core';
 import type { Appearance } from './appearance';
 import { Ink } from './ink';
+import { noteAnchorX } from './note-anchor';
 import type { PaintVoice } from './paint-op';
 import { PedalLine } from './pedal-line';
 import type { PedalMark } from './score-reader';
@@ -50,6 +51,37 @@ export class PedalBuilder {
 		{ scope = WHOLE_SCORE, systemOf, rowOf, systemEndX }: PedalOptions = {},
 	): BuiltPedal[] {
 		const pedals: BuiltPedal[] = [];
+		const chordIndex = new Map<StaveNote, number>();
+		const notesByRow = new Map<
+			string,
+			Array<{ index: number; note: StaveNote }>
+		>();
+		const rowKeyOf = (note: StaveNote): string => {
+			const row = rowOf?.(note);
+			return row !== undefined
+				? `r:${row}`
+				: `y:${note.getStave()?.getY() ?? 'none'}`;
+		};
+		for (let idx = 0; idx < chords.length; idx++) {
+			const chord = chords[idx];
+			if (!chord) {
+				continue;
+			}
+			const note = byLead.get(chord.lead);
+			if (!note) {
+				continue;
+			}
+			if (!chordIndex.has(note)) {
+				chordIndex.set(note, idx);
+			}
+			const rowKey = rowKeyOf(note);
+			let list = notesByRow.get(rowKey);
+			if (!list) {
+				list = [];
+				notesByRow.set(rowKey, list);
+			}
+			list.push({ index: idx, note });
+		}
 		const open = new Map<
 			string,
 			{ note: StaveNote; mark: PedalMark; changes: StaveNote[] }
@@ -76,8 +108,8 @@ export class PedalBuilder {
 				continue;
 			}
 			const spanNotes = this.pedalSpan(
-				chords,
-				byLead,
+				chordIndex,
+				notesByRow,
 				from.note,
 				staveNote,
 				rowOf,
@@ -109,8 +141,8 @@ export class PedalBuilder {
 					const next = subBeat.nextLead
 						? byLead.get(subBeat.nextLead)
 						: undefined;
-					const start = note.getAbsoluteX();
-					const end = next ? next.getAbsoluteX() : stave.getNoteEndX();
+					const start = noteAnchorX(note, stave);
+					const end = next ? noteAnchorX(next, stave) : stave.getNoteEndX();
 					return start + subBeat.fraction * (end - start);
 				};
 				const startX = isFirst
@@ -175,26 +207,46 @@ export class PedalBuilder {
 	 * can't clash with this one. Same-row measures share a row (or y within one system).
 	 */
 	private pedalSpan(
-		chords: Chord[],
-		byLead: Map<Note, StaveNote>,
+		chordIndex: ReadonlyMap<StaveNote, number>,
+		notesByRow: ReadonlyMap<
+			string,
+			ReadonlyArray<{ index: number; note: StaveNote }>
+		>,
 		from: StaveNote,
 		to: StaveNote,
 		rowOf?: (note: StaveNote) => number | undefined,
 	): StaveNote[] {
-		const i = chords.findIndex((c) => byLead.get(c.lead) === from);
-		const j = chords.findIndex((c) => byLead.get(c.lead) === to);
-		if (i < 0 || j < i) {
+		const i = chordIndex.get(from);
+		const j = chordIndex.get(to);
+		if (i === undefined || j === undefined || j < i) {
 			return [from, to];
 		}
 		const row = rowOf?.(from);
-		const y = from.getStave()?.getY();
-		return chords
-			.slice(i, j + 1)
-			.map((c) => byLead.get(c.lead))
-			.filter(
-				(n): n is StaveNote =>
-					!!n &&
-					(row !== undefined ? rowOf?.(n) === row : n.getStave()?.getY() === y),
-			);
+		const rowKey =
+			row !== undefined ? `r:${row}` : `y:${from.getStave()?.getY() ?? 'none'}`;
+		const list = notesByRow.get(rowKey);
+		if (!list || list.length === 0) {
+			return [];
+		}
+		let lo = 0;
+		let hi = list.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >>> 1;
+			const entry = list[mid];
+			if (entry && entry.index < i) {
+				lo = mid + 1;
+			} else {
+				hi = mid;
+			}
+		}
+		const out: StaveNote[] = [];
+		for (let k = lo; k < list.length; k++) {
+			const entry = list[k];
+			if (!entry || entry.index > j) {
+				break;
+			}
+			out.push(entry.note);
+		}
+		return out;
 	}
 }

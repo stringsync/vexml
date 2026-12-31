@@ -1,16 +1,25 @@
 import type { Chord, Note } from '@stringsync/mdom';
-import type { StaveNote, StaveTie, TabNote, TieNotes } from 'vexflow/core';
+import type { Rect } from 'core/geometry';
+import type {
+	Stave,
+	StaveNote,
+	StaveTie,
+	TabNote,
+	TieNotes,
+} from 'vexflow/core';
 import type { Appearance } from './appearance';
-import type { CurveConnectors } from './curve-connectors';
+import type { CurveConnectors, TieEnd } from './curve-connectors';
 import {
 	DashedTie,
 	TAB_LV_LENGTH,
 	TIE_LV_LENGTH,
+	TIE_MIN_OPEN,
 	TIE_OFF_DISPLACED,
 	TIE_OFF_LINE,
 	tieLineBand,
 } from './dashed-tie';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
+import { NO_CLEARANCE, type TieClearance, widerClearance } from './tie-arc';
 import {
 	addedAccidentalHitsSide,
 	otherVoiceLedgerBands,
@@ -20,6 +29,40 @@ import { tieSpecs } from './tie-specs';
 export type TieOptions = {
 	scope?: SpanScope;
 	wraps?: (from: StaveNote, to: StaveNote) => boolean;
+	/** The drawn boxes of the mid-measure clefs and key signatures on a stave. */
+	signatures?: (stave: Stave) => readonly Rect[];
+};
+
+/* White space (staff spaces) an unpaired tie leaves before the next note, so it
+ * doesn't read as reaching it. */
+const OPEN_TIE_GAP = 0.5;
+
+/* How much deeper (in staff spaces) a tie may bow past a mid-measure signature on its usual
+ * side before the other side is worth taking. A chord's ties give up their split less readily. */
+const SIGNATURE_FLIP = 1;
+const SIGNATURE_FLIP_CHORD = 3;
+
+/* One <tied> on its way to being drawn. */
+type PendingTie = {
+	// An incoming open tie has no start, so this is the note it ends on.
+	from: { staveNote: StaveNote; index: number };
+	to: { staveNote: StaveNote; index: number } | null;
+	incoming: boolean;
+	tie: TieEnd;
+	direction: number | null;
+	extraOff: number;
+	voice: string;
+	row: number | undefined;
+	left: number;
+	right: number | undefined;
+	line: number | undefined;
+	doubleStemmed: boolean;
+	openLength: number;
+};
+
+type OpenLengthOptions = {
+	incoming: boolean;
+	neighbours: Iterable<StaveNote>;
 };
 
 /* Builds the ties between notes of one pitch. */
@@ -43,12 +86,17 @@ export class TieBuilder {
 			scope = WHOLE_SCORE,
 			wraps = (from, to) =>
 				(to.getStave()?.getY() ?? 0) > (from.getStave()?.getY() ?? 0),
+			signatures = () => [],
 		}: TieOptions = {},
 	): StaveTie[] {
 		// Nothing to draw, so skip the per-note maps below.
 		if (
 			!chords.some((c) =>
-				c.notes.some((n) => this.connectors.tiesOf(n).length > 0),
+				c.notes.some(
+					(n) =>
+						this.connectors.tiesOf(n).length > 0 ||
+						this.connectors.openStopsOf(n).length > 0,
+				),
 			)
 		) {
 			return [];
@@ -57,13 +105,11 @@ export class TieBuilder {
 		// to its StaveNote and notehead index: the tie must land on the right notehead,
 		// and its partner may itself be a chord member.
 		const placement = new Map<Note, { staveNote: StaveNote; index: number }>();
-		const chordOf = new Map<Note, Chord>();
 		for (const chord of chords) {
 			const staveNote = byLead.get(chord.lead);
 			if (staveNote) {
 				chord.notes.forEach((note, index) => {
 					placement.set(note, { staveNote, index });
-					chordOf.set(note, chord);
 				});
 			}
 		}
@@ -139,19 +185,6 @@ export class TieBuilder {
 			);
 		};
 
-		type PendingTie = {
-			from: { staveNote: StaveNote; index: number };
-			to: { staveNote: StaveNote; index: number } | null;
-			tie: ReturnType<CurveConnectors['tiesOf']>[number];
-			direction: number | null;
-			extraOff: number;
-			voice: string;
-			row: number | undefined;
-			left: number;
-			right: number | undefined;
-			line: number | undefined;
-			doubleStemmed: boolean;
-		};
 		const pendingByChord: { heads: number; pending: PendingTie[] }[] = [];
 		for (const chord of chords) {
 			const heads = chord.notes.length;
@@ -170,35 +203,36 @@ export class TieBuilder {
 							return ranks;
 						})()
 					: null;
-			const pending: PendingTie[] = [];
+			const outgoing: PendingTie[] = [];
+			const incoming: PendingTie[] = [];
 			for (const note of chord.notes) {
 				const from = placement.get(note);
 				if (!from) {
 					continue;
 				}
-				for (const tie of this.connectors.tiesOf(note)) {
+				const tiesOnNote = [
+					...this.connectors
+						.tiesOf(note)
+						.map((tie) => ({ tie, isIncoming: false })),
+					...this.connectors
+						.openStopsOf(note)
+						.map((tie) => ({ tie, isIncoming: true })),
+				];
+				for (const { tie, isIncoming } of tiesOnNote) {
 					let to: { staveNote: StaveNote; index: number } | null = null;
-					if (tie.letRing) {
-						if (from.staveNote.isRest() || !scope.ownsOpen(note)) {
-							continue;
-						}
-					} else {
-						// A tie always joins two notes of the same pitch. When the partner is a
-						// chord, mdom can't tell which member it lands on (chord <tied>s usually
-						// share number "1"), so partner() pairs every start to the chord's first
-						// stop. Re-resolve to the same-pitch member so the tie hits the right
-						// notehead.
-						const partnerNote =
-							(tie.partner &&
-								this.samePitchMember(note, chord, chordOf.get(tie.partner))) ??
-							tie.partner;
-						const resolved = partnerNote
-							? placement.get(partnerNote)
-							: undefined;
+					if (tie.partner) {
+						const resolved = placement.get(tie.partner);
 						if (!resolved || !scope.owns(from.staveNote, resolved.staveNote)) {
 							continue;
 						}
 						to = resolved;
+					} else if (
+						from.staveNote.isRest() ||
+						!(isIncoming
+							? scope.owns(from.staveNote, from.staveNote)
+							: scope.ownsOpen(note))
+					) {
+						continue;
 					}
 					// In double-stemmed writing, every tie (including all ties on a chord)
 					// curves towards its own voice's stem: upper voice up (-1), lower voice
@@ -247,9 +281,10 @@ export class TieBuilder {
 					}
 					const firstRow = from.staveNote.getStave()?.getY();
 					const lastRow = to?.staveNote.getStave()?.getY();
-					pending.push({
+					(isIncoming ? incoming : outgoing).push({
 						from,
 						to,
+						incoming: isIncoming,
 						tie,
 						direction,
 						extraOff: 0,
@@ -262,14 +297,28 @@ export class TieBuilder {
 						right: to?.staveNote.getAbsoluteX(),
 						line: from.staveNote.getKeyProps()[from.index]?.line,
 						doubleStemmed,
+						openLength: to
+							? 0
+							: this.openLength(from.staveNote, {
+									incoming: isIncoming,
+									neighbours: tie.letRing ? [] : byLead.values(),
+								}),
 					});
 				}
 			}
 
-			// A lone second in a single-voice chord curves its two ties away from each other
-			// and sets the split for the rest of the chord (Behind Bars p. 66). Multiple
-			// seconds (two pairs or a cluster) keep the chord's middle split.
-			if (heads > 1 && pending.length > 1 && !pending[0]?.doubleStemmed) {
+			// The ties into a chord sit left of its heads and those out of it sit right, so
+			// each set is split and spaced by itself.
+			for (const pending of [outgoing, incoming]) {
+				if (pending.length > 0) {
+					pendingByChord.push({ heads, pending });
+				}
+				// A lone second in a single-voice chord curves its two ties away from each other
+				// and sets the split for the rest of the chord (Behind Bars p. 66). Multiple
+				// seconds (two pairs or a cluster) keep the chord's middle split.
+				if (heads < 2 || pending.length < 2 || pending[0]?.doubleStemmed) {
+					continue;
+				}
 				const byLine = pending
 					.map((item) => ({
 						item,
@@ -296,10 +345,6 @@ export class TieBuilder {
 						}
 					});
 				}
-			}
-
-			if (pending.length > 0) {
-				pendingByChord.push({ heads, pending });
 			}
 		}
 
@@ -447,6 +492,34 @@ export class TieBuilder {
 			}
 		}
 
+		// Curve a tie away from a mid-measure clef or key signature when bowing past it on the
+		// usual side would take a much deeper arc.
+		for (const { heads, pending } of pendingByChord) {
+			for (const item of pending) {
+				if (item.doubleStemmed || item.tie.orientation || item.tie.placement) {
+					continue;
+				}
+				const trial = this.staveTies(item, wraps, signatures);
+				const space =
+					item.from.staveNote.getStave()?.getSpacingBetweenLines() ?? 10;
+				const dir = item.direction ?? trial[0]?.getDirection() ?? 1;
+				const cost = (side: number) =>
+					Math.max(
+						...trial.map((tie) => {
+							const clearance = tie.clearanceIn(side);
+							return clearance
+								? (clearance.lift + clearance.shift) / space
+								: Number.POSITIVE_INFINITY;
+						}),
+					);
+				const usual = cost(dir);
+				const margin = heads > 1 ? SIGNATURE_FLIP_CHORD : SIGNATURE_FLIP;
+				if (usual > margin && cost(-dir) < usual - margin) {
+					item.direction = -dir;
+				}
+			}
+		}
+
 		const ties: StaveTie[] = [];
 		for (const { heads, pending } of pendingByChord) {
 			// Keep same-direction chord ties at least one stave-space apart: in a second or
@@ -513,66 +586,140 @@ export class TieBuilder {
 				}
 			}
 
-			for (const { from, to, tie, direction, extraOff } of pending) {
-				let specs: TieNotes[];
-				if (tie.letRing) {
-					const space =
-						from.staveNote.getStave()?.getSpacingBetweenLines() ?? 10;
-					specs = [
-						{
-							firstNote: from.staveNote,
-							firstIndexes: [from.index],
-							lastIndexes: [from.index],
-							laissezVibrer: TIE_LV_LENGTH * space,
-						},
-					];
-				} else if (to) {
-					specs = tieSpecs(
-						from.staveNote,
-						to.staveNote,
-						[from.index],
-						[to.index],
-						wraps(from.staveNote, to.staveNote),
-					);
-				} else {
-					continue;
-				}
-				for (const spec of specs) {
-					const staveTie = new DashedTie(spec, {
-						dash: tie.dash,
-						tip: this.appearance.lineWidth('tie tip'),
-						// A document's own tie line widths keep vexflow's bows, sized as it asks.
-						fit:
-							this.appearance.lineWidth('tie tip') === null &&
-							this.appearance.lineWidth('tie middle') === null,
-						extraOff,
-						bezier: tie.bezier && {
-							start: spec.firstNote ? tie.bezier.start : { x: null, y: null },
-							end: spec.lastNote ? tie.bezier.end : { x: null, y: null },
-						},
-					});
-					// A solid tie is the lens between two quadratic bows, cp1 and cp2 off
-					// the ends, so it is (cp2 - cp1) / 2 deep at its middle.
-					const middle = this.appearance.lineWidth('tie middle');
-					if (middle !== null) {
-						const options = staveTie.renderOptions;
-						options.cp1 = options.cp2 - 2 * middle;
-						options.cp1Short = options.cp2Short - 2 * middle;
-					}
-					if (direction !== null) {
-						staveTie.setDirection(direction);
-					}
-					if (tie.color) {
-						staveTie.setStyle({
-							fillStyle: tie.color,
-							strokeStyle: tie.color,
-						});
-					}
-					ties.push(staveTie);
-				}
-			}
+			const drawn = pending.map((item) => ({
+				line: item.line ?? 0,
+				ties: this.staveTies(item, wraps, signatures),
+			}));
+			this.clearSignatures(drawn);
+			ties.push(...drawn.flatMap((item) => item.ties));
 		}
 		return ties;
+	}
+
+	/* The length (px) of an open tie: a laissez-vibrer tie's, cut short of a close neighbour. */
+	private openLength(
+		note: StaveNote,
+		{ incoming, neighbours }: OpenLengthOptions,
+	): number {
+		const stave = note.getStave();
+		const space = stave?.getSpacingBetweenLines() ?? 10;
+		const left = note.getNoteHeadBeginX();
+		const right = note.getNoteHeadEndX();
+		let room = Number.POSITIVE_INFINITY;
+		for (const other of neighbours) {
+			if (other === note || other.getStave() !== stave || other.isRest()) {
+				continue;
+			}
+			const gap = incoming
+				? left - other.getNoteHeadEndX()
+				: other.getNoteHeadBeginX() - right;
+			if (gap > 0) {
+				room = Math.min(room, gap);
+			}
+		}
+		return Math.max(
+			TIE_MIN_OPEN * space,
+			Math.min(TIE_LV_LENGTH * space, room - OPEN_TIE_GAP * space),
+		);
+	}
+
+	/*
+	 * Bow one chord's ties past the signatures under them, working outward on each side so an
+	 * outer tie bows at least as far as the one inside it and the two never cross.
+	 */
+	private clearSignatures(drawn: { line: number; ties: DashedTie[] }[]): void {
+		for (const dir of [-1, 1]) {
+			const outward = [...drawn].sort((a, b) => dir * (b.line - a.line));
+			const claimed = new Map<number, TieClearance>();
+			for (const { ties } of outward) {
+				ties.forEach((tie, piece) => {
+					if (tie.getDirection() !== dir) {
+						return;
+					}
+					const clearance = widerClearance(
+						claimed.get(piece) ?? NO_CLEARANCE,
+						tie.clearanceIn(dir) ?? NO_CLEARANCE,
+					);
+					claimed.set(piece, clearance);
+					tie.bowPast(clearance);
+				});
+			}
+		}
+	}
+
+	/* The drawable ties of one <tied>: two when it wraps onto a later system, else one. */
+	private staveTies(
+		{ from, to, incoming, tie, direction, extraOff, openLength }: PendingTie,
+		wraps: NonNullable<TieOptions['wraps']>,
+		signatures: NonNullable<TieOptions['signatures']>,
+	): DashedTie[] {
+		let specs: TieNotes[];
+		if (to) {
+			specs = tieSpecs(
+				from.staveNote,
+				to.staveNote,
+				[from.index],
+				[to.index],
+				wraps(from.staveNote, to.staveNote),
+			);
+		} else if (incoming) {
+			specs = [
+				{
+					lastNote: from.staveNote,
+					firstIndexes: [from.index],
+					lastIndexes: [from.index],
+				},
+			];
+		} else {
+			specs = [
+				{
+					firstNote: from.staveNote,
+					firstIndexes: [from.index],
+					lastIndexes: [from.index],
+					laissezVibrer: openLength,
+				},
+			];
+		}
+		return specs.map((spec) => {
+			const staves = [spec.firstNote, spec.lastNote]
+				.map((note) => note?.getStave())
+				.filter((end): end is Stave => end !== undefined);
+			// A tie across the staves of a system passes between them, not over a signature.
+			const oneRow = new Set(staves.map((end) => end.getY())).size === 1;
+			const staveTie = new DashedTie(spec, {
+				dash: tie.dash,
+				tip: this.appearance.lineWidth('tie tip'),
+				// A document's own tie line widths keep vexflow's bows, sized as it asks.
+				fit:
+					this.appearance.lineWidth('tie tip') === null &&
+					this.appearance.lineWidth('tie middle') === null,
+				extraOff,
+				incomingReach: incoming ? openLength : null,
+				signatures: oneRow ? [...new Set(staves)].flatMap(signatures) : [],
+				bezier: tie.bezier && {
+					start: spec.firstNote ? tie.bezier.start : { x: null, y: null },
+					end: spec.lastNote ? tie.bezier.end : { x: null, y: null },
+				},
+			});
+			// A solid tie is the lens between two quadratic bows, cp1 and cp2 off
+			// the ends, so it is (cp2 - cp1) / 2 deep at its middle.
+			const middle = this.appearance.lineWidth('tie middle');
+			if (middle !== null) {
+				const options = staveTie.renderOptions;
+				options.cp1 = options.cp2 - 2 * middle;
+				options.cp1Short = options.cp2Short - 2 * middle;
+			}
+			if (direction !== null) {
+				staveTie.setDirection(direction);
+			}
+			if (tie.color) {
+				staveTie.setStyle({
+					fillStyle: tie.color,
+					strokeStyle: tie.color,
+				});
+			}
+			return staveTie;
+		});
 	}
 
 	/*
@@ -687,28 +834,5 @@ export class TieBuilder {
 			}
 		}
 		return ties;
-	}
-
-	/*
-	 * The member of `target` whose pitch matches `note` (a tie's two ends are always the
-	 * same pitch), or null when there's no chord or no match. When both chords hold a
-	 * unison of the same pitch, pairs the k-th occurrence in `source` to the k-th in `target`.
-	 */
-	private samePitchMember(
-		note: Note,
-		source: Chord,
-		target: Chord | undefined,
-	): Note | null {
-		const p = note.pitch;
-		if (!target || !p) {
-			return null;
-		}
-		const same = (n: Note) =>
-			n.pitch?.step === p.step &&
-			n.pitch?.octave === p.octave &&
-			n.pitch?.alter === p.alter;
-		const rank = source.notes.filter(same).indexOf(note);
-		const matches = target.notes.filter(same);
-		return matches[rank] ?? matches[0] ?? null;
 	}
 }

@@ -15,6 +15,7 @@ export const DEFAULT_NOTE_EXPRESSION: NoteExpression = Object.freeze({
 	vibrato: null,
 	letRing: false,
 	techniques: Object.freeze([]),
+	ornament: null,
 });
 
 /** Whether `expression` equals the shared unmarked default (used to keep snapshots compact). */
@@ -29,7 +30,8 @@ export function isDefaultExpression(expression: NoteExpression): boolean {
 			!expression.pitchStepped &&
 			expression.vibrato === null &&
 			!expression.letRing &&
-			expression.techniques.length === 0)
+			expression.techniques.length === 0 &&
+			(expression.ornament ?? null) === null)
 	);
 }
 
@@ -109,9 +111,58 @@ export type PlaybackTechnique =
 	| 'pizzicato'
 	| 'stopped'
 	| 'arpeggio'
+	| 'tremolo'
+	| 'trill'
+	| 'mordent'
+	| 'turn'
 	| 'fermata'
 	| 'breath-mark'
 	| 'caesura';
+
+/** Realized ornament family attached to a note's playback expression. */
+export type OrnamentPlaybackKind =
+	| 'tremolo'
+	| 'trill'
+	| 'mordent'
+	| 'inverted-mordent'
+	| 'turn'
+	| 'inverted-turn'
+	| 'delayed-turn'
+	| 'delayed-inverted-turn';
+
+/**
+ * Synth-agnostic ornament expansion parameters resolved from MusicXML `<ornaments>`,
+ * the active key signature, carried measure accidentals, and qualifying `<accidental-mark>`s.
+ * Consumed by `VoiceScheduler` and `readTimeline()` via `expandOrnament()`.
+ */
+export interface OrnamentPlayback {
+	readonly kind: OrnamentPlaybackKind;
+	/**
+	 * Exact subdivision count across the note's span for measured tremolos (and trills
+	 * carrying an explicit `beats` attribute), or null for rate-driven ornaments.
+	 */
+	readonly count: number | null;
+	/**
+	 * Target score-time duration in ms per ornamental sub-note for rate-driven ornaments
+	 * (unmeasured tremolos, trills, mordents, turns), or null when `count` governs.
+	 */
+	readonly stepMs: number | null;
+	/** Upper auxiliary pitch as a vexflow key ("D/4", "F#/4"), or null when unused. */
+	readonly upperPitch: string | null;
+	/** Lower auxiliary pitch as a vexflow key ("B/3", "Bb/3"), or null when unused. */
+	readonly lowerPitch: string | null;
+	/** Sounding partner pitch(es) for a two-note `<tremolo type="start|stop">`; empty otherwise. */
+	readonly partnerPitches: readonly string[];
+	/** Which side sounds on even slots (0, 2, 4...) for alternating ornaments. */
+	readonly startOn: 'principal' | 'auxiliary';
+	/**
+	 * True on non-lead chord members of a two-note tremolo so they stay silent on the
+	 * partner chord's slots while the lead note emits the partner chord once.
+	 */
+	readonly silentOnAlternate?: boolean;
+	/** True for `<mordent long="yes"/>` / `<inverted-mordent long="yes"/>` (5 notes instead of 3). */
+	readonly long?: boolean;
+}
 
 /**
  * Synth-agnostic performance instructions for one sounding note.
@@ -127,7 +178,8 @@ export interface NoteExpression {
 	/**
 	 * Fraction of the note's written span that it sounds before releasing:
 	 * < 1 shortens (staccato ≈ 0.5, palm-mute ≈ 0.45, dead-note ≈ 0.15),
-	 * 1.0 = full length (tenuto / slur), > 1 = extended (fermata).
+	 * 1.0 = full length (tenuto / slur / fermata). A fermata's hold is in the timeline, whose
+	 * steps last longer under it, so a gate never adds it again.
 	 */
 	readonly gate: number;
 	/** Milliseconds to delay this note's onset from its step start (e.g. arpeggio roll). */
@@ -151,6 +203,8 @@ export interface NoteExpression {
 	readonly letRing: boolean;
 	/** Active technique tags, in stable order. */
 	readonly techniques: readonly PlaybackTechnique[];
+	/** Resolved ornament expansion instructions when present, or null. */
+	readonly ornament?: OrnamentPlayback | null;
 }
 
 export type PedalKind = 'damper' | 'soft' | 'sostenuto';

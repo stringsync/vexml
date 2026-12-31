@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_guitar-snap-pizzicato.png",
 	"width": 932,
-	"height": 474,
+	"height": 475,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 79,
-				"y": 113
+				"y": 114
 			},
 			"to": {
 				"x": 96,
-				"y": 153
+				"y": 154
 			},
 			"label": "Snap pizzicato",
 			"note": "Snap pizzicato",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 114,
-				"y": 162
+				"y": 163
 			},
 			"to": {
 				"x": 132,
-				"y": 174
+				"y": 175
 			},
 			"label": "Snap pizzicato",
 			"note": "Snap pizzicato",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 128,
-				"y": 91
+				"y": 92
 			},
 			"to": {
 				"x": 205,
-				"y": 101
+				"y": 102
 			},
 			"label": "Snap pizzicato",
 			"note": "Snap pizzicato",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 129,
-				"y": 71
+				"y": 72
 			},
 			"to": {
 				"x": 206,
-				"y": 83
+				"y": 84
 			},
 			"label": "Snap pizzicato",
 			"note": "Snap pizzicato",
@@ -67,11 +67,11 @@
 			"kind": "box",
 			"from": {
 				"x": 119,
-				"y": 301
+				"y": 302
 			},
 			"to": {
 				"x": 127,
-				"y": 313
+				"y": 314
 			},
 			"label": "Snap pizzicato",
 			"note": "Snap pizzicato",
@@ -82,11 +82,11 @@
 			"kind": "box",
 			"from": {
 				"x": 147,
-				"y": 296
+				"y": 297
 			},
 			"to": {
 				"x": 155,
-				"y": 308
+				"y": 309
 			},
 			"label": "Snap pizzicato",
 			"note": "Snap pizzicato",

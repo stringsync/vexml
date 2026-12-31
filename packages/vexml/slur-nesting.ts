@@ -61,6 +61,14 @@ export class SlurNesting {
 		this.placed.push(arc);
 	}
 
+	mark(): number {
+		return this.placed.length;
+	}
+
+	rewind(count: number): void {
+		this.placed.length = count;
+	}
+
 	/* Drop arcs placed on any stave in `staves` (used when a system is rewound and redrawn). */
 	forgetStaves(staves: ReadonlySet<Stave>): void {
 		for (let i = this.placed.length - 1; i >= 0; i--) {
@@ -138,9 +146,9 @@ export class SlurNesting {
 	}
 
 	/*
-	 * Shorter bracketed tuplets on the same stave row and side that lie strictly inside
-	 * [xL, xR]: Behind Bars p. 198 puts these inside the longer slur, so the slur arches
-	 * cleanly over their brackets and numerals.
+	 * Shorter tuplets (bracketed or number-only) on the same stave row and side that lie
+	 * strictly inside [xL, xR]: Behind Bars p. 198 puts these inside the longer slur, so the
+	 * slur arches cleanly over their brackets and numerals.
 	 */
 	shorterTuplets(
 		span: readonly StaveNote[],
@@ -156,7 +164,7 @@ export class SlurNesting {
 			if (
 				!(tuplet instanceof DisplayTuplet) ||
 				seen.has(tuplet) ||
-				!tuplet.isBracketed()
+				(!tuplet.isBracketed() && !tuplet.hasVisibleLabel())
 			) {
 				continue;
 			}
@@ -188,7 +196,7 @@ export class SlurNesting {
 	): number {
 		let lift = 0;
 		for (const tuplet of tuplets) {
-			if (note.getTuplet() !== tuplet) {
+			if (!tuplet.isBracketed() || note.getTuplet() !== tuplet) {
 				continue;
 			}
 			const lineY = tupletOuterLineY(tuplet, bulgeUp);
@@ -212,18 +220,36 @@ export class SlurNesting {
 			if (!first || !last) {
 				continue;
 			}
-			const tLeft = first.getAbsoluteX();
-			const tRight = last.getAbsoluteX();
-			const midX = (tLeft + tRight) / 2;
 			const lineY = tupletOuterLineY(tuplet, bulgeUp);
 			const numeralY = lineY + dir * TUPLET_NUMERAL_HALF_HEIGHT;
-			for (const [x, y] of [
-				[tLeft, lineY],
-				[midX, numeralY],
-				[tRight, lineY],
-			] as const) {
-				if (x >= xL && x <= xR) {
-					points.push({ x, y, gap: SLUR_TUPLET_GAP });
+			if (tuplet.isBracketed()) {
+				const tLeft = first.getAbsoluteX();
+				const tRight = last.getAbsoluteX();
+				const midX = (tLeft + tRight) / 2;
+				for (const [x, y] of [
+					[tLeft, lineY],
+					[midX, numeralY],
+					[tRight, lineY],
+				] as const) {
+					if (x >= xL && x <= xR) {
+						points.push({ x, y, gap: SLUR_TUPLET_GAP });
+					}
+				}
+			} else {
+				const firstX =
+					'getStemX' in first && typeof first.getStemX === 'function'
+						? first.getStemX()
+						: first.getAbsoluteX();
+				const lastX =
+					'getStemX' in last && typeof last.getStemX === 'function'
+						? last.getStemX()
+						: last.getAbsoluteX();
+				const midX = (firstX + lastX) / 2;
+				const halfW = Math.max(4, tuplet.getLabelWidth() / 2);
+				for (const x of [midX - halfW, midX, midX + halfW]) {
+					if (x >= xL && x <= xR) {
+						points.push({ x, y: numeralY, gap: SLUR_TUPLET_GAP, exempt: true });
+					}
 				}
 			}
 		}

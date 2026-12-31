@@ -66,6 +66,12 @@ background behind the score, else white), without layers, markers or cursors.
 (`visibility: hidden`, off screen) but must be in the document. `getPages()` is empty for
 other layouts.
 
+To paint an arbitrary score-space `Rect` onto a caller-owned 2D canvas on any layout (such
+as an off-screen upcoming system in `standard` or `progressive` mode), transform the canvas
+context into score space and call `score.paintRegion(ctx, region, { scale })`. On progressive
+renders this engraves intersecting systems first, defaults `scale` to the stage pixel ratio,
+honors active voice focus and ink colors, and throws after `score.dispose()`.
+
 ## When a line won't fit
 
 A MusicXML file may carry its own line breaks laid out for a different page. When a

@@ -8,6 +8,7 @@ import {
 	type PanoramicLayout,
 	type StandardLayout,
 } from './config';
+import { type CanonicalStaffFilter, normalizeStaffFilter } from './stave-plan';
 
 export function snapshotConfig(config: Config): SnapshotConfig {
 	const font = (
@@ -36,6 +37,10 @@ export function snapshotConfig(config: Config): SnapshotConfig {
 			: {}),
 		showTabs: config.showTabs,
 		showNotation: config.showNotation,
+		...(() => {
+			const filter = normalizeStaffFilter(config.staffFilter);
+			return filter ? { staffFilter: filter } : {};
+		})(),
 		minLastSystemFill: config.minLastSystemFill,
 		stretchSingleSystem: config.stretchSingleSystem,
 		maxSystemFill: config.maxSystemFill,
@@ -108,6 +113,7 @@ export type SnapshotConfig = {
 	crossStaffBeaming?: 'outer';
 	showTabs: boolean;
 	showNotation: boolean;
+	staffFilter?: CanonicalStaffFilter;
 	minLastSystemFill: number;
 	stretchSingleSystem: boolean;
 	maxSystemFill: number;

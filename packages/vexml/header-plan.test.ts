@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'bun:test';
-import { type Config, DEFAULT_CONFIG } from './config';
+import { type Config, DEFAULT_CONFIG, DEFAULT_STANDARD_LAYOUT } from './config';
 import {
 	HEADER_CREDIT_SIZE,
 	HEADER_TITLE_SIZE,
 	PAGE_MARGIN_X,
 } from './constants';
 import { DefaultScoreParser } from './default-score-parser';
-import { HeaderPlan, headerEnclosurePadding } from './header-plan';
+import { FakePaintProbe } from './fake-paint-probe';
+import {
+	HEADER_LINE_STEP,
+	type HeaderLine,
+	HeaderPlan,
+	headerEnclosurePadding,
+} from './header-plan';
+import { ProbeTextCanvas } from './probe-text-canvas';
 import { renderedScore } from './render-harness';
 import type {
 	CreditStyle,
@@ -255,6 +262,136 @@ describe('HeaderPlan', () => {
 		expect(subtitle?.scoreY).toBeCloseTo(300, 1);
 		expect(subtitle?.scoreY ?? Infinity).toBeLessThan(firstStaveTop);
 	});
+
+	const LONG: ScoreHeader = {
+		title: 'Sonata No. 14 in C-sharp minor, Op. 27, No. 2',
+		subtitles: ['First movement, arranged for beginning piano students'],
+		left: ['Words adapted from a poem by an anonymous translator'],
+		right: ['Music by Ludwig van Beethoven of Bonn and Vienna'],
+		symbols: [],
+		footer: ['Copyright 2026 The Example Music Publishing Company, Leipzig'],
+	};
+	// FakePaintProbe reads px sizes only, so a header's pt font falls to its 10px default.
+	const FAKE_CHAR_WIDTH = 10;
+	const rowsWithin = (lines: readonly HeaderLine[], text: string) =>
+		lines.filter((line) => text.includes(line.text));
+
+	it('wraps every long text inside the page margins at 375px', () => {
+		new ProbeTextCanvas(new FakePaintProbe()).install();
+		const plan = HeaderPlan.of(on, LONG);
+		const lines = plan?.lines(375) ?? [];
+		const footer = plan?.footer(375) ?? { lines: [], height: 0 };
+		const texts = [
+			LONG.title ?? '',
+			...LONG.subtitles,
+			...LONG.left,
+			...LONG.right,
+			...LONG.footer,
+		];
+		const all = [...lines, ...footer.lines];
+		const rows = texts.map((text) => rowsWithin(all, text));
+		expect(rows.map((own) => own.map((row) => row.text).join(' '))).toEqual(
+			texts,
+		);
+		expect(rows.filter((own) => own.length < 2)).toEqual([]);
+		const tooWide = all.filter(
+			(row) => row.text.length * FAKE_CHAR_WIDTH > 375 - 2 * PAGE_MARGIN_X,
+		);
+		expect(tooWide).toEqual([]);
+		const overlapping = [lines, footer.lines].flatMap((stack) =>
+			stack.filter(
+				(row, i) =>
+					row.baseline - row.size <= (stack[i - 1]?.baseline ?? -Infinity),
+			),
+		);
+		expect(overlapping).toEqual([]);
+		expect(plan?.height(375)).toBeGreaterThan(lines.at(-1)?.baseline ?? 0);
+		expect(footer.height).toBeGreaterThan(footer.lines.at(-1)?.baseline ?? 0);
+	});
+
+	it('leaves the same texts on one line each where the page has room', () => {
+		new ProbeTextCanvas(new FakePaintProbe()).install();
+		const plan = HeaderPlan.of(on, LONG);
+		expect(plan?.lines(4000).map((line) => line.text)).toEqual([
+			LONG.title ?? '',
+			...LONG.subtitles,
+			...LONG.left,
+			...LONG.right,
+		]);
+		expect(plan?.footer(4000).lines).toHaveLength(1);
+	});
+
+	it('keeps a wrapped enclosed title in one box that fits the page', () => {
+		new ProbeTextCanvas(new FakePaintProbe()).install();
+		const format: TextFormat = {
+			valign: null,
+			family: null,
+			italic: null,
+			bold: null,
+			scale: 1,
+			enclosure: 'oval',
+			underline: 0,
+			rotation: 0,
+			align: null,
+		};
+		const plan = HeaderPlan.of(
+			on,
+			{ ...LONG, subtitles: [] },
+			{
+				title: { format },
+				subtitles: [],
+				left: [],
+				right: [],
+				footer: [],
+			},
+		);
+		const [title, next] = plan?.lines(375) ?? [];
+		const rows = title?.text.split('\n') ?? [];
+		expect(rows.length).toBeGreaterThan(1);
+		expect(rows.join(' ')).toBe(LONG.title ?? '');
+		const widest = Math.max(...rows.map((row) => row.length));
+		expect(widest * FAKE_CHAR_WIDTH * Math.SQRT2).toBeLessThanOrEqual(
+			375 - 2 * PAGE_MARGIN_X,
+		);
+		expect((next?.baseline ?? 0) - (next?.size ?? 0)).toBeGreaterThan(
+			(title?.baseline ?? 0) +
+				(rows.length - 1) * HEADER_TITLE_SIZE * HEADER_LINE_STEP,
+		);
+	});
+
+	it.each([375, 900])(
+		'moves the first system down by the rows a long title adds at %ipx',
+		async (referenceWidth) => {
+			const xml = (title: string) =>
+				DOC_HEADER_XML.replace(/<defaults>[\s\S]*<\/credit>/, '').replace(
+					'<part-list>',
+					`<work><work-title>${title}</work-title></work><part-list>`,
+				);
+			const staveTop = async (title: string) => {
+				const doc = await new DefaultScoreParser().parse(xml(title));
+				const { score } = await renderedScore(doc, {
+					showHeader: true,
+					layout: { ...DEFAULT_STANDARD_LAYOUT, referenceWidth },
+				});
+				const rows = HeaderPlan.of(on, {
+					...LONG,
+					title,
+					subtitles: [],
+					left: [],
+					right: [],
+				})?.lines(referenceWidth).length;
+				return { y: score.getSystems()[0]?.rect.y ?? 0, rows: rows ?? 0 };
+			};
+			const short = await staveTop('Air');
+			const long = await staveTop(`${LONG.title} ${LONG.subtitles[0]}`);
+			expect(short.rows).toBe(1);
+			expect(long.rows).toBeGreaterThan(1);
+			expect(long.y - short.y).toBeCloseTo(
+				(long.rows - 1) * HEADER_TITLE_SIZE * HEADER_LINE_STEP,
+				1,
+			);
+		},
+	);
 
 	it('reserves extra vertical room for enclosed header and footer lines', () => {
 		const enclosedFormat: TextFormat = {

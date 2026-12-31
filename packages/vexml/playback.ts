@@ -27,12 +27,24 @@ export {
 	semitonesToPitchWheel14,
 } from './midi-math';
 export {
+	type ExpandOrnamentOptions,
+	expandOrnament,
+	MIN_ORNAMENT_STEP_MS,
+	MORDENT_STEP_MS,
+	type OrnamentSubNote,
+	TRILL_STEP_MS,
+	TURN_STEP_MS,
+	UNMEASURED_TREMOLO_STEP_MS,
+} from './ornament-playback';
+export {
 	type AttackStyle,
 	DEFAULT_GATE,
 	DEFAULT_NOTE_EXPRESSION,
 	DEFAULT_VELOCITY,
 	isDefaultExpression,
 	type NoteExpression,
+	type OrnamentPlayback,
+	type OrnamentPlaybackKind,
 	type PedalEvent,
 	type PedalKind,
 	type PitchPoint,

@@ -31,7 +31,8 @@ COPY packages/renderer/package.json packages/renderer/
 COPY packages/site/package.json packages/site/
 COPY packages/vex/package.json packages/vex/
 COPY packages/vexml/package.json packages/vexml/
-RUN bun install
+RUN --mount=type=cache,id=vexml-bun-cache,target=/root/.bun/install/cache \
+	bun install
 
 # Source is bind-mounted read-only by `vex test` at run time (with anonymous
 # volumes preserving each package's installed node_modules and read-write mounts

@@ -14,8 +14,8 @@ import { testing } from './setup';
  * A new case's first `vex test` run WILL pass (the screenshot becomes its own baseline): review
  * the image, then accept it with `vex test <name> --update`.
  *
- * A stave with no <clef> engraves as treble and a part with no <time> opens in 4/4, so many
- * minimal fixtures show both; only <senza-misura> gives a blank meter (time_senza_misura).
+ * A stave with no <clef> engraves as treble, while a part with no <time> prints no time
+ * signature (matching <senza-misura>, as in time_senza_misura).
  */
 
 describe('render spanners', () => {
@@ -26,6 +26,13 @@ describe('render spanners', () => {
 	it.concurrent('renders wedges.png', async () => {
 		expect(await testing.render('wedges.musicxml')).toMatchScreenshot(
 			'wedges.png',
+		);
+	});
+
+	// Hairpins meeting dynamics and each other, in one bar, across barlines and system breaks, above and below.
+	it.concurrent('renders hairpin_dynamics.png', async () => {
+		expect(await testing.render('hairpin_dynamics.musicxml')).toMatchScreenshot(
+			'hairpin_dynamics.png',
 		);
 	});
 
@@ -62,6 +69,27 @@ describe('render spanners', () => {
 	// Ties on single notes: within a measure, split across a system break, and tied-note accidental suppression.
 	it.concurrent('renders tie.png', async () => {
 		expect(await testing.render('tie.musicxml')).toMatchScreenshot('tie.png');
+	});
+
+	// Unpaired <tied> stops, starts and continues as short open ties: a second ending, chords, two voices, tight eighths.
+	it.concurrent('renders tie_open.png', async () => {
+		expect(await testing.render('tie_open.musicxml')).toMatchScreenshot(
+			'tie_open.png',
+		);
+	});
+
+	// Ties bow clear of mid-measure clefs and key signatures; M5 already sits clear and keeps its usual arc.
+	it.concurrent('renders tie_signature_clearance.png', async () => {
+		expect(
+			await testing.render('tie_signature_clearance.musicxml'),
+		).toMatchScreenshot('tie_signature_clearance.png');
+	});
+
+	// <unpitched> chord ties sharing number="1" pair by display step and octave, with one drum left open.
+	it.concurrent('renders tie_unpitched_chord.png', async () => {
+		expect(
+			await testing.render('tie_unpitched_chord.musicxml'),
+		).toMatchScreenshot('tie_unpitched_chord.png');
 	});
 
 	// A three-note tie chain whose middle note lists <tied start> before <tied stop>.
@@ -161,7 +189,7 @@ describe('render spanners', () => {
 		);
 	});
 
-	// A slur across a wide downward leap.
+	// Slurs across wide and steep same-staff leaps in both directions and orientations, plus a level control.
 	it.concurrent('renders slur_leap.png', async () => {
 		expect(await testing.render('slur_leap.musicxml')).toMatchScreenshot(
 			'slur_leap.png',
@@ -270,15 +298,17 @@ describe('render spanners', () => {
 		).toMatchScreenshot('slur_backup_voices.png');
 	});
 
-	// Cross-stave slurs: placement is overridden to bow above (see crossStave in slur-builder.ts).
-	// Reduced from Schumann's 'Dichterliebe' mm. 4-5; plus a ghost-stave fallback and an omitted
-	// slur when every bow is blocked by other voices.
+	// Unplaced cross-stave slurs that cannot read as a bow: a ghost-stave fallback, and an
+	// omitted slur when every bow is blocked by other voices.
 	it.concurrent('renders slur_cross_stave_ghost.png', async () => {
 		expect(
 			await testing.render('slur_cross_stave_ghost.musicxml'),
 		).toMatchScreenshot('slur_cross_stave_ghost.png');
 	});
 
+	// Cross-stave slurs keep the side placement or orientation states: beamed between, above and
+	// below the staves, unbeamed, too steep for a bow, and over a system break, with unplaced
+	// controls. Mm. 1-2 reduced from Schumann's 'Dichterliebe' mm. 4-5.
 	it.concurrent('renders slur_cross_stave.png', async () => {
 		expect(await testing.render('slur_cross_stave.musicxml')).toMatchScreenshot(
 			'slur_cross_stave.png',

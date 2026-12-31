@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_guitar-finger-shift-gliss-slur.png",
 	"width": 932,
-	"height": 474,
+	"height": 475,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 302,
-				"y": 113
+				"x": 301,
+				"y": 114
 			},
 			"to": {
 				"x": 327,
-				"y": 124
+				"y": 128
 			},
 			"label": "Slur",
 			"note": "Slur",
@@ -21,12 +21,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 358,
-				"y": 103
+				"x": 359,
+				"y": 104
 			},
 			"to": {
-				"x": 390,
-				"y": 115
+				"x": 391,
+				"y": 118
 			},
 			"label": "Slur",
 			"note": "Slur",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 305,
-				"y": 131
+				"y": 132
 			},
 			"to": {
 				"x": 318,
-				"y": 136
+				"y": 137
 			},
 			"label": "Glissando",
 			"note": "Glissando",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 368,
-				"y": 120
+				"y": 121
 			},
 			"to": {
 				"x": 381,
-				"y": 125
+				"y": 126
 			},
 			"label": "Glissando",
 			"note": "Glissando",

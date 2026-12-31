@@ -1,7 +1,6 @@
 import type { Chord, Note } from '@stringsync/mdom';
 import { Rect } from 'core/geometry';
 import {
-	Accidental,
 	type BarNote,
 	type ClefNote,
 	GhostNote,
@@ -43,6 +42,7 @@ import {
 	scaleClefGlyph,
 	setClefGlyph,
 } from './signature-translator';
+import { StaffScaler } from './staff-scaler';
 
 /** What a vexflow voice holds: its notes/rests/ghosts, plus the zero-duration BarNotes,
  * ClefNotes, MidKeyNotes, and MidTimeNotes a mid-measure divider or signature puts between them. */
@@ -78,6 +78,8 @@ const FLAGGED_DURATIONS = new Set([
  * voices (and probe that metric) identically.
  */
 export class VoiceTranslator {
+	private readonly scaler = new StaffScaler();
+
 	constructor(
 		private readonly chords: ChordTranslator,
 		private readonly durations: DurationTranslator,
@@ -122,6 +124,7 @@ export class VoiceTranslator {
 			drawMidClefs = true,
 			staffSpace = STAVE_LINE_DISTANCE,
 			staffLines = 5,
+			notationScale = 1,
 		} = opts;
 		const beamStems = this.beamStems(chords, clef, {
 			autoBeams,
@@ -144,7 +147,6 @@ export class VoiceTranslator {
 		// is what the notes after each one are positioned against.
 		let activeClef = clef;
 		let nextClef = 0;
-		let lastClefClearance = 0;
 		const flushClefs = (upTo: number) => {
 			for (
 				let change = midClefs[nextClef];
@@ -152,7 +154,11 @@ export class VoiceTranslator {
 				change = midClefs[nextClef]
 			) {
 				activeClef = change.clef;
-				if (drawMidClefs) {
+				if (
+					typeof drawMidClefs === 'boolean'
+						? drawMidClefs
+						: drawMidClefs.has(change)
+				) {
 					const note = new AttributedClefNote(
 						change.drawn ?? change.clef,
 						change.size.size,
@@ -160,9 +166,9 @@ export class VoiceTranslator {
 						change.source ?? null,
 					);
 					setClefGlyph(note.getClef(), change.glyph);
-					scaleClefGlyph(note.getClef(), change.size.scale);
-					lastClefClearance = change.cue ? staffSpace * 0.6 : 0;
-					note.setWidth(note.getClef().getWidth() + lastClefClearance);
+					scaleClefGlyph(note.getClef(), change.size.scale * notationScale);
+					const clearance = staffSpace * (change.cue ? 0.6 : 0.5);
+					note.setWidth(note.getClef().getWidth() + clearance);
 					tickables.push(note);
 				}
 				nextClef++;
@@ -222,26 +228,34 @@ export class VoiceTranslator {
 		// staff (which would collapse separate beats' grace groups together).
 		const { graceHost, localRunLeads } = runGraceHosts(chords, run);
 		const crossStaffGraces = new Map<Note, { note: GraceNote; lead: Note }[]>();
-		// Grace notes steal no time, so they aren't tickables: they accumulate here and
-		// attach to the next real note as a GraceNoteGroup modifier, drawn just left of it.
-		let pendingGrace: { note: GraceNote; lead: Note }[] = [];
+		const buildGrace = (
+			chord: Chord,
+			targetClef: string,
+		): { note: GraceNote; lead: Note } => ({
+			note: this.chords.staveNote(chord, targetClef, {
+				octaveShift: octaveShiftOf(chord.lead),
+				defaultStem,
+			}) as GraceNote,
+			lead: chord.lead,
+		});
+		// Grace notes steal no time, so they aren't tickables: they accumulate here as raw
+		// chords and build once the host's onset flushes any mid-measure clef change ahead of
+		// them, so every grace in the group sits in the clef drawn before it.
+		let pendingGrace: Chord[] = [];
 		// After-graces: a trailing cluster with no note left to lead decorates the note it
 		// FOLLOWS instead, attaching to the previous tickable as a RIGHT-positioned group so it
 		// draws past that notehead.
-		const flushAfterGraces = (
-			pendingAfter: { note: GraceNote; lead: Note }[],
-		) => {
+		const flushAfterGraces = (pendingAfter: readonly Chord[]) => {
 			const host = tickables.at(-1);
 			if (!host || pendingAfter.length === 0) {
 				return;
 			}
-			const group = new AfterGraceGroup(pendingAfter.map((g) => g.note));
-			if (this.beamsGraceGroup(pendingAfter)) {
-				group.beamNotes();
-			}
+			const built = pendingAfter.map((grace) => buildGrace(grace, activeClef));
+			const group = new AfterGraceGroup(built.map((g) => g.note));
+			this.finishGraceGroup(group, built, notationScale);
 			group.preFormat();
 			host.addModifier(group, 0);
-			for (const g of pendingAfter) {
+			for (const g of built) {
 				record?.(g.lead, g.note);
 			}
 		};
@@ -250,17 +264,10 @@ export class VoiceTranslator {
 				const hostLead = graceHost.get(chord.lead);
 				if (hostLead && !localRunLeads.has(hostLead)) {
 					const hostOnset = this.reader.measureBeatOf(hostLead) ?? cursor;
-					const entry = {
-						note: this.chords.staveNote(
-							chord,
-							clefAtBeat(clef, midClefs, hostOnset),
-							{
-								octaveShift: octaveShiftOf(chord.lead),
-								defaultStem,
-							},
-						) as GraceNote,
-						lead: chord.lead,
-					};
+					const entry = buildGrace(
+						chord,
+						clefAtBeat(clef, midClefs, hostOnset),
+					);
 					const list = crossStaffGraces.get(hostLead);
 					if (list) {
 						list.push(entry);
@@ -269,13 +276,7 @@ export class VoiceTranslator {
 					}
 					continue;
 				}
-				pendingGrace.push({
-					note: this.chords.staveNote(chord, activeClef, {
-						octaveShift: octaveShiftOf(chord.lead),
-						defaultStem,
-					}) as GraceNote,
-					lead: chord.lead,
-				});
+				pendingGrace.push(chord);
 				continue;
 			}
 			const onset = this.reader.measureBeatOf(chord.lead) ?? cursor;
@@ -290,6 +291,7 @@ export class VoiceTranslator {
 						inTuplet,
 						crossStaffGraces,
 						record,
+						notationScale,
 						prev: tickables.at(-1),
 					}),
 				);
@@ -319,26 +321,14 @@ export class VoiceTranslator {
 			if (tremoloRatio) {
 				staveNote.applyTickMultiplier(tremoloRatio.normal, tremoloRatio.actual);
 			}
-			const previous = tickables.at(-1);
-			if (
-				previous instanceof AttributedClefNote &&
-				staveNote
-					.getModifiers()
-					.some((modifier) => modifier instanceof Accidental)
-			) {
-				// Keep room for the accidental in both the measured and drawn voice.
-				previous.setWidth(
-					previous.getClef().getWidth() +
-						Math.max(lastClefClearance, staffSpace / 2),
-				);
-			}
 			if (pendingGrace.length > 0) {
-				const group = new GraceNoteGroup(pendingGrace.map((g) => g.note));
+				const built = pendingGrace.map((grace) =>
+					buildGrace(grace, activeClef),
+				);
+				const group = new GraceNoteGroup(built.map((g) => g.note));
 				// The main beam pass skips grace notes (they never enter `byLead`), so a grace
 				// cluster beams itself.
-				if (this.beamsGraceGroup(pendingGrace)) {
-					group.beamNotes();
-				}
+				this.finishGraceGroup(group, built, notationScale);
 				// preFormat now so the group's width is available to the layout pass (which reads
 				// it to allocate the measure extra room) and stable for draw.
 				group.preFormat();
@@ -361,7 +351,7 @@ export class VoiceTranslator {
 				}
 				// Record grace leads too so a slur from a grace note to its main note
 				// resolves in buildSlurs (the GraceNote is a valid Curve endpoint).
-				for (const g of pendingGrace) {
+				for (const g of built) {
 					record?.(g.lead, g.note);
 				}
 				pendingGrace = [];
@@ -385,6 +375,7 @@ export class VoiceTranslator {
 					inTuplet,
 					crossStaffGraces,
 					record,
+					notationScale,
 					prev: tickables.at(-1),
 				}),
 			);
@@ -582,7 +573,13 @@ export class VoiceTranslator {
 		run: readonly Chord[],
 		opts: GapFillOptions,
 	): GhostNote[] {
-		const { recordStandIn, inTuplet, crossStaffGraces, record } = opts;
+		const {
+			recordStandIn,
+			inTuplet,
+			crossStaffGraces,
+			record,
+			notationScale = 1,
+		} = opts;
 		const ghosts: GhostNote[] = [];
 		let cursor = from;
 		for (const chord of run) {
@@ -619,9 +616,7 @@ export class VoiceTranslator {
 			}
 			if (ghost instanceof GraceHostGhostNote && graces) {
 				const group = new GraceNoteGroup(graces.map((g) => g.note));
-				if (this.beamsGraceGroup(graces)) {
-					group.beamNotes();
-				}
+				this.finishGraceGroup(group, graces, notationScale);
 				group.preFormat();
 				ghost.addModifier(group, 0);
 				const prev = ghosts.at(-1) ?? opts.prev;
@@ -746,18 +741,78 @@ export class VoiceTranslator {
 	}
 
 	/*
-	 * Whether a cluster of grace notes beams: two or more of them, all of flagged value. A run of
-	 * small notes is beamed together whether or not the exporter wrote <beam> markers (both
-	 * MuseScore and LilyPond engrave lilypond_24d's unmarked 16th cluster with a beam), so the
-	 * markers only matter for telling a beamed run from a genuinely flagged one, which no
-	 * fixture writes.
+	 * Beam a cluster of grace notes and bring it to the stave's scale, ready to be measured.
+	 * When any grace in the cluster carries a primary <beam number="1"> marker, honour those
+	 * begin/continue/end runs so separate beamed groups before one note stay split and
+	 * unmarked graces stay flagged. Otherwise beam every flagged non-<stem>none</stem> run
+	 * together (both MuseScore and LilyPond engrave lilypond_24d's unmarked 16th cluster with
+	 * a beam).
 	 */
-	private beamsGraceGroup(graces: ReadonlyArray<{ lead: Note }>): boolean {
-		return (
-			graces.length > 1 &&
+	private finishGraceGroup(
+		group: GraceNoteGroup,
+		graces: ReadonlyArray<{ note: GraceNote; lead: Note }>,
+		notationScale: number,
+	): void {
+		const hasExplicitBeams = graces.some(
+			(g) => primaryBeamOf(this.reader, g.lead) !== undefined,
+		);
+		if (
+			hasExplicitBeams ||
 			graces.every((g) => FLAGGED_DURATIONS.has(this.durations.code(g.lead)))
+		) {
+			this.beamGraceRuns(group, graces, hasExplicitBeams);
+		}
+		this.scaler.scaleGraces(
+			graces.map((g) => g.note),
+			notationScale,
 		);
 	}
+
+	private beamGraceRuns(
+		group: GraceNoteGroup,
+		graces: ReadonlyArray<{ note: GraceNote; lead: Note }>,
+		hasExplicitBeams: boolean,
+	): void {
+		let run: GraceNote[] = [];
+		const flush = () => {
+			if (run.length > 1) {
+				group.beamNotes(run);
+			}
+			run = [];
+		};
+		for (const { note, lead } of graces) {
+			if (
+				lead.stem === 'none' ||
+				!FLAGGED_DURATIONS.has(this.durations.code(lead))
+			) {
+				flush();
+				continue;
+			}
+			if (!hasExplicitBeams) {
+				run.push(note);
+				continue;
+			}
+			const marker = primaryBeamOf(this.reader, lead);
+			if (marker === 'begin') {
+				flush();
+				run = [note];
+			} else if (marker === 'continue') {
+				run.push(note);
+			} else if (marker === 'end') {
+				run.push(note);
+				flush();
+			} else {
+				flush();
+			}
+		}
+		flush();
+	}
+}
+
+function primaryBeamOf(reader: ScoreReader, note: Note): string | undefined {
+	return (
+		reader.beamsOf(note).find((beam) => beam.number === '1')?.text ?? undefined
+	);
 }
 
 /* Lead notes covered by any <tuplet> start..stop span in a voice run. */
@@ -824,7 +879,6 @@ function runGraceHosts(
 	return { graceHost, localRunLeads };
 }
 
-/* The clef in effect at `beat`, after walking any mid-measure clef changes up to it. */
 function clefAtBeat(
 	openingClef: string,
 	midClefs: readonly MidClefSpec[],
@@ -846,10 +900,54 @@ interface GapFillOptions {
 	inTuplet: ReadonlySet<Note>;
 	crossStaffGraces?: Map<Note, { note: GraceNote; lead: Note }[]>;
 	record?: (lead: Note, staveNote: StaveNote) => void;
+	notationScale?: number;
 	prev?: VoiceTickable;
 }
 
 /* The settings VoiceTranslator.tickables applies to one voice. */
+/**
+ * Assign each mid-measure clef change to the voice that should draw it: the
+ * voice with the earliest non-grace note at or after `change.beat` (breaking
+ * ties by voice order, and falling back to voice 0 when no voice has a note at
+ * or after the change, such as a clef before a barline).
+ */
+export function midClefOwners(
+	voices: readonly { readonly chords: readonly Chord[] }[],
+	midClefs: readonly MidClefSpec[],
+	onsetOf: (lead: Note) => number | null | undefined,
+): ReadonlySet<MidClefSpec>[] {
+	const owners = voices.map(() => new Set<MidClefSpec>());
+	if (voices.length === 0 || midClefs.length === 0) {
+		return owners;
+	}
+	const voiceOnsets = voices.map((voice) => {
+		const onsets: number[] = [];
+		for (const chord of voice.chords) {
+			if (chord.lead.isGrace) {
+				continue;
+			}
+			const onset = onsetOf(chord.lead);
+			if (onset != null) {
+				onsets.push(onset);
+			}
+		}
+		return onsets;
+	});
+	for (const change of midClefs) {
+		let bestVoice = 0;
+		let bestOnset = Infinity;
+		for (let i = 0; i < voiceOnsets.length; i++) {
+			const onset = voiceOnsets[i]?.find((b) => b >= change.beat - EPSILON);
+			if (onset !== undefined && onset < bestOnset - EPSILON) {
+				bestOnset = onset;
+				bestVoice = i;
+			}
+		}
+		owners[bestVoice]?.add(change);
+	}
+	return owners;
+}
+
 export interface VoiceTickablesOptions {
 	/* Pad the voice with ghost notes out to this beat, so an underfull measure still
 	 * reserves the trailing space the meter asks for. */
@@ -888,10 +986,14 @@ export interface VoiceTickablesOptions {
 	midKeys?: readonly MidKeySpec[];
 	/* Mid-measure time changes (see ScoreReader.midTimesOf), drawn on the first voice. */
 	midTimes?: readonly MidTimeSpec[];
-	/* Also emit the small ClefNote glyph for each midClef. Like a divider, the glyph belongs
-	 * to the measure, so it rides on the first voice only. */
-	drawMidClefs?: boolean;
+	/* Also emit the small ClefNote glyph for each midClef (or the subset owned by this
+	 * voice). Multi-voice staves assign each change to the voice with the earliest note at
+	 * or after its beat so it prints once before the note it governs. */
+	drawMidClefs?: boolean | ReadonlySet<MidClefSpec>;
 	staffSpace?: number;
+	/* The stave's share of full size (`<staff-size>`). Grace notes and mid-measure clefs are
+	 * built at it, since their widths are fixed as they are built. */
+	notationScale?: number;
 	/* Number of visible staff lines on this notation stave (1–5; default 5). */
 	staffLines?: number;
 	multipleVoices?: boolean;

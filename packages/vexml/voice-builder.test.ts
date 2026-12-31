@@ -200,6 +200,7 @@ describe('VoiceBuilder', () => {
 				octaveShiftByNote: overrides.octaveShiftByNote ?? new Map(),
 				byLead: overrides.byLead ?? new Map(),
 				byTabLead: overrides.byTabLead ?? new Map(),
+				byTabGhost: new Map(),
 			},
 		);
 
@@ -308,9 +309,9 @@ describe('VoiceBuilder', () => {
 		);
 		const [first, second] = translator.calls;
 		expect(first?.opts.barlines).toBe(barlines);
-		expect(first?.opts.drawMidClefs).toBe(true);
+		expect(first?.opts.drawMidClefs).toEqual(new Set(midClefs));
 		expect(second?.opts.barlines).toEqual([]);
-		expect(second?.opts.drawMidClefs).toBe(false);
+		expect(second?.opts.drawMidClefs).toEqual(new Set());
 		expect(second?.opts.midClefs).toBe(midClefs);
 	});
 
@@ -753,7 +754,7 @@ describe('VoiceBuilder', () => {
 			tickables: (
 				chords: Chord[],
 				gotTuning: number[] | null,
-				record?: (l: Note, tickable: unknown) => void,
+				{ record }: { record?: (l: Note, tickable: unknown) => void },
 			) => {
 				expect(gotTuning).toBe(tuning);
 				return chords.map((chord) => {
@@ -807,7 +808,7 @@ describe('VoiceBuilder', () => {
 			tickables: (
 				chords: Chord[],
 				_tuning: number[] | null,
-				record?: (l: Note, tickable: unknown) => void,
+				{ record }: { record?: (l: Note, tickable: unknown) => void },
 			) =>
 				chords.map((chord) => {
 					const tickable = staveNote();

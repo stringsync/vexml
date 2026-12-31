@@ -1,9 +1,11 @@
 import type { Chord, Measure, Part, Score } from '@stringsync/mdom';
 import {
+	Accidental,
 	GhostNote,
 	GraceNoteGroup,
 	Metrics,
 	type StaveNote,
+	type Tickable,
 	type Voice,
 } from 'vexflow/core';
 import { AlignedFormatter } from './aligned-formatter';
@@ -19,7 +21,6 @@ import { tuckChordAccidentals } from './chord-accidental-overlap';
 import type { Config, Gap, PanoramicLayout, StandardLayout } from './config';
 import {
 	BASE_VOICE_WIDTH,
-	CHORD_DIAGRAM_WIDTH,
 	CONNECTOR_LEFT_PADDING,
 	DEFAULT_WIDTH,
 	EPSILON,
@@ -60,6 +61,7 @@ import {
 	resolveGapOptions,
 } from './gap-card';
 import type { Gaps } from './gaps';
+import { beatKey, harmonyColumnSpacing } from './harmony-spacing';
 import { HeaderPlan } from './header-plan';
 import { measureLabelSpansWidth } from './label-spans';
 import type { LayoutPlan } from './layout-plan';
@@ -75,9 +77,10 @@ import type { TabVoiceTranslator } from './tab-voice-translator';
 import { doubleFlatCount } from './theoretical-key';
 import { crossStaffStems, voiceStems } from './voice-builder';
 import { offsetAdjacentVoices, type VoiceTieEnds } from './voice-note-offset';
-import type {
-	VoiceTickablesOptions,
-	VoiceTranslator,
+import {
+	midClefOwners,
+	type VoiceTickablesOptions,
+	type VoiceTranslator,
 } from './voice-translator';
 import { WholeLayoutPlan } from './whole-layout-plan';
 
@@ -104,6 +107,24 @@ export class LayoutPlanner {
 		return noteSpacing * Math.max(MIN_LOG_FACTOR, factor);
 	}
 
+	// Extra horizontal width occupied by deeply stacked accidental columns on a chord
+	// (3+ columns, > 18px left shift). Reading Accidental modifiers directly avoids
+	// widening bars for lyrics, annotations, arpeggios, or 1–2 column accidentals that
+	// already fit inside normal note spacing.
+	private stackedAccidentalWidthOf(t: Tickable): number {
+		const accidentals = t
+			.getModifiers()
+			.filter((m) => m.getCategory() === Accidental.CATEGORY);
+		if (accidentals.length < 2) {
+			return 0;
+		}
+		let maxShift = 0;
+		for (const acc of accidentals) {
+			maxShift = Math.max(maxShift, -acc.getXShift());
+		}
+		return maxShift > 18 ? maxShift - 2 : 0;
+	}
+
 	// The horizontal space a note's attached grace cluster needs: its preformatted width plus
 	// the GRACE_SPACING lead clearance notes.ts pads before it, or 0 if it has none. Lets the
 	// measure grow to hold the grace instead of compressing its real notes.
@@ -127,14 +148,22 @@ export class LayoutPlanner {
 		staves: StaveSpec[],
 		opts: NoteAreaOptions,
 	): NoteArea {
-		const { floor, noteSpacing, softmaxFactor } = opts;
+		const { floor, noteSpacing, softmaxFactor, harmonyBeatSpans } = opts;
+		const hasHarmonySpans =
+			harmonyBeatSpans !== undefined && harmonyBeatSpans.size > 0;
 		let minNotes = 0;
 		let logWidth = 0;
+		let maxStaffTickCount = 0;
+		const allStaveVoices: Voice[] = [];
+		const staffTickWidths = new Map<number, number>();
+		let allHarmonySpans: Map<Tickable, number> | undefined;
+		let staffCount = 0;
 		for (const {
 			voices,
 			clef,
 			meterFloor,
 			isTab,
+			tabOnly,
 			tuning,
 			barlines,
 			midClefs,
@@ -142,6 +171,7 @@ export class LayoutPlanner {
 			midTimes,
 			staffSpace,
 			staffLines,
+			notationScale,
 			stemOf,
 		} of staves) {
 			// Match drawNotes: pad underfull measures to the meter so the measured width
@@ -149,11 +179,32 @@ export class LayoutPlanner {
 			const endBeat = Math.max(this.reader.endBeatOf(voices), meterFloor);
 			const tieStarts = new Set<StaveNote>();
 			const tieStops = new Set<StaveNote>();
+			const harmonySpans = hasHarmonySpans
+				? new Map<Tickable, number>()
+				: undefined;
 			const stems = voiceStems(voices, clef);
+			const clefOwners = midClefOwners(voices, midClefs, (lead) =>
+				this.reader.measureBeatOf(lead),
+			);
 			// Tab voices build TabNotes (no ghost padding), matching drawTabNotes.
 			const perVoice = voices.map((voice, voiceIndex) => {
 				if (isTab) {
-					return this.tab.tickables(voice.chords, tuning);
+					return this.tab.tickables(voice.chords, tuning, {
+						notationScale,
+						tabOnly,
+						record: harmonySpans
+							? (lead, note) => {
+									const beat = this.reader.measureBeatOf(lead);
+									const span =
+										beat !== null
+											? harmonyBeatSpans?.get(beatKey(beat))
+											: undefined;
+									if (span !== undefined && span > 0) {
+										harmonySpans.set(note, span);
+									}
+								}
+							: undefined,
+					});
 				}
 				const chordByLead =
 					voices.length > 1
@@ -164,32 +215,44 @@ export class LayoutPlanner {
 					run: voice.run,
 					defaultStem: stems[voiceIndex],
 					stemOf,
-					record: chordByLead
-						? (lead, note) => {
-								const chord = chordByLead.get(lead);
-								if (!chord) {
-									return;
-								}
-								for (const member of chord.notes) {
-									for (const tie of this.reader.tiesOf(member)) {
-										if (tie.tieType === 'start') {
-											tieStarts.add(note);
-										} else if (tie.tieType === 'stop') {
-											tieStops.add(note);
+					record:
+						chordByLead || harmonySpans
+							? (lead, note) => {
+									if (harmonySpans) {
+										const beat = this.reader.measureBeatOf(lead);
+										const span =
+											beat !== null
+												? harmonyBeatSpans?.get(beatKey(beat))
+												: undefined;
+										if (span !== undefined && span > 0) {
+											harmonySpans.set(note, span);
+										}
+									}
+									const chord = chordByLead?.get(lead);
+									if (!chord) {
+										return;
+									}
+									for (const member of chord.notes) {
+										for (const tie of this.reader.tiesOf(member)) {
+											if (tie.tieType === 'start') {
+												tieStarts.add(note);
+											} else if (tie.tieType === 'stop') {
+												tieStops.add(note);
+											}
 										}
 									}
 								}
-							}
-						: undefined,
+							: undefined,
 					// Matches buildNotes: the dividers and clef glyphs ride on the first
 					// voice only, but the clef changes re-aim every voice's notes.
 					barlines: voiceIndex === 0 ? barlines : [],
 					midClefs,
 					midKeys: voiceIndex === 0 ? midKeys : [],
 					midTimes: voiceIndex === 0 ? midTimes : [],
-					drawMidClefs: voiceIndex === 0,
+					drawMidClefs: clefOwners[voiceIndex] ?? false,
 					staffSpace,
 					staffLines,
+					notationScale,
 					multipleVoices: voices.length > 1,
 				});
 			});
@@ -203,10 +266,25 @@ export class LayoutPlanner {
 				!isTab && voices.length > 1
 					? { starts: tieStarts, stops: tieStops }
 					: undefined;
-			minNotes = Math.max(
-				minNotes,
-				this.minNoteWidth(vexVoices, softmaxFactor, ties),
+			const staffMin = this.minNoteWidth(
+				vexVoices,
+				softmaxFactor,
+				ties,
+				harmonySpans,
+				isTab ? undefined : staffTickWidths,
 			);
+			minNotes = Math.max(minNotes, staffMin.width);
+			if (!isTab) {
+				staffCount += 1;
+				maxStaffTickCount = Math.max(maxStaffTickCount, staffMin.tickCount);
+				allStaveVoices.push(...vexVoices);
+				if (harmonySpans && harmonySpans.size > 0) {
+					allHarmonySpans ??= new Map();
+					for (const [note, span] of harmonySpans) {
+						allHarmonySpans.set(note, span);
+					}
+				}
+			}
 			// Brackets are built at draw time, after this measuring, so the formatter's minimum
 			// never sees them: floor the width by the busiest voice's outermost tuplet groups.
 			minNotes = Math.max(
@@ -224,6 +302,8 @@ export class LayoutPlanner {
 			// occupy horizontal space left of their host. Add each grace cluster's width on top
 			// so a grace-bearing measure is allocated the extra room it needs, instead of the
 			// graces compressing the real notes into the same width (see graceWidthOf).
+			// Stacked chord accidentals beyond a single accidental column (~18px) also push the
+			// notehead right and steal room from following beats, so reserve their excess width.
 			for (const tickables of perVoice) {
 				let w = 0;
 				for (const t of tickables) {
@@ -231,11 +311,52 @@ export class LayoutPlanner {
 						w += t.getWidth();
 						continue;
 					}
+					const reserved = harmonySpans?.get(t) ?? 0;
+					const graceWidth = this.graceWidthOf(t);
+					const stackedAccidentalExtra = this.stackedAccidentalWidthOf(t);
 					w +=
-						this.noteLogWidth(t.getTicks().value(), noteSpacing) +
-						this.graceWidthOf(t);
+						Math.max(
+							this.noteLogWidth(t.getTicks().value(), noteSpacing),
+							reserved,
+						) +
+						graceWidth +
+						stackedAccidentalExtra;
 				}
 				logWidth = Math.max(logWidth, w);
+			}
+		}
+		if (staffCount > 1 && allStaveVoices.length > 0) {
+			// SystemFormatter formats all staves together in shared TickContexts. When one
+			// staff extends further left (e.g. accidentals) and another extends further right
+			// (e.g. displaced seconds) at the same tick, the shared context is wider than
+			// either staff alone. Add only that same-tick compounding excess so multi-staff
+			// bars with different rhythms or cross-staff ghosts keep their exact width.
+			const joint = new AlignedFormatter({
+				softmaxFactor,
+				harmonySpans: allHarmonySpans,
+			});
+			joint.preCalculateMinTotalWidth(allStaveVoices);
+			const contexts = joint.getTickContexts();
+			const jointScale = contexts?.resolutionMultiplier || 1;
+			let sameTickExcess = 0;
+			for (const tick of contexts?.list ?? []) {
+				const m = contexts?.map[tick]?.getMetrics();
+				if (!m) {
+					continue;
+				}
+				const jointLR = m.totalLeftPx + m.totalRightPx;
+				const maxStaffLR = staffTickWidths.get(tick / jointScale) ?? jointLR;
+				const excess = jointLR - maxStaffLR;
+				if (excess > 4) {
+					sameTickExcess += excess;
+				}
+			}
+			const jointTickCount = contexts?.list.length ?? 0;
+			if (sameTickExcess > 0) {
+				minNotes =
+					jointTickCount <= maxStaffTickCount
+						? Math.max(minNotes, joint.getMinTotalWidth() + 4)
+						: minNotes + sameTickExcess;
 			}
 		}
 		const min = Math.max(floor, minNotes);
@@ -254,6 +375,7 @@ export class LayoutPlanner {
 		staves: StaveSpec[],
 		floor: number,
 		noteSpacing: number,
+		harmonyBeatSpans?: ReadonlyMap<number, number>,
 	): NoteArea {
 		let logWidth = 0;
 		for (const { voices, meterFloor, isTab } of staves) {
@@ -269,7 +391,11 @@ export class LayoutPlanner {
 					}
 					const beat = this.reader.measureBeatOf(chord.lead) ?? 0;
 					const beats = this.reader.beatsOf(chord.lead) ?? 0;
-					w += this.noteLogWidth(beats * QUARTER_NOTE_TICKS, noteSpacing);
+					const reserved = harmonyBeatSpans?.get(beatKey(beat)) ?? 0;
+					w += Math.max(
+						this.noteLogWidth(beats * QUARTER_NOTE_TICKS, noteSpacing),
+						reserved,
+					);
 					last = Math.max(last, beat + beats);
 					count++;
 				}
@@ -326,19 +452,30 @@ export class LayoutPlanner {
 		voices: Voice[],
 		softmaxFactor: number,
 		ties?: VoiceTieEnds,
-	): number {
-		const formatter = new AlignedFormatter({ softmaxFactor }).joinVoices(
-			voices,
-		);
+		harmonySpans?: ReadonlyMap<Tickable, number>,
+		maxTickWidths?: Map<number, number>,
+	): { width: number; tickCount: number } {
+		const formatter = new AlignedFormatter({
+			softmaxFactor,
+			harmonySpans,
+		}).joinVoices(voices);
 		offsetAdjacentVoices(voices, ties);
 		tuckChordAccidentals(voices);
 		formatter.preCalculateMinTotalWidth(voices);
 		const contexts = formatter.getTickContexts();
 		const ticks = contexts?.list ?? [];
+		const scale = contexts?.resolutionMultiplier || 1;
 		let unaligned = 0;
 		for (const tick of ticks) {
-			if ((contexts?.map[tick]?.getTickables().length ?? 0) < voices.length) {
+			const ctx = contexts?.map[tick];
+			if ((ctx?.getTickables().length ?? 0) < voices.length) {
 				unaligned += 1;
+			}
+			if (maxTickWidths && ctx) {
+				const m = ctx.getMetrics();
+				const key = tick / scale;
+				const lr = m.totalLeftPx + m.totalRightPx;
+				maxTickWidths.set(key, Math.max(maxTickWidths.get(key) ?? 0, lr));
 			}
 		}
 		// Coefficient of variation, as vexflow computes it (population deviation over mean).
@@ -360,13 +497,15 @@ export class LayoutPlanner {
 			...seen.map((ts) => spread(ts.map((t) => t.getTicks().value()))),
 		);
 		const padding = Metrics.get('Stave.unalignedNotePadding');
-		return (
-			formatter.getMinTotalWidth() +
-			Math.max(
-				unaligned * padding,
-				Math.max(spread(widths), durations) * ticks.length * padding,
-			)
-		);
+		return {
+			width:
+				formatter.getMinTotalWidth() +
+				Math.max(
+					unaligned * padding,
+					Math.max(spread(widths), durations) * ticks.length * padding,
+				),
+			tickCount: ticks.length,
+		};
 	}
 
 	// The inner card width a gap needs for its label and optional duration, scaled for staff height.
@@ -376,60 +515,6 @@ export class LayoutPlanner {
 		multiStaff: boolean,
 	): number {
 		return estimateGapCardWidth(gap, defaults, multiStaff);
-	}
-
-	/*
-	 * Minimum note-area width so consecutive offsetless harmonies spread across a note's
-	 * duration do not collide horizontally and stack vertically in a narrow measure.
-	 * Returns 0 for measures with no spread harmony runs so ordinary measures stay unchanged.
-	 */
-	private spreadHarmonyFloor(measures: Measure[]): number {
-		let floor = 0;
-		for (const measure of measures) {
-			const harmonies = this.reader.harmoniesOf(measure);
-			if (!harmonies.some((h) => h.spread)) {
-				continue;
-			}
-			const endBeat = measure.endBeat;
-			if (endBeat <= EPSILON) {
-				continue;
-			}
-			const bySlot = new Map<string, typeof harmonies>();
-			for (const h of harmonies) {
-				if (h.beat === null) {
-					continue;
-				}
-				const slotKey = `${h.staff}|${h.placement}`;
-				const list = bySlot.get(slotKey);
-				if (list) {
-					list.push(h);
-				} else {
-					bySlot.set(slotKey, [h]);
-				}
-			}
-			for (const list of bySlot.values()) {
-				if (!list.some((h) => h.spread)) {
-					continue;
-				}
-				list.sort((a, b) => (a.beat ?? 0) - (b.beat ?? 0));
-				for (let i = 0; i < list.length; i++) {
-					const cur = list[i];
-					if (!cur || cur.beat === null) {
-						continue;
-					}
-					const nextBeat = list[i + 1]?.beat ?? endBeat;
-					const fraction = (nextBeat - cur.beat) / endBeat;
-					if (fraction <= EPSILON) {
-						continue;
-					}
-					const width = cur.frame
-						? CHORD_DIAGRAM_WIDTH
-						: cur.text.length * WORDS_CHAR_WIDTH * cur.format.scale;
-					floor = Math.max(floor, (width + 12) / fraction + 24);
-				}
-			}
-		}
-		return floor;
 	}
 
 	/*
@@ -612,6 +697,7 @@ export class LayoutPlanner {
 		planned: number[],
 		document: DocumentLayout,
 		strict: boolean,
+		gaps: ReadonlyMap<number, Gap>,
 	): (DocumentSystem & { staveOffsets: number[] })[] {
 		const factory = new StaveFactory(this.signatures, this.staves);
 		const rows = parts.flatMap((part, partIndex) =>
@@ -621,6 +707,11 @@ export class LayoutPlanner {
 		);
 		return systems.map((measures) => {
 			const first = measures[0] ?? 0;
+			const musicMeasures = measures.filter((m) => !gaps.has(m));
+			const sysPlan = this.staves.forSystem(parts, musicMeasures);
+			const baseOffsets = sysPlan.hasSuppressed
+				? sysPlan.staveOffsets(parts)
+				: planned;
 			// Each row's staff lines relative to its stave's y, as the draw pass will build it.
 			const lines = rows.map(({ part, staffNumber }) => {
 				const measure = part.measures[first];
@@ -630,28 +721,46 @@ export class LayoutPlanner {
 				const { stave } = factory.create(part, measure, staffNumber, 0, 0, 0);
 				return { top: stave.getYForLine(0), bottom: stave.getBottomLineY() };
 			});
-			const staveOffsets = [planned[0] ?? 0];
-			const fixedGaps = [false];
-			for (let r = 1; r < rows.length; r++) {
+			const staveOffsets: number[] = [];
+			const fixedGaps: boolean[] = [];
+			let lastActiveRow = -1;
+			let firstActiveRow = -1;
+			for (let r = 0; r < rows.length; r++) {
 				const row = rows[r];
-				const above = lines[r - 1];
+				if (row && sysPlan.modeOf(row.part, row.staffNumber) === 'collapse') {
+					staveOffsets.push(staveOffsets.at(-1) ?? 0);
+					fixedGaps.push(false);
+					continue;
+				}
+				if (lastActiveRow === -1) {
+					staveOffsets.push(baseOffsets[r] ?? 0);
+					fixedGaps.push(false);
+					lastActiveRow = r;
+					firstActiveRow = r;
+					continue;
+				}
+				const above = lines[lastActiveRow];
 				const below = lines[r];
 				const distance = row
 					? document.staffDistance(first, row.partIndex, row.staffNumber)
 					: null;
+				// Only honor document staffDistance directly when no collapsed row sits
+				// between the two active rows (or always when the document itself collapsed it).
 				const set = distance !== null && above !== null && below !== null;
 				const gap =
 					set && above && below
 						? above.bottom + (distance ?? 0) - below.top
-						: (planned[r] ?? 0) - (planned[r - 1] ?? 0);
-				staveOffsets.push((staveOffsets.at(-1) ?? 0) + gap);
+						: (baseOffsets[r] ?? 0) - (baseOffsets[lastActiveRow] ?? 0);
+				staveOffsets.push((staveOffsets[lastActiveRow] ?? 0) + gap);
 				fixedGaps.push(strict && set);
+				lastActiveRow = r;
 			}
+			const topLineIndex = firstActiveRow === -1 ? 0 : firstActiveRow;
 			return {
 				staveOffsets,
 				systemDistance: document.systemDistance(first),
 				topSystemDistance: document.topSystemDistance(first),
-				lineTop: lines[0]?.top ?? 0,
+				lineTop: lines[topLineIndex]?.top ?? 0,
 				startsPage: document.startsPage(first),
 				blankPages: document.blankPages(first),
 				pageNumber: document.pageNumber(first),
@@ -741,7 +850,13 @@ export class LayoutPlanner {
 		// Gap measures carry no directions, so a leading gap defers to the first real
 		// measure (whose mark still prints on the first system).
 		const gaps = this.configuredGaps.byMeasureIndex();
-		const hasTopTempo = parts.some((part) => {
+		const visibleParts = parts.filter(
+			(part) => this.staves.visibleNumbers(part).length > 0,
+		);
+		const activePartGroups = this.reader
+			.partGroups(score)
+			.filter((group) => this.staves.activeGroupSpan(parts, group) !== null);
+		const hasTopTempo = visibleParts.some((part) => {
 			const measure = part.measures.find((_, m) => !gaps.has(m));
 			return (
 				measure &&
@@ -802,7 +917,7 @@ export class LayoutPlanner {
 		const partLabelWidth = config.showPartLabels
 			? Math.max(
 					0,
-					...parts.map((part) =>
+					...visibleParts.map((part) =>
 						measureLabelSpansWidth(
 							this.reader.partLabelSpansAt(part, 0).name,
 							labelMeasureOpts,
@@ -818,11 +933,9 @@ export class LayoutPlanner {
 		const groupLabelWidth = config.showPartLabels
 			? Math.max(
 					0,
-					...this.reader
-						.partGroups(score)
-						.map((group) =>
-							measureLabelSpansWidth(group.nameSpans, labelMeasureOpts),
-						),
+					...activePartGroups.map((group) =>
+						measureLabelSpansWidth(group.nameSpans, labelMeasureOpts),
+					),
 				)
 			: 0;
 		const labelIndent =
@@ -849,16 +962,14 @@ export class LayoutPlanner {
 			return max;
 		};
 		const abbreviationWidth = config.showPartLabels
-			? Math.max(0, ...parts.map(maxLaterPartWidth))
+			? Math.max(0, ...visibleParts.map(maxLaterPartWidth))
 			: 0;
 		const groupAbbreviationWidth = config.showPartLabels
 			? Math.max(
 					0,
-					...this.reader
-						.partGroups(score)
-						.map((group) =>
-							measureLabelSpansWidth(group.abbreviationSpans, labelMeasureOpts),
-						),
+					...activePartGroups.map((group) =>
+						measureLabelSpansWidth(group.abbreviationSpans, labelMeasureOpts),
+					),
 				)
 			: 0;
 		const abbreviationIndent =
@@ -1006,18 +1117,23 @@ export class LayoutPlanner {
 						const midClefs = this.signatures.midClefSpecs(
 							this.reader.midClefsOf(measure, staffNumber),
 						);
+						const { size, scaling } = StaveFactory.staffSizing(
+							measure,
+							staffNumber,
+						);
 						staves.push({
 							voices,
 							stemOf,
 							clef: clefName,
 							meterFloor: this.reader.meterFloor(measure, staffNumber),
 							isTab: this.staves.isTab(part, staffNumber),
+							tabOnly:
+								this.staves.isAllTab(part) &&
+								!this.staves.partsPairTabWithNotation(parts),
 							tuning: this.staves.tuningAt(part, measure, staffNumber),
 							barlines: this.reader.midBarlinesOf(measure),
-							staffSpace:
-								(STAVE_LINE_DISTANCE *
-									StaveFactory.staffSizing(measure, staffNumber).size) /
-								100,
+							staffSpace: (STAVE_LINE_DISTANCE * size) / 100,
+							notationScale: scaling / 100,
 							staffLines: StaveFactory.effectiveStaveLines(
 								measure,
 								staffNumber,
@@ -1052,20 +1168,39 @@ export class LayoutPlanner {
 				return values.get(m) as T;
 			};
 		};
+		const harmonySpacingOf = perMeasure((m) =>
+			gaps.has(m)
+				? { beatSpans: new Map<number, number>(), spreadFloor: 0 }
+				: harmonyColumnSpacing(
+						parts.flatMap((part) => part.measures[m] ?? []),
+						this.reader,
+						{
+							...labelMeasureOpts,
+							documentPositions: mode === 'ignore' ? undefined : mode,
+						},
+					),
+		);
 		// A multirest lead holds one whole rest, which would size it like any empty bar: floor its
 		// minimum at MULTI_REST_MIN_WIDTH so tight systems stay compact, and scale its ideal width
 		// gently with bar count so longer rests read wider than shorter ones when space allows
-		// (Behind Bars p. 565).
-		const floorOf = perMeasure((m) =>
-			Math.max(
-				multiRestLeads.has(m) ? MULTI_REST_MIN_WIDTH : BASE_VOICE_WIDTH,
-				gaps.has(m)
-					? 0
-					: this.spreadHarmonyFloor(
-							parts.flatMap((part) => part.measures[m] ?? []),
-						),
-			),
-		);
+		// (Behind Bars p. 565). Pickup and implicit split bars floor at one quarter-note beat
+		// (`noteSpacing`, capped at BASE_VOICE_WIDTH) so short anacruses size proportionally to
+		// their notes without cramping after clef/key/time.
+		const pickupFloor = Math.min(BASE_VOICE_WIDTH, noteSpacing);
+		const isPickup = (m: number): boolean =>
+			parts.some((part) => {
+				const measure = part.measures[m];
+				return measure !== undefined && this.reader.isPickupMeasure(measure);
+			});
+		const floorOf = perMeasure((m) => {
+			let base = BASE_VOICE_WIDTH;
+			if (multiRestLeads.has(m)) {
+				base = MULTI_REST_MIN_WIDTH;
+			} else if (isPickup(m)) {
+				base = pickupFloor;
+			}
+			return Math.max(base, harmonySpacingOf(m).spreadFloor);
+		});
 		const multiRestIdealOf = (m: number): number => {
 			const count = multiRestLeads.get(m);
 			if (count === undefined) {
@@ -1115,6 +1250,7 @@ export class LayoutPlanner {
 						floor: floorOf(m),
 						noteSpacing,
 						softmaxFactor,
+						harmonyBeatSpans: harmonySpacingOf(m).beatSpans,
 					}),
 				);
 			measureCache?.collected.set(m, area);
@@ -1125,7 +1261,12 @@ export class LayoutPlanner {
 		const estimateOf = memoized((m) =>
 			withMultiRestIdeal(
 				m,
-				this.estimateNoteArea(staveSpecsOf(m), floorOf(m), noteSpacing),
+				this.estimateNoteArea(
+					staveSpecsOf(m),
+					floorOf(m),
+					noteSpacing,
+					harmonySpacingOf(m).beatSpans,
+				),
 			),
 		);
 		// Following the document, a measure the document gives a width takes it, fixed: the
@@ -1214,13 +1355,19 @@ export class LayoutPlanner {
 		// change clef eats into the note area).
 		// ponytail: fixed, deliberately generous estimates so notes never collide with
 		// the glyphs; measure stave.getNoteStartX() if exact alignment is ever needed.
+		const drawsTabTime = (part: Part, staffNumber: string): boolean =>
+			this.tab.hasStems() &&
+			this.staves.isStandaloneTab(parts, part, staffNumber);
 		const hasTimeChangeAt = perMeasure(
 			(m) =>
 				m > 0 &&
 				m < measureCount &&
 				parts.some((part) =>
 					this.staves.visibleNumbers(part).some((staffNumber) => {
-						if (this.staves.isTab(part, staffNumber)) {
+						if (
+							this.staves.isTab(part, staffNumber) &&
+							!drawsTabTime(part, staffNumber)
+						) {
 							return false;
 						}
 						const time = part.measures[m]?.getTime(staffNumber) ?? null;
@@ -1229,9 +1376,7 @@ export class LayoutPlanner {
 							part.measures[m - 1],
 							staffNumber,
 						);
-						const prevSpec =
-							this.signatures.timeSignatureKey(prev) ??
-							(m - 1 === (firstMusic ?? 0) && !prev ? '4/4' : null);
+						const prevSpec = this.signatures.timeSignatureKey(prev);
 						return (
 							spec !== null &&
 							time?.getAttribute('print-object') !== 'no' &&
@@ -1247,7 +1392,10 @@ export class LayoutPlanner {
 			let max = 0;
 			for (const part of parts) {
 				for (const staffNumber of this.staves.visibleNumbers(part)) {
-					if (this.staves.isTab(part, staffNumber)) {
+					if (
+						this.staves.isTab(part, staffNumber) &&
+						!drawsTabTime(part, staffNumber)
+					) {
 						continue;
 					}
 					const time = part.measures[m]?.getTime(staffNumber) ?? null;
@@ -1279,6 +1427,23 @@ export class LayoutPlanner {
 			}
 			return doubles * LEAD_KEY_DOUBLE_FLAT;
 		});
+		const hasOpeningTime =
+			firstMusic !== undefined &&
+			parts.some((part) =>
+				this.staves.visibleNumbers(part).some((staffNumber) => {
+					if (
+						this.staves.isTab(part, staffNumber) &&
+						!drawsTabTime(part, staffNumber)
+					) {
+						return false;
+					}
+					const time = part.measures[firstMusic]?.getTime(staffNumber) ?? null;
+					return (
+						this.signatures.timeSignatureSpec(time) !== null &&
+						time?.getAttribute('print-object') !== 'no'
+					);
+				}),
+			);
 		const leadFull = perMeasure((m) => {
 			// Per STAVE, not per part: the staves of one part can carry different keys
 			// (staves_different_keys), so a part whose first stave is in C still needs the
@@ -1297,7 +1462,7 @@ export class LayoutPlanner {
 				LEAD_BARLINE +
 				LEAD_CLEF +
 				(hasKey ? LEAD_KEY + keyExtraAt(m) : 0) +
-				(m === (firstMusic ?? 0) || hasTimeChangeAt(m)
+				((m === firstMusic && hasOpeningTime) || hasTimeChangeAt(m)
 					? Math.max(LEAD_TIME, extendedTimeWidthAt(m))
 					: 0)
 			);
@@ -1335,8 +1500,6 @@ export class LayoutPlanner {
 				(bar) => bar.repeat === 'backward',
 			),
 		);
-		const drawsForwardRepeatAt = (m: number, systemStart: boolean) =>
-			hasForwardRepeatAt(m) && (systemStart || !hasBackwardRepeatAt(m - 1));
 		const hasClefChange = (m: number, afterBarline: boolean) =>
 			m > 0 &&
 			m < measureCount &&
@@ -1366,6 +1529,13 @@ export class LayoutPlanner {
 				}),
 			);
 		const afterBarlineClefAt = perMeasure((m) => hasClefChange(m, true));
+		const drawsForwardRepeatAt = (m: number, systemStart: boolean) =>
+			hasForwardRepeatAt(m) &&
+			(systemStart ||
+				!hasBackwardRepeatAt(m - 1) ||
+				afterBarlineClefAt(m) ||
+				hasKeyChangeAt(m) ||
+				hasTimeChangeAt(m));
 		const openingCueClefAt = perMeasure((m) =>
 			parts.some((part) =>
 				this.staves.visibleNumbers(part).some((staffNumber) => {
@@ -1474,7 +1644,9 @@ export class LayoutPlanner {
 					last?.notes.some((note) =>
 						this.reader
 							.lyricsOf(note)
-							.some((l) => l.extend && l.extendType === 'start'),
+							.some(
+								(l) => l.extend && (!l.extendType || l.extendType === 'start'),
+							),
 					)
 				) {
 					return 18;
@@ -1591,6 +1763,13 @@ export class LayoutPlanner {
 			rightIndentOf,
 			usableOf,
 			measureDistanceOf,
+			systemStaveOffsetsOf: (measures) => {
+				const musicMeasures = measures.filter(
+					(m) => isMusic(m) && !gaps.has(m),
+				);
+				const sysPlan = this.staves.forSystem(parts, musicMeasures);
+				return sysPlan.hasSuppressed ? sysPlan.staveOffsets(parts) : null;
+			},
 		};
 		// Planned whole when the plan rests on what only the whole score tells: a panoramic line
 		// is one system, 'widen' re-breaks everything at the width the systems ask for, and a
@@ -1639,6 +1818,7 @@ export class LayoutPlanner {
 				staveOffsets,
 				document,
 				mode === 'strict',
+				gaps,
 			);
 			planned.systemStaveOffsets = new Map(
 				documentSystems.map((system, s) => [s, system.staveOffsets]),
@@ -1777,6 +1957,7 @@ export type NoteAreaOptions = {
 	floor: number;
 	noteSpacing: number;
 	softmaxFactor: number;
+	harmonyBeatSpans?: ReadonlyMap<number, number>;
 };
 
 export type NoteArea = {
@@ -1800,6 +1981,7 @@ type StaveSpec = {
 	clef: string;
 	meterFloor: number;
 	isTab: boolean;
+	tabOnly?: boolean;
 	/** Open-string pitches of a tab staff; null for a notation staff (see stringTuning). */
 	tuning: number[] | null;
 	/** Mid-measure dividers (see ScoreReader.midBarlinesOf): they take horizontal room, so
@@ -1814,4 +1996,6 @@ type StaveSpec = {
 	midTimes: MidTimeSpec[];
 	staffSpace: number;
 	staffLines: number;
+	/** The stave's share of full size, which its graces, mid clefs and frets are built at. */
+	notationScale: number;
 };

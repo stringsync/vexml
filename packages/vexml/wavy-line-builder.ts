@@ -1,16 +1,26 @@
 import type { Chord, Note } from '@stringsync/mdom';
-import type { Stave, StaveNote, VibratoBracket } from 'vexflow/core';
+import {
+	Modifier,
+	type Stave,
+	type StaveNote,
+	type VibratoBracket,
+} from 'vexflow/core';
 import { ACCIDENTAL_CODES } from './chord-translator';
 import type { CurveConnectors } from './curve-connectors';
 import { colorOf } from './score-reader';
 import { smuflGlyph } from './smufl';
 import { type SpanScope, WHOLE_SCORE } from './span-scope';
-import { formatAccidentalMarkText } from './stave-ornament';
+import { formatAccidentalMarkText, StaveOrnament } from './stave-ornament';
 import {
 	TrillLine,
 	type TrillLineAccidental,
 	type TrillLineEnd,
 } from './trill-line';
+
+export type WavyLineOptions = {
+	scope?: SpanScope;
+	wraps?: (from: StaveNote, to: StaveNote) => boolean;
+};
 
 interface OpenWavyLine {
 	chordIndex: number;
@@ -34,7 +44,11 @@ export class WavyLineBuilder {
 	build(
 		chords: Chord[],
 		byLead: Map<Note, StaveNote>,
-		scope: SpanScope = WHOLE_SCORE,
+		{
+			scope = WHOLE_SCORE,
+			wraps = (from, to) =>
+				(to.getStave()?.getY() ?? 0) > (from.getStave()?.getY() ?? 0),
+		}: WavyLineOptions = {},
 	): VibratoBracket[] {
 		if (!chords.some((c) => c.lead.wavyLines.length > 0)) {
 			return [];
@@ -72,42 +86,160 @@ export class WavyLineBuilder {
 				}
 				const from = open.get(wavy.number);
 				open.delete(wavy.number);
-				// No line to draw without an open start (or when started on a hidden note),
-				// and a zero-width span would be invisible.
-				if (
-					from &&
-					!from.suppressed &&
-					from.note !== staveNote &&
-					scope.owns(from.note, staveNote)
-				) {
-					const end = this.resolveEnd(
-						chords,
-						byLead,
-						notesByStave,
-						from.chordIndex,
-						i,
-						from.note,
-						staveNote,
-					);
-					const accidentals = this.collectAccidentals(
-						chords,
-						byLead,
-						from.chordIndex,
-						i,
-						from.note.checkStave(),
-						wavy.number,
-					);
+				// No line to draw without an open start or when started on a hidden note.
+				if (from && !from.suppressed && scope.owns(from.note, staveNote)) {
 					const resolvedPlacement = from.placement ?? placement;
-					brackets.push(
-						new TrillLine(
+					if (!wraps(from.note, staveNote)) {
+						const end = this.resolveEnd(
+							chords,
+							byLead,
+							notesByStave,
+							from.chordIndex,
+							i,
 							from.note,
 							staveNote,
-							end,
-							from.lead,
-							accidentals,
-							resolvedPlacement === 'below',
-						),
-					);
+						);
+						const accidentals = this.collectAccidentals(
+							chords,
+							byLead,
+							from.chordIndex,
+							i,
+							from.note.checkStave(),
+							wavy.number,
+						);
+						brackets.push(
+							new TrillLine(
+								from.note,
+								staveNote,
+								end,
+								from.lead,
+								accidentals,
+								resolvedPlacement === 'below',
+							),
+						);
+						continue;
+					}
+					const fromStave = from.note.checkStave();
+					const stopStave = staveNote.checkStave();
+					const fromTrill = from.note
+						.getModifiers()
+						.find(
+							(mod): mod is StaveOrnament =>
+								mod instanceof StaveOrnament && mod.isTrill,
+						);
+					const isBelow =
+						resolvedPlacement !== null
+							? resolvedPlacement === 'below'
+							: fromTrill?.getPosition() === Modifier.Position.BELOW;
+					const part = from.lead.measure?.part;
+					const staff = from.lead.staff;
+					const rows = new Map<
+						number,
+						{ firstNote: StaveNote; firstStave: Stave; lastStave: Stave }
+					>();
+					for (let k = from.chordIndex; k <= i; k++) {
+						const midChord = chords[k];
+						if (
+							!midChord ||
+							(part !== undefined &&
+								(midChord.lead.measure?.part !== part ||
+									midChord.lead.staff !== staff))
+						) {
+							continue;
+						}
+						const note = byLead.get(midChord.lead);
+						const stave = note?.getStave();
+						if (!note || !stave) {
+							continue;
+						}
+						const y = stave.getY();
+						if (
+							y !== fromStave.getY() &&
+							y !== stopStave.getY() &&
+							(!wraps(from.note, note) || !wraps(note, staveNote))
+						) {
+							continue;
+						}
+						const entry = rows.get(y);
+						if (!entry) {
+							rows.set(y, {
+								firstNote: note,
+								firstStave: stave,
+								lastStave: stave,
+							});
+						} else {
+							if (
+								stave.getX() < entry.firstStave.getX() ||
+								(stave === entry.firstStave &&
+									note.getAbsoluteX() < entry.firstNote.getAbsoluteX())
+							) {
+								entry.firstNote = note;
+								entry.firstStave = stave;
+							}
+							if (stave.getX() > entry.lastStave.getX()) {
+								entry.lastStave = stave;
+							}
+						}
+					}
+					for (const [rowY, row] of [...rows.entries()].sort(
+						(a, b) => a[0] - b[0],
+					)) {
+						const accidentals = this.collectAccidentals(
+							chords,
+							byLead,
+							from.chordIndex,
+							i,
+							row.firstStave,
+							wavy.number,
+						);
+						if (rowY === fromStave.getY()) {
+							brackets.push(
+								new TrillLine(
+									from.note,
+									staveNote,
+									{ kind: 'barline', stave: row.lastStave },
+									from.lead,
+									accidentals,
+									resolvedPlacement === 'below',
+								),
+							);
+						} else if (rowY !== stopStave.getY()) {
+							brackets.push(
+								new TrillLine(
+									row.firstNote,
+									staveNote,
+									{ kind: 'barline', stave: row.lastStave },
+									undefined,
+									accidentals,
+									isBelow,
+									true,
+								),
+							);
+						} else {
+							const stopEnd = this.resolveStopSystemEnd(
+								chords,
+								byLead,
+								notesByStave,
+								from.chordIndex,
+								i,
+								row.firstStave,
+								staveNote,
+							);
+							if (stopEnd) {
+								brackets.push(
+									new TrillLine(
+										row.firstNote,
+										staveNote,
+										stopEnd,
+										undefined,
+										accidentals,
+										isBelow,
+										true,
+									),
+								);
+							}
+						}
+					}
 				}
 			}
 		}
@@ -129,7 +261,8 @@ export class WavyLineBuilder {
 	): TrillLineAccidental[] {
 		const rowY = fromStave.getY();
 		const accidentals: TrillLineAccidental[] = [];
-		for (let k = fromIndex; k < stopIndex; k++) {
+		const endIndex = fromIndex === stopIndex ? stopIndex + 1 : stopIndex;
+		for (let k = fromIndex; k < endIndex; k++) {
 			const chord = chords[k];
 			if (!chord) {
 				continue;
@@ -179,8 +312,9 @@ export class WavyLineBuilder {
 
 	/*
 	 * Decide where a wavy line ends (Behind Bars p. 136):
-	 * - When the stop note is tied from within the span, the trill runs for the tied note's
-	 *   full duration: up to the next note/rest in that bar, or to the barline if it ends the bar.
+	 * - When start and stop land on the same note, or the stop note is tied from within the
+	 *   span, the trill runs for that note's full duration: up to the next note/rest in that
+	 *   bar, or to the barline if it ends the bar.
 	 * - When untied in the same measure, stop just before the stop note (or its accidental).
 	 * - When untied on the first beat of a later measure, stop at the preceding barline.
 	 * - When untied later in a later measure on the same system, stop before the stop note;
@@ -199,8 +333,9 @@ export class WavyLineBuilder {
 		const stopStave = stopNote.checkStave();
 		const stopChord = chords[stopIndex];
 		if (
-			stopChord &&
-			this.isTiedWithinSpan(chords, fromIndex, stopIndex, stopChord)
+			fromNote === stopNote ||
+			(stopChord &&
+				this.isTiedWithinSpan(chords, fromIndex, stopIndex, stopChord))
 		) {
 			const next = this.nextNoteOnStave(notesByStave, stopStave, stopNote);
 			if (next) {
@@ -228,6 +363,44 @@ export class WavyLineBuilder {
 			return { kind: 'barline', stave: precedingStave };
 		}
 		return { kind: 'before-note', note: stopNote };
+	}
+
+	private resolveStopSystemEnd(
+		chords: Chord[],
+		byLead: Map<Note, StaveNote>,
+		notesByStave: Map<Stave, StaveNote[]>,
+		fromIndex: number,
+		stopIndex: number,
+		stopSystemFirstStave: Stave,
+		stopNote: StaveNote,
+	): TrillLineEnd | null {
+		const stopStave = stopNote.checkStave();
+		const stopChord = chords[stopIndex];
+		if (
+			stopChord &&
+			this.isTiedWithinSpan(chords, fromIndex, stopIndex, stopChord)
+		) {
+			const next = this.nextNoteOnStave(notesByStave, stopStave, stopNote);
+			if (next) {
+				return { kind: 'before-note', note: next };
+			}
+			return { kind: 'barline', stave: stopStave };
+		}
+		if (this.hasEarlierNoteOnStave(notesByStave, stopStave, stopNote)) {
+			return { kind: 'before-note', note: stopNote };
+		}
+		if (stopStave !== stopSystemFirstStave) {
+			const precedingStave = this.lastStaveBeforeStop(
+				chords,
+				byLead,
+				fromIndex,
+				stopIndex,
+				stopSystemFirstStave,
+				stopStave,
+			);
+			return { kind: 'barline', stave: precedingStave };
+		}
+		return null;
 	}
 
 	private isTiedWithinSpan(

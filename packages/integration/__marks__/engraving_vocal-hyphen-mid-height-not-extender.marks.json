@@ -1,16 +1,16 @@
 {
 	"screenshot": "engraving_vocal-hyphen-mid-height-not-extender.png",
 	"width": 932,
-	"height": 897,
+	"height": 899,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 229,
+				"x": 225,
 				"y": 170
 			},
 			"to": {
-				"x": 232,
+				"x": 228,
 				"y": 171
 			},
 			"label": "Centred hyphen",
@@ -21,11 +21,11 @@
 		{
 			"kind": "box",
 			"from": {
+				"x": 314,
+				"y": 170
+			},
+			"to": {
 				"x": 317,
-				"y": 170
-			},
-			"to": {
-				"x": 321,
 				"y": 171
 			},
 			"label": "Centred hyphen",
@@ -36,11 +36,11 @@
 		{
 			"kind": "box",
 			"from": {
+				"x": 403,
+				"y": 170
+			},
+			"to": {
 				"x": 406,
-				"y": 170
-			},
-			"to": {
-				"x": 409,
 				"y": 171
 			},
 			"label": "Centred hyphen",
@@ -51,11 +51,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 713,
+				"x": 712,
 				"y": 170
 			},
 			"to": {
-				"x": 717,
+				"x": 715,
 				"y": 171
 			},
 			"label": "Centred hyphen",

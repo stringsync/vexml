@@ -1,11 +1,13 @@
 import type { Slur } from '@stringsync/mdom';
 import type { Curve, CurveOptions, Stave, StaveNote } from 'vexflow/core';
 import type { Appearance } from './appearance';
+import { SLUR_GHOST_STEEPNESS } from './constants';
 import {
 	CrispCurve,
 	CURVE_THICKNESS,
 	type CurveReach,
 	curveThickness,
+	reachedX,
 } from './crisp-curve';
 import type { SlurConnector } from './curve-connectors';
 import { HeadCurve } from './head-curve';
@@ -81,16 +83,18 @@ export class SlurCurveFactory {
 						end: curveTo ? slur.bezier.end : { x: null, y: null },
 					}
 				: undefined;
-		// An end lifted off its marks, its tie, a nested inner slur, or a tucked
-		// cross-staff stem-tip anchor is pinned at its own Y, which vexflow's Curve
-		// can't take (it reads the end off the note), so it draws as a HeadCurve too.
+		// An end lifted off its marks, its tie, a nested inner slur, a tucked
+		// cross-staff stem-tip anchor, or a stemless chord's outer notehead is pinned
+		// at its own Y, which vexflow's Curve can't take (it reads the end off the
+		// note's stem extents), so it draws as a HeadCurve too.
 		const lifted = [curveFrom, curveTo].some(
 			(n) =>
 				n !== undefined &&
 				(bow.markLift(n) > 0 ||
 					bow.tieLift(n) > 0 ||
 					bow.nestedLift(n) > 0 ||
-					(bow.crossStave && bow.atStemTip(n))),
+					(bow.crossStave && bow.atStemTip(n)) ||
+					(!n.hasStem() && bow.noteEndY(n) !== n.getStemExtents().baseY)),
 		);
 		// A body end runs to its notehead's centre on the side away from its stem,
 		// or centres on the stem when the slur sits at the stem tip unless a tenuto
@@ -98,15 +102,27 @@ export class SlurCurveFactory {
 		// like the tenuto (Behind Bars p. 122). An end anchored at the notehead on
 		// the stem side keeps vexflow's edge so the stem does not stand through it;
 		// document control points keep their own edges.
+		// A cross-staff slur too steep to read as a bow climbs beside the head it lands on
+		// from the far stave, so running on to that head's centre would cut through it.
+		const joinsStaves = bow.crossStave && !bow.ghost;
+		const climbsPast = (note: StaveNote) =>
+			joinsStaves &&
+			width < Math.abs(dy) * SLUR_GHOST_STEEPNESS &&
+			(note === curveTo ? dy : -dy) * bow.dir > 0;
 		const reachOf = (note: StaveNote | undefined): CurveReach => {
 			if (bow.isGrace || bezier || note === undefined) {
 				return 'edge';
 			}
 			if (!bow.towardBulge(note)) {
-				return 'head';
+				return climbsPast(note) ? 'edge' : 'head';
 			}
 			if (bow.atStemTip(note)) {
 				return bow.hasTenuto(note) ? 'head' : 'stem';
+			}
+			// A slanted slur that bows out past its own end would cross the stem and flag
+			// there from the tie edge, so it leaves on the outer side of them.
+			if (joinsStaves && Math.abs(lean) > width * shoulder) {
+				return note === curveFrom ? 'left' : 'right';
 			}
 			return 'edge';
 		};
@@ -124,6 +140,7 @@ export class SlurCurveFactory {
 						toY: y1,
 						bezier,
 						reach,
+						squareWeight: true,
 						openX,
 						...(mid ? { openStartX: mid.xL, openEndX: mid.xR } : {}),
 					})
@@ -131,6 +148,7 @@ export class SlurCurveFactory {
 						...options,
 						bezier,
 						reach,
+						squareWeight: true,
 						openX,
 					});
 		curve.setTip(this.appearance.lineWidth('slur tip'));
@@ -144,38 +162,20 @@ export class SlurCurveFactory {
 		const endBottom = Math.max(y0, y1) + bow.dir * yShift;
 		const apex = (y0 + y1) / 2 + bow.dir * (yShift + 0.75 * cpY + thickness);
 		const stave = mid?.stave ?? only.checkStave();
-		const reachedX = (
-			note: StaveNote | undefined,
-			mode: CurveReach,
-			sign: -1 | 1,
-			fallback: number,
-		): number => {
-			if (!note || mode === 'edge') {
-				return fallback;
-			}
-			if (mode === 'stem') {
-				return note.getStemX() + sign * 2;
-			}
-			return note.getNoteHeadBeginX() + note.getGlyphWidth() / 2 + sign * 0.7;
-		};
 		const firstX =
 			(mid
 				? mid.xL
-				: reachedX(
-						curveFrom,
-						reach.start,
-						-1,
-						curveFrom?.getTieRightX() ?? openX ?? stave.getTieStartX(),
-					)) + curve.renderOptions.xShift;
+				: ((curveFrom && reachedX(curveFrom, reach.start, -1)) ??
+					curveFrom?.getTieRightX() ??
+					openX ??
+					stave.getTieStartX())) + curve.renderOptions.xShift;
 		const lastX =
 			(mid
 				? mid.xR
-				: reachedX(
-						curveTo,
-						reach.end,
-						1,
-						curveTo?.getTieLeftX() ?? openX ?? stave.getTieEndX(),
-					)) - curve.renderOptions.xShift;
+				: ((curveTo && reachedX(curveTo, reach.end, 1)) ??
+					curveTo?.getTieLeftX() ??
+					openX ??
+					stave.getTieEndX())) - curve.renderOptions.xShift;
 		const spacing = (lastX - firstX) / 4;
 		const xCp1 =
 			firstX +
@@ -216,12 +216,14 @@ export class SlurCurveFactory {
 			? mid.xL
 			: Math.min(
 					curveFrom?.getAbsoluteX() ?? openX ?? curveStave?.getTieStartX() ?? 0,
+					firstX,
 					...controlXs,
 				);
 		const curveRight = mid
 			? mid.xR
 			: Math.max(
 					curveTo?.getAbsoluteX() ?? openX ?? curveStave?.getTieEndX() ?? 0,
+					lastX,
 					...controlXs,
 				);
 		const yStart = y0 + bow.dir * yShift;

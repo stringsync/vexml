@@ -88,7 +88,7 @@ export class BeamBuilder {
 				const autoStem =
 					!defaultStem &&
 					!preserveStems &&
-					group.notes.every((note) => !note.stem) &&
+					pairs.every(({ mdomNote }) => !mdomNote.stem) &&
 					!notes.every((note) => note.getStemDirection() === targetStem);
 				// vexflow's own auto-stem sums distances, so the majority rule stems the notes
 				// here and the beam keeps their direction.
@@ -200,7 +200,9 @@ export class BeamBuilder {
 		const beamWidth = this.appearance.lineWidth('beam') ?? DEFAULT_BEAM_WIDTH;
 		for (const group of groups) {
 			const pairs = group.notes
-				.filter((note) => !note.isGrace)
+				// A hidden stemless note doesn't split its run (see ScoreReader.beamRuns), but the
+				// beam would still draw it a stem.
+				.filter((note) => !note.isGrace && note.stem !== 'none')
 				.map((mdomNote) => ({ mdomNote, tabNote: byTabLead.get(mdomNote) }))
 				.filter(
 					(pair): pair is { mdomNote: Note; tabNote: TabNote } =>
@@ -272,9 +274,9 @@ export class BeamBuilder {
 		rowOf?: ReadonlyMap<StaveNote, number>,
 	): boolean {
 		const leads = group.notes.filter((note) => !note.isGrace && !note.isRest);
-		const firstNote =
-			notesByLead?.get(leads[0] as Note)?.[0] ??
-			(leads[0] ? byLead.get(leads[0]) : undefined);
+		const firstNote = leads
+			.map((lead) => notesByLead?.get(lead)?.[0] ?? byLead.get(lead))
+			.find((note): note is StaveNote => note !== undefined);
 		const up = firstNote?.getStemDirection() !== Stem.DOWN;
 		const events = leads
 			.map((note) => {

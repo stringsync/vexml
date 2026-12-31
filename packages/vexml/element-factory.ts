@@ -61,6 +61,7 @@ export class ElementFactory {
 		geometry: RawGeometry,
 		parts: MPart[],
 		sourceParts: MPart[] = parts,
+		playbackOnlyNotes: readonly RawGeometry['notes'][number][] = [],
 	): ElementModel {
 		// One box per measure column; a repeated index keeps its first place and its last rect,
 		// as the boxes are keyed by index.
@@ -142,6 +143,11 @@ export class ElementFactory {
 			// No per-part Measure means the note's column was never rendered, so the note has no
 			// place in the index either.
 			if (where.has(rn.mnote.measure)) {
+				drawn.set(rn.mnote, rn);
+			}
+		}
+		for (const rn of playbackOnlyNotes) {
+			if (!drawn.has(rn.mnote) && where.has(rn.mnote.measure)) {
 				drawn.set(rn.mnote, rn);
 			}
 		}

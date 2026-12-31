@@ -16,8 +16,8 @@ import { testing } from './setup';
  * A new case's first `vex test` run WILL pass (the screenshot becomes its own baseline): review
  * the image, then accept it with `vex test <name> --update`.
  *
- * A stave with no <clef> engraves as treble and a part with no <time> opens in 4/4, so many
- * minimal fixtures show both; only <senza-misura> gives a blank meter (time_senza_misura).
+ * A stave with no <clef> engraves as treble, while a part with no <time> prints no time
+ * signature (matching <senza-misura>, as in time_senza_misura).
  */
 
 describe('render structure', () => {
@@ -138,6 +138,16 @@ describe('render structure', () => {
 				layout: { type: 'standard', referenceWidth: 330 },
 			}),
 		).toMatchScreenshot('header_narrow.png');
+	});
+
+	// Title, subtitle, credits and footer too long for the page wrap inside its margins.
+	it.concurrent('renders header_long.png', async () => {
+		expect(
+			await testing.render('header_long.musicxml', {
+				showHeader: true,
+				layout: { type: 'standard', referenceWidth: 375 },
+			}),
+		).toMatchScreenshot('header_long.png');
 	});
 
 	// <credit-type>part name</credit-type> prints on the left side of the score header.

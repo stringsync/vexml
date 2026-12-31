@@ -58,6 +58,29 @@ describe('SignatureTranslator', () => {
 		).toBe('G#m');
 	});
 
+	it('derives the vexflow spec from fifths for modal keys with modal tonics', () => {
+		expect(
+			translator.vexflowKeySpec(
+				key({ fifths: 2, mode: 'dorian', rootNote: 'E' }),
+			),
+		).toBe('D');
+		expect(
+			translator.vexflowKeySpec(
+				key({ fifths: 0, mode: 'dorian', rootNote: 'D' }),
+			),
+		).toBe('C');
+		expect(
+			translator.vexflowKeySpec(
+				key({ fifths: 7, mode: 'dorian', rootNote: 'D#' }),
+			),
+		).toBe('C#');
+		expect(
+			translator.vexflowKeySpec(
+				key({ fifths: -7, mode: 'locrian', rootNote: 'Bb' }),
+			),
+		).toBe('Cb');
+	});
+
 	it('keys a theoretical signature past seven by its count, and none past fourteen', () => {
 		expect(translator.vexflowKeySpec(key({ fifths: -8 }))).toBe('flats_8');
 		expect(translator.vexflowKeySpec(key({ mode: 'minor', fifths: 11 }))).toBe(

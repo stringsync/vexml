@@ -1,9 +1,12 @@
 import type { Part } from '@stringsync/mdom';
 import {
+	Barline,
+	KeySignature,
 	type RenderContext,
 	type Stave,
 	StaveConnector,
 	StaveModifierPosition,
+	TimeSignature,
 } from 'vexflow/core';
 import {
 	type BarStroke,
@@ -15,15 +18,18 @@ import {
 	BRACKET_X_SHIFT,
 	CONNECTOR_VERTICAL_OVERHANG,
 	DEFAULT_STAFF_LINE_WIDTH,
+	EPSILON,
 	LABEL_GAP,
 	SQUARE_BRACKET_ARM,
 	SQUARE_BRACKET_THICKNESS,
 } from './constants';
+import { DetailedStave } from './detailed-stave';
 import { alignBarline } from './document-barline';
+import { DocumentTabStave } from './document-tab-stave';
 import type { GroupTimeSignature } from './group-time-signature';
 import { drawLabelSpans } from './label-spans';
 import type { PartGroup, ScoreReader } from './score-reader';
-import type { StavePlan } from './stave-plan';
+import type { StavePlan, SystemStavePlan } from './stave-plan';
 
 /*
  * One measure column's connector inputs, snapshotted from the measure loop at each call:
@@ -54,6 +60,9 @@ export interface ConnectorColumn {
 	/** Where the column's opening repeat sign sits once aligned across its staves, or null
 	 * when there is no such sign. */
 	begRepeatX: number | null;
+	/** Where the column's closing barline sits when system-end courtesy signatures pull it
+	 * left of the stave's right edge, or null when it sits at the stave edge. */
+	endBarX?: number | null;
 	/** The system's top and bottom staves at this column; undefined until a stave exists. */
 	systemTop: Stave | undefined;
 	systemBottom: Stave | undefined;
@@ -65,6 +74,8 @@ export interface ConnectorColumn {
 	partAllStaves?: ReadonlyArray<readonly Stave[] | undefined>;
 	/** The column's large `<group-time>` signatures by span index. */
 	groupTimes?: ReadonlyMap<number, GroupTimeSignature>;
+	/** Per-system staff visibility after suppressing empty print-object="no" staves. */
+	systemStaves?: SystemStavePlan;
 }
 
 /*
@@ -135,16 +146,17 @@ export class ConnectorDrawer {
 		if (!systemTop || !systemBottom) {
 			return;
 		}
+		const staveCount = column.systemStaves?.totalStaves ?? this.totalStaves;
 		if (column.isSystemStart) {
 			this.drawSystemStart(column);
-		} else if (column.hasLeadingGap && this.totalStaves > 1) {
+		} else if (column.hasLeadingGap && staveCount > 1) {
 			drawBarConnector(this.context, {
 				top: systemTop,
 				bottom: systemBottom,
 				type: 'singleLeft',
 			});
 		}
-		if (this.totalStaves > 1) {
+		if (staveCount > 1) {
 			// A repeat's bars run the full height of the system like any other barline, but its
 			// dots belong to each stave, and no connector type draws dots. So each stave draws
 			// the whole sign itself and a connector retraces just the bars, using the same
@@ -160,22 +172,27 @@ export class ConnectorDrawer {
 			// internal barlines are tied across staves and not just drawn per-stave.
 			// The piece's final measure gets a bold thin-thick connector to match its
 			// end barline; all other measure ends get a plain single line.
+			const endBarShift =
+				column.endBarX !== null && column.endBarX !== undefined
+					? column.endBarX - (systemTop.getX() + systemTop.getWidth())
+					: 0;
 			if (column.repeatEnd) {
-				this.drawRepeatConnector(column, 'boldDoubleRight', 0);
+				this.drawRepeatConnector(column, 'boldDoubleRight', endBarShift);
 				// A back-to-back sign closes and reopens on the same line: the reopening half
 				// sits at the same x, so its connector shifts out to the measure's right edge.
 				if (column.repeatBoth) {
 					this.drawRepeatConnector(
 						column,
 						'boldDoubleLeft',
-						systemTop.getWidth(),
+						systemTop.getWidth() + endBarShift,
 					);
 				}
 				return;
 			}
-			const customStyle = column.barStyle
-				? CUSTOM_BAR_STYLES[column.barStyle]
-				: undefined;
+			const customStyle =
+				column.barStyle && Object.hasOwn(CUSTOM_BAR_STYLES, column.barStyle)
+					? CUSTOM_BAR_STYLES[column.barStyle]
+					: undefined;
 			if (customStyle) {
 				// Abbreviated per-stave dividers (`tick`, `short`) never bridge across staves;
 				// drawCustomBarline already painted each stave's own mark.
@@ -183,7 +200,13 @@ export class ConnectorDrawer {
 					return;
 				}
 				for (const run of this.barlineRuns(column)) {
-					this.paintCustomBarConnector(run.top, run.bottom, customStyle);
+					this.paintCustomBarConnector(
+						run.top,
+						run.bottom,
+						customStyle,
+						column.barColor,
+						column.endBarX,
+					);
 				}
 				return;
 			}
@@ -205,6 +228,7 @@ export class ConnectorDrawer {
 						top: run.top,
 						bottom: run.bottom,
 						type,
+						xShift: endBarShift,
 					});
 				}
 				this.drawMensurstrichBarlines(column);
@@ -214,6 +238,7 @@ export class ConnectorDrawer {
 						top: run.top,
 						bottom: run.bottom,
 						type,
+						xShift: endBarShift,
 					});
 				}
 			}
@@ -266,7 +291,7 @@ export class ConnectorDrawer {
 					if (bottomY <= topY) {
 						continue;
 					}
-					const x = upper.getX() + upper.getWidth();
+					const x = column.endBarX ?? upper.getX() + upper.getWidth();
 					for (const [offset, width] of barRects(['light'])) {
 						this.context.fillRect(x + offset, topY, width, bottomY - topY);
 					}
@@ -282,11 +307,38 @@ export class ConnectorDrawer {
 	 * Each `<group-time/>` group's one large time signature, stood across its staves from the
 	 * first part's top stave to the last part's bottom one.
 	 */
+	private resolveGroupSpan(
+		group: Pick<PartGroup, 'fromPart' | 'toPart'>,
+		systemStaves?: SystemStavePlan,
+	): { fromPart: number; toPart: number } | null {
+		if (systemStaves && this.parts.length > 0) {
+			return systemStaves.activeGroupSpan(this.parts, group);
+		}
+		if (
+			this.parts.length > 0 &&
+			typeof this.staves.activeGroupSpan === 'function'
+		) {
+			return this.staves.activeGroupSpan(this.parts, group);
+		}
+		return { fromPart: group.fromPart, toPart: group.toPart };
+	}
+
 	private drawGroupTimes(column: ConnectorColumn): void {
+		const activePlan = column.systemStaves ?? this.staves;
 		for (const [index, sign] of column.groupTimes ?? []) {
 			const span = this.groupTimeSpans[index];
-			const top = column.partStaves[span?.fromPart ?? -1]?.top;
-			const bottom = column.partStaves[span?.toPart ?? -1]?.bottom;
+			const visible =
+				span &&
+				this.parts.length > 0 &&
+				typeof activePlan.visibleSpanOf === 'function'
+					? activePlan.visibleSpanOf(this.parts, span)
+					: span;
+			const top = visible
+				? column.partStaves[visible.fromPart]?.top
+				: undefined;
+			const bottom = visible
+				? column.partStaves[visible.toPart]?.bottom
+				: undefined;
 			if (top && bottom) {
 				sign.draw(this.context, top, bottom);
 			}
@@ -304,7 +356,9 @@ export class ConnectorDrawer {
 		if (!systemTop || !systemBottom) {
 			return;
 		}
-		if (this.totalStaves > 1) {
+		const staveCount = column.systemStaves?.totalStaves ?? this.totalStaves;
+		const activePlan = column.systemStaves ?? this.staves;
+		if (staveCount > 1) {
 			// Every multi-stave system gets a plain left line closing the staves' left
 			// edge. A notation+tab pair split across separate parts also gets a bracket
 			// (the cross-part analog of the single-part bracket), drawn just outside it.
@@ -313,24 +367,24 @@ export class ConnectorDrawer {
 				bottom: systemBottom,
 				type: 'singleLeft',
 			});
-			if (this.staves.partsPairTabWithNotation(this.parts)) {
+			if (activePlan.partsPairTabWithNotation(this.parts)) {
 				// The bracket's x comes entirely from its top stave; nudge that 4px left
 				// so the bracket sits just outside the system line with a small gap, then
 				// restore.
-				systemTop.setX(column.measureX - BRACKET_X_SHIFT);
-				this.context.openGroup('vexml-staveconnector');
-				try {
-					new StaveConnector(systemTop, systemBottom)
-						.setType('bracket')
-						.setContext(this.context)
-						.draw();
-				} finally {
-					this.context.closeGroup();
-				}
-				systemTop.setX(column.measureX);
+				withShiftedStaveX(systemTop, column.measureX - BRACKET_X_SHIFT, () => {
+					this.context.openGroup('vexml-staveconnector');
+					try {
+						new StaveConnector(systemTop, systemBottom)
+							.setType('bracket')
+							.setContext(this.context)
+							.draw();
+					} finally {
+						this.context.closeGroup();
+					}
+				});
 			}
 		}
-		if (this.totalStaves > 1 || this.partGroups.length > 0) {
+		if (staveCount > 1 || this.partGroups.length > 0) {
 			this.drawPartGroupConnectors(column);
 			this.drawPartGroupNames(column);
 		}
@@ -345,8 +399,9 @@ export class ConnectorDrawer {
 		part: Part,
 		stavesByNumber: ReadonlyMap<string, Stave>,
 		measureX: number,
+		systemStaves?: SystemStavePlan,
 	): void {
-		const spec = this.staves.partSymbolOf(part);
+		const spec = (systemStaves ?? this.staves).partSymbolOf(part);
 		if (!spec) {
 			return;
 		}
@@ -362,19 +417,85 @@ export class ConnectorDrawer {
 		// Match the cross-part path: a bracket or line's x comes entirely from its top stave,
 		// so nudge it 4px left to sit just outside the system line with a small gap, then
 		// restore. A brace keeps its own placement.
-		if (spec.kind === 'bracket' || spec.kind === 'line') {
-			top.setX(measureX - BRACKET_X_SHIFT);
+		const connectorType = spec.kind === 'line' ? 'singleLeft' : spec.kind;
+		const targetX =
+			spec.kind === 'bracket' || spec.kind === 'line'
+				? measureX - BRACKET_X_SHIFT
+				: measureX;
+		withShiftedStaveX(top, targetX, () => {
+			this.context.openGroup('vexml-staveconnector');
+			try {
+				new StaveConnector(top, bottom)
+					.setType(connectorType)
+					.setContext(this.context)
+					.draw();
+			} finally {
+				this.context.closeGroup();
+			}
+		});
+	}
+
+	/*
+	 * Square up closing barlines across a column when any stave carries system-end courtesy
+	 * key or time signatures: every stave's end barline (and any courtesy clef or
+	 * before-barline cancel ahead of it) shifts left to the leftmost barline x, and its
+	 * note/tie end x follows so slurs, ties, hairpins and lyric extenders stop at the shared
+	 * barline. Returns that shared x, or null when every barline sits at the stave edge.
+	 */
+	alignEndBarlines(staves: readonly Stave[]): number | null {
+		if (staves.length === 0) {
+			return null;
 		}
-		this.context.openGroup('vexml-staveconnector');
-		try {
-			new StaveConnector(top, bottom)
-				.setType(spec.kind === 'line' ? 'singleLeft' : spec.kind)
-				.setContext(this.context)
-				.draw();
-		} finally {
-			this.context.closeGroup();
+		let minBarX = Infinity;
+		let pulledLeft = false;
+		for (const stave of staves) {
+			const barline = stave.getModifiers(
+				StaveModifierPosition.END,
+				Barline.CATEGORY,
+			)[0];
+			if (!barline) {
+				continue;
+			}
+			const x = barline.getX();
+			if (x < minBarX) {
+				minBarX = x;
+			}
+			if (x < stave.getX() + stave.getWidth() - EPSILON) {
+				pulledLeft = true;
+			}
 		}
-		top.setX(measureX);
+		if (!pulledLeft || !Number.isFinite(minBarX)) {
+			return null;
+		}
+		for (const stave of staves) {
+			const barline = stave.getModifiers(
+				StaveModifierPosition.END,
+				Barline.CATEGORY,
+			)[0];
+			if (!barline) {
+				continue;
+			}
+			const shift = minBarX - barline.getX();
+			if (shift >= -EPSILON) {
+				continue;
+			}
+			barline.setX(minBarX);
+			for (const modifier of stave.getModifiers(StaveModifierPosition.END)) {
+				const category = modifier.getCategory();
+				if (
+					category === Barline.CATEGORY ||
+					category === KeySignature.CATEGORY ||
+					category === TimeSignature.CATEGORY
+				) {
+					continue;
+				}
+				modifier.setX(modifier.getX() + shift);
+			}
+			if (stave instanceof DetailedStave || stave instanceof DocumentTabStave) {
+				stave.setNoteEndX(stave.getNoteEndX() + shift);
+			}
+		}
+		return minBarX;
 	}
 
 	/* A connected pair uses the top stave's spacing so mixed-size staves share two strokes. */
@@ -425,8 +546,9 @@ export class ConnectorDrawer {
 			(column.partBarStyles !== undefined
 				? column.partBarStyles.some((style) => style === 'none')
 				: column.barStyle === 'none');
+		const activePlan = column.systemStaves ?? this.staves;
 		const hasPartialPartSymbol = this.parts.some(
-			(part) => this.staves.partSymbolOf?.(part)?.partial === true,
+			(part) => activePlan.partSymbolOf?.(part)?.partial === true,
 		);
 		if (
 			this.barlineBreaks.size === 0 &&
@@ -453,10 +575,10 @@ export class ConnectorDrawer {
 				continue;
 			}
 			const part = this.parts[partIndex];
-			const spec = part ? this.staves.partSymbolOf?.(part) : null;
+			const spec = part ? activePlan.partSymbolOf?.(part) : null;
 			const partAll = column.partAllStaves?.[partIndex];
 			if (part && spec?.partial && partAll && partAll.length > 1) {
-				const visible = this.staves.visibleNumbers(part);
+				const visible = activePlan.visibleNumbers(part);
 				const topIdx = visible.indexOf(spec.topStaff);
 				const botIdx = visible.indexOf(spec.bottomStaff);
 				if (
@@ -529,18 +651,21 @@ export class ConnectorDrawer {
 		if (column.repeatEnd || column.repeatBoth || !column.barStyle) {
 			return;
 		}
-		const style = CUSTOM_BAR_STYLES[column.barStyle];
+		const style = Object.hasOwn(CUSTOM_BAR_STYLES, column.barStyle)
+			? CUSTOM_BAR_STYLES[column.barStyle]
+			: undefined;
 		if (!style) {
 			return;
 		}
 		// On a multi-stave system, full-height custom styles draw once across each barline run
 		// in drawConnectors so dashes/dots stay continuous and never double-paint per stave.
-		if (this.totalStaves > 1 && !style.span) {
+		const staveCount = column.systemStaves?.totalStaves ?? this.totalStaves;
+		if (staveCount > 1 && !style.span) {
 			return;
 		}
 		this.paintBarStyle(
 			stave,
-			stave.getX() + stave.getWidth(),
+			column.endBarX ?? stave.getX() + stave.getWidth(),
 			column.barStyle,
 			column.barColor,
 		);
@@ -557,19 +682,23 @@ export class ConnectorDrawer {
 	): void {
 		this.context.openGroup('vexml-stavebarline');
 		try {
-			const style = CUSTOM_BAR_STYLES[barStyle];
+			const style = Object.hasOwn(CUSTOM_BAR_STYLES, barStyle)
+				? CUSTOM_BAR_STYLES[barStyle]
+				: undefined;
 			if (!style) {
 				return;
 			}
 			const spacing = stave.getSpacingBetweenLines();
-			const topY = stave.getTopLineTopY();
+			const bounds = stave.getBarlineBounds();
 			// A `span` is measured in staff spaces down from the top line; without one the bar
-			// runs the full stave height, the way every vexflow barline does.
+			// runs the full barline bounds, the way every vexflow barline does.
 			const [from, to] = style.span ?? [0, 0];
-			const y = style.span ? topY + from * spacing : topY;
+			const y = style.span
+				? stave.getTopLineTopY() + from * spacing
+				: bounds.topY;
 			const height = style.span
 				? (to - from) * spacing
-				: stave.getBottomLineBottomY() - topY;
+				: bounds.botY - bounds.topY;
 			this.paintCustomBars(x, y, height, spacing, style, color);
 		} finally {
 			this.context.closeGroup();
@@ -582,13 +711,14 @@ export class ConnectorDrawer {
 		bottom: Stave,
 		style: CustomBarStyle,
 		color?: string | null,
+		endBarX?: number | null,
 	): void {
 		this.context.openGroup('vexml-staveconnector');
 		try {
-			const x = top.getX() + top.getWidth();
+			const x = endBarX ?? top.getX() + top.getWidth();
 			const spacing = top.getSpacingBetweenLines();
-			const y = top.getTopLineTopY();
-			const height = bottom.getBottomLineBottomY() - y;
+			const y = top.getBarlineBounds().topY;
+			const height = bottom.getBarlineBounds().botY - y;
 			this.paintCustomBars(x, y, height, spacing, style, color);
 		} finally {
 			this.context.closeGroup();
@@ -646,7 +776,8 @@ export class ConnectorDrawer {
 		if (!column.isSystemStart || !column.systemTop || !column.systemBottom) {
 			return null;
 		}
-		const symbol = this.staves.systemSymbol(this.parts, this.partGroups);
+		const activePlan = column.systemStaves ?? this.staves;
+		const symbol = activePlan.systemSymbol(this.parts, this.partGroups);
 		if (symbol === null) {
 			return null;
 		}
@@ -657,7 +788,7 @@ export class ConnectorDrawer {
 		return {
 			left:
 				column.measureX -
-				this.staves.systemOverhang(this.parts, this.partGroups),
+				activePlan.systemOverhang(this.parts, this.partGroups),
 			top: top - curl,
 			bottom: bottom + curl,
 		};
@@ -679,12 +810,17 @@ export class ConnectorDrawer {
 			top: Stave;
 			bottom: Stave;
 		}> = [];
+		const activePlan = column.systemStaves ?? this.staves;
 		for (const group of this.partGroups) {
 			if (group.symbol === null) {
 				continue;
 			}
-			const top = column.partStaves[group.fromPart]?.top;
-			const bottom = column.partStaves[group.toPart]?.bottom;
+			const span = this.resolveGroupSpan(group, column.systemStaves);
+			if (!span) {
+				continue;
+			}
+			const top = column.partStaves[span.fromPart]?.top;
+			const bottom = column.partStaves[span.toPart]?.bottom;
 			if (!top || !bottom) {
 				continue;
 			}
@@ -702,7 +838,7 @@ export class ConnectorDrawer {
 			drawable.push({ group, symbol: group.symbol, top, bottom });
 		}
 		for (const { group, symbol, top, bottom } of drawable) {
-			const offset = this.staves.partGroupOffset(
+			const offset = activePlan.partGroupOffset(
 				group,
 				this.parts,
 				this.partGroups,
@@ -720,19 +856,19 @@ export class ConnectorDrawer {
 			// nested level inside steps the outer connector further left. A single-stave
 			// brace keeps the same x as a part's own grand-staff brace (no BRACKET_X_SHIFT)
 			// so it aligns with multi-stave braces.
-			top.setX(
-				column.measureX - (singleStaveBrace ? 0 : BRACKET_X_SHIFT) - offset,
-			);
-			this.context.openGroup('vexml-staveconnector');
-			try {
-				new StaveConnector(top, bottom)
-					.setType(symbol === 'line' ? 'singleLeft' : symbol)
-					.setContext(this.context)
-					.draw();
-			} finally {
-				this.context.closeGroup();
-			}
-			top.setX(column.measureX);
+			const targetX =
+				column.measureX - (singleStaveBrace ? 0 : BRACKET_X_SHIFT) - offset;
+			withShiftedStaveX(top, targetX, () => {
+				this.context.openGroup('vexml-staveconnector');
+				try {
+					new StaveConnector(top, bottom)
+						.setType(symbol === 'line' ? 'singleLeft' : symbol)
+						.setContext(this.context)
+						.draw();
+				} finally {
+					this.context.closeGroup();
+				}
+			});
 		}
 	}
 
@@ -777,8 +913,12 @@ export class ConnectorDrawer {
 			return;
 		}
 		for (const group of this.partGroups) {
-			const top = column.partStaves[group.fromPart]?.top;
-			const bottom = column.partStaves[group.toPart]?.bottom;
+			const span = this.resolveGroupSpan(group, column.systemStaves);
+			if (!span) {
+				continue;
+			}
+			const top = column.partStaves[span.fromPart]?.top;
+			const bottom = column.partStaves[span.toPart]?.bottom;
 			const spans = first
 				? (group.nameSpans ??
 					(group.name ? [{ text: group.name, format: null }] : null))
@@ -912,4 +1052,45 @@ export interface ConnectorDrawerOptions {
 	documentFonts?: boolean;
 	notationColor: string;
 	textColor: string;
+}
+
+/*
+ * Temporarily shift `stave.x` to draw a StaveConnector, then restore both `x` and
+ * vexml's aligned note start/end coordinates: VexFlow's `Stave.setX` marks the stave
+ * unformatted, which would otherwise make the next `getNoteStartX()` re-run `format()`
+ * and discard aligned coordinates for downstream spanners and lyric extenders.
+ */
+function withShiftedStaveX(
+	stave: Stave,
+	targetX: number,
+	draw: () => void,
+): void {
+	const origX = stave.getX();
+	if (targetX === origX) {
+		draw();
+		return;
+	}
+	const hasNoteStart =
+		typeof stave.getNoteStartX === 'function' &&
+		typeof stave.setNoteStartX === 'function';
+	const origNoteStartX = hasNoteStart ? stave.getNoteStartX() : null;
+	const hasNoteEnd =
+		(stave instanceof DetailedStave || stave instanceof DocumentTabStave) &&
+		typeof stave.getNoteEndX === 'function';
+	const origNoteEndX = hasNoteEnd ? stave.getNoteEndX() : null;
+	stave.setX(targetX);
+	try {
+		draw();
+	} finally {
+		stave.setX(origX);
+		if (origNoteStartX !== null) {
+			stave.setNoteStartX(origNoteStartX);
+		}
+		if (
+			origNoteEndX !== null &&
+			(stave instanceof DetailedStave || stave instanceof DocumentTabStave)
+		) {
+			stave.setNoteEndX(origNoteEndX);
+		}
+	}
 }

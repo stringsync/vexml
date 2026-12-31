@@ -62,7 +62,7 @@ describe('snapshot', () => {
 	});
 
 	it.concurrent('replays pages', async () => {
-		const { result } = await replay('score_bach_air.musicxml', {
+		const result = await replayInspect('score_bach_air.musicxml', {
 			layout: {
 				type: 'paged',
 				pageWidth: 816,
@@ -111,7 +111,7 @@ describe('snapshot', () => {
 	});
 
 	it.concurrent('throws SnapshotMismatchError for another version or config', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'score_amazing_grace.musicxml',
 			{},
 			mismatch,
@@ -130,6 +130,16 @@ describe('snapshot', () => {
 function replay(file: string, config: ConfigInput = {}, scroll = 0) {
 	const withFonts = { ...config, fonts: FONTS };
 	return testing.eval(file, withFonts, roundTrip, {
+		arg: {
+			config: withFonts,
+			scroll,
+		} satisfies Replay,
+	});
+}
+
+function replayInspect(file: string, config: ConfigInput = {}, scroll = 0) {
+	const withFonts = { ...config, fonts: FONTS };
+	return testing.inspect(file, withFonts, roundTrip, {
 		arg: {
 			config: withFonts,
 			scroll,

@@ -14,15 +14,15 @@ import { testing } from './setup';
  * A new case's first `vex test` run WILL pass (the screenshot becomes its own baseline): review
  * the image, then accept it with `vex test <name> --update`.
  *
- * A stave with no <clef> engraves as treble and a part with no <time> opens in 4/4, so many
- * minimal fixtures show both; only <senza-misura> gives a blank meter (time_senza_misura).
+ * A stave with no <clef> engraves as treble, while a part with no <time> prints no time
+ * signature (matching <senza-misura>, as in time_senza_misura).
  */
 
 describe('render clefs-keys-time', () => {
 	// Concurrent: each render borrows its own tab from the pool (see pool.ts), so
 	// bun runs up to POOL_SIZE of them in parallel across separate renderer processes.
 
-	// A treble (G) clef stave with the default 4/4 (the fixture declares neither).
+	// A treble (G) clef stave with no time signature (the fixture declares neither).
 	it.concurrent('renders clef_treble.png', async () => {
 		expect(await testing.render('clef_treble.musicxml')).toMatchScreenshot(
 			'clef_treble.png',
@@ -37,7 +37,6 @@ describe('render clefs-keys-time', () => {
 		).toMatchScreenshot('clef_treble_octave.png');
 	});
 
-	// Grand staff with treble and bass clefs, default 4/4 (no <time>).
 	it.concurrent('renders clef_treble_bass.png', async () => {
 		expect(await testing.render('clef_treble_bass.musicxml')).toMatchScreenshot(
 			'clef_treble_bass.png',
@@ -181,6 +180,15 @@ describe('render clefs-keys-time', () => {
 		).toMatchScreenshot('staff_size_scaling.png');
 	});
 
+	// Everything riding a 60 percent stave shrinks with it: grace notes, dots, parentheses,
+	// articulations, ornaments, a mid-bar clef, tremolo strokes, beams, stems and TAB frets. The
+	// opening grace clears the time signature though its main note is dotted.
+	it.concurrent('renders staff_size_modifiers.png', async () => {
+		expect(
+			await testing.render('staff_size_modifiers.musicxml'),
+		).toMatchScreenshot('staff_size_modifiers.png');
+	});
+
 	// <staff-type>: ossia staff at full size throughout; cue staff at 75 percent.
 	it.concurrent('renders staff_type.png', async () => {
 		expect(await testing.render('staff_type.musicxml')).toMatchScreenshot(
@@ -259,7 +267,7 @@ describe('render clefs-keys-time', () => {
 		).toMatchScreenshot('time_single_number.png');
 	});
 
-	// <senza-misura> prints no time signature, unlike an omitted <time>, which assumes 4/4.
+	// <senza-misura> prints no time signature and reserves no opening time-signature width.
 	it.concurrent('renders time_senza_misura.png', async () => {
 		expect(
 			await testing.render('time_senza_misura.musicxml'),

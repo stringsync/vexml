@@ -1,6 +1,40 @@
 import { registerPage } from './page-registry';
 import { SvgInkMasks } from './svg-ink-masks';
 
+const STRIPPED_ELEMENTS = new Set(['script', 'foreignobject']);
+
+function sanitizeSvg(svgMarkup: string): SVGSVGElement {
+	const parsed = new DOMParser().parseFromString(svgMarkup, 'image/svg+xml');
+	const root = parsed.documentElement;
+	if (
+		root?.localName.toLowerCase() !== 'svg' ||
+		parsed.querySelector('parsererror')
+	) {
+		throw new Error('MuseScore exported no SVG');
+	}
+	const elements = [root, ...Array.from(root.querySelectorAll('*'))];
+	for (const el of elements) {
+		if (STRIPPED_ELEMENTS.has(el.localName.toLowerCase())) {
+			el.remove();
+			continue;
+		}
+		for (const attr of Array.from(el.attributes)) {
+			const name = attr.name.toLowerCase();
+			if (name.startsWith('on')) {
+				el.removeAttribute(attr.name);
+				continue;
+			}
+			if (
+				(name === 'href' || name === 'xlink:href') &&
+				!attr.value.trim().startsWith('#')
+			) {
+				el.removeAttribute(attr.name);
+			}
+		}
+	}
+	return document.importNode(root, true) as unknown as SVGSVGElement;
+}
+
 /** Keeps MuseScore's SVG and its independent masks on one common capture grid. */
 class MusescorePage {
 	async mount(input: {
@@ -11,11 +45,8 @@ class MusescorePage {
 		if (!container) {
 			throw new Error('MuseScore capture container missing');
 		}
-		container.innerHTML = input.svg;
-		const svg = container.querySelector('svg');
-		if (!svg) {
-			throw new Error('MuseScore exported no SVG');
-		}
+		const svg = sanitizeSvg(input.svg);
+		container.replaceChildren(svg);
 		await document.fonts.ready;
 		const scale = 130 / 96;
 		// MuseScore's cropped export can leave staves and clefs outside its viewBox.

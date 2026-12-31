@@ -6,12 +6,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 540,
+				"x": 538,
 				"y": 89
 			},
 			"to": {
 				"x": 662,
-				"y": 212
+				"y": 172
 			},
 			"label": "Upper-majority slur",
 			"note": "Upper-majority slur",
@@ -21,12 +21,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 710,
-				"y": 184
+				"x": 696,
+				"y": 178
 			},
 			"to": {
-				"x": 831,
-				"y": 263
+				"x": 830,
+				"y": 257
 			},
 			"label": "Lower-majority slur",
 			"note": "Lower-majority slur",

@@ -155,6 +155,83 @@ describe('SpannerBuilder hairpin endpoints', () => {
 		);
 		expect(inLeftGap).toBeCloseTo(inHeight * HAIRPIN_BREAK_OPEN_RATIO, 5);
 	});
+
+	it.each([
+		['crescendo', true],
+		['diminuendo', false],
+	] as const)(
+		'draws full-width open middle pieces for a 3-system %s',
+		(_, crescendo) => {
+			const lead = {} as Note;
+			const mid1 = {} as Note;
+			const mid2 = {} as Note;
+			const end = {} as Note;
+			const s0 = noteOn(0, 0);
+			const m1 = noteOn(0, 150);
+			const m2 = noteOn(200, 150);
+			const s2 = noteOn(0, 300);
+			const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+			const hairpins = builder.buildWedges(
+				[
+					marker(lead, 'start', false, { crescendo, niente: true }),
+					marker(end, 'stop', false, { crescendo, niente: true }),
+				],
+				new Map([
+					[lead, s0],
+					[mid1, m1],
+					[mid2, m2],
+					[end, s2],
+				]),
+			);
+			expect(hairpins).toHaveLength(3);
+			const [first, middle, last] = hairpins;
+			expect(middle?.rect.left).toBe(m1.checkStave().getNoteStartX());
+			expect(middle?.rect.right).toBe(m2.checkStave().getNoteEndX());
+			expect(middle?.startsOnNote).toBe(false);
+			expect(middle?.endsOnNote).toBe(false);
+			const midPath = recordPath(middle as Hairpin);
+			expect(midPath.moves).toHaveLength(2);
+			expect(midPath.arcs).toBe(0);
+			const midHeight =
+				(middle?.bounds.bottom ?? 0) - (middle?.bounds.top ?? 0);
+			const midOpenGap = Math.abs(
+				(midPath.moves[1]?.[1] ?? 0) - (midPath.lines[0]?.[1] ?? 0),
+			);
+			expect(midOpenGap).toBeCloseTo(midHeight * HAIRPIN_BREAK_OPEN_RATIO, 5);
+			expect(first?.isWrapped).toBe(true);
+			expect(last?.isWrapped).toBe(true);
+		},
+	);
+
+	it('emits one middle piece per intermediate system on a 4-system hairpin and ignores other staves', () => {
+		const part1 = { id: 'P1' };
+		const part2 = { id: 'P2' };
+		const noteRef = (part: { id: string }, staff: number) =>
+			({ measure: { part }, staff }) as unknown as Note;
+		const startLead = noteRef(part1, 1);
+		const sys1Staff1 = noteRef(part1, 1);
+		const sys1Staff2 = noteRef(part1, 2);
+		const sys2Staff1 = noteRef(part1, 1);
+		const sys2OtherPart = noteRef(part2, 1);
+		const endLead = noteRef(part1, 1);
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const hairpins = builder.buildWedges(
+			[
+				marker(startLead, 'start', false, { crescendo: true }),
+				marker(endLead, 'stop', false, { crescendo: true }),
+			],
+			new Map([
+				[startLead, noteOn(0, 0)],
+				[sys1Staff1, noteOn(0, 150)],
+				[sys1Staff2, noteOn(0, 220)],
+				[sys2Staff1, noteOn(0, 350)],
+				[sys2OtherPart, noteOn(0, 420)],
+				[endLead, noteOn(0, 550)],
+			]),
+		);
+		expect(hairpins).toHaveLength(4);
+		expect(hairpins.map((h) => h.stave.getY())).toEqual([0, 150, 350, 550]);
+	});
 });
 
 describe('SpannerBuilder cross-staff slurs vs system wraps', () => {
@@ -706,7 +783,9 @@ describe('SpannerBuilder cross-staff glissandos', () => {
 		]);
 		// Pass chords in staff order (staff 1 then staff 2), matching DrawPass.
 		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
-		const lines = builder.buildGlissandos([e5, f5, c3, d3], byLead);
+		const lines = builder.buildGlissandos([e5, f5, c3, d3], byLead, {
+			wraps: () => false,
+		});
 		expect(lines).toHaveLength(2);
 		expect(lines.every((line) => line instanceof NotationSlide)).toBe(true);
 
@@ -1010,7 +1089,7 @@ describe('SpannerBuilder cross-staff glissandos', () => {
 		expect(dashes).toContainEqual([5, 5]);
 	});
 
-	it('draws wavy lines for line-type="wavy" and renders non-empty text labels on glissandos and slides', () => {
+	it('draws wavy lines for line-type="wavy" and omits inner text labels on glissandos and slides', () => {
 		const doc =
 			new MDOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="4.0">
@@ -1021,7 +1100,7 @@ describe('SpannerBuilder cross-staff glissandos', () => {
       <note>
         <pitch><step>G</step><octave>4</octave></pitch>
         <duration>1</duration><type>quarter</type>
-        <notations><glissando type="start" line-type="wavy" number="1"/></notations>
+        <notations><glissando type="start" line-type="wavy" number="1">gliss.</glissando></notations>
       </note>
       <note>
         <pitch><step>F</step><octave>5</octave></pitch>
@@ -1093,13 +1172,13 @@ describe('SpannerBuilder cross-staff glissandos', () => {
 		expect(wavy.segments).toBe(0);
 		expect(wavy.texts).toEqual([]);
 
-		const labeled = drawWith(lines[1] as NotationSlide);
-		expect(labeled.curves).toBe(0);
-		expect(labeled.segments).toBe(1);
-		expect(labeled.texts).toEqual(['text']);
+		const slide = drawWith(lines[1] as NotationSlide);
+		expect(slide.curves).toBe(0);
+		expect(slide.segments).toBe(1);
+		expect(slide.texts).toEqual([]);
 	});
 
-	it('omits glissando text labels when the line is too short for the text to fit', async () => {
+	it('omits inner glissando text labels on wide and across-barline glissandos', async () => {
 		const { renderedScore } = await import('./render-harness');
 		const { stage: tight } = await renderedScore(
 			'engraving/guitar-techniques.musicxml',
@@ -1119,7 +1198,314 @@ describe('SpannerBuilder cross-staff glissandos', () => {
 				(op) => op.element?.kind === 'glissando' && op.call.kind === 'fillText',
 			)
 			.map((op) => (op.call as { text: string }).text);
-		expect(wideTexts).toEqual(['gliss.', 'gliss.']);
+		expect(wideTexts).toEqual([]);
+	});
+
+	it('splits notation glissandos and slides across system breaks in both directions while keeping same-system controls intact', () => {
+		const doc =
+			new MDOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration><type>half</type>
+        <notations><glissando type="start" line-type="solid" number="1"/></notations>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration><type>half</type>
+        <notations><slide type="start" line-type="solid" number="2"/></notations>
+      </note>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>A</step><octave>5</octave></pitch>
+        <duration>2</duration><type>half</type>
+        <notations>
+          <glissando type="stop" line-type="solid" number="1"/>
+          <glissando type="start" line-type="solid" number="3"/>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>2</duration><type>half</type>
+        <notations><slide type="stop" line-type="solid" number="2"/></notations>
+      </note>
+    </measure>
+    <measure number="3">
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration><type>half</type>
+        <notations><glissando type="stop" line-type="solid" number="3"/></notations>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><glissando type="start" line-type="solid" number="4"/></notations>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations><glissando type="stop" line-type="solid" number="4"/></notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const part = doc.score.getPart('P1');
+		const m1 = part?.getMeasure('1')?.voices[0]?.chords ?? [];
+		const m2 = part?.getMeasure('2')?.voices[0]?.chords ?? [];
+		const m3 = part?.getMeasure('3')?.voices[0]?.chords ?? [];
+		const [c4Start, e4Start] = m1;
+		const [a5StopAndStart, g4Stop] = m2;
+		const [c4Stop, ctrlFrom, ctrlTo] = m3;
+		if (
+			!c4Start ||
+			!e4Start ||
+			!a5StopAndStart ||
+			!g4Stop ||
+			!c4Stop ||
+			!ctrlFrom ||
+			!ctrlTo
+		) {
+			throw new Error('expected chords across three measures');
+		}
+		const sys1 = new Stave(10, 40, 300);
+		const sys2 = new Stave(10, 180, 300);
+		const sys3 = new Stave(10, 320, 300);
+		const makeNote = (stave: Stave, key: string, x: number) => {
+			const note = new StaveNote({ keys: [key], duration: 'h' }).setStave(
+				stave,
+			);
+			new TickContext().addTickable(note).preFormat().setX(x);
+			return note;
+		};
+		const byLead = new Map<Note, StaveNote>([
+			[c4Start.lead, makeNote(sys1, 'c/4', 180)],
+			[e4Start.lead, makeNote(sys1, 'e/4', 220)],
+			[a5StopAndStart.lead, makeNote(sys2, 'a/5', 70)],
+			[g4Stop.lead, makeNote(sys2, 'g/4', 160)],
+			[c4Stop.lead, makeNote(sys3, 'c/4', 90)],
+			[ctrlFrom.lead, makeNote(sys3, 'e/4', 150)],
+			[ctrlTo.lead, makeNote(sys3, 'b/4', 240)],
+		]);
+		const systemOf = new Map<Stave, number>([
+			[sys1, 0],
+			[sys2, 1],
+			[sys3, 2],
+		]);
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const lines = builder.buildGlissandos(
+			[c4Start, e4Start, a5StopAndStart, g4Stop, c4Stop, ctrlFrom, ctrlTo],
+			byLead,
+			{
+				wraps: (from, to) =>
+					(systemOf.get(to.checkStave()) ?? 0) >
+					(systemOf.get(from.checkStave()) ?? 0),
+			},
+		);
+		expect(lines).toHaveLength(7);
+
+		const strokeOf = (slide: NotationSlide) => {
+			const moves: [number, number][] = [];
+			const segs: [number, number][] = [];
+			const ctx = {
+				save() {},
+				restore() {},
+				setLineWidth() {},
+				setLineDash() {},
+				beginPath() {},
+				moveTo(x: number, y: number) {
+					moves.push([x, y]);
+				},
+				lineTo(x: number, y: number) {
+					segs.push([x, y]);
+				},
+				stroke() {},
+			} as unknown as RenderContext;
+			slide.setContext(ctx).draw();
+			const start = moves[0];
+			const end = segs[0];
+			if (!start || !end) {
+				throw new Error('expected wrapped slide stroke');
+			}
+			return { start, end };
+		};
+
+		const upOut = strokeOf(lines[0] as NotationSlide);
+		const upIn = strokeOf(lines[1] as NotationSlide);
+		expect(upOut.end[0]).toBeGreaterThan(upOut.start[0]);
+		expect(upIn.end[0]).toBeGreaterThan(upIn.start[0]);
+		expect(upOut.end[1]).toBeLessThan(upOut.start[1]);
+		expect(upIn.end[1]).toBeLessThan(upIn.start[1]);
+		expect(upOut.end[1] - sys1.getYForLine(0)).toBeCloseTo(
+			upIn.start[1] - sys2.getYForLine(0),
+			5,
+		);
+
+		const slideOut = strokeOf(lines[2] as NotationSlide);
+		const slideIn = strokeOf(lines[3] as NotationSlide);
+		expect(slideOut.end[1]).toBeLessThan(slideOut.start[1]);
+		expect(slideIn.end[1]).toBeLessThan(slideIn.start[1]);
+
+		const downOut = strokeOf(lines[4] as NotationSlide);
+		const downIn = strokeOf(lines[5] as NotationSlide);
+		expect(downOut.end[0]).toBeGreaterThan(downOut.start[0]);
+		expect(downIn.end[0]).toBeGreaterThan(downIn.start[0]);
+		expect(downOut.end[1]).toBeGreaterThan(downOut.start[1]);
+		expect(downIn.end[1]).toBeGreaterThan(downIn.start[1]);
+		expect(downOut.end[1] - sys2.getYForLine(0)).toBeCloseTo(
+			downIn.start[1] - sys3.getYForLine(0),
+			5,
+		);
+
+		const control = strokeOf(lines[6] as NotationSlide);
+		expect(control.end[0]).toBeGreaterThan(control.start[0]);
+		expect(control.end[1]).toBeLessThan(control.start[1]);
+	});
+
+	it('splits tab slides across system breaks up and down while keeping same-system slides single', () => {
+		const doc =
+			new MDOMParser().parseFromString(`<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>G</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <clef><sign>TAB</sign><line>5</line></clef>
+        <staff-details><staff-lines>6</staff-lines></staff-details>
+      </attributes>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration><type>half</type>
+        <notations>
+          <technical><string>3</string><fret>9</fret></technical>
+          <slide number="1" type="start" line-type="solid"/>
+        </notations>
+      </note>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>2</duration><type>half</type>
+        <notations>
+          <technical><string>3</string><fret>12</fret></technical>
+          <slide number="1" type="stop" line-type="solid"/>
+          <slide number="2" type="start" line-type="solid"/>
+        </notations>
+      </note>
+    </measure>
+    <measure number="3">
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>7</fret></technical>
+          <slide number="2" type="stop" line-type="solid"/>
+          <slide number="3" type="start" line-type="solid"/>
+        </notations>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <notations>
+          <technical><string>3</string><fret>10</fret></technical>
+          <slide number="3" type="stop" line-type="solid"/>
+        </notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const part = doc.score.getPart('P1');
+		const [n1] = part?.getMeasure('1')?.voices[0]?.chords ?? [];
+		const [n2] = part?.getMeasure('2')?.voices[0]?.chords ?? [];
+		const [n3, n4] = part?.getMeasure('3')?.voices[0]?.chords ?? [];
+		if (!n1 || !n2 || !n3 || !n4) {
+			throw new Error('expected tab chords');
+		}
+		const sys1 = new TabStave(10, 40, 300);
+		const sys2 = new TabStave(10, 180, 300);
+		const sys3 = new TabStave(10, 320, 300);
+		const makeTab = (stave: TabStave, fret: number, x: number) => {
+			const note = new TabNote({
+				positions: [{ str: 3, fret }],
+				duration: 'h',
+			}).setStave(stave);
+			new TickContext().addTickable(note).preFormat().setX(x);
+			return note;
+		};
+		const byTabLead = new Map<Note, TabNote>([
+			[n1.lead, makeTab(sys1, 9, 200)],
+			[n2.lead, makeTab(sys2, 12, 80)],
+			[n3.lead, makeTab(sys3, 7, 80)],
+			[n4.lead, makeTab(sys3, 10, 180)],
+		]);
+		const systemOf = new Map<Stave, number>([
+			[sys1, 0],
+			[sys2, 1],
+			[sys3, 2],
+		]);
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+		const slides = builder.buildSlides([n1, n2, n3, n4], byTabLead, {
+			showText: false,
+			wraps: (from, to) =>
+				(systemOf.get(to.checkStave()) ?? 0) >
+				(systemOf.get(from.checkStave()) ?? 0),
+		});
+		expect(slides).toHaveLength(5);
+
+		const strokeOf = (line: (typeof slides)[number] | undefined) => {
+			if (!line) {
+				throw new Error('expected tab slide');
+			}
+			const moves: [number, number][] = [];
+			const segs: [number, number][] = [];
+			const ctx = {
+				save() {},
+				restore() {},
+				clearRect() {},
+				setLineDash() {},
+				setFont() {},
+				measureText: () => ({ width: 0 }),
+				fillText() {},
+				beginPath() {},
+				moveTo(x: number, y: number) {
+					moves.push([x, y]);
+				},
+				lineTo(x: number, y: number) {
+					segs.push([x, y]);
+				},
+				stroke() {},
+			} as unknown as RenderContext;
+			line.setContext(ctx).draw();
+			const start = moves[0];
+			const end = segs[0];
+			if (!start || !end) {
+				throw new Error('expected tab slide stroke');
+			}
+			return { start, end };
+		};
+
+		const upOut = strokeOf(slides[0]);
+		const upIn = strokeOf(slides[1]);
+		expect(upOut.end[0]).toBeGreaterThan(upOut.start[0]);
+		expect(upIn.end[0]).toBeGreaterThan(upIn.start[0]);
+		expect(upOut.end[1]).toBeLessThan(upOut.start[1]);
+		expect(upIn.end[1]).toBeLessThan(upIn.start[1]);
+
+		const downOut = strokeOf(slides[2]);
+		const downIn = strokeOf(slides[3]);
+		expect(downOut.end[0]).toBeGreaterThan(downOut.start[0]);
+		expect(downIn.end[0]).toBeGreaterThan(downIn.start[0]);
+		expect(downOut.end[1]).toBeGreaterThan(downOut.start[1]);
+		expect(downIn.end[1]).toBeGreaterThan(downIn.start[1]);
+
+		const control = strokeOf(slides[4]);
+		expect(control.end[0]).toBeGreaterThan(control.start[0]);
+		expect(control.end[1]).toBeLessThan(control.start[1]);
 	});
 });
 
@@ -1176,9 +1562,12 @@ describe('SpannerBuilder chord connectors', () => {
 				),
 			);
 		});
-		return new SpannerBuilder(new ScoreReader(new DynamicGlyphs()))
-			.buildHammerPulls(chords, tabs)
-			.map((curve) => [curve['firstIndex'], curve['lastIndex']]);
+		return (
+			new SpannerBuilder(new ScoreReader(new DynamicGlyphs()))
+				.buildHammerPulls(chords, tabs)
+				// biome-ignore lint/complexity/useLiteralKeys: private fields inspected by test
+				.map((curve) => [curve['firstIndex'], curve['lastIndex']])
+		);
 	};
 
 	it('draws a non-lead hammer-on only on the marked string', () => {
@@ -1223,7 +1612,7 @@ describe('SpannerBuilder chord connectors', () => {
 		return byLead;
 	};
 
-	it('suppresses slurs, ties, wavy-lines, glissandos, slides, tremolos, hammer-ons and pull-offs starting from print-object="no" while keeping those ending on one', () => {
+	it('suppresses ties, wavy-lines, glissandos, slides, tremolos, hammer-ons and pull-offs starting from print-object="no" while keeping those ending on one, and keeps slurs unless both ends are hidden', () => {
 		new ProbeTextCanvas(new FakePaintProbe()).install();
 		const pairXml = (startMark: string, stopMark: string) => `
       <note print-object="no">
@@ -1257,7 +1646,7 @@ describe('SpannerBuilder chord connectors', () => {
 		);
 		expect(
 			builder.buildSlurs(slurChords, mapStaveNotes(slurChords)),
-		).toHaveLength(1);
+		).toHaveLength(2);
 
 		const tieChords = parseChords(
 			pairXml('<tied type="start"/>', '<tied type="stop"/>'),
@@ -1350,6 +1739,109 @@ describe('SpannerBuilder chord connectors', () => {
 		expect(
 			builder.buildHammerPulls(hammerChords, mapTabNotes(hammerChords)),
 		).toHaveLength(1);
+	});
+
+	it('draws slurs with one hidden end across orientations and system breaks, skips slurs hidden at both ends, and leaves visible slurs unchanged', () => {
+		new ProbeTextCanvas(new FakePaintProbe()).install();
+		const builder = new SpannerBuilder(new ScoreReader(new DynamicGlyphs()));
+
+		const bothHidden = parseChords(`
+      <note print-object="no">
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>6</duration><voice>1</voice><type>quarter</type><stem>up</stem>
+        <notations><slur number="1" type="start"/></notations>
+      </note>
+      <note print-object="no">
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>6</duration><voice>1</voice><type>quarter</type><stem>up</stem>
+        <notations><slur number="1" type="stop"/></notations>
+      </note>`);
+		expect(
+			builder.buildSlurs(bothHidden, mapStaveNotes(bothHidden)),
+		).toHaveLength(0);
+
+		const mapOriented = (
+			chords: ReturnType<typeof parseChords>,
+			stemDirection: 1 | -1,
+		) => {
+			const stave = new Stave(10, 40, 360);
+			const byLead = new Map<Note, StaveNote>();
+			chords.forEach((chord, idx) => {
+				const note = new StaveNote({
+					keys: ['a/4'],
+					duration: 'q',
+					stemDirection,
+				}).setStave(stave);
+				new TickContext()
+					.addTickable(note)
+					.preFormat()
+					.setX(20 + idx * 70);
+				byLead.set(chord.lead, note);
+			});
+			return byLead;
+		};
+
+		const pairBounds = (stem: 'up' | 'down', dir: 1 | -1, hidden: boolean) => {
+			const chords = parseChords(`
+        <note${hidden ? ' print-object="no"' : ''}>
+          <pitch><step>C</step><octave>4</octave></pitch>
+          <duration>6</duration><voice>1</voice><type>quarter</type><stem>${stem}</stem>
+          <notations><slur number="1" type="start"/></notations>
+        </note>
+        <note>
+          <pitch><step>E</step><octave>4</octave></pitch>
+          <duration>6</duration><voice>1</voice><type>quarter</type><stem>${stem}</stem>
+          <notations><slur number="1" type="stop"/></notations>
+        </note>`);
+			return builder
+				.buildSlurs(chords, mapOriented(chords, dir))
+				.map((s) => ({ top: s.top, bottom: s.bottom }));
+		};
+
+		expect(pairBounds('up', 1, true)).toEqual(pairBounds('up', 1, false));
+		expect(pairBounds('down', -1, true)).toEqual(pairBounds('down', -1, false));
+		expect(pairBounds('up', 1, true)).toHaveLength(1);
+		expect(pairBounds('down', -1, true)).toHaveLength(1);
+
+		const crossMeasureDoc =
+			new MDOMParser().parseFromString(`<?xml version="1.0"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note print-object="no">
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>16</duration><voice>1</voice><type>whole</type>
+        <notations><slur number="1" type="start"/></notations>
+      </note>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>16</duration><voice>1</voice><type>whole</type>
+        <notations><slur number="1" type="stop"/></notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>`);
+		const crossChords = (
+			crossMeasureDoc.score.getPart('P1')?.measures ?? []
+		).flatMap((m) => m.chords);
+		expect(crossChords.map((c) => builder.reach(c.lead))).toEqual([1, 1]);
+		const stave1 = new Stave(10, 40, 200);
+		const stave2 = new Stave(10, 160, 200);
+		const byCrossLead = new Map<Note, StaveNote>();
+		crossChords.forEach((chord, idx) => {
+			const note = new StaveNote({
+				keys: ['c/4'],
+				duration: 'w',
+				stemDirection: 1,
+			}).setStave(idx === 0 ? stave1 : stave2);
+			new TickContext().addTickable(note).preFormat().setX(40);
+			byCrossLead.set(chord.lead, note);
+		});
+		expect(builder.buildSlurs(crossChords, byCrossLead)).toHaveLength(2);
 	});
 
 	it('bows a cross-voice opposing-stem slur above when no other voice sounds over its span, and below when one does', () => {

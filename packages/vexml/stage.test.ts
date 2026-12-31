@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'bun:test';
-import type { Rect } from 'core/geometry';
+import { Rect } from 'core/geometry';
+import { FakePaintProbe } from './fake-paint-probe';
+import { GlyphColorOverrides } from './glyph-color-overrides';
+import { Ink } from './ink';
+import { PaintContext } from './paint-context';
+import { PaintList } from './paint-list';
 import { ScrollController } from './scroll-controller';
 import { Stage } from './stage';
 import { TileGrid } from './tile-grid';
 import { TiledLayer } from './tiled-layer';
 import { TiledSurface } from './tiled-surface';
+import { VoiceFilter } from './voice-filter';
 
 describe('Stage', () => {
 	// Object.create skips the DOM-heavy constructor: the getter only touches the controller field.
@@ -849,6 +855,82 @@ describe('Stage', () => {
 		stage.disposer = { disposed: true };
 		(stage as unknown as Stage).flush();
 		expect(engravingViews).toHaveLength(1);
+	});
+
+	it('paints a score region with active voice focus and ink, defaults scale to pixelRatio, and throws when disposed', () => {
+		const list = new PaintList();
+		const paint = new PaintContext(list, new FakePaintProbe(), null);
+		paint.setProp('fillStyle', Ink.NOTATION);
+		list.pushVoice({ partId: 'P1', staff: 1, voiceId: '1' });
+		paint.fillRect(10, 10, 20, 20);
+		list.popVoice();
+		list.pushVoice({ partId: 'P1', staff: 1, voiceId: '2' });
+		paint.fillRect(40, 10, 20, 20);
+		list.popVoice();
+
+		const surface = Object.create(TiledSurface.prototype) as unknown as Record<
+			string,
+			unknown
+		>;
+		const grid = new TileGrid(200, 100, 100);
+		for (const op of list.ops) {
+			grid.append(op);
+		}
+		surface.grid = grid;
+		surface.density = 1;
+		surface.opts = {
+			scale: 1,
+			tileSize: 100,
+			budget: 1_000_000,
+			ink: new Ink('#112233', null),
+			paperColor: () => '#ffffff',
+		};
+		surface.voiceFilter = new VoiceFilter({
+			partId: 'P1',
+			voiceId: '1',
+			opacity: 0.25,
+		});
+		surface.glyphColors = new GlyphColorOverrides();
+		surface.scoreOrigin = { x: 0, y: 0 };
+
+		const stage = Object.create(Stage.prototype) as unknown as Record<
+			string,
+			unknown
+		>;
+		stage.disposer = { disposed: false };
+		stage.fixedPixelRatio = 2;
+		stage.engraving = surface;
+
+		const fills: Array<{ x: number; fillStyle: unknown }> = [];
+		const ctx = {
+			fillStyle: '#000000' as unknown,
+			strokeStyle: '#000000' as unknown,
+			globalAlpha: 1 as unknown,
+			getTransform: () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }),
+			save() {},
+			restore() {},
+			beginPath() {},
+			rect() {},
+			clip() {},
+			setTransform() {},
+			setLineDash() {},
+			fillRect(x: number) {
+				fills.push({ x, fillStyle: ctx.fillStyle });
+			},
+		} as unknown as CanvasRenderingContext2D;
+
+		const region = new Rect(0, 0, 100, 100);
+		(stage as unknown as Stage).paintEngraving(ctx, region);
+
+		expect(fills).toEqual([
+			{ x: 40, fillStyle: 'rgb(196, 200, 204)' },
+			{ x: 10, fillStyle: '#112233' },
+		]);
+
+		stage.disposer = { disposed: true };
+		expect(() =>
+			(stage as unknown as Stage).paintEngraving(ctx, region),
+		).toThrow('vexml: the score was disposed');
 	});
 });
 

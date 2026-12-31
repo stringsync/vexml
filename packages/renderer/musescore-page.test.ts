@@ -49,4 +49,65 @@ describe('MuseScore SVG capture', () => {
 			expect(box.y + box.h).toBeLessThanOrEqual(ink.height - 10);
 		});
 	});
+
+	it('strips scripts, foreignObject, event handlers, and external hrefs when mounting SVG', async () => {
+		const pool = tabPools.pool('musescore-sanitize-test', {
+			html: '<body style="margin:0;background:white"><div id="screenshot" style="display:inline-block;overflow:hidden;vertical-align:top"></div></body>',
+			scripts: async () => [
+				await bundle(`${import.meta.dir}/musescore-page.ts`),
+			],
+			width: 400,
+			height: 400,
+		});
+		await pool.withTab(async (tab) => {
+			await tab.call('mount', {
+				svg: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100" viewBox="0 0 100 100" onload="window.__xss='svg'">
+					<defs><rect id="glyph" width="10" height="10"/></defs>
+					<script>window.__xss = 'script';</script>
+					<foreignObject width="20" height="20"><body xmlns="http://www.w3.org/1999/xhtml"><img src="x" onerror="window.__xss='fo'"/></body></foreignObject>
+					<rect class="Clef" width="24" height="24" onclick="window.__xss='click'"/>
+					<use id="internal" href="#glyph"/>
+					<use id="external" href="https://evil.example/a.svg#x" xlink:href="javascript:alert(1)"/>
+				</svg>`,
+				boxes: [{ x: 0, y: 0, w: 24, h: 24 }],
+			});
+			const check = await tab.call<{
+				xss: unknown;
+				scripts: number;
+				foreignObjects: number;
+				svgOnload: string | null;
+				rectOnclick: string | null;
+				internalHref: string | null;
+				externalHref: string | null;
+				externalXlinkHref: string | null;
+			}>('evaluate', {
+				fnSrc: `() => {
+					const svg = document.querySelector('#screenshot svg');
+					const rect = svg?.querySelector('rect.Clef');
+					const internal = svg?.querySelector('#internal');
+					const external = svg?.querySelector('#external');
+					return {
+						xss: window.__xss ?? null,
+						scripts: svg?.querySelectorAll('script').length ?? -1,
+						foreignObjects: svg?.querySelectorAll('foreignObject').length ?? -1,
+						svgOnload: svg?.getAttribute('onload') ?? null,
+						rectOnclick: rect?.getAttribute('onclick') ?? null,
+						internalHref: internal?.getAttribute('href') ?? null,
+						externalHref: external?.getAttribute('href') ?? null,
+						externalXlinkHref: external?.getAttribute('xlink:href') ?? null,
+					};
+				}`,
+			});
+			expect(check).toEqual({
+				xss: null,
+				scripts: 0,
+				foreignObjects: 0,
+				svgOnload: null,
+				rectOnclick: null,
+				internalHref: '#glyph',
+				externalHref: null,
+				externalXlinkHref: null,
+			});
+		});
+	});
 });

@@ -15,6 +15,7 @@ import {
 	type Stave,
 	StaveModifierPosition,
 	type StaveNote,
+	type StemmableNote,
 	type TabNote,
 	type TabStave,
 	TimeSignature,
@@ -39,6 +40,7 @@ import {
 import {
 	DEFAULT_BEAM_WIDTH,
 	DEFAULT_STEM_WIDTH,
+	EPSILON,
 	FOOTER_GAP,
 	HEADER_GAP,
 	LABEL_FONT_SIZE,
@@ -46,6 +48,7 @@ import {
 	LYRIC_ABOVE_NOTE_CLEARANCE,
 	LYRIC_NOTE_CLEARANCE,
 	STAVE_CLEARANCE,
+	STAVE_LINE_DISTANCE,
 	VOLTA_NOTE_CLEARANCE,
 } from './constants';
 import {
@@ -86,8 +89,10 @@ import {
 } from './geometry-collector';
 import { GroupTimePlaceholder } from './group-time-placeholder';
 import type { GroupTimeSignature } from './group-time-signature';
+import { harmonyColumnSpacing } from './harmony-spacing';
 import {
 	HEADER_LINE_DESCENT,
+	HEADER_LINE_STEP,
 	type HeaderLine,
 	HeaderPlan,
 	headerEnclosurePadding,
@@ -96,6 +101,12 @@ import { Ink } from './ink';
 import { drawLabelSpans } from './label-spans';
 import type { DocumentSystem, MeasureBox, ScoreLayout } from './layout-planner';
 import { LoadedImages } from './loaded-images';
+import {
+	compareVerseIds,
+	type LyricPlacement,
+	type LyricVerseSlot,
+	makeLyricVerseKey,
+} from './lyric-mark';
 import { LyricPlacer } from './lyric-placer';
 import { MeasureStyleDrawer } from './measure-style-drawer';
 import { MidKeyNote } from './mid-key-note';
@@ -124,7 +135,7 @@ import { SpillTracker, type StaveSpill } from './spill-tracker';
 import { StaffKeySignature } from './staff-key-signature';
 import { StaveBuilder, type StaveColumn } from './stave-builder';
 import { StaveFactory } from './stave-factory';
-import type { StavePlan } from './stave-plan';
+import type { StavePlan, SystemStavePlan } from './stave-plan';
 import { StemWidth } from './stem-width';
 import {
 	type FormatColumn,
@@ -132,9 +143,17 @@ import {
 	SystemFormatter,
 } from './system-formatter';
 import type { TabVoiceTranslator } from './tab-voice-translator';
-import { UnbrokenArpeggio } from './unbroken-arpeggio';
+import {
+	type ArpeggioJoinCandidate,
+	joinArpeggios,
+	UnbrokenArpeggio,
+} from './unbroken-arpeggio';
 import { VoiceBuilder } from './voice-builder';
 import type { VoiceTranslator } from './voice-translator';
+
+const DYNAMIC_CHANGE_WORD =
+	/\b(?:cresc|crescendo|dim|diminuendo|decresc|decrescendo)\b/i;
+const SUBITO_WORD = /^(?:sub\.|subito)$/i;
 
 /*
  * Draw the score one system at a time. `topOverflow` maps a systemIndex to extra space to reserve
@@ -189,6 +208,10 @@ export class DrawPass {
 	// barlines, so TAB notes record into their own map and resolve at the end.
 	private readonly byTabLead = new Map<Note, TabNote>();
 
+	// The rests and held notes tab leaves unprinted. Kept apart from byTabLead, whose readers
+	// expect a fret; a chord symbol can still change over one.
+	private readonly byTabGhost = new Map<Note, StemmableNote>();
+
 	// Drawn note -> its musical voice tag, shared by VoiceBuilder, SystemFormatter,
 	// LyricPlacer, and SpannerResolver so every voice-owned op carries its voice identity.
 	private readonly noteVoices = new Map<StaveNote | TabNote, PaintVoice>();
@@ -232,6 +255,13 @@ export class DrawPass {
 	private readonly pageBreakSystems = new Set<number>();
 	private readonly systemDividers: SystemDividersPlan;
 	private currentSystem = -1;
+	// Per-system staff visibility plans (suppression of empty print-object="no" staves).
+	private readonly systemStavePlans = new Map<number, SystemStavePlan>();
+	private currentSystemStaves: SystemStavePlan | undefined;
+	private readonly staveOffsets: number[];
+	private readonly systemStaveOffsets:
+		| ReadonlyMap<number, number[]>
+		| undefined;
 	// The measures each system draws, in order; a measure with no box (inside a multirest run)
 	// draws nothing and belongs to none.
 	// Where the system being drawn began pinning lyrics, for its spill report.
@@ -251,6 +281,9 @@ export class DrawPass {
 	private readonly spill = new SpillTracker();
 	// Lead measure index -> how many measures its <multiple-rest> consolidates.
 	private readonly multiRestLeads: ReadonlyMap<number, number>;
+	// Last non-edge measure that gets a box in the full score, so progressive renders do not
+	// mistake the end of the latest placed batch for the end of the score.
+	private readonly lastDrawnMeasure: number;
 	// Every part's repeat/volta barline decorations, resolved once for the whole document
 	// (a volta's inner measures are only knowable from the measures around them).
 	private readonly partDecorations: BarlineDecoration[][];
@@ -273,6 +306,7 @@ export class DrawPass {
 	// Per system, how far right it is drawn from where the layout put it (see shiftSystem).
 	private readonly shifts = new Map<number, number>();
 	private isSystemStart = false;
+	private isSystemEnd = false;
 	private hasLeadingGap = false;
 	private isLastMeasure = false;
 	private opensScore = false;
@@ -306,6 +340,8 @@ export class DrawPass {
 	private systemPending: PendingStave[] = [];
 	// Verse baselines: shared per stave row, measured this pass and re-pinned on the next.
 	private readonly lyricPlacer: LyricPlacer;
+	private scoreLyricOrder: Map<string, number> | null = null;
+	private systemLyricSlots = new Map<string, LyricVerseSlot>();
 	// Builds each measure column's staves: clef/key/time, barlines, and the repeat, volta
 	// and measure-number furniture. Fed the measure loop's locals through staveColumn().
 	private readonly staveBuilder: StaveBuilder;
@@ -340,6 +376,7 @@ export class DrawPass {
 	// Where this column's opening repeat sign ended up once aligned, so the connector that
 	// carries it across the staves can be placed there too. Null when there is no such sign.
 	private begRepeatX: number | null = null;
+	private endBarX: number | null = null;
 	private tempoTasks: Array<{ stave: Stave } & TempoTask> = [];
 	private capoTasks: Array<{ stave: Stave; fret: number }> = [];
 	// Chord symbols, drawn after the system is formatted so each sits at its
@@ -397,6 +434,7 @@ export class DrawPass {
 	private readonly labelFont: string;
 	private readonly documentFonts: boolean;
 	private readonly documentLayout: boolean;
+	private readonly documentPositions: 'follow' | 'strict' | undefined;
 	readonly notationFont: string;
 	private readonly topOverflow: Map<number, number>;
 	private readonly list: PaintList;
@@ -460,8 +498,10 @@ export class DrawPass {
 			abbreviationIndent,
 		} = layout;
 		// Read as drawn, never copied: a plan made a system at a time fills them in as it goes
-		// (see LayoutPlan), the system after the one drawn always placed before it.
+		// (see LayoutPlan), so later systems may not be placed yet when an earlier one draws.
 		this.boxes = boxes;
+		this.staveOffsets = staveOffsets;
+		this.systemStaveOffsets = systemStaveOffsets;
 		this.totalStaves = totalStaves;
 		this.softmaxFactor = softmaxFactor;
 		this.systemGap = systemGap;
@@ -477,9 +517,12 @@ export class DrawPass {
 		this.notationColor = Ink.NOTATION;
 		this.textColor = Ink.TEXT;
 		this.documentFonts = config.documentFonts;
-		this.documentLayout =
+		this.documentPositions =
 			config.layout.type !== 'panoramic' &&
-			config.layout.documentLayout !== 'ignore';
+			config.layout.documentLayout !== 'ignore'
+				? config.layout.documentLayout
+				: undefined;
+		this.documentLayout = this.documentPositions !== undefined;
 		this.parts = this.score.parts;
 		this.gaps = configuredGaps.byMeasureIndex();
 		this.images = opts.images ?? LoadedImages.EMPTY;
@@ -523,6 +566,9 @@ export class DrawPass {
 		const octaveShiftSpans: OctaveShiftSpan[] = [];
 		const directionLineSpans: DirectionLineSpan[] = [];
 		for (const part of this.parts) {
+			if (this.staves.visibleNumbers(part).length === 0) {
+				continue;
+			}
 			for (const span of this.reader.octaveShiftsOf(part)) {
 				octaveShiftSpans.push(span);
 				for (const note of span.notes) {
@@ -531,7 +577,13 @@ export class DrawPass {
 			}
 			directionLineSpans.push(...this.reader.directionLinesOf(part));
 		}
-		this.multiRestLeads = reader.multiRestsOf(this.parts).leads;
+		const multiRests = reader.multiRestsOf(this.parts);
+		this.multiRestLeads = multiRests.leads;
+		this.lastDrawnMeasure = lastDrawnMeasureOf(
+			layout.measureCount,
+			this.gaps,
+			multiRests.hidden,
+		);
 		this.partDecorations = this.parts.map((part) =>
 			barlines.decorations(
 				reader.measureRepeats(part.measures),
@@ -565,6 +617,7 @@ export class DrawPass {
 			systemStaveOffsets,
 			voltaLifts: this.voltaLifts,
 			appearance: layout.appearance,
+			tabStems: tab.hasStems(),
 		});
 		this.lyricPlacer = new LyricPlacer(
 			translator,
@@ -588,6 +641,7 @@ export class DrawPass {
 			octaveShiftByNote: this.octaveShiftByNote,
 			byLead: this.byLead,
 			byTabLead: this.byTabLead,
+			byTabGhost: this.byTabGhost,
 			noteVoices: this.noteVoices,
 			crossStaffBeaming: config.crossStaffBeaming,
 		});
@@ -655,6 +709,7 @@ export class DrawPass {
 				textColor: this.textColor,
 				scratchViewport: this.scratchViewport,
 				appearance: layout.appearance,
+				harmonyOffsets: opts.harmonyOffsets,
 			},
 		);
 		this.spannerResolver = new SpannerResolver({
@@ -757,55 +812,67 @@ export class DrawPass {
 		return measures;
 	}
 
+	/* Per-system staff visibility plan for `system`, cached once computed. */
+	private systemStavesOf(system: number): SystemStavePlan {
+		let plan = this.systemStavePlans.get(system);
+		if (!plan) {
+			const musicMeasures = this.measuresOf(system).filter(
+				(m) => !this.boxes[m]?.edge && !this.gaps.has(m),
+			);
+			plan = this.staves.forSystem(this.parts, musicMeasures);
+			this.systemStavePlans.set(system, plan);
+		}
+		return plan;
+	}
+
+	/* Reserve vertical bounds for a suppressed staff whose explicit print-spacing="yes"
+	 * keeps a blank cutaway slot open at the top or bottom of the system. */
+	private reserveSpacerRow(row: number, sysStaves: SystemStavePlan): void {
+		const offsets =
+			this.systemStaveOffsets?.get(this.systemIndex) ?? this.staveOffsets;
+		const staveY = this.systemY + (offsets[row] ?? 0);
+		const topLine = staveY + 4 * STAVE_LINE_DISTANCE;
+		const bottomLine = staveY + 8 * STAVE_LINE_DISTANCE;
+		if (row < sysStaves.topRow) {
+			this.growPageTop(topLine);
+			this.spill.growHighestTop(this.systemIndex, topLine);
+			const lines = this.staveLines.get(this.systemIndex);
+			this.staveLines.set(this.systemIndex, {
+				top: Math.min(lines?.top ?? topLine, topLine),
+				bottom: Math.max(lines?.bottom ?? bottomLine, bottomLine),
+			});
+		}
+		if (row > sysStaves.bottomRow) {
+			this.growPageBottom(bottomLine);
+			this.systemContentBottom = Math.max(this.systemContentBottom, bottomLine);
+			const lines = this.staveLines.get(this.systemIndex);
+			this.staveLines.set(this.systemIndex, {
+				top: Math.min(lines?.top ?? topLine, topLine),
+				bottom: Math.max(lines?.bottom ?? bottomLine, bottomLine),
+			});
+		}
+	}
+
 	/*
-	 * Chain joinable arpeggios (`unbroken="yes"` or explicit `number`) of a measure's chords
-	 * that start on the same beat and arpeggio number across voices and staves into one line:
-	 * the topmost chord draws it, the rest go quiet.
+	 * Chain joinable arpeggios of a measure's chords that start on the same beat into one
+	 * continuous wavy line: the topmost chord draws it, the rest go quiet.
 	 */
 	private joinUnbrokenArpeggios(measure: Measure): void {
-		const byKey = new Map<
-			string,
-			Array<{ staff: number; stroke: UnbrokenArpeggio; staveNote: StaveNote }>
-		>();
+		const candidates: ArpeggioJoinCandidate[] = [];
 		for (const chord of measure.chords) {
 			const staveNote = this.byLead.get(chord.lead);
 			const beat = chord.lead.measureBeat;
 			if (!staveNote || beat === null) {
 				continue;
 			}
+			const staff = Number(chord.lead.staff);
 			for (const mod of staveNote.getModifiers()) {
-				if (!(mod instanceof UnbrokenArpeggio) || !mod.unbroken) {
-					continue;
+				if (mod instanceof UnbrokenArpeggio) {
+					candidates.push({ beat, staff, stroke: mod, staveNote });
 				}
-				const key = `${beat}:${mod.number}`;
-				const group = byKey.get(key) ?? [];
-				group.push({
-					staff: Number(chord.lead.staff),
-					stroke: mod,
-					staveNote,
-				});
-				byKey.set(key, group);
 			}
 		}
-		const topLine = (note: StaveNote): number => {
-			const props = note.getKeyProps();
-			return props.length > 0
-				? Math.max(...props.map((p) => p.line))
-				: Number.NEGATIVE_INFINITY;
-		};
-		for (const group of byKey.values()) {
-			group.sort(
-				(a, b) =>
-					a.staff - b.staff || topLine(b.staveNote) - topLine(a.staveNote),
-			);
-			const [top, ...rest] = group;
-			if (!top) {
-				continue;
-			}
-			for (const lower of rest) {
-				top.stroke.join(lower.stroke, lower.staveNote);
-			}
-		}
+		joinArpeggios(candidates);
 	}
 
 	/*
@@ -904,8 +971,24 @@ export class DrawPass {
 		this.directionPlacer.rewind(mark.dynamics);
 		this.lyricPlacer.rewind(mark.lyrics);
 		this.spannerResolver.rewind(mark.spanners);
+		for (const note of this.byLead.keys()) {
+			if (this.systemOfMeasure(note.measure.index) >= mark.system) {
+				this.byLead.delete(note);
+			}
+		}
+		for (const note of this.byTabLead.keys()) {
+			if (this.systemOfMeasure(note.measure.index) >= mark.system) {
+				this.byTabLead.delete(note);
+			}
+		}
+		for (const note of this.byTabGhost.keys()) {
+			if (this.systemOfMeasure(note.measure.index) >= mark.system) {
+				this.byTabGhost.delete(note);
+			}
+		}
 		for (let system = mark.system; system <= through; system++) {
 			this.lyricPlacer.forgetSystem(system);
+			this.directionPlacer.forgetSystem(system);
 			this.spannerResolver.forgetSystem(system);
 			this.spill.forgetSystem(system);
 			this.systemBottoms.delete(system);
@@ -1086,6 +1169,8 @@ export class DrawPass {
 			lyricsStepped: this.lyricPlacer.stepped(system),
 			lyricsShifted:
 				this.lyricPlacer.stepped(system) && this.lyricPlacer.hasLyrics(system),
+			harmonyOffsets: this.directionPlacer.observedHarmonyOffsetsOf(system),
+			harmoniesStepped: this.directionPlacer.harmoniesStepped(system),
 			voltaLift,
 			voltasLifted:
 				voltaLift !== undefined &&
@@ -1138,7 +1223,10 @@ export class DrawPass {
 		this.measureTrailingPad = box.trailingPad;
 		this.measureLeadingPad = box.leadingPad;
 		this.systemIndex = box.systemIndex;
+		const sysStaves = this.systemStavesOf(this.systemIndex);
+		this.currentSystemStaves = sysStaves;
 		this.isSystemStart = box.isSystemStart;
+		this.isSystemEnd = box.isSystemEnd;
 		const prevBox = this.boxes[m - 1];
 		const prevGap = this.gaps.get(m - 1);
 		const prevAppearance = prevGap
@@ -1165,10 +1253,9 @@ export class DrawPass {
 		// The last measure DRAWN, not the last in the document: a <multiple-rest> run reaching
 		// the end of the score leaves the measures after its lead boxless, and the thin-thick
 		// end barline belongs on the lead. A trailing gap's box stands outside the staves, so
-		// the end barline closes the music before it.
-		this.isLastMeasure = !this.boxes.some(
-			(later, index) => index > m && later !== undefined && !later.edge,
-		);
+		// the end barline closes the music before it. Checked against the full score rather than
+		// `this.boxes`, which under progressive rendering only holds systems placed so far.
+		this.isLastMeasure = m >= this.lastDrawnMeasure;
 		this.opensScore =
 			m === this.boxes.findIndex((b) => b !== undefined && !b.edge);
 		// An explicit right <barline> with a <bar-style> replaces this measure's end divider
@@ -1187,7 +1274,12 @@ export class DrawPass {
 			}
 			return bar.barStyle ?? null;
 		});
-		const activeStyle = this.partBarStyles.find((style) => style !== 'none');
+		const activeStyle =
+			this.partBarStyles.find(
+				(style, partIndex) =>
+					style !== 'none' &&
+					sysStaves.visibleNumbers(this.parts[partIndex] as Part).length > 0,
+			) ?? this.partBarStyles.find((style) => style !== 'none');
 		this.barStyle =
 			activeStyle !== undefined ? activeStyle : (this.partBarStyles[0] ?? null);
 		this.barColor =
@@ -1209,14 +1301,23 @@ export class DrawPass {
 		// A backward repeat butted against the next measure's forward repeat is one boundary,
 		// so it prints as a single back-to-back sign (dots, thin-thick-thin, dots) and the next
 		// measure skips its own opening dots. Across a system break the two edges are on
-		// different lines and each draws in full, as engraving convention wants.
+		// different lines and each draws in full, as engraving convention wants. When the next
+		// measure opens with a clef, key, or time change, split the sign so the change prints
+		// between the backward repeat and the forward repeat instead of over the right half.
 		this.decoration = this.decorations[m] ?? NO_DECORATION;
 		const nextBegins = this.decorations[next]?.repeatBegin === true;
-		const nextIsSystemStart = this.boxes[next]?.isSystemStart === true;
+		const nextIsSystemStart =
+			(this.isSystemEnd && !this.isLastMeasure) ||
+			this.boxes[next]?.isSystemStart === true;
 		this.repeatBoth =
-			this.decoration.repeatEnd && nextBegins && !nextIsSystemStart;
+			this.decoration.repeatEnd &&
+			nextBegins &&
+			!nextIsSystemStart &&
+			!this.opensWithSignatureChange(next);
 		this.suppressBegRepeat =
-			!this.isSystemStart && this.decorations[m - 1]?.repeatEnd === true;
+			!this.isSystemStart &&
+			this.decorations[m - 1]?.repeatEnd === true &&
+			!this.opensWithSignatureChange(m);
 		this.systemY = this.systemTopY;
 		this.staveRow = 0;
 		this.systemTop = undefined;
@@ -1248,10 +1349,23 @@ export class DrawPass {
 			// The staves this part actually renders: with showTabs/showNotation off, its
 			// tab/notation staves are dropped. staveRow indexes into staveOffsets, which the
 			// layout planner built from this same visible set, so the two stay aligned.
-			const staves = this.staves.visibleNumbers(part);
+			const allStaves = this.staves.visibleNumbers(part);
+			if (allStaves.length === 0) {
+				continue;
+			}
 			const measure = part.measures[m];
 			if (!measure) {
-				this.staveRow += staves.length;
+				this.staveRow += allStaves.length;
+				continue;
+			}
+			const staves = sysStaves.visibleNumbers(part);
+			if (staves.length === 0) {
+				for (const staffNumber of allStaves) {
+					if (sysStaves.modeOf(part, staffNumber) === 'spacer') {
+						this.reserveSpacerRow(this.staveRow, sysStaves);
+					}
+					this.staveRow++;
+				}
 				continue;
 			}
 
@@ -1263,7 +1377,14 @@ export class DrawPass {
 			// Before the first stave: a beam crossing staves stems both staves' notes one way.
 			this.voiceBuilder.planStems(measure, staves);
 
-			for (const staffNumber of staves) {
+			for (const staffNumber of allStaves) {
+				if (!sysStaves.isVisible(part, staffNumber)) {
+					if (sysStaves.modeOf(part, staffNumber) === 'spacer') {
+						this.reserveSpacerRow(this.staveRow, sysStaves);
+					}
+					this.staveRow++;
+					continue;
+				}
 				const stave = this.buildStave(
 					part,
 					measure,
@@ -1298,7 +1419,12 @@ export class DrawPass {
 					p.row,
 					this.systemIndex,
 					owner
-						? { part: owner.part, staff: owner.staff, measureIndex: m }
+						? {
+								part: owner.part,
+								staff: owner.staff,
+								measureIndex: m,
+								closingBar: this.closingBar(),
+							}
 						: undefined,
 				);
 				if (this.isSystemStart) {
@@ -1309,25 +1435,44 @@ export class DrawPass {
 			// Chord symbols from this measure's <harmony> elements, each bound to the
 			// lead note it sits above. Resolved via byLead (the notation staff's notes),
 			// falling back to the tab note so a tab-only part keeps its chord symbols.
-			for (const {
-				lead,
-				subBeat,
-				staff,
-				text,
-				symbol,
-				frame,
-				framePosition,
-				placement,
-				source,
-				position,
-				color,
-				format,
-			} of this.reader.harmoniesOf(measure)) {
+			const harmonies = this.reader.harmoniesOf(measure);
+			const pairedNotation = this.staves.visibleNotationOf(this.parts, part);
+			const pairedMeasure = pairedNotation?.measures[m];
+			const pairedHarmonies = pairedMeasure
+				? new Set(
+						this.reader
+							.harmoniesOf(pairedMeasure)
+							.map((h) => this.harmonyDedupKey(h)),
+					)
+				: null;
+			for (const harmony of harmonies) {
+				const {
+					lead,
+					subBeat,
+					alternate,
+					staff,
+					text,
+					symbol,
+					frame,
+					framePosition,
+					placement,
+					source,
+					position,
+					color,
+					format,
+				} = harmony;
+				if (this.staves.tabStandIn(part, staff) !== null) {
+					continue;
+				}
+				if (pairedHarmonies?.has(this.harmonyDedupKey(harmony))) {
+					continue;
+				}
 				const staveNote = this.byLead.get(lead) ?? this.byTabLead.get(lead);
 				if (staveNote) {
 					this.harmonyTasks.push({
 						staveNote,
 						subBeat: this.subBeatTarget(subBeat),
+						alternate,
 						stave: staveByNumber.get(staff),
 						text,
 						symbol,
@@ -1341,6 +1486,8 @@ export class DrawPass {
 					});
 				}
 			}
+
+			this.queueHiddenHarmonies(part, m, harmonies, staveByNumber);
 
 			// A metronome mark (from a <direction><metronome>) prints on this part's top
 			// staff wherever it appears: the piece start or a mid-piece tempo change.
@@ -1364,6 +1511,7 @@ export class DrawPass {
 							? (this.byLead.get(group.lead) ?? this.byTabLead.get(group.lead))
 							: undefined,
 						subBeat: this.subBeatTarget(group.subBeat),
+						...(group.closesBar ? { closesBar: true } : {}),
 					});
 				}
 			}
@@ -1441,6 +1589,7 @@ export class DrawPass {
 				dynamicDirection,
 				subitoAfterDynamic,
 				tempoDirection,
+				afterTempoDirection,
 				staffNumber,
 				lead,
 				subBeat,
@@ -1472,6 +1621,7 @@ export class DrawPass {
 						dynamicDirection,
 						subitoAfterDynamic,
 						tempoDirection,
+						afterTempoDirection,
 						anchor: anchor ?? target?.staveNotes[0],
 						subBeat: this.subBeatTarget(subBeat),
 						placement,
@@ -1494,6 +1644,7 @@ export class DrawPass {
 			// notation staff already says: GuitarPro exports each dynamic on both staves, and
 			// the notation staff's mark speaks for the pair.
 			const dynamics = this.reader.dynamicsOf(measure);
+			const wedges = this.reader.wedgesOf(measure);
 			const isTabStaff = (staffNumber: string) =>
 				this.pendingStaves[staves.indexOf(staffNumber)]?.isTab === true;
 			const notationDynamics = new Set(
@@ -1501,20 +1652,106 @@ export class DrawPass {
 					.filter(({ staffNumber }) => !isTabStaff(staffNumber))
 					.map(({ text }) => text),
 			);
-			for (const {
-				text,
-				glyph,
-				source,
-				direction,
-				directionOrder,
-				staffNumber,
-				lead,
-				subBeat,
-				placement,
-				format,
-				position,
-				voice,
-			} of dynamics) {
+			const beatOf = (
+				lead: Note | null,
+				subBeat?: { fraction: number },
+				trailing = false,
+			): number => {
+				if (trailing || !lead) {
+					return measure.endBeat;
+				}
+				const onset = this.reader.measureBeatOf(lead) ?? 0;
+				return subBeat
+					? onset + subBeat.fraction * (this.reader.beatsOf(lead) ?? 0)
+					: onset;
+			};
+			const wordResets: {
+				staffNumber: string;
+				side: 'above' | 'below';
+				beat: number;
+				subito: boolean;
+			}[] = [];
+			type DynamicEvent =
+				| { beat: number; phase: 0 | 2; order: number; resetKeys: string[] }
+				| {
+						beat: number;
+						phase: 1;
+						order: number;
+						dynamic: (typeof dynamics)[number];
+				  };
+			const dynamicEvents: DynamicEvent[] = [];
+			let eventOrder = 0;
+			for (const wedge of wedges) {
+				dynamicEvents.push({
+					beat: beatOf(wedge.lead, wedge.subBeat, wedge.trailing),
+					phase: wedge.type === 'stop' ? 0 : 2,
+					order: eventOrder++,
+					resetKeys: [`${partIndex}:${wedge.lead.staff}:${wedge.placement}`],
+				});
+			}
+			for (const word of words) {
+				const side = this.directionPlacer.sideOf(word.placement, word.position);
+				const beat =
+					word.opensBar && !word.lead
+						? 0
+						: beatOf(word.lead, word.subBeat, word.closesBar);
+				if (DYNAMIC_CHANGE_WORD.test(word.text)) {
+					dynamicEvents.push({
+						beat,
+						phase: 2,
+						order: eventOrder++,
+						resetKeys: [
+							`${partIndex}:${word.staffNumber}:above`,
+							`${partIndex}:${word.staffNumber}:below`,
+						],
+					});
+				}
+				if (!word.tempo) {
+					wordResets.push({
+						staffNumber: word.staffNumber,
+						side,
+						beat,
+						subito: SUBITO_WORD.test(word.text.trim()),
+					});
+				}
+			}
+			for (const dynamic of dynamics) {
+				const beat =
+					!dynamic.lead && !dynamic.closesBar && measure.notes.length === 0
+						? 0
+						: beatOf(dynamic.lead, dynamic.subBeat, dynamic.closesBar);
+				dynamicEvents.push({
+					beat,
+					phase: 1,
+					order: eventOrder++,
+					dynamic,
+				});
+			}
+			dynamicEvents.sort(
+				(a, b) => a.beat - b.beat || a.phase - b.phase || a.order - b.order,
+			);
+			for (const event of dynamicEvents) {
+				if (event.phase !== 1) {
+					for (const key of event.resetKeys) {
+						this.directionPlacer.resetDynamic(key);
+					}
+					continue;
+				}
+				const {
+					text,
+					glyph,
+					source,
+					direction,
+					directionOrder,
+					staffNumber,
+					lead,
+					subBeat,
+					closesBar,
+					placement,
+					format,
+					position,
+					voice,
+				} = event.dynamic;
 				const qualified =
 					direction !== undefined && qualifiedDirections.has(direction);
 				if (
@@ -1525,12 +1762,19 @@ export class DrawPass {
 					continue;
 				}
 				const side = this.directionPlacer.sideOf(placement, position);
+				const key = `${partIndex}:${staffNumber}:${side}`;
 				if (
-					this.directionPlacer.suppressesDynamic(
-						`${partIndex}:${staffNumber}:${side}`,
-						text,
-						m,
-					) &&
+					wordResets.some(
+						(w) =>
+							w.staffNumber === staffNumber &&
+							(w.side === side || w.subito) &&
+							Math.abs(w.beat - event.beat) < EPSILON,
+					)
+				) {
+					this.directionPlacer.resetDynamic(key);
+				}
+				if (
+					this.directionPlacer.suppressesDynamic(key, text, m) &&
 					!qualified
 				) {
 					continue;
@@ -1548,9 +1792,12 @@ export class DrawPass {
 						glyph,
 						direction,
 						directionOrder,
-						anchor: anchor ?? target.staveNotes[0],
+						anchor: closesBar ? undefined : (anchor ?? target.staveNotes[0]),
 						subBeat: this.subBeatTarget(subBeat),
 						placement,
+						...(closesBar
+							? { closesBar: true, closingBar: this.closingBar() }
+							: {}),
 						format,
 						position,
 						...(voice ? { voice } : {}),
@@ -1764,12 +2011,17 @@ export class DrawPass {
 			// Pedal markers, resolved into PedalMarkings over the whole score (a pedal
 			// can span barlines) after every note is placed; see finishPass.
 			this.spannerResolver.addPedals(this.reader.pedalsOf(measure));
-			this.spannerResolver.addWedges(this.reader.wedgesOf(measure));
+			this.spannerResolver.addWedges(wedges);
 
 			// A part's own staves are joined at each system start by the symbol and staff range
 			// named in <part-symbol> (brace by default; bracket for guitar notation+tab pairs).
 			if (partTop && partBottom && staves.length > 1 && this.isSystemStart) {
-				this.connectorDrawer.drawPartSymbol(part, staveByNumber, this.measureX);
+				this.connectorDrawer.drawPartSymbol(
+					part,
+					staveByNumber,
+					this.measureX,
+					sysStaves,
+				);
 			}
 
 			// Print the instrument name in the first system's reserved left indent (or on a later
@@ -1808,6 +2060,7 @@ export class DrawPass {
 		// than to one stave (the opening repeat, the time signature) can be squared up
 		// across its staves before any of them is committed to the canvas.
 		this.begRepeatX = this.systemFormatter.alignBegModifiers(this.columnStaves);
+		this.endBarX = this.connectorDrawer.alignEndBarlines(this.columnStaves);
 		const column = this.connectorColumn();
 		this.connectorDrawer.alignBarlines(column, this.columnStaves);
 		for (const stave of this.suppressGapStaves ? [] : this.columnStaves) {
@@ -1864,7 +2117,7 @@ export class DrawPass {
 		// separate parts that share a beat).
 		const noteExtent = this.systemFormatter.formatAndDraw(
 			this.systemPending,
-			this.formatColumn(),
+			this.formatColumn(m),
 		);
 		this.growPageBottom(noteExtent.bottom);
 		this.systemContentBottom = Math.max(
@@ -1951,13 +2204,25 @@ export class DrawPass {
 
 	/* The measure loop's locals the system formatter reads, snapshotted at the call:
 	 * see FormatColumn for what each field means. */
-	private formatColumn(): FormatColumn {
+	private formatColumn(m: number): FormatColumn {
+		const harmonyBeatSpans = this.isGap
+			? undefined
+			: harmonyColumnSpacing(
+					this.parts.flatMap((part) => part.measures[m] ?? []),
+					this.reader,
+					{
+						labelFont: this.labelFont,
+						documentFonts: this.documentFonts,
+						documentPositions: this.documentPositions,
+					},
+				).beatSpans;
 		return {
 			systemIndex: this.systemIndex,
 			isSystemStart: this.isSystemStart,
 			measureLeadingPad: this.measureLeadingPad,
 			measureTrailingPad: this.measureTrailingPad,
 			trillLifts: this.trillLifts.get(this.systemIndex),
+			harmonyBeatSpans,
 		};
 	}
 
@@ -1974,6 +2239,58 @@ export class DrawPass {
 		return map;
 	}
 
+	/* Whether measure `m` opens with a printed after-barline clef, key, or time change on any
+	 * visible notation stave, which forces a back-to-back repeat to split around the change. */
+	private opensWithSignatureChange(m: number): boolean {
+		if (m <= 0) {
+			return false;
+		}
+		const firstMusic = this.boxes.findIndex((b) => b !== undefined && !b.edge);
+		return this.parts.some((part) => {
+			const measure = part.measures[m];
+			const prev = part.measures[m - 1];
+			if (!measure || !prev) {
+				return false;
+			}
+			return this.staves.visibleNumbers(part).some((staffNumber) => {
+				if (this.staves.isTab(part, staffNumber)) {
+					return false;
+				}
+				const clef = measure.getClef(staffNumber);
+				if (
+					clef &&
+					clef.getAttribute('print-object') !== 'no' &&
+					clef.getAttribute('after-barline') !== 'no' &&
+					this.signatures.isClefChange(
+						clef,
+						this.reader.clefAtEndOf(prev, staffNumber),
+					)
+				) {
+					return true;
+				}
+				const key = measure.getKey(staffNumber);
+				if (
+					key?.getAttribute('print-object') !== 'no' &&
+					this.reader.keyIdentity(key) !==
+						this.reader.keyIdentity(this.reader.keyAtEndOf(prev, staffNumber))
+				) {
+					return true;
+				}
+				const time = measure.getTime(staffNumber);
+				const timeKey = this.signatures.timeSignatureKey(time);
+				const prevTime = this.reader.timeAtEndOf(prev, staffNumber);
+				const prevTimeKey =
+					this.signatures.timeSignatureKey(prevTime) ??
+					(m - 1 === firstMusic && !prevTime ? '4/4' : null);
+				return (
+					timeKey !== null &&
+					time?.getAttribute('print-object') !== 'no' &&
+					timeKey !== prevTimeKey
+				);
+			});
+		});
+	}
+
 	/* The barline closing the current measure, which its bar-closing words end before. */
 	private closingBar(): ClosingBar {
 		return {
@@ -1981,6 +2298,89 @@ export class DrawPass {
 			isLastMeasure: this.isLastMeasure,
 			repeatEnd: this.decoration.repeatEnd || this.repeatBoth,
 		};
+	}
+
+	private harmonyDedupKey(
+		harmony: ReturnType<ScoreReader['harmoniesOf']>[number],
+	): string {
+		return JSON.stringify([
+			harmony.beat?.toFixed(4),
+			harmony.placement,
+			harmony.alternate ?? false,
+			harmony.text,
+			harmony.frame,
+		]);
+	}
+
+	/*
+	 * Queue the chord symbols of the notation staves this render hides onto the TAB stave that
+	 * stands in for them, at the same beat. A symbol the TAB stave writes itself, or that two
+	 * hidden staves both write, prints once.
+	 */
+	private queueHiddenHarmonies(
+		part: Part,
+		m: number,
+		own: ReturnType<ScoreReader['harmoniesOf']>,
+		staveByNumber: ReadonlyMap<string, Stave>,
+	): void {
+		const measure = part.measures[m];
+		const notation = this.staves.hiddenNotationOf(this.parts, part);
+		const notationMeasure = notation?.measures[m];
+		const topTab = this.staves.visibleNumbers(part)[0];
+		const routed = own.flatMap((harmony) => {
+			const staff = this.staves.tabStandIn(part, harmony.staff);
+			return staff === null ? [] : [{ harmony, staff }];
+		});
+		if (notationMeasure && topTab !== undefined) {
+			for (const harmony of this.reader.harmoniesOf(notationMeasure)) {
+				routed.push({ harmony, staff: topTab });
+			}
+		}
+		if (!measure || routed.length === 0) {
+			return;
+		}
+		const keyOf = (harmony: (typeof own)[number], staff: string) =>
+			JSON.stringify([
+				staff,
+				harmony.beat?.toFixed(4),
+				harmony.placement,
+				harmony.alternate ?? false,
+				harmony.text,
+				harmony.frame,
+			]);
+		const printed = new Set(
+			own
+				.filter((h) => this.staves.tabStandIn(part, h.staff) === null)
+				.map((h) => keyOf(h, h.staff)),
+		);
+		for (const { harmony, staff } of routed) {
+			const key = keyOf(harmony, staff);
+			if (printed.has(key)) {
+				continue;
+			}
+			printed.add(key);
+			const beat = harmony.beat ?? 0;
+			const anchor = this.reader.staffAnchorAt(measure, beat, staff);
+			const staveNote = anchor ? this.tabAnchorOf(anchor.lead) : undefined;
+			this.harmonyTasks.push({
+				...harmony,
+				staveNote,
+				subBeat:
+					anchor && staveNote
+						? anchor.subBeat && {
+								nextAnchor: anchor.subBeat.nextLead
+									? this.tabAnchorOf(anchor.subBeat.nextLead)
+									: undefined,
+								fraction: anchor.subBeat.fraction,
+							}
+						: { fraction: measure.endBeat > 0 ? beat / measure.endBeat : 0 },
+				stave: staveByNumber.get(staff),
+			});
+		}
+	}
+
+	private tabAnchorOf(lead: Note): StemmableNote | undefined {
+		return this.byTabLead.get(lead) ?? this.byTabGhost.get(lead);
 	}
 
 	/* The measure loop's locals the direction placer reads, snapshotted at the call:
@@ -2041,11 +2441,13 @@ export class DrawPass {
 			repeatEnd: this.decoration.repeatEnd,
 			repeatBoth: this.repeatBoth,
 			begRepeatX: this.begRepeatX,
+			endBarX: this.endBarX,
 			systemTop: this.systemTop,
 			systemBottom: this.systemBottom,
 			partStaves: this.partStaves,
 			partAllStaves: this.partAllStaves,
 			groupTimes: this.groupTimes,
+			systemStaves: this.currentSystemStaves,
 		};
 	}
 
@@ -2055,12 +2457,12 @@ export class DrawPass {
 	 * - Only a part's top visible stave ever carries a volta.
 	 * - `also-top` and `none` draw on the declaring part's own top stave.
 	 * - `only-top` (the default when absent) and `also-top` draw on the system's top stave
-	 *   (`staveRow === 0`).
+	 *   (`isSystemTop`).
 	 */
 	private voltaFor(
 		partIndex: number,
 		isPartTop: boolean,
-		staveRow: number,
+		isSystemTop: boolean,
 		m: number,
 	): VoltaDecoration | null {
 		if (!isPartTop) {
@@ -2070,7 +2472,7 @@ export class DrawPass {
 		if (own && (own.system === 'also-top' || own.system === 'none')) {
 			return own;
 		}
-		if (staveRow === 0) {
+		if (isSystemTop) {
 			for (const decs of this.partDecorations) {
 				const v = decs[m]?.volta ?? null;
 				if (v && (v.system ?? 'only-top') !== 'none') {
@@ -2087,12 +2489,17 @@ export class DrawPass {
 		const next = this.multiRestEnd(m) + 1;
 		const nextBox = this.boxes[next];
 		const partIndex = this.parts.indexOf(part);
-		const isPartTop = this.staves.visibleNumbers(part)[0] === staffNumber;
-		const volta = this.voltaFor(partIndex, isPartTop, this.staveRow, m);
+		const sysStaves = this.currentSystemStaves;
+		const isPartTop =
+			(sysStaves ?? this.staves).visibleNumbers(part)[0] === staffNumber;
+		const isSystemTop = sysStaves
+			? this.staveRow === sysStaves.topRow
+			: this.staveRow === 0;
+		const volta = this.voltaFor(partIndex, isPartTop, isSystemTop, m);
 		const nextVolta =
 			nextBox &&
 			nextBox.systemIndex === this.systemIndex &&
-			this.voltaFor(partIndex, isPartTop, this.staveRow, next)
+			this.voltaFor(partIndex, isPartTop, isSystemTop, next)
 				? { x: nextBox.x, width: nextBox.width }
 				: null;
 		return {
@@ -2102,6 +2509,7 @@ export class DrawPass {
 			systemIndex: this.systemIndex,
 			systemY: this.systemY,
 			staveRow: this.staveRow,
+			systemStaves: sysStaves,
 			isSystemStart: this.isSystemStart,
 			hasLeadingGap: this.hasLeadingGap,
 			prevOnSameSystem:
@@ -2113,9 +2521,9 @@ export class DrawPass {
 				prevBox.systemIndex !== this.systemIndex &&
 				!prevBox.edge,
 			nextOnNextSystem:
-				nextBox !== undefined &&
-				nextBox.systemIndex !== this.systemIndex &&
-				!nextBox.edge,
+				nextBox !== undefined
+					? nextBox.systemIndex !== this.systemIndex && !nextBox.edge
+					: this.isSystemEnd && !this.isLastMeasure,
 			opensScore: this.opensScore,
 			groupTimes: this.groupTimes,
 			isLastMeasure: this.isLastMeasure,
@@ -2166,6 +2574,7 @@ export class DrawPass {
 		this.systemContentBottom = this.systemTopY;
 		this.spill.recordSystemTop(system, this.systemTopY);
 		this.systemLyricStart = this.lyricPlacer.mark();
+		this.systemLyricSlots = this.buildSystemLyricSlots(system);
 		// The previous system is drawn and settled: reset the collision index so this one
 		// (coordinates restart) starts clean.
 		this.collisionResolver.clear();
@@ -2182,6 +2591,10 @@ export class DrawPass {
 		this.resolveSpanners(system);
 		this.lyricPlacer.drawSystemMelismas(system, {
 			isLastSystem: this.isLastMeasure,
+			verseIndexOf: (row, placement, verseKey) =>
+				this.systemLyricSlots.get(`${row}\0${placement}\0${verseKey}`)?.row,
+			continuesOnNextSystem: (row, placement, verseKey) =>
+				this.bareExtenderContinues(system + 1, row, placement, verseKey),
 		});
 		this.lyricPlacer.drawSystemHyphens(system);
 		this.drawSystemDividers(system);
@@ -2198,6 +2611,244 @@ export class DrawPass {
 			top: this.systemPageTop,
 			bottom: this.systemPageBottom,
 		});
+	}
+
+	private scoreLyricOrderOf(): ReadonlyMap<string, number> {
+		if (this.scoreLyricOrder) {
+			return this.scoreLyricOrder;
+		}
+		const order = new Map<string, number>();
+		for (const part of this.parts) {
+			for (const measure of part.measures) {
+				for (const note of measure.notes) {
+					for (const lyric of this.reader.lyricsOf(note)) {
+						if (!order.has(lyric.verse)) {
+							order.set(lyric.verse, order.size);
+						}
+					}
+				}
+			}
+		}
+		this.scoreLyricOrder = order;
+		return order;
+	}
+
+	private bareExtenderContinues(
+		nextSystem: number,
+		row: number,
+		placement: LyricPlacement,
+		verseKey: string,
+	): boolean {
+		const nextMeasures = this.measuresOf(nextSystem);
+		const firstMeasureIndex = nextMeasures.find(
+			(m) => !this.boxes[m]?.edge && !this.gaps.has(m),
+		);
+		if (firstMeasureIndex === undefined) {
+			return false;
+		}
+		let staveRow = 0;
+		for (const part of this.parts) {
+			for (const staffNumber of this.staves.visibleNumbers(part)) {
+				if (staveRow !== row) {
+					staveRow++;
+					continue;
+				}
+				const measure = part.measures[firstMeasureIndex];
+				if (!measure) {
+					return false;
+				}
+				const sep = verseKey.indexOf('\0');
+				const voiceId = sep === -1 ? null : verseKey.slice(0, sep);
+				const verseId = sep === -1 ? verseKey : verseKey.slice(sep + 1);
+				const sharedVoice = voiceId === '';
+				const voices = this.reader.staffVoices(measure, staffNumber);
+				const targetVoice =
+					(voiceId !== null && !sharedVoice
+						? voices.find((v) => v.chords.some((c) => c.lead.voice === voiceId))
+						: undefined) ?? voices[0];
+				const firstChord = targetVoice?.chords.find((c) => !c.lead.isGrace);
+				if (!firstChord || firstChord.lead.isRest) {
+					return false;
+				}
+				for (const note of firstChord.notes) {
+					for (const lyric of this.reader.lyricsOf(note)) {
+						const matchesVerse = sharedVoice
+							? lyric.verse === verseId
+							: makeLyricVerseKey(firstChord.lead.voice, lyric.verse) ===
+								verseKey;
+						if (matchesVerse && (lyric.placement ?? 'below') === placement) {
+							return false;
+						}
+					}
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private buildSystemLyricSlots(system: number): Map<string, LyricVerseSlot> {
+		type VoiceLyricUsage = { beats: Set<string>; verses: Set<string> };
+		const bySide = new Map<string, Map<string, VoiceLyricUsage>>();
+		const sharedIncoming = new Map<string, Set<string>>();
+		const addUsage = (
+			staveRow: number,
+			voiceId: string,
+			placement: LyricPlacement,
+			verse: string,
+			beatKey: string | null,
+		): void => {
+			const sideKey = `${staveRow}\0${placement}`;
+			let voices = bySide.get(sideKey);
+			if (!voices) {
+				voices = new Map();
+				bySide.set(sideKey, voices);
+			}
+			let usage = voices.get(voiceId);
+			if (!usage) {
+				usage = { beats: new Set(), verses: new Set() };
+				voices.set(voiceId, usage);
+			}
+			usage.verses.add(verse);
+			if (beatKey !== null) {
+				usage.beats.add(beatKey);
+			}
+		};
+		const measures = this.measuresOf(system);
+		let staveRow = 0;
+		for (const part of this.parts) {
+			const staves = this.staves.visibleNumbers(part);
+			for (const staffNumber of staves) {
+				for (const m of measures) {
+					if (this.boxes[m]?.edge || this.gaps.has(m)) {
+						continue;
+					}
+					const measure = part.measures[m];
+					if (!measure) {
+						continue;
+					}
+					const voices = this.reader.staffVoices(measure, staffNumber);
+					for (const voice of voices) {
+						for (const chord of voice.chords) {
+							if (chord.lead.isGrace) {
+								continue;
+							}
+							const beat = this.reader.measureBeatOf(chord.lead) ?? 0;
+							const beatKey = `${m}:${Math.round(beat * 1e6)}`;
+							for (const note of chord.notes) {
+								for (const lyric of this.reader.lyricsOf(note)) {
+									const hasContent =
+										lyric.syllable.length > 0 ||
+										lyric.childrenNamed('elision').length > 0 ||
+										lyric.child('humming') !== null ||
+										lyric.child('laughing') !== null ||
+										(lyric.extend &&
+											(lyric.extendType === 'stop' ||
+												lyric.extendType === 'continue'));
+									if (!hasContent) {
+										continue;
+									}
+									addUsage(
+										staveRow,
+										chord.lead.voice,
+										lyric.placement ?? 'below',
+										lyric.verse,
+										beatKey,
+									);
+								}
+							}
+						}
+					}
+				}
+				staveRow++;
+			}
+		}
+		for (const open of this.lyricPlacer.openMelismasEntering(system)) {
+			const sep = open.verseKey.indexOf('\0');
+			if (sep === -1) {
+				continue;
+			}
+			const voiceId = open.verseKey.slice(0, sep);
+			const verse = open.verseKey.slice(sep + 1);
+			if (voiceId === '') {
+				const sideKey = `${open.row}\0${open.placement}`;
+				let set = sharedIncoming.get(sideKey);
+				if (!set) {
+					set = new Set();
+					sharedIncoming.set(sideKey, set);
+				}
+				set.add(verse);
+			} else {
+				addUsage(open.row, voiceId, open.placement, verse, null);
+			}
+		}
+		const slots = new Map<string, LyricVerseSlot>();
+		if (bySide.size === 0 && sharedIncoming.size === 0) {
+			return slots;
+		}
+		const order = this.scoreLyricOrderOf();
+		const allSides = new Set([...bySide.keys(), ...sharedIncoming.keys()]);
+		for (const sideKey of allSides) {
+			const voices = bySide.get(sideKey);
+			const lanes: Array<{
+				voices: string[];
+				beats: Set<string>;
+				verses: Set<string>;
+			}> = [];
+			if (voices) {
+				for (const [voiceId, usage] of voices) {
+					let target = lanes.find((lane) => {
+						for (const beat of usage.beats) {
+							if (lane.beats.has(beat)) {
+								return false;
+							}
+						}
+						return true;
+					});
+					if (!target) {
+						target = { voices: [], beats: new Set(), verses: new Set() };
+						lanes.push(target);
+					}
+					target.voices.push(voiceId);
+					for (const beat of usage.beats) {
+						target.beats.add(beat);
+					}
+					for (const verse of usage.verses) {
+						target.verses.add(verse);
+					}
+				}
+			}
+			const incoming = sharedIncoming.get(sideKey);
+			if (incoming) {
+				let lane0 = lanes[0];
+				if (!lane0) {
+					lane0 = { voices: [''], beats: new Set(), verses: new Set() };
+					lanes.push(lane0);
+				}
+				for (const verse of incoming) {
+					lane0.verses.add(verse);
+				}
+			}
+			lanes.forEach((lane, laneIndex) => {
+				const sorted = [...lane.verses].sort((a, b) =>
+					compareVerseIds(a, b, order),
+				);
+				const groupVoiceId = laneIndex === 0 ? '' : (lane.voices[0] ?? '');
+				sorted.forEach((verse, row) => {
+					const groupKey = makeLyricVerseKey(groupVoiceId, verse);
+					const slot: LyricVerseSlot = {
+						row,
+						lane: laneIndex,
+						verseKey: groupKey,
+					};
+					for (const voiceId of lane.voices) {
+						slots.set(`${sideKey}\0${makeLyricVerseKey(voiceId, verse)}`, slot);
+					}
+					slots.set(`${sideKey}\0${groupKey}`, slot);
+				});
+			});
+		}
+		return slots;
 	}
 
 	/* Report the verses of `system` pinned since `from` as spill, at the drop/rise their row uses. */
@@ -2328,6 +2979,9 @@ export class DrawPass {
 
 		const voices = this.reader.staffVoices(measure, staffNumber);
 		if (built.isTab && voices.length > 0) {
+			const tabOnly =
+				this.staves.isAllTab(part) &&
+				!this.staves.partsPairTabWithNotation(this.parts);
 			this.pendingStaves.push(
 				this.voiceBuilder.buildTabNotes(
 					stave as TabStave,
@@ -2335,6 +2989,7 @@ export class DrawPass {
 					voices,
 					this.staves.tuningAt(part, measure, staffNumber),
 					this.showTabTuplets,
+					tabOnly,
 				),
 			);
 			for (const voice of voices) {
@@ -2371,11 +3026,19 @@ export class DrawPass {
 						? this.signatures.keyAlters(measure.getKey(staffNumber))
 						: undefined,
 					staffLines: StaveFactory.effectiveStaveLines(measure, staffNumber),
+					lyricVerseSlotOf: (placement, verseKey) =>
+						this.systemLyricSlots.get(
+							`${this.staveRow}\0${placement}\0${verseKey}`,
+						),
 				}),
 			);
 			for (const voice of voices) {
 				this.spannerResolver.addChords(voice.chords);
 			}
+			this.spannerResolver.addInlineSignatures(
+				stave,
+				this.pendingStaves.at(-1)?.vexVoices ?? [],
+			);
 		}
 
 		this.systemTop ??= stave;
@@ -2495,7 +3158,7 @@ export class DrawPass {
 				this.decoration.repeatEnd || this.repeatBoth || partBarStyle !== 'none';
 			if (rightVisible) {
 				barlines.push({
-					rect: hitAt(rect.right, rect),
+					rect: hitAt(this.endBarX ?? rect.right, rect),
 					part: partId,
 					location: 'right',
 					source: this.reader.barlineAt(endMeasure, 'right'),
@@ -2640,19 +3303,22 @@ export class DrawPass {
 			}
 		}
 
+		const activePlan = this.currentSystemStaves ?? this.staves;
 		for (const [spanIndex, groupTime] of this.groupTimes) {
 			if (groupTime.x === null) {
 				continue;
 			}
 			const span = this.groupTimeSpans[spanIndex];
-			if (!span) {
+			const visible = span ? activePlan.visibleSpanOf(this.parts, span) : null;
+			if (!visible) {
 				continue;
 			}
-			const topStave = this.partStaves[span.fromPart]?.top;
-			const bottomStave = this.partStaves[span.toPart]?.bottom;
-			const part = this.parts[span.fromPart];
+			const topStave = this.partStaves[visible.fromPart]?.top;
+			const bottomStave = this.partStaves[visible.toPart]?.bottom;
+			const part = this.parts[visible.fromPart];
 			const measure = part?.measures[m];
-			if (!topStave || !bottomStave || !part || !measure) {
+			const firstStaff = part ? activePlan.visibleNumbers(part)[0] : undefined;
+			if (!topStave || !bottomStave || !part || !measure || !firstStaff) {
 				continue;
 			}
 			const w = groupTime.placeholder().getWidth();
@@ -2665,9 +3331,9 @@ export class DrawPass {
 					kind: 'time-signature',
 					rect: new Rect(groupTime.x, top, w, bottom - top),
 					part: part.id,
-					staff: 1,
+					staff: Number(firstStaff),
 					measureIndex: m,
-					source: measure.getTime('1'),
+					source: measure.getTime(firstStaff),
 					curve: null,
 					glyph: null,
 				});
@@ -2917,6 +3583,7 @@ export class DrawPass {
 		this.spannerResolver.resolveSystem(system, {
 			byLead: this.byLead,
 			byTabLead: this.byTabLead,
+			byTabGhost: this.byTabGhost,
 		});
 	}
 
@@ -3194,6 +3861,8 @@ export class DrawPass {
 				textHeight: line.size,
 				enclosure,
 				padding: headerEnclosurePadding(line.size),
+				lineHeight: HEADER_LINE_STEP,
+				textAlign: line.align,
 				enclosureWidth: this.enclosureWidth,
 			});
 			const box = new Rect(
@@ -3305,6 +3974,8 @@ export interface DrawPassOptions {
 	paint: PaintContext;
 	/* Per lyric row, how far to drop it so it clears the lyrics of the system above. */
 	lyricDrops?: Map<string, number>;
+	/* Per harmony row (`<system>:<band>:<above|below>`), shared baseline offset from pass one. */
+	harmonyOffsets?: Map<string, number>;
 	/* Per system, how far to lift its volta bracket so it clears the notes under it. */
 	voltaLifts?: Map<number, number>;
 	/* Per system, the below-stave hairpins its words have to drop under. */
@@ -3367,6 +4038,9 @@ export interface SystemObservation {
 	lyricsStepped: boolean;
 	/* True only when `lyricsStepped` fired on a system that actually drew lyrics. */
 	lyricsShifted: boolean;
+	/* Measured harmony baseline offsets, keyed `<systemIndex>:<staveRow>:<above|below>`. */
+	harmonyOffsets: Map<string, number>;
+	harmoniesStepped: boolean;
 	/* How far its volta brackets had to rise, undefined when none did. */
 	voltaLift: number | undefined;
 	voltasLifted: boolean;
@@ -3409,4 +4083,31 @@ export interface SystemMark {
 	spanners: ReturnType<SpannerResolver['mark']>;
 	list: PaintListMark;
 	paint: PaintContextMark;
+}
+
+/*
+ * Index of the last non-edge measure that gets a box in the full score, matching LayoutPlanner's
+ * edge classification and multi-rest hiding so progressive renders never mistake the end of a
+ * placed batch for the end of the score.
+ */
+function lastDrawnMeasureOf(
+	measureCount: number,
+	gaps: ReadonlyMap<number, Gap>,
+	hidden: ReadonlySet<number>,
+): number {
+	let lastMusic = -1;
+	for (let m = measureCount - 1; m >= 0; m--) {
+		if (!gaps.has(m)) {
+			lastMusic = m;
+			break;
+		}
+	}
+	// A score of nothing but gaps keeps them on the staves rather than outside them.
+	const end = lastMusic >= 0 ? lastMusic : measureCount - 1;
+	for (let m = end; m >= 0; m--) {
+		if (!hidden.has(m)) {
+			return m;
+		}
+	}
+	return -1;
 }

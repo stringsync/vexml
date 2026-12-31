@@ -12,7 +12,6 @@ export class FakeStage extends FakeHost implements RenderStage {
 	readonly probe = new FakePaintProbe();
 	readonly folds: Fold[] = [];
 	readonly engravings: Engraving[] = [];
-	readonly pixelRatio = 1;
 
 	constructor(private readonly bottom: number) {
 		super();
@@ -41,6 +40,4 @@ export class FakeStage extends FakeHost implements RenderStage {
 	paperColor(): string {
 		return '#ffffff';
 	}
-
-	paintEngraving(): void {}
 }

@@ -6,6 +6,8 @@ import { PAINT_PROPS, type PaintProp, type PaintState } from './paint-state';
 import type { GridOrigin } from './tile-grid';
 import { VoiceFilter } from './voice-filter';
 
+const EXTERNAL_URL_FILTER = /url\s*\(/i;
+
 /* Where a replay's pixels go: device pixels per recorded CSS pixel, and, for a tile, the device
  * pixel its top-left corner sits at in the surface's virtual full-size bitmap. */
 export interface ReplayTarget {
@@ -248,6 +250,13 @@ export class PaintReplayer {
 						: 1) * this.voiceFilter.opacity;
 			} else {
 				effective = this.ink.resolve(state.props[prop]);
+			}
+			if (
+				prop === 'filter' &&
+				typeof effective === 'string' &&
+				EXTERNAL_URL_FILTER.test(effective)
+			) {
+				effective = 'none';
 			}
 			if (!props.has(prop) || props.get(prop) !== effective) {
 				ctx[prop] = effective;

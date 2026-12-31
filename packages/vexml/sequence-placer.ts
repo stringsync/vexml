@@ -21,14 +21,15 @@ export interface StepGeometry {
 }
 
 /* A step before it is placed: where the bar stands comes from its notes (`notes`), the left
- * edge of its measure (`left`, the measure after a gap), the gap's own box (`gap`, glided across
- * alone), or a note end with no onset of its own (`seed`, placed along the glide between its
- * neighbours). */
+ * edge of its measure (`left`, a bar opening with nothing drawn), the measure's own box
+ * (`measure`, an empty bar, rest-only TAB bar, or multi-measure rest bar), the gap's own box
+ * (`gap`, glided across alone), or a note end with no onset of its own (`seed`, placed along
+ * the glide between its neighbours). */
 export interface StepSkeleton {
 	startBeat: number;
 	endBeat: number;
 	measureIndex: number;
-	kind: 'notes' | 'left' | 'gap' | 'seed';
+	kind: 'notes' | 'left' | 'measure' | 'gap' | 'seed';
 	notes: readonly Note[];
 	active: readonly Note[];
 }
@@ -84,7 +85,9 @@ export class SequencePlacer {
 	placeInput(input: SequenceInput): Sequence {
 		const xs = new Map<Note, number>();
 		for (const sn of input.notes) {
-			xs.set(sn.note, Math.min(xs.get(sn.note) ?? Infinity, sn.x));
+			if (sn.x !== null) {
+				xs.set(sn.note, Math.min(xs.get(sn.note) ?? Infinity, sn.x));
+			}
 		}
 		return this.placeOn({
 			systemRectOf: (m) => input.measures[m]?.systemRect ?? EMPTY,
@@ -102,13 +105,24 @@ export class SequencePlacer {
 			tiedFrom,
 			pedals,
 		} = this.skeleton;
-		const rect = (s: StepSkeleton) => geometry.systemRectOf(s.measureIndex);
-		// Each step's x: a seed's is null until it is placed between its neighbours below.
-		const xs: Array<number | null> = skeletons.map((s) => {
+		const leadOf = (measureIndex: number) =>
+			measures[measureIndex]?.multiRestLead ?? measureIndex;
+		const rect = (s: StepSkeleton) =>
+			geometry.systemRectOf(leadOf(s.measureIndex));
+		// Each step's x: a seed's is null until placed between its neighbours below; an
+		// unpositioned note onset (playback-only notes inside measure-repeat/beat-repeat/slash
+		// bars) anchors at box.x on the bar's first step and interpolates across its box.
+		const unpositionedNotes: boolean[] = new Array(skeletons.length).fill(
+			false,
+		);
+		const xs: Array<number | null> = skeletons.map((s, i) => {
 			if (s.kind === 'seed') {
 				return null;
 			}
 			const box = rect(s);
+			if (s.kind !== 'notes') {
+				return box.x;
+			}
 			let x: number | null = null;
 			for (const note of s.notes) {
 				const noteX = geometry.xOf(note);
@@ -116,12 +130,64 @@ export class SequencePlacer {
 					x = x === null ? noteX : Math.min(x, noteX);
 				}
 			}
-			return x ?? box.x;
+			if (x !== null) {
+				return x;
+			}
+			unpositionedNotes[i] = true;
+			const prev = skeletons[i - 1];
+			return !prev || prev.measureIndex !== s.measureIndex ? box.x : null;
 		});
-		// Place each seeded end along the glide the cursor was already making between the
-		// surrounding noteheads, so splitting a step leaves the cursor's path unchanged; only the
-		// active set differs. Ascending order means the previous step is always placed already;
-		// the next one may be another seed, so scan forward to the next placed one.
+
+		// Consolidated multi-measure rest runs share the lead measure's box: distribute each
+		// swallowed bar proportionally across [box.x, box.right] by beat progress.
+		for (let i = 0; i < skeletons.length; i++) {
+			const first = skeletons[i];
+			if (!first) {
+				continue;
+			}
+			const lead = leadOf(first.measureIndex);
+			let end = i;
+			let hasSwallowed =
+				measures[first.measureIndex]?.multiRestLead !== undefined;
+			while (end + 1 < skeletons.length) {
+				const prev = skeletons[end];
+				const next = skeletons[end + 1];
+				if (
+					!prev ||
+					!next ||
+					leadOf(next.measureIndex) !== lead ||
+					next.measureIndex < prev.measureIndex
+				) {
+					break;
+				}
+				if (measures[next.measureIndex]?.multiRestLead !== undefined) {
+					hasSwallowed = true;
+				}
+				end++;
+			}
+			if (hasSwallowed && end > i) {
+				const box = geometry.systemRectOf(lead);
+				const runStartBeat = first.startBeat;
+				const runEndBeat = skeletons[end]?.endBeat ?? first.endBeat;
+				const runBeats = runEndBeat - runStartBeat;
+				for (let k = i; k <= end; k++) {
+					const step = skeletons[k];
+					if (step) {
+						xs[k] =
+							runBeats > 0
+								? box.x + (box.w * (step.startBeat - runStartBeat)) / runBeats
+								: box.x;
+					}
+				}
+			}
+			i = end;
+		}
+
+		const isAdjacentMeasure = (from: number, to: number) =>
+			to === from || to === from + 1;
+		// Place each seeded end (and unpositioned measure-style note) along the glide between its
+		// surrounding anchors. Ascending order means the previous step is always placed already;
+		// the next one may also be null, so scan forward to the next placed one.
 		for (const [i, s] of skeletons.entries()) {
 			if (xs[i] !== null) {
 				continue;
@@ -136,10 +202,22 @@ export class SequencePlacer {
 			}
 			const next = skeletons[j];
 			const nextX = xs[j] ?? null;
+			const stayInMeasure = unpositionedNotes[i] === true;
 			const fromX =
-				prev && prevX !== null && rect(prev).y === box.y ? prevX : box.x;
+				prev &&
+				prevX !== null &&
+				rect(prev).y === box.y &&
+				isAdjacentMeasure(prev.measureIndex, s.measureIndex) &&
+				(!stayInMeasure || prev.measureIndex === s.measureIndex)
+					? prevX
+					: box.x;
 			const toX =
-				next && nextX !== null && rect(next).y === box.y && nextX > fromX
+				next &&
+				nextX !== null &&
+				rect(next).y === box.y &&
+				nextX > fromX &&
+				isAdjacentMeasure(s.measureIndex, next.measureIndex) &&
+				(!stayInMeasure || next.measureIndex === s.measureIndex)
 					? nextX
 					: box.right;
 			const span = (next?.startBeat ?? totalBeats) - prevBeat;
@@ -157,18 +235,27 @@ export class SequencePlacer {
 			// Every x is placed by now; the fallback only satisfies types.
 			const x = xs[i] ?? box.x;
 			// Glide toward the next step on the same system; at a line break, to the system's
-			// right edge. A gap glides across its own box only: the clef, signatures or barline
-			// between its right edge and the next onset are crossed in a jump, as at a line break,
-			// so the cursor spends the gap's whole time over the gap.
+			// right edge. Gaps, standalone empty/rest measures, consolidated multi-measure rest
+			// ends, and playback-only measure-style bar ends glide across their own box only so
+			// the cursor spends the bar's whole time over its box.
 			const next = skeletons[i + 1];
 			const nextX = xs[i + 1] ?? null;
 			const sameSystem =
 				next !== undefined &&
 				nextX !== null &&
 				rect(next).y === box.y &&
-				nextX > x;
+				nextX > x &&
+				isAdjacentMeasure(s.measureIndex, next.measureIndex);
+			const stayInBox =
+				s.kind === 'gap' ||
+				(s.kind === 'measure' &&
+					(next === undefined ||
+						leadOf(next.measureIndex) !== leadOf(s.measureIndex) ||
+						next.measureIndex < s.measureIndex)) ||
+				(unpositionedNotes[i] === true &&
+					(next === undefined || next.measureIndex !== s.measureIndex));
 			const glideToX =
-				s.kind !== 'gap' && sameSystem && nextX !== null ? nextX : box.right;
+				!stayInBox && sameSystem && nextX !== null ? nextX : box.right;
 			const gap =
 				s.kind === 'gap'
 					? (geometry.gapCardOf?.(s.measureIndex) ?? {
@@ -198,6 +285,14 @@ export class SequencePlacer {
 				firstStepOfMeasure.set(s.measureIndex, i);
 			}
 		}
+		const multiRestEndOfMeasure = new Map<number, number>();
+		for (const m of measures) {
+			if (m.multiRestLead !== undefined) {
+				const prev =
+					multiRestEndOfMeasure.get(m.multiRestLead) ?? m.multiRestLead;
+				multiRestEndOfMeasure.set(m.multiRestLead, Math.max(prev, m.index));
+			}
+		}
 		return new Sequence(
 			steps,
 			tempo,
@@ -207,6 +302,7 @@ export class SequencePlacer {
 			firstStepOfNote,
 			firstStepOfMeasure,
 			pedals,
+			multiRestEndOfMeasure,
 		);
 	}
 }

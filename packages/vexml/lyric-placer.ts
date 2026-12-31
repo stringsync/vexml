@@ -6,57 +6,19 @@ import {
 	drawSystemHyphens as drawHyphensForSystem,
 	type RestSpan,
 } from './lyric-hyphens';
-import { isLyricMark, type LyricMark, type LyricPlacement } from './lyric-mark';
+import {
+	isLyricMark,
+	type LyricMark,
+	type LyricPlacement,
+	lyricVerseKey,
+} from './lyric-mark';
 import {
 	drawSystemMelismas as drawMelismasForSystem,
+	type OpenMelisma,
 	type PinnedMeasure,
 } from './lyric-melismas';
 import type { PaintVoice } from './paint-op';
 import type { VoiceTranslator } from './voice-translator';
-
-export interface LyricPlacerOptions {
-	/** The color lyrics, hyphens and melisma lines are drawn in. */
-	notationColor: string;
-	/* Per lyric row (keyed `<systemIndex>:<staveRow>`), how far to drop it so it clears the
-	 * notes above it, measured on the previous pass and reserved on this one; empty on the
-	 * first pass. */
-	lyricDrops?: Map<string, number>;
-	documentPositions?: 'follow' | 'strict';
-	/** The melisma line's width (`<line-width type="extend">`); 1px when absent. */
-	extendWidth?: number | null;
-	/** The most room between a word's hyphens (`<distance type="hyphen">`): a wider gap to
-	 * the next syllable gets more. Absent means one hyphen whatever the gap. */
-	hyphenDistance?: number | null;
-	/** Musical voice tag for each drawn note, for tagging melisma lines and hyphens. */
-	noteVoices?: ReadonlyMap<StaveNote | TabNote, PaintVoice>;
-}
-
-/* One pinned lyric syllable, as the spill report needs it (see LyricPlacer.rowDrop). */
-export interface PinnedSyllable {
-	readonly stave: Stave;
-	readonly system: number;
-	readonly row: number;
-	readonly left: number;
-	readonly width: number;
-	readonly rect: Rect;
-	readonly verseIndex: number;
-	readonly textSize: number;
-	readonly lyric: LyricMark;
-	readonly voice?: PaintVoice;
-	melismaEndX?: number;
-}
-
-type PinOptions = {
-	/** The system the row sits in; the first when absent. */
-	system?: number;
-	/** Baseline y for `<lyric placement="above">` verses on this row. */
-	aboveBaseline?: number;
-};
-
-export interface DrawSystemMelismasOptions {
-	/** Whether `system` is the final system of the score. */
-	isLastSystem?: boolean;
-}
 
 /*
  * Hangs each stave row's lyric verses on one shared baseline and remembers how far below
@@ -89,7 +51,7 @@ export class LyricPlacer {
 	>();
 	private readonly openMelismasAfter = new Map<
 		number,
-		Map<string, string | null>
+		Map<string, OpenMelisma>
 	>();
 
 	constructor(
@@ -424,13 +386,19 @@ export class LyricPlacer {
 		);
 	}
 
+	/* Explicit melisma extenders left open at the end of `system - 1`. */
+	openMelismasEntering(system: number): ReadonlyArray<OpenMelisma> {
+		const open = this.openMelismasAfter.get(system - 1);
+		return open ? [...open.values()] : [];
+	}
+
 	/* Draw melisma extenders for all verses of `system`, carrying open spans across systems. */
 	drawSystemMelismas(
 		system: number,
 		opts: DrawSystemMelismasOptions = {},
 	): void {
 		const outgoing = drawMelismasForSystem({
-			isLastSystem: opts.isLastSystem ?? false,
+			isLastSystem: opts.isLastSystem ?? true,
 			measuresByRow: this.systemMeasures.get(system),
 			incomingOpen: this.openMelismasAfter.get(system - 1),
 			pinned: this.pinned,
@@ -440,6 +408,10 @@ export class LyricPlacer {
 			context: this.context,
 			collisionResolver: this.collisionResolver,
 			noteVoices: this.noteVoices,
+			...(opts.verseIndexOf ? { verseIndexOf: opts.verseIndexOf } : {}),
+			...(opts.continuesOnNextSystem
+				? { continuesOnNextSystem: opts.continuesOnNextSystem }
+				: {}),
 			baselineOf: (lyric, stave, row, baseline, aboveBaseline) =>
 				this.baselineOf(lyric, stave, row, system, baseline, aboveBaseline),
 			verseBaselineOf: (
@@ -569,7 +541,7 @@ export class LyricPlacer {
 			if (p.system !== system) {
 				continue;
 			}
-			const key = `${p.row}:${p.lyric.placement}:${p.verseIndex}`;
+			const key = `${p.row}:${p.lyric.placement}:${lyricVerseKey(p.lyric)}`;
 			const prev = lastByKey.get(key);
 			if (!prev || p.left >= prev.left) {
 				lastByKey.set(key, p);
@@ -590,7 +562,7 @@ export class LyricPlacer {
 			if (p.system !== system) {
 				continue;
 			}
-			const key = `${p.row}:${p.lyric.placement}:${p.verseIndex}`;
+			const key = `${p.row}:${p.lyric.placement}:${lyricVerseKey(p.lyric)}`;
 			const prev = firstByKey.get(key);
 			if (!prev || p.left < prev.left) {
 				firstByKey.set(key, p);
@@ -621,4 +593,60 @@ export class LyricPlacer {
 			this.observedLyricDrops.delete(key);
 		}
 	}
+}
+
+export interface LyricPlacerOptions {
+	/** The color lyrics, hyphens and melisma lines are drawn in. */
+	notationColor: string;
+	/* Per lyric row (keyed `<systemIndex>:<staveRow>`), how far to drop it so it clears the
+	 * notes above it, measured on the previous pass and reserved on this one; empty on the
+	 * first pass. */
+	lyricDrops?: Map<string, number>;
+	documentPositions?: 'follow' | 'strict';
+	/** The melisma line's width (`<line-width type="extend">`); 1px when absent. */
+	extendWidth?: number | null;
+	/** The most room between a word's hyphens (`<distance type="hyphen">`): a wider gap to
+	 * the next syllable gets more. Absent means one hyphen whatever the gap. */
+	hyphenDistance?: number | null;
+	/** Musical voice tag for each drawn note, for tagging melisma lines and hyphens. */
+	noteVoices?: ReadonlyMap<StaveNote | TabNote, PaintVoice>;
+}
+
+/* One pinned lyric syllable, as the spill report needs it (see LyricPlacer.rowDrop). */
+export interface PinnedSyllable {
+	readonly stave: Stave;
+	readonly system: number;
+	readonly row: number;
+	readonly left: number;
+	readonly width: number;
+	readonly rect: Rect;
+	readonly verseIndex: number;
+	readonly textSize: number;
+	readonly lyric: LyricMark;
+	readonly voice?: PaintVoice;
+	melismaEndX?: number;
+}
+
+type PinOptions = {
+	/** The system the row sits in; the first when absent. */
+	system?: number;
+	/** Baseline y for `<lyric placement="above">` verses on this row. */
+	aboveBaseline?: number;
+};
+
+export interface DrawSystemMelismasOptions {
+	/** Whether `system` is the final system of the score. */
+	isLastSystem?: boolean;
+	/** Compacted 0-based row for an incoming open extender on this system. */
+	verseIndexOf?: (
+		row: number,
+		placement: LyricPlacement,
+		verseKey: string,
+	) => number | undefined;
+	/** Whether a bare `<extend/>` on `(row, placement, verseKey)` continues onto `system + 1`. */
+	continuesOnNextSystem?: (
+		row: number,
+		placement: LyricPlacement,
+		verseKey: string,
+	) => boolean;
 }

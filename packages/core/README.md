@@ -31,6 +31,7 @@ the rest unread.
 | [`core/geometry`](./geometry) | The 2D value types a web app keeps rewriting: `Rect`, `Position` and a `QuadTree` |
 | [`core/id`](./id) | A source of identifiers behind an interface, so tests can make them predictable |
 | [`core/jev`](./jev) | TypeSafe Jev (System One) client with `Retry-After`, 5xx jittered backoff, abort, and a test fake |
+| [`core/live`](./live) | Host-agnostic bidirectional `StreamAgent` contract for streaming audio, frames, context events, and host actions, plus `FakeStreamAgent` |
 | [`core/log`](./log) | Logging behind a `Logger` interface, with decorators and an in-memory double |
 | [`core/md`](./md) | A markdown document as a data source: frontmatter fields, sections and code blocks |
 | [`core/rig`](./rig) | A project's dev servers declared as plain objects, and `serve`, which answers the splates Rigs protocol (`describe` and `start`) from its CLI |
@@ -56,8 +57,8 @@ main entry point, so importing a task queue on a server does not reach for
 anywhere starts reaching one that does not.
 
 The fakes live beside what they replace, under `/testing`:
-`core/dictate/testing`, `core/jev/testing`, `core/time/testing`,
-`core/system/testing`, `core/worker/testing`.
+`core/dictate/testing`, `core/jev/testing`, `core/live/testing`,
+`core/time/testing`, `core/system/testing`, `core/worker/testing`.
 
 ## Optional peers
 

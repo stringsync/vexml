@@ -58,6 +58,11 @@ for stale in "$out_dir/$stem"-[0-9]*."$extension"; do
 done
 
 docker run --rm \
+	--network=none \
+	--cap-drop=ALL \
+	--security-opt=no-new-privileges \
+	--pids-limit=128 \
+	--memory=1g \
 	-v "$in_dir:/in:ro" \
 	-v "$out_dir:/out" \
 	"$image" -T "$margin" -r "$dpi" -o "/out/$out_file" "/in/$in_file"
@@ -68,6 +73,11 @@ if [ -n "$positions" ]; then
 		exit 1
 	fi
 	docker run --rm \
+		--network=none \
+		--cap-drop=ALL \
+		--security-opt=no-new-privileges \
+		--pids-limit=128 \
+		--memory=1g \
 		-v "$in_dir:/in:ro" \
 		-v "$out_dir:/out" \
 		"$image" -T "$margin" -r "$dpi" -o "/out/$(basename "$positions")" "/in/$in_file"

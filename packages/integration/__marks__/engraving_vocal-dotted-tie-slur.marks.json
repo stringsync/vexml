@@ -6,12 +6,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 440,
-				"y": 312
+				"x": 447,
+				"y": 311
 			},
 			"to": {
-				"x": 474,
-				"y": 322
+				"x": 484,
+				"y": 323
 			},
 			"label": "Shorter solid slur",
 			"note": "Shorter solid slur",
@@ -21,11 +21,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 443,
-				"y": 308
+				"x": 450,
+				"y": 306
 			},
 			"to": {
-				"x": 506,
+				"x": 520,
 				"y": 327
 			},
 			"label": "Longer dotted slur",

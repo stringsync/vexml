@@ -6,11 +6,11 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 103,
+				"x": 96,
 				"y": 322
 			},
 			"to": {
-				"x": 342,
+				"x": 341,
 				"y": 341
 			},
 			"label": "Long syllabic slur",

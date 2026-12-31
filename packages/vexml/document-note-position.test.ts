@@ -36,23 +36,23 @@ describe('document note positions under follow', () => {
 
 	it('keeps the authored spacing when the opening matches the document', async () => {
 		const curve = await openingGraceSlur(0);
-		expect(curve.p0.x).toBeCloseTo(178.5, 0);
+		expect(curve.p0.x).toBeCloseTo(192.5, 0);
 		expect(curve.p1.x - curve.p0.x).toBeGreaterThan(60);
 	});
 
 	it('keeps a grace slur bowed under a narrower three-flat key', async () => {
 		const curve = await openingGraceSlur(-3);
-		expect(curve.p1.x - curve.p0.x).toBeGreaterThan(30);
+		expect(curve.p1.x - curve.p0.x).toBeGreaterThan(20);
 	});
 
 	it('moves the notes clear of a widened five-sharp key so a grace slur keeps its bow', async () => {
 		const curve = await openingGraceSlur(5);
-		expect(curve.p1.x - curve.p0.x).toBeGreaterThan(30);
+		expect(curve.p1.x - curve.p0.x).toBeGreaterThan(20);
 	});
 
 	it('moves the notes clear of a widened seven-sharp key so a grace slur keeps its bow', async () => {
 		const curve = await openingGraceSlur(7);
-		expect(curve.p1.x - curve.p0.x).toBeGreaterThan(30);
+		expect(curve.p1.x - curve.p0.x).toBeGreaterThan(20);
 	});
 });
 

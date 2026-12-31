@@ -6,22 +6,18 @@ import { testing } from './setup';
 describe('pages', () => {
 	it.concurrent('exports a long score from a hidden container as whole-system pages', async () => {
 		const musicXML = await testing.fixture('score_bach_air.musicxml');
-		const { result } = await testing.eval(
-			'score_bach_air.musicxml',
-			{},
-			exportPages,
-			{
-				arg: {
-					musicXML,
-					config: {
-						layout: LETTER,
-						pixelRatio: 1,
-						backgroundColor: '#ffffff',
-						fonts: FONTS,
-					},
+		const result = await testing.inspect('note.musicxml', {}, exportPages, {
+			arg: {
+				musicXML,
+				config: {
+					layout: LETTER,
+					pixelRatio: 1,
+					backgroundColor: '#ffffff',
+					fonts: FONTS,
 				},
+				encodePages: 2,
 			},
-		);
+		});
 
 		expect(result.pages.length).toBeGreaterThan(1);
 		expect(result.steps).toBeGreaterThan(0);
@@ -53,21 +49,17 @@ describe('pages', () => {
 
 	it.concurrent('draws each page at the configured pixel ratio', async () => {
 		const musicXML = await testing.fixture('score_bach_air.musicxml');
-		const { result } = await testing.eval(
-			'score_bach_air.musicxml',
-			{},
-			exportPages,
-			{
-				arg: {
-					musicXML,
-					config: {
-						layout: { ...LETTER, pageWidth: 794, pageHeight: 1123 },
-						pixelRatio: 3,
-						fonts: FONTS,
-					},
+		const result = await testing.inspect('note.musicxml', {}, exportPages, {
+			arg: {
+				musicXML,
+				config: {
+					layout: { ...LETTER, pageWidth: 794, pageHeight: 1123 },
+					pixelRatio: 3,
+					fonts: FONTS,
 				},
+				encodePages: 0,
 			},
-		);
+		});
 
 		expect(result.pages.length).toBeGreaterThan(1);
 		// No backgroundColor: the paper still comes out opaque.
@@ -116,7 +108,7 @@ type Exported = {
 // page and the playback steps, and disposes. Runs in the page via toString(): self-contained.
 async function exportPages(
 	{ render }: VexmlContext,
-	arg: { musicXML: string; config: ConfigInput },
+	arg: { musicXML: string; config: ConfigInput; encodePages: number },
 ): Promise<Exported> {
 	const hidden = document.createElement('div');
 	hidden.style.visibility = 'hidden';
@@ -125,25 +117,27 @@ async function exportPages(
 	hidden.style.top = '0';
 	document.body.appendChild(hidden);
 	const score = await render(arg.musicXML, hidden, arg.config);
-	const decode = async (blob: Blob) => {
+	const decode = async (blob: Blob, encodePng: boolean) => {
 		const bitmap = await createImageBitmap(blob);
 		const canvas = document.createElement('canvas');
-		canvas.width = bitmap.width;
-		canvas.height = bitmap.height;
+		canvas.width = 1;
+		canvas.height = 1;
 		const ctx = canvas.getContext('2d');
 		ctx?.drawImage(bitmap, 0, 0);
 		const alpha = ctx?.getImageData(0, 0, 1, 1).data[3] ?? 0;
-		const bytes = new Uint8Array(await blob.arrayBuffer());
-		let binary = '';
-		for (const byte of bytes) {
-			binary += String.fromCharCode(byte);
+		const width = bitmap.width;
+		const height = bitmap.height;
+		bitmap.close();
+		let png = '';
+		if (encodePng) {
+			const bytes = new Uint8Array(await blob.arrayBuffer());
+			let binary = '';
+			for (const byte of bytes) {
+				binary += String.fromCharCode(byte);
+			}
+			png = btoa(binary);
 		}
-		return {
-			width: bitmap.width,
-			height: bitmap.height,
-			alpha,
-			png: btoa(binary),
-		};
+		return { width, height, alpha, png };
 	};
 	const pages = score.getPages();
 	const blobs = await Promise.all(
@@ -151,7 +145,7 @@ async function exportPages(
 	);
 	const exported = await Promise.all(
 		pages.map(async (page, i) => {
-			const image = await decode(blobs[i] as Blob);
+			const image = await decode(blobs[i] as Blob, i < arg.encodePages);
 			return {
 				width: image.width,
 				height: image.height,

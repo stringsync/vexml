@@ -39,11 +39,17 @@ export class ExtendedTimeSignature extends TimeSignature {
 	private readonly rules: Rule[] = [];
 	private lineOffset = 0;
 	private scaleRatio = 1;
+	private tabVerticalBounds: { center: number; halfSpan: number } | null = null;
 
 	constructor(private readonly spec: ExtendedTimeSpec) {
 		// The base constructor lays out '4/4'; the pieces below replace that.
 		super('4/4');
 		this.buildLayout(1);
+	}
+
+	/* Center the extended signature vertically on a TAB stave with `center` line and `halfSpan` per notation space. */
+	setTabVerticalBounds(center: number, halfSpan: number): void {
+		this.tabVerticalBounds = { center, halfSpan };
 	}
 
 	/* Scale all glyphs, spacing, and separator geometry by `ratio` (e.g. for `<staff-size>`). */
@@ -140,6 +146,18 @@ export class ExtendedTimeSignature extends TimeSignature {
 	}
 
 	private lineOf(line: Piece['line']): number {
+		if (this.tabVerticalBounds) {
+			const { center, halfSpan } = this.tabVerticalBounds;
+			if (line === 'top') {
+				return center - (1 + this.lineOffset) * halfSpan;
+			}
+			if (line === 'base') {
+				return center + 2 * halfSpan;
+			}
+			return line === 'bottom'
+				? center + (1 + this.lineOffset) * halfSpan
+				: center;
+		}
 		if (line === 'top') {
 			return this.topLine - this.lineOffset;
 		}

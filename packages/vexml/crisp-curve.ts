@@ -22,8 +22,11 @@ const HEAD_REACH = 0.7;
  * tip visually centres over the stem rather than stopping short of it. */
 const STEM_REACH = 2;
 
-/** Where one end of a curve lands horizontally on its note. */
-export type CurveReach = 'edge' | 'head' | 'stem';
+/* How far clear of a stem a slur's end keeps when it leaves beside that stem, in px. */
+const STEM_SIDE_GAP = 4;
+
+/** Where one end of a curve lands horizontally on its note; `left` and `right` keep it on that side of the stem. */
+export type CurveReach = 'edge' | 'head' | 'stem' | 'left' | 'right';
 
 /* The thickness that makes a solid curve's lens `middle` px deep at its midpoint. */
 export function curveThickness(middle: number): number {
@@ -53,12 +56,13 @@ export class CrispCurve extends Curve {
 	private readonly reach: { start: CurveReach; end: CurveReach };
 	private readonly openStartX: number | null;
 	private readonly openEndX: number | null;
+	private readonly squareWeight: boolean;
 	constructor(
 		from: VexNote | undefined,
 		to: VexNote | undefined,
 		opts: CurveOptions & {
 			bezier?: DocumentBezier | null;
-			/** Where each end lands horizontally: vexflow's tie edge, the notehead centre, or the stem centre. */
+			/** Where each end lands horizontally: vexflow's tie edge, the notehead centre, the stem centre, or beside the stem. */
 			reach?: { start: CurveReach; end: CurveReach };
 			/** Where a missing end lands, when it is not its stave's own edge: the system's. */
 			openX?: number;
@@ -66,6 +70,8 @@ export class CrispCurve extends Curve {
 			openStartX?: number;
 			/** Explicit right X for an open stop end (including both-ends-open continuation arcs). */
 			openEndX?: number;
+			/** Lay the weight square to the line joining the ends rather than straight up and down, so a steep curve keeps it. */
+			squareWeight?: boolean;
 		},
 	) {
 		super(from, to, { ...opts, thickness: opts.thickness ?? CURVE_THICKNESS });
@@ -75,6 +81,7 @@ export class CrispCurve extends Curve {
 		this.openEndX =
 			opts.openEndX ?? (!to && opts.openX !== undefined ? opts.openX : null);
 		this.bezier = opts.bezier ?? null;
+		this.squareWeight = opts.squareWeight ?? false;
 		this.reach = opts.reach ?? { start: 'edge', end: 'edge' };
 	}
 
@@ -140,15 +147,7 @@ export class CrispCurve extends Curve {
 			reach: CurveReach,
 			sign: -1 | 1,
 		): number | null => {
-			if (!(note instanceof StaveNote) || reach === 'edge') {
-				return null;
-			}
-			if (reach === 'stem') {
-				return note.getStemX() + sign * STEM_REACH;
-			}
-			return (
-				note.getNoteHeadBeginX() + note.getGlyphWidth() / 2 + sign * HEAD_REACH
-			);
+			return note instanceof StaveNote ? reachedX(note, reach, sign) : null;
 		};
 		const first =
 			this.openStartX ?? endX(this.from, this.reach.start, -1) ?? params.firstX;
@@ -187,17 +186,18 @@ export class CrispCurve extends Curve {
 		const tip = this.tip ?? Math.min(CURVE_TIP, options.thickness * LENS_DEPTH);
 		const midOffset = dash ? 0 : (options.thickness * LENS_DEPTH) / 2;
 		const tipOffset = dash ? 0 : tip / 2;
+		const axis = this.weightAxis(lastX - firstX, lastY - firstY, dir);
 		this.paintedCurve = {
-			p0: { x: firstX, y: firstY + tipOffset * dir },
+			p0: { x: firstX + tipOffset * axis.x, y: firstY + tipOffset * axis.y },
 			cp1: {
-				x: firstX + spacing + cp0.x,
-				y: firstY + (cp0.y + midOffset) * dir,
+				x: firstX + spacing + cp0.x + midOffset * axis.x,
+				y: firstY + cp0.y * dir + midOffset * axis.y,
 			},
 			cp2: {
-				x: lastX - spacing + cp1.x,
-				y: lastY + (cp1.y + midOffset) * dir,
+				x: lastX - spacing + cp1.x + midOffset * axis.x,
+				y: lastY + cp1.y * dir + midOffset * axis.y,
 			},
-			p1: { x: lastX, y: lastY + tipOffset * dir },
+			p1: { x: lastX + tipOffset * axis.x, y: lastY + tipOffset * axis.y },
 			thickness: dash ? 1.5 : options.thickness * LENS_DEPTH,
 			dash: dash && dash.length > 0 ? dash : null,
 		};
@@ -208,6 +208,14 @@ export class CrispCurve extends Curve {
 			return;
 		}
 		this.renderTipped(params, tip);
+	}
+
+	/* The unit direction the lens's weight is laid in: down the page or up it, or square to the chord. */
+	private weightAxis(dx: number, dy: number, dir: number) {
+		const length = Math.hypot(dx, dy);
+		return this.squareWeight && length > 0
+			? { x: (-dir * dy) / length, y: (dir * dx) / length }
+			: { x: 0, y: dir };
 	}
 
 	/*
@@ -237,6 +245,7 @@ export class CrispCurve extends Curve {
 		const [cp0 = { x: 0, y: 0 }, cp1 = { x: 0, y: 0 }] = options.cps;
 		const spacing = (lastX - firstX) / (options.cps.length + 2);
 		const far = options.thickness - tip / 3;
+		const square = this.weightAxis(lastX - firstX, lastY - firstY, dir);
 		ctx.beginPath();
 		ctx.moveTo(firstX, firstY);
 		ctx.bezierCurveTo(
@@ -247,16 +256,38 @@ export class CrispCurve extends Curve {
 			lastX,
 			lastY,
 		);
-		ctx.lineTo(lastX, lastY + tip * dir);
+		ctx.lineTo(lastX + tip * square.x, lastY + tip * square.y);
 		ctx.bezierCurveTo(
-			lastX - spacing + cp1.x,
-			lastY + (cp1.y + far) * dir,
-			firstX + spacing + cp0.x,
-			firstY + (cp0.y + far) * dir,
-			firstX,
-			firstY + tip * dir,
+			lastX - spacing + cp1.x + far * square.x,
+			lastY + cp1.y * dir + far * square.y,
+			firstX + spacing + cp0.x + far * square.x,
+			firstY + cp0.y * dir + far * square.y,
+			firstX + tip * square.x,
+			firstY + tip * square.y,
 		);
 		ctx.closePath();
 		ctx.fill();
+	}
+}
+
+/** The X a curve's end lands at on `note`; `sign` is the way it runs past a centre. Null leaves it at the tie edge. */
+export function reachedX(
+	note: StaveNote,
+	reach: CurveReach,
+	sign: -1 | 1,
+): number | null {
+	if (reach === 'edge') {
+		return null;
+	}
+	const centre = note.getNoteHeadBeginX() + note.getGlyphWidth() / 2;
+	switch (reach) {
+		case 'stem':
+			return note.getStemX() + sign * STEM_REACH;
+		case 'left':
+			return Math.min(centre, note.getStemX() - STEM_SIDE_GAP);
+		case 'right':
+			return Math.max(centre, note.getStemX() + STEM_SIDE_GAP);
+		case 'head':
+			return centre + sign * HEAD_REACH;
 	}
 }

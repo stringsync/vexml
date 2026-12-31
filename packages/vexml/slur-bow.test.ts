@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'bun:test';
 import {
 	Articulation,
+	CanvasContext,
+	Curve,
+	Formatter,
 	GraceNote,
 	Modifier,
 	Stave,
 	StaveNote,
+	Voice,
 } from 'vexflow/core';
 import { SLUR_NESTED_END_GAP, SLUR_TIE_GAP } from './constants';
+import { DefaultScoreParser } from './default-score-parser';
+import { FakePaintProbe } from './fake-paint-probe';
+import { PaintContext } from './paint-context';
+import { PaintList } from './paint-list';
+import { ProbeTextCanvas } from './probe-text-canvas';
+import { renderedScore } from './render-harness';
 import { SlurBow } from './slur-bow';
 import { SlurObstacles } from './slur-obstacles';
 
@@ -31,6 +41,53 @@ describe('SlurBow tieLift', () => {
 		const bow = bowOf({ from, to, bulgeUp: true, tiedFrom: true });
 		expect(bow.tieLift(from)).toBe(0);
 	});
+});
+
+describe('SlurBow markLift', () => {
+	const drawnWithDot = (stemDirection: number, y: number, above: boolean) => {
+		const ctx = new CanvasContext(
+			new PaintContext(
+				new PaintList(),
+				new FakePaintProbe(),
+				null,
+			) as unknown as CanvasRenderingContext2D,
+		);
+		const stave = new Stave(0, y, 200).setContext(ctx);
+		const dot = new Articulation('a.').setPosition(
+			above ? Modifier.Position.ABOVE : Modifier.Position.BELOW,
+		);
+		const drawn = note(stemDirection).addModifier(dot);
+		const voice = new Voice({ numBeats: 1, beatValue: 4 }).addTickables([
+			drawn,
+		]);
+		new Formatter().joinVoices([voice]).format([voice], 100);
+		voice.draw(ctx, stave);
+		return { drawn, box: dot.getBoundingBox() };
+	};
+
+	it.each([
+		['above', true],
+		['below', false],
+	])(
+		'starts and stops a cross-staff slur outside dots %s its end notes',
+		(_, bulgeUp) => {
+			new ProbeTextCanvas(new FakePaintProbe()).install();
+			const from = drawnWithDot(1, 100, bulgeUp);
+			const to = drawnWithDot(-1, 0, bulgeUp);
+			const bow = bowOf({
+				from: from.drawn,
+				to: to.drawn,
+				bulgeUp,
+				crossStave: true,
+			});
+			const air = [from, to].map(({ drawn, box }) => {
+				const end = bow.endpointY(drawn) + bow.dir * bow.baseYShift;
+				const edge = bulgeUp ? box.getY() : box.getY() + box.getH();
+				return bow.dir * (end - edge);
+			});
+			expect(Math.min(...air)).toBeGreaterThan(0);
+		},
+	);
 });
 
 describe('SlurBow nestedLift', () => {
@@ -89,6 +146,145 @@ describe('SlurBow atStemTip', () => {
 		const bow = bowOf({ from, to, bulgeUp: true, wraps: true });
 		expect(bow.atStemTip(from)).toBe(true);
 		expect(bow.atStemTip(to)).toBe(true);
+	});
+});
+
+describe('SlurBow stemless anchoring', () => {
+	const stave = new Stave(0, 0, 200);
+	const stemless = (keys: string[], duration = 'q'): StaveNote => {
+		const n = new StaveNote({ keys, duration, clef: 'bass' }).setStave(stave);
+		n.glyphProps = { ...n.glyphProps, stem: false, codeFlagUp: undefined };
+		return n;
+	};
+
+	it('anchors stemless single notes at the notehead rather than the phantom stem tip', () => {
+		const from = stemless(['c/4']);
+		const to = stemless(['f/4']);
+		const above = bowOf({ from, to, bulgeUp: true });
+		const below = bowOf({ from, to, bulgeUp: false });
+		const wrapped = bowOf({ from, to, bulgeUp: true, wraps: true });
+
+		expect(
+			[above, below, wrapped].map((bow) => ({
+				towardFrom: bow.towardBulge(from),
+				towardTo: bow.towardBulge(to),
+				metricFrom: bow.metric(from),
+				metricTo: bow.metric(to),
+			})),
+		).toEqual([
+			{
+				towardFrom: false,
+				towardTo: false,
+				metricFrom: Curve.Position.NEAR_HEAD,
+				metricTo: Curve.Position.NEAR_HEAD,
+			},
+			{
+				towardFrom: false,
+				towardTo: false,
+				metricFrom: Curve.Position.NEAR_HEAD,
+				metricTo: Curve.Position.NEAR_HEAD,
+			},
+			{
+				towardFrom: false,
+				towardTo: false,
+				metricFrom: Curve.Position.NEAR_HEAD,
+				metricTo: Curve.Position.NEAR_HEAD,
+			},
+		]);
+		expect(above.noteEndY(from)).toBe(from.getNoteHeadBounds().yTop);
+		expect(above.noteEndY(to)).toBe(to.getNoteHeadBounds().yTop);
+		expect(below.noteEndY(from)).toBe(from.getNoteHeadBounds().yBottom);
+		expect(below.noteEndY(to)).toBe(to.getNoteHeadBounds().yBottom);
+	});
+
+	it('anchors stemless chords at the bulge-side outer notehead', () => {
+		const from = stemless(['c/3', 'g/3']);
+		const to = stemless(['d/3', 'a/3']);
+		const above = bowOf({ from, to, bulgeUp: true });
+		const below = bowOf({ from, to, bulgeUp: false });
+
+		expect(above.noteEndY(from)).toBe(from.getNoteHeadBounds().yTop);
+		expect(above.noteEndY(to)).toBe(to.getNoteHeadBounds().yTop);
+		expect(below.noteEndY(from)).toBe(from.getNoteHeadBounds().yBottom);
+		expect(below.noteEndY(to)).toBe(to.getNoteHeadBounds().yBottom);
+	});
+
+	it('anchors <stem>none</stem> slurs to noteheads above and below while keeping stemmed up-stem slurs at stem tips', async () => {
+		const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name></part-name></score-part></part-list><part id="P1">
+<measure number="1"><attributes><divisions>8</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>none</stem><notations><slur number="1" type="start" placement="above"/></notations></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>none</stem><notations><slur number="1" type="stop"/></notations></note>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>none</stem><notations><slur number="1" type="start" placement="below"/></notations></note>
+<note><pitch><step>E</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>none</stem><notations><slur number="1" type="stop"/></notations></note>
+</measure>
+<measure number="2">
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>none</stem><notations><slur number="1" type="start" placement="above"/></notations></note>
+<note><chord/><pitch><step>G</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>none</stem></note>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>none</stem><notations><slur number="1" type="stop"/></notations></note>
+<note><chord/><pitch><step>A</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>none</stem></note>
+<note><pitch><step>C</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>up</stem><notations><slur number="1" type="start" placement="above"/></notations></note>
+<note><pitch><step>D</step><octave>3</octave></pitch><duration>8</duration><voice>1</voice><type>quarter</type><stem>up</stem><notations><slur number="1" type="stop"/></notations></note>
+</measure>
+</part></score-partwise>`;
+
+		const doc = await new DefaultScoreParser().parse(xml);
+		const { score } = await renderedScore(doc, { width: 900 });
+		const slurs = score
+			.getElements()
+			.markings()
+			.filter((m) => m.getKind() === 'slur')
+			.sort((a, b) => a.rect.x - b.rect.x);
+		expect(slurs).toHaveLength(4);
+
+		const notes = score
+			.getElements()
+			.notes()
+			.sort((a, b) => a.rect.x - b.rect.x);
+		const curveOf = (i: number) => {
+			const curve = slurs[i]?.getCurve();
+			if (!curve) {
+				throw new Error(`missing curve ${i}`);
+			}
+			return curve;
+		};
+		const noteOf = (i: number) => {
+			const n = notes[i];
+			if (!n) {
+				throw new Error(`missing note ${i}`);
+			}
+			return n;
+		};
+
+		const stemlessAbove = curveOf(0);
+		const c4 = noteOf(0).rect;
+		const f4 = noteOf(1).rect;
+		expect(c4.y - stemlessAbove.p0.y).toBeGreaterThan(0);
+		expect(c4.y - stemlessAbove.p0.y).toBeLessThan(15);
+		expect(f4.y - stemlessAbove.p1.y).toBeGreaterThan(0);
+		expect(f4.y - stemlessAbove.p1.y).toBeLessThan(15);
+
+		const stemlessBelow = curveOf(1);
+		const d3 = noteOf(2).rect;
+		const e3 = noteOf(3).rect;
+		expect(stemlessBelow.p0.y - (d3.y + d3.h)).toBeGreaterThan(0);
+		expect(stemlessBelow.p0.y - (d3.y + d3.h)).toBeLessThan(15);
+		expect(stemlessBelow.p1.y - (e3.y + e3.h)).toBeGreaterThan(0);
+		expect(stemlessBelow.p1.y - (e3.y + e3.h)).toBeLessThan(15);
+
+		const stemlessChordAbove = curveOf(2);
+		const chord1Top = Math.min(noteOf(4).rect.y, noteOf(5).rect.y);
+		const chord2Top = Math.min(noteOf(6).rect.y, noteOf(7).rect.y);
+		expect(chord1Top - stemlessChordAbove.p0.y).toBeGreaterThan(0);
+		expect(chord1Top - stemlessChordAbove.p0.y).toBeLessThan(15);
+		expect(chord2Top - stemlessChordAbove.p1.y).toBeGreaterThan(0);
+		expect(chord2Top - stemlessChordAbove.p1.y).toBeLessThan(15);
+
+		const stemmedControl = curveOf(3);
+		const up1 = noteOf(8).rect;
+		const up2 = noteOf(9).rect;
+		expect(up1.y - stemmedControl.p0.y).toBeGreaterThan(25);
+		expect(up2.y - stemmedControl.p1.y).toBeGreaterThan(25);
 	});
 });
 
@@ -171,6 +367,7 @@ interface BowInput {
 	to: StaveNote;
 	bulgeUp: boolean;
 	isGrace?: boolean;
+	crossStave?: boolean;
 	wraps?: boolean;
 	tiedFrom?: boolean;
 	tiedTo?: boolean;

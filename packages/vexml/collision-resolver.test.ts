@@ -91,6 +91,14 @@ describe('CollisionResolver', () => {
 		expect(d.dropClear(natural, 8, {}).y).toBe(a.bottom + 8); // stacks under `a`
 	});
 
+	it('drops a rect clear of an obstacle within yMargin above its top', () => {
+		const d = detector();
+		d.add({ rect: new Rect(5, 80, 10, 17), kind: 'note' }); // bottom at 97, 3 above rect.y=100
+		const natural = new Rect(0, 100, 20, 15);
+		expect(d.dropClear(natural, 8, {})).toBe(natural);
+		expect(d.dropClear(natural, 8, { yMargin: 8 }).y).toBe(105); // 97 + 8
+	});
+
 	it('keeps the gap when pushing a box right of a close neighbor, as the chord-diagram cursor does', () => {
 		const d = detector();
 		d.add({ rect: new Rect(0, 0, 88, 84), kind: 'diagram' }); // right edge at x=88

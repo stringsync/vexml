@@ -1,3 +1,4 @@
+import { Rect } from 'core/geometry';
 import { Annotation, Modifier } from 'vexflow/core';
 import type { TechnicalMark } from './technical-mark';
 
@@ -20,6 +21,9 @@ export abstract class TechnicalAnnotation
 	readonly kind = 'technical' as const;
 
 	protected baselineY = 0;
+	private pinned = false;
+	/** Set when SystemFormatter.pinTechnicals lifted this mark outside an overlapping slur. */
+	clearedOverSlur = false;
 
 	constructor(
 		text: string,
@@ -27,6 +31,9 @@ export abstract class TechnicalAnnotation
 		public below: boolean,
 	) {
 		super(text);
+		// Pinned by SystemFormatter.pinTechnicals rather than VexFlow's Annotation stacking,
+		// so VexFlow's Tuplet.getYPosition must not measure the unpinned computeY() position.
+		this.phraseManaged = true;
 		this.setVerticalJustification(
 			below
 				? Annotation.VerticalJustify.BOTTOM
@@ -46,8 +53,38 @@ export abstract class TechnicalAnnotation
 	/** How much vertical room this mark claims in its column, ink plus air. */
 	abstract rowHeight(): number;
 
+	/** Vertical ink span once pinned by SystemFormatter.pinTechnicals, or null beforehand. */
+	abstract inkVerticalBounds(): { top: number; bottom: number } | null;
+
+	/** Half the mark's horizontal ink span around its note center. */
+	inkHalfWidth(): number {
+		return this.getWidth() / 2;
+	}
+
+	/** Outer ink bounds once pinned by SystemFormatter.pinTechnicals, or null beforehand. */
+	inkRect(): Rect | null {
+		const v = this.inkVerticalBounds();
+		if (!v) {
+			return null;
+		}
+		const halfW = this.inkHalfWidth();
+		let centerX = this.getX() + this.getWidth() / 2;
+		if (!this.isRendered() && this.note) {
+			centerX = this.note.getModifierStartXY(
+				Modifier.Position.ABOVE,
+				this.index,
+			).x;
+		}
+		return new Rect(centerX - halfW, v.top, 2 * halfW, v.bottom - v.top);
+	}
+
 	setBaselineY(y: number): void {
 		this.baselineY = y;
+		this.pinned = true;
+	}
+
+	isPinned(): boolean {
+		return this.pinned;
 	}
 
 	/** Where the text's own baseline goes: the row's bottom edge, unless a subclass draws

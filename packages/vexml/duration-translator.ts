@@ -31,7 +31,11 @@ export class DurationTranslator {
 			return beats >= 8 - EPSILON ? '1/2' : 'w';
 		}
 		if (lead.type) {
-			return DURATION_CODES[lead.type] ?? 'q';
+			return (
+				(Object.hasOwn(DURATION_CODES, lead.type)
+					? DURATION_CODES[lead.type]
+					: undefined) ?? 'q'
+			);
 		}
 		const beats = this.reader.beatsOf(lead);
 		if (beats === null) {
@@ -54,20 +58,28 @@ export class DurationTranslator {
 	 * an internal hole stays aligned with its sibling voices. Exact down to a 1024th.
 	 */
 	ghostNotes(beats: number): GhostNote[] {
+		if (!Number.isFinite(beats) || beats <= EPSILON) {
+			return [];
+		}
 		// Greedy largest-first: MusicXML gaps are dyadic, so this lands exactly down to a 1024th
 		// (the epsilon guards float drift). ponytail: a non-dyadic gap (e.g. a lone tuplet-sized
 		// hole) drops a sub-1024th remainder; add tuplet ghosts if that ever shows up.
 		const ghosts: GhostNote[] = [];
 		let remaining = beats;
 		for (const [duration, value] of GHOST_DURATIONS) {
-			while (remaining >= value - EPSILON) {
+			while (remaining >= value - EPSILON && ghosts.length < MAX_GHOST_NOTES) {
 				ghosts.push(new GhostNote({ duration }));
 				remaining -= value;
+			}
+			if (ghosts.length >= MAX_GHOST_NOTES) {
+				break;
 			}
 		}
 		return ghosts;
 	}
 }
+
+const MAX_GHOST_NOTES = 256;
 
 // MusicXML <type> -> vexflow duration code; rests append 'r'.
 const DURATION_CODES: Record<string, string> = {

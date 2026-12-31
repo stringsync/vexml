@@ -25,6 +25,7 @@ type OpenTuplet = {
 };
 
 type TupletSpan<T extends StemmableNote> = OpenTuplet & {
+	end: number;
 	parent: TupletSpan<T> | null;
 	group: T[];
 	location: number;
@@ -66,6 +67,7 @@ export class TupletBuilder {
 	): DisplayTuplet[] {
 		const open = new Map<string, TupletSpan<T>>();
 		const closed: TupletSpan<T>[] = [];
+		const rescaled = new Set<T>();
 		chords.forEach((chord, i) => {
 			for (const tuplet of chord.lead.tuplets) {
 				const number = tuplet.number;
@@ -83,6 +85,7 @@ export class TupletBuilder {
 					}
 					open.set(number, {
 						start: i,
+						end: i,
 						depth,
 						maxDepth: depth,
 						parent,
@@ -101,15 +104,22 @@ export class TupletBuilder {
 					continue;
 				}
 				open.delete(number);
+				opened.end = i;
 				opened.group = chords
 					.slice(opened.start, i + 1)
+					.filter((c) => !c.lead.isGrace)
 					.map((c) => byLead.get(c.lead))
 					.filter((n): n is T => n !== undefined);
 				if (opened.group.length > 0) {
 					// A tuplet starting on a print-object="no" note is suppressed visually,
 					// but its notes' ticks still rescale so the voice keeps its timing.
 					if (!opened.lead.printObject) {
-						this.rescaleSuppressed(opened.group, opened);
+						this.rescaleSpan(
+							chords.slice(opened.start, i + 1),
+							byLead,
+							opened,
+							rescaled,
+						);
 					} else {
 						closed.push(opened);
 					}
@@ -150,6 +160,9 @@ export class TupletBuilder {
 		}
 		// Construct DisplayTuplets in closing order (inner before outer) so vexflow's
 		// note.getTupletStack() orders same-side nested brackets inner-to-outer.
+		// Each note's ticks rescale once from its own <time-modification> rather than
+		// once per enclosing bracket, so nested tuplets and display-only ratios keep
+		// exact timing.
 		const tuplets: DisplayTuplet[] = [];
 		for (const span of closed) {
 			const isOuter = span.maxDepth > span.depth;
@@ -159,9 +172,16 @@ export class TupletBuilder {
 				sameSideNested: span.sameSideNested,
 				isOuter,
 				isInner,
+				applyTicks: false,
 			});
 			if (built) {
 				tuplets.push(built);
+				this.rescaleSpan(
+					chords.slice(span.start, span.end + 1),
+					byLead,
+					span,
+					rescaled,
+				);
 			}
 		}
 		return tuplets;
@@ -235,6 +255,7 @@ export class TupletBuilder {
 						}
 						const group = voiceChords
 							.slice(opened.start, i + 1)
+							.filter((c) => !c.lead.isGrace)
 							.map((c) => byLead.get(c.lead))
 							.filter((n): n is T => n !== undefined);
 						const first = group[0];
@@ -266,28 +287,44 @@ export class TupletBuilder {
 		return tuplets;
 	}
 
-	private rescaleSuppressed<T extends StemmableNote>(
-		group: T[],
+	private rescaleSpan<T extends StemmableNote>(
+		spanChords: readonly Chord[],
+		byLead: Map<Note, T>,
 		opened: OpenTuplet,
+		rescaled: Set<T>,
 	): void {
-		const first = group[0];
+		const realChords = spanChords.filter((c) => !c.lead.isGrace);
+		const first = realChords
+			.map((c) => byLead.get(c.lead))
+			.find((n): n is T => n !== undefined);
 		if (!first) {
 			return;
 		}
-		const ratio = opened.lead.timeModification;
-		const numNotes = opened.display?.numNotes ?? ratio?.actual;
-		const notesOccupied = opened.display?.notesOccupied ?? ratio?.normal;
-		if (!numNotes || !notesOccupied || numNotes <= 0 || notesOccupied <= 0) {
-			return;
-		}
 		if (
-			group.length === 1 &&
+			realChords.length === 1 &&
 			!needsTickRescale(opened.lead, first, this.reader)
 		) {
 			return;
 		}
-		for (const note of group) {
-			note.applyTickMultiplier(notesOccupied, numNotes);
+		for (const chord of realChords) {
+			const note = byLead.get(chord.lead);
+			if (!note || rescaled.has(note)) {
+				continue;
+			}
+			const tm = chord.lead.timeModification;
+			if (!tm || tm.actual <= 0 || tm.normal <= 0) {
+				continue;
+			}
+			if (tm.actual !== tm.normal) {
+				const mul =
+					typeof note.getTickMultiplier === 'function'
+						? note.getTickMultiplier()
+						: null;
+				if (!mul || mul.numerator === mul.denominator) {
+					note.applyTickMultiplier(tm.normal, tm.actual);
+				}
+			}
+			rescaled.add(note);
 		}
 	}
 
@@ -296,6 +333,7 @@ export class TupletBuilder {
 		opened: OpenTuplet,
 		overrides: {
 			rescale?: boolean;
+			applyTicks?: boolean;
 			location?: number;
 			sameSideNested?: number;
 			isOuter?: boolean;
@@ -308,11 +346,22 @@ export class TupletBuilder {
 		}
 		const { depth, maxDepth, placement, display, lead } = opened;
 		const ratio = lead.timeModification;
-		const numNotes = display?.numNotes ?? ratio?.actual;
-		const notesOccupied = display?.notesOccupied ?? ratio?.normal;
+		const numNotes = ratio?.actual ?? display?.numNotes;
+		const notesOccupied = ratio?.normal ?? display?.notesOccupied;
+		const displayActual = display?.numNotes ?? ratio?.actual;
+		const displayNormal = display?.notesOccupied ?? ratio?.normal;
+		const displayRatio =
+			displayActual != null &&
+			displayNormal != null &&
+			Number.isSafeInteger(displayActual) &&
+			displayActual > 0 &&
+			Number.isSafeInteger(displayNormal) &&
+			displayNormal > 0
+				? ([displayActual, displayNormal] as [number, number])
+				: undefined;
 		// A single-note tuplet (e.g. a tremolo abbreviating repeated tuplets) needs
 		// an explicit ratio; without one vexflow would default numNotes to 1.
-		if (group.length === 1 && numNotes == null) {
+		if (group.length === 1 && displayActual == null) {
 			return null;
 		}
 		const location =
@@ -353,6 +402,10 @@ export class TupletBuilder {
 			curved: display?.curved ?? false,
 			bracketWidth: this.appearance.lineWidth('tuplet bracket'),
 			rescale,
+			...(overrides.applyTicks !== undefined && {
+				applyTicks: overrides.applyTicks,
+			}),
+			...(displayRatio !== undefined && { displayRatio }),
 			// Signed the way vexflow's own nesting offset is: away from the stave.
 			yOffset:
 				sameSideNested === 0
@@ -543,11 +596,17 @@ function isPartOfLongerBeam(group: readonly StemmableNote[]): boolean {
  * eighth time-modification), so rescaling it by 2/3 would misalign voices; traditional dotted
  * notation (a dotted quarter lasting 1 beat) needs the 2/3 multiplier.
  */
-function needsTickRescale(
+export function needsTickRescale(
 	lead: Note,
 	note: StemmableNote,
 	reader: ScoreReader,
 ): boolean {
+	if (
+		typeof reader.beatsOf !== 'function' ||
+		typeof note.getIntrinsicTicks !== 'function'
+	) {
+		return true;
+	}
 	const actualBeats = reader.beatsOf(lead);
 	if (actualBeats === null) {
 		return true;

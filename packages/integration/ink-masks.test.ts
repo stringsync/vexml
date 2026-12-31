@@ -1,25 +1,26 @@
-import { beforeEach, describe, expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type InkMask, renderers } from '@vexml/renderer';
 import { InkMap } from '../vex/ink-map';
 
+const NOTE_XML = readFileSync(
+	join(import.meta.dir, '__data__/note.musicxml'),
+	'utf8',
+);
+
 /** A mask replay must land on the pixels the complete render actually drew. */
 describe('element ink masks', () => {
-	let xml: string;
-	beforeEach(() => {
-		xml = readFileSync(join(import.meta.dir, '__data__/note.musicxml'), 'utf8');
-	});
-	it('vexml masks line up with a complete note render', async () => {
+	it.concurrent('vexml masks line up with a complete note render', async () => {
 		const { image, result } = await renderers
-			.vexml({ musicXML: xml })
+			.vexml({ musicXML: NOTE_XML })
 			.eval((context) => context.inkMasks());
 		const difference = compare(result, InkMap.fromPng(image));
 		expect(result.length).toBeGreaterThan(0);
 		expect(difference.pixels).toBeGreaterThan(50);
 		expect(difference.outside).toBe(0);
 	}, 30000);
-	it('vexml masks separate accent, strong-accent and tenuto glyphs', async () => {
+	it.concurrent('vexml masks separate accent, strong-accent and tenuto glyphs', async () => {
 		const articulations = readFileSync(
 			join(import.meta.dir, '__data__/engraving/articulation-marks.musicxml'),
 			'utf8',
@@ -36,18 +37,18 @@ describe('element ink masks', () => {
 		const difference = compare(result, InkMap.fromPng(image));
 		expect(difference.outside).toBe(0);
 	}, 30000);
-	it('osmd masks line up with a complete note render', async () => {
+	it.concurrent('osmd masks line up with a complete note render', async () => {
 		const { image, result } = await renderers
-			.osmd({ musicXML: xml })
+			.osmd({ musicXML: NOTE_XML })
 			.eval((context) => context.inkMasks());
 		const difference = compare(result, InkMap.fromPng(image));
 		expect(result.length).toBeGreaterThan(0);
 		expect(difference.pixels).toBeGreaterThan(50);
 		expect(difference.outside).toBe(0);
 	}, 30000);
-	it('alphatab masks line up with a complete note render', async () => {
+	it.concurrent('alphatab masks line up with a complete note render', async () => {
 		const { image, result } = await renderers
-			.alphatab({ musicXML: xml })
+			.alphatab({ musicXML: NOTE_XML })
 			.eval((context) => context.inkMasks());
 		const difference = compare(result, InkMap.fromPng(image));
 		expect(result.length).toBeGreaterThan(0);

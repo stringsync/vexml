@@ -52,6 +52,8 @@ export type LyricAnnotationOptions = {
 	spans?: readonly LyricSpan[];
 	/** Owning `<lyric>` element, for hit-target provenance. */
 	source?: MElement | null;
+	/** Stable `(voice, verse)` key across gaps and system breaks. */
+	verseKey?: string;
 };
 
 /*
@@ -80,6 +82,7 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 	readonly color: string | null;
 	readonly spans: readonly LyricSpan[];
 	readonly source: MElement | null;
+	verseKey?: string;
 
 	private baselineY = 0;
 	private positionX = 0;
@@ -106,11 +109,16 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 		this.color = opts.color ?? null;
 		this.spans = opts.spans ?? [];
 		this.source = opts.source ?? null;
+		if (opts.verseKey !== undefined) {
+			this.verseKey = opts.verseKey;
+		}
 		this.setVerticalJustification(
 			this.placement === 'above'
 				? Annotation.VerticalJustify.TOP
 				: Annotation.VerticalJustify.BOTTOM,
 		);
+		// Annotation.format reserves the syllable's width on the side this names.
+		this.setJustification(this.justify);
 		// Lyrics are positioned on a shared row baseline by LyricPlacer rather than
 		// stacked off each note, so VexFlow tuplets should not push past them.
 		this.phraseManaged = true;
@@ -144,6 +152,14 @@ export class LyricAnnotation extends Annotation implements LyricMark {
 	 * would land on the same row and overprint. */
 	shiftVerses(rows: number): void {
 		this.verseIndex += rows;
+	}
+
+	setVerseIndex(index: number): void {
+		this.verseIndex = index;
+	}
+
+	setVerseKey(verseKey: string): void {
+		this.verseKey = verseKey;
 	}
 
 	/*

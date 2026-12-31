@@ -137,9 +137,13 @@ export async function writeGeometry(
 		}
 	}
 	await fs.mkdir(dir);
-	await fs.write(filePath, formatGeometry(geometry));
+	const tmp = `${filePath}.${process.pid}.${++atomicSeq}.tmp`;
+	await fs.write(tmp, formatGeometry(geometry));
+	await fs.rename(tmp, filePath);
 	return true;
 }
+
+let atomicSeq = 0;
 
 async function readExistingGeometry(
 	fs: Fs,

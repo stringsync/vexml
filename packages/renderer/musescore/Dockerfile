@@ -24,6 +24,10 @@ ENV QT_QPA_PLATFORM=offscreen \
 # the preference key export/png/useTransparency splits into section + backslash).
 RUN mkdir -p /tmp/.config/MuseScore \
 	&& printf '[export]\npng\\useTransparency=false\n' \
-		> /tmp/.config/MuseScore/MuseScore3.ini
+		> /tmp/.config/MuseScore/MuseScore3.ini \
+	&& useradd --no-create-home --shell /usr/sbin/nologin musescore \
+	&& chown -R musescore:musescore /tmp/runtime /tmp/.config
+
+USER musescore
 
 ENTRYPOINT ["mscore3"]

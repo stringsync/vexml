@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { PNG } from 'pngjs';
 import { Engraving, type EngravingCheck } from './engraving';
@@ -76,6 +76,13 @@ interface WriteMarksOptions {
 	writePng: boolean;
 }
 
+let atomicSeq = 0;
+function writeFileAtomic(dest: string, data: Buffer | string): void {
+	const tmp = `${dest}.${process.pid}.${++atomicSeq}.tmp`;
+	writeFileSync(tmp, data);
+	renameSync(tmp, dest);
+}
+
 function writeMarksFiles(
 	engraving: Engraving,
 	marks: EngravingMark[],
@@ -101,10 +108,10 @@ function writeMarksFiles(
 			height: decoded.height,
 			marks,
 		};
-		writeFileSync(jsonPath, `${JSON.stringify(payload, null, '\t')}\n`);
+		writeFileAtomic(jsonPath, `${JSON.stringify(payload, null, '\t')}\n`);
 	}
 	if (needPng) {
-		writeFileSync(pngPath, renderMarkedImage(engraving.image, marks));
+		writeFileAtomic(pngPath, renderMarkedImage(engraving.image, marks));
 	}
 	return { jsonPath, pngPath };
 }

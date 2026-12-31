@@ -6,12 +6,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 194,
+				"x": 195,
 				"y": 562
 			},
 			"to": {
-				"x": 225,
-				"y": 585
+				"x": 226,
+				"y": 590
 			},
 			"label": "Slur to chord top",
 			"note": "Slur to chord top",

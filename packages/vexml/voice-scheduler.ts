@@ -1,8 +1,10 @@
 import { Disposer, type Resource } from 'core/disposable';
 import { hasPitchModulation } from './midi-math';
+import { expandOrnament } from './ornament-playback';
 import type {
 	AttackStyle,
 	NoteExpression,
+	OrnamentPlayback,
 	PedalEvent,
 	PedalKind,
 	PitchPoint,
@@ -190,22 +192,36 @@ export class VoiceScheduler {
 						typeof timing.spanMs === 'number'
 							? timing.spanMs
 							: timing.spanMs?.get(nextNote);
-					const durationMs =
+					const scoreSpanMs =
 						rawSpanMs !== undefined && rawSpanMs > 0
-							? rawSpanMs / rate
-							: DEFAULT_SOUNDING_MS;
+							? rawSpanMs
+							: DEFAULT_SOUNDING_MS * rate;
+					const durationMs = scoreSpanMs / rate;
+					const rawExpression = nextNote.getExpression();
+					const nextOrnament = rawExpression.ornament ?? null;
 					const nextExpression = this.buildVoiceExpression(
 						part,
-						nextNote.getExpression(),
+						rawExpression,
 						durationMs,
 					);
 					if (nextExpression.letRing) {
 						voice.letRing = true;
 					}
-					const nextModulated = hasPitchModulation(nextExpression);
-					if (nextModulated || voice.hadPitchModulation) {
-						voice.modulate(nextExpression);
-						voice.hadPitchModulation = nextModulated;
+					if (nextOrnament) {
+						voice.continueOrnament(
+							nextNote,
+							rawExpression,
+							nextOrnament,
+							scoreSpanMs,
+							rate,
+						);
+					} else {
+						voice.finishOrnamentOnPrincipal(nextExpression);
+						const nextModulated = hasPitchModulation(nextExpression);
+						if (nextModulated || voice.hadPitchModulation) {
+							voice.modulate(nextExpression);
+							voice.hadPitchModulation = nextModulated;
+						}
 					}
 					break;
 				}
@@ -237,27 +253,37 @@ export class VoiceScheduler {
 		}
 
 		if (active.letRing) {
-			const sounding = active.detachSounding();
-			if (sounding) {
-				this.holdByPitch(this.letRingHeld, active.part, active.pitch, sounding);
+			for (const entry of active.detachSounding()) {
+				this.holdByPitch(
+					this.letRingHeld,
+					active.part,
+					entry.pitch,
+					entry.voice,
+				);
 			}
 			return;
 		}
 
 		if (capturedBySostenuto && this.sostenutoDepth.has(active.part)) {
-			const sounding = active.detachSounding();
-			if (sounding) {
+			const entries = active.detachSounding();
+			if (entries.length > 0) {
 				const set = this.sostenutoHeld.get(active.part) ?? new Set<Resource>();
 				this.sostenutoHeld.set(active.part, set);
-				set.add(sounding);
+				for (const entry of entries) {
+					set.add(entry.voice);
+				}
 			}
 			return;
 		}
 
 		if (!active.usesHardwareDamper() && this.damperDepth.has(active.part)) {
-			const sounding = active.detachSounding();
-			if (sounding) {
-				this.holdByPitch(this.damperHeld, active.part, active.pitch, sounding);
+			for (const entry of active.detachSounding()) {
+				this.holdByPitch(
+					this.damperHeld,
+					active.part,
+					entry.pitch,
+					entry.voice,
+				);
 			}
 			return;
 		}
@@ -294,13 +320,15 @@ export class VoiceScheduler {
 				: undefined;
 
 		const graces = note.getGraceNotes();
-		const rawOnsetDelayMs =
-			graces.length === 0 ? expression.onsetDelayMs / rate : 0;
+		const graceDurationMs = GRACE_DURATION_MS / rate;
+		const graceRunMs =
+			graces.filter((grace) => grace.getPitch()).length * graceDurationMs;
+		const rawOnsetDelayMs = expression.onsetDelayMs / rate;
 		const onsetDelayMs =
 			realSpanMs !== undefined
 				? Math.min(
 						rawOnsetDelayMs,
-						Math.max(0, realSpanMs - MIN_AFTER_DELAY_MS),
+						Math.max(0, realSpanMs - graceRunMs - MIN_AFTER_DELAY_MS),
 					)
 				: rawOnsetDelayMs;
 
@@ -323,25 +351,129 @@ export class VoiceScheduler {
 			soundingMs,
 		);
 
-		const pending = new Disposer();
-		let sounding: PlaybackVoice | null = null;
+		let pending = new Disposer();
+		let sounding: SoundingEntry[] = [];
 		let hardwareDamper = false;
 		let disposed = false;
+		let lastStruckPitch: string | null = null;
 
-		const strikeMain = () => {
-			if (disposed) {
+		const resetPending = () => {
+			pending.dispose();
+			pending = new Disposer();
+		};
+
+		const disposeSounding = () => {
+			for (const entry of sounding) {
+				entry.voice.dispose();
+			}
+			sounding = [];
+		};
+
+		const strikePitches = (
+			pitches: readonly string[],
+			voiceExpr: VoiceExpression,
+		) => {
+			disposeSounding();
+			if (disposed || pitches.length === 0) {
 				return;
 			}
 			const target = this.currentTarget();
 			if (!target) {
 				return;
 			}
-			// Re-striking a pitch held by damper or let-ring clears the prior tail cleanly.
-			this.releaseHeldPitch(this.damperHeld, part, pitch);
-			this.releaseHeldPitch(this.letRingHeld, part, pitch);
 			hardwareDamper = target.setPedal !== undefined;
-			sounding = target.play(part, pitch, currentExpression);
-			if (gateMs !== undefined) {
+			for (const strikePitch of pitches) {
+				// Re-striking a pitch held by damper or let-ring clears the prior tail cleanly.
+				this.releaseHeldPitch(this.damperHeld, part, strikePitch);
+				this.releaseHeldPitch(this.letRingHeld, part, strikePitch);
+				sounding.push({
+					pitch: strikePitch,
+					voice: target.play(part, strikePitch, voiceExpr),
+				});
+			}
+			lastStruckPitch = pitches[0] ?? lastStruckPitch;
+		};
+
+		const scheduleOrnament = (
+			ownerNote: PlayableNote,
+			expr: NoteExpression,
+			ornament: OrnamentPlayback,
+			scoreSpanMs: number,
+			playRate: number,
+			tiedForward: boolean,
+			flipStart: boolean,
+		) => {
+			const subNotes = expandOrnament(pitch, ornament, scoreSpanMs, {
+				flipStart,
+			});
+			for (const [i, sub] of subNotes.entries()) {
+				const isLast = i === subNotes.length - 1;
+				const realStartMs = sub.startMs / playRate;
+				const realDurMs = sub.durationMs / playRate;
+				const lastGateMs =
+					isLast &&
+					!tiedForward &&
+					!expr.letRing &&
+					expr.gate < 1 &&
+					sub.pitches.length > 0
+						? Math.max(MIN_GATE_MS, realDurMs * expr.gate)
+						: undefined;
+				const subSoundingMs = lastGateMs ?? Math.max(MIN_GATE_MS, realDurMs);
+				const subAttack =
+					i === 0 || ornament.kind === 'tremolo' ? expr.attack : 'legato';
+				const subExpr = this.buildVoiceExpression(
+					part,
+					{
+						...expr,
+						attack: subAttack,
+						letRing: isLast && expr.letRing,
+						pitchCurve: isLast ? expr.pitchCurve : [],
+						vibrato: isLast ? expr.vibrato : null,
+					},
+					subSoundingMs,
+				);
+				const runStep = () => {
+					if (disposed) {
+						return;
+					}
+					currentExpression = subExpr;
+					strikePitches(sub.pitches, subExpr);
+					if (lastGateMs !== undefined) {
+						pending.use(
+							this.timer.setTimeout(() => this.release(ownerNote), lastGateMs),
+						);
+					}
+				};
+				if (realStartMs <= 0) {
+					runStep();
+				} else {
+					pending.use(this.timer.setTimeout(runStep, realStartMs));
+				}
+			}
+		};
+
+		const ornament = expression.ornament ?? null;
+		const scoreRemainingMs =
+			remainingMs !== undefined ? remainingMs * rate : DEFAULT_SOUNDING_MS;
+
+		const strikeMain = () => {
+			if (disposed) {
+				return;
+			}
+			if (ornament) {
+				scheduleOrnament(
+					note,
+					expression,
+					ornament,
+					scoreRemainingMs,
+					rate,
+					Boolean(timing.tiedForward),
+					false,
+				);
+				return;
+			}
+			strikePitches([pitch], currentExpression);
+			if (gateMs !== undefined && sounding.length > 0) {
 				pending.use(this.timer.setTimeout(() => this.release(note), gateMs));
 			}
 		};
@@ -351,16 +483,51 @@ export class VoiceScheduler {
 			pitch,
 			letRing: expression.letRing,
 			hadPitchModulation: hasPitchModulation(currentExpression),
-			isSounding: () => sounding !== null,
+			isSounding: () => sounding.length > 0,
 			usesHardwareDamper: () => hardwareDamper,
 			modulate: (nextExpression) => {
 				currentExpression = nextExpression;
-				sounding?.modulate?.(nextExpression);
+				for (const entry of sounding) {
+					entry.voice.modulate?.(nextExpression);
+				}
+			},
+			continueOrnament: (
+				nextNote,
+				nextExpr,
+				nextOrnament,
+				nextScoreSpanMs,
+				nextRate,
+			) => {
+				resetPending();
+				const firstCandidate =
+					expandOrnament(pitch, nextOrnament, nextScoreSpanMs)[0]?.pitches[0] ??
+					null;
+				const flipStart =
+					lastStruckPitch !== null && firstCandidate === lastStruckPitch;
+				scheduleOrnament(
+					nextNote,
+					nextExpr,
+					nextOrnament,
+					nextScoreSpanMs,
+					nextRate,
+					true,
+					flipStart,
+				);
+			},
+			finishOrnamentOnPrincipal: (nextExpression) => {
+				if (
+					sounding.length > 0 &&
+					sounding.every((entry) => entry.pitch !== pitch)
+				) {
+					resetPending();
+					currentExpression = nextExpression;
+					strikePitches([pitch], nextExpression);
+				}
 			},
 			detachSounding: () => {
-				const resource = sounding;
-				sounding = null;
-				return resource;
+				const entries = sounding;
+				sounding = [];
+				return entries;
 			},
 			cancelTimers: () => {
 				pending.dispose();
@@ -368,8 +535,7 @@ export class VoiceScheduler {
 			dispose: () => {
 				disposed = true;
 				pending.dispose();
-				sounding?.dispose();
-				sounding = null;
+				disposeSounding();
 			},
 		};
 		this.voices.set(note, activeVoice);
@@ -377,7 +543,6 @@ export class VoiceScheduler {
 		if (graces.length > 0) {
 			// Grace notes take no timeline span, so pluck them ahead of the main note.
 			let offsetMs = 0;
-			const graceDurationMs = GRACE_DURATION_MS / rate;
 			for (const grace of graces) {
 				const gracePitch = grace.getPitch();
 				if (gracePitch) {
@@ -399,7 +564,8 @@ export class VoiceScheduler {
 					offsetMs += graceDurationMs;
 				}
 			}
-			pending.use(this.timer.setTimeout(strikeMain, offsetMs));
+			// A rolled note keeps its place in the roll once its graces have played.
+			pending.use(this.timer.setTimeout(strikeMain, offsetMs + onsetDelayMs));
 			return;
 		}
 
@@ -498,7 +664,7 @@ export class VoiceScheduler {
 				this.sostenutoDepth.set(event.partId, depth);
 				target?.setPedal?.(event.partId, 'sostenuto', depth);
 				if (!alreadyDown) {
-					// Capture voices already sounding in this part when sostenuto engages.
+					// Sostenuto holds only voices already sounding on depress, not notes struck afterward.
 					const captured = new Set<ActiveVoice>();
 					for (const voice of this.voices.values()) {
 						if (voice.part === event.partId && voice.isSounding()) {
@@ -693,6 +859,11 @@ export interface VoiceSchedulerOptions {
 	readonly pedalEvents?: readonly PedalEvent[];
 }
 
+interface SoundingEntry {
+	readonly pitch: string;
+	readonly voice: PlaybackVoice;
+}
+
 interface ActiveVoice {
 	readonly part: string;
 	readonly pitch: string;
@@ -701,7 +872,15 @@ interface ActiveVoice {
 	isSounding(): boolean;
 	usesHardwareDamper(): boolean;
 	modulate(expression: VoiceExpression): void;
-	detachSounding(): Resource | null;
+	continueOrnament(
+		nextNote: PlayableNote,
+		expression: NoteExpression,
+		ornament: OrnamentPlayback,
+		scoreSpanMs: number,
+		rate: number,
+	): void;
+	finishOrnamentOnPrincipal(expression: VoiceExpression): void;
+	detachSounding(): SoundingEntry[];
 	cancelTimers(): void;
 	dispose(): void;
 }

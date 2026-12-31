@@ -1,6 +1,6 @@
 import type { RenderContext } from 'vexflow/core';
 import { DEFAULT_HYPHEN_DISTANCE, LYRIC_PADDING } from './constants';
-import type { LyricPlacement } from './lyric-mark';
+import { type LyricPlacement, lyricVerseKey } from './lyric-mark';
 import type { PinnedMeasure } from './lyric-melismas';
 import type { PinnedSyllable } from './lyric-placer';
 import { RecordingCanvasContext } from './recording-canvas-context';
@@ -68,7 +68,7 @@ export function drawSystemHyphens(input: SystemHyphenInput): void {
 		if (p.system !== system) {
 			continue;
 		}
-		const key = `${p.row}:${p.lyric.placement}:${p.verseIndex}`;
+		const key = `${p.row}:${p.lyric.placement}:${lyricVerseKey(p.lyric)}`;
 		let list = groups.get(key);
 		if (!list) {
 			list = [];
@@ -93,7 +93,7 @@ export function drawSystemHyphens(input: SystemHyphenInput): void {
 				system - 1,
 				first.row,
 				first.lyric.placement,
-				first.verseIndex,
+				lyricVerseKey(first.lyric),
 			)
 		) {
 			const to = first.left + LYRIC_PADDING;
@@ -301,13 +301,12 @@ function avoidNoteheads(
 	return leftCandidate ?? rightCandidate ?? ideal;
 }
 
-/* Whether the last syllable of `(system, row, placement, verseIndex)` opened or continued a word. */
 function endedHyphenated(
 	pinned: readonly PinnedSyllable[],
 	system: number,
 	row: number,
 	placement: LyricPlacement,
-	verseIndex: number,
+	verseKey: string,
 ): boolean {
 	let last: PinnedSyllable | undefined;
 	for (const p of pinned) {
@@ -315,7 +314,7 @@ function endedHyphenated(
 			p.system === system &&
 			p.row === row &&
 			p.lyric.placement === placement &&
-			p.verseIndex === verseIndex &&
+			lyricVerseKey(p.lyric) === verseKey &&
 			(!last || p.left >= last.left)
 		) {
 			last = p;

@@ -9,10 +9,13 @@ import {
 	Accidental,
 	Barline,
 	BarNote,
+	Beam,
 	Bend,
 	Clef,
 	ClefNote,
-	type Element,
+	Dot,
+	GhostNote,
+	GraceNote,
 	GraceNoteGroup,
 	getBottomY,
 	getInitialOffset,
@@ -27,7 +30,7 @@ import {
 	Stem,
 	type StemmableNote,
 	Stroke,
-	TabNote,
+	type TabNote,
 	type TabStave,
 	type Tickable,
 	TickContext,
@@ -52,6 +55,7 @@ import {
 	LYRIC_ABOVE_Y_OFFSET,
 	LYRIC_NOTE_CLEARANCE,
 	LYRIC_Y_OFFSET,
+	STAVE_LINE_DISTANCE,
 	TAB_CURVE_RISE,
 	TECHNICAL_EDGE_GAP,
 	TECHNICAL_ROW_GAP,
@@ -60,6 +64,8 @@ import {
 	TUPLET_SLUR_GAP,
 } from './constants';
 import { DisplayTuplet } from './display-tuplet';
+import { FingeringAnnotation } from './fingering-annotation';
+import { beatKey } from './harmony-spacing';
 import { Ink } from './ink';
 import { InvisibleStaveNote } from './invisible-stave-note';
 import type { LyricPlacer } from './lyric-placer';
@@ -72,13 +78,15 @@ import type { ScoreReader } from './score-reader';
 import { SpacedBeam } from './spaced-beam';
 import type { SpannerBuilder } from './spanner-builder';
 import type { SpillTracker } from './spill-tracker';
-import { staveRatio } from './staff-key-signature';
+import { notationScaleOf } from './staff-key-signature';
+import { StaffScaler } from './staff-scaler';
 import { StaveArticulation } from './stave-articulation';
 import { StaveOrnament } from './stave-ornament';
-import type { TabBend } from './tab-bend';
-import { TabTextAnnotation } from './tab-text-annotation';
+import { StemWidth } from './stem-width';
+import { TabBend } from './tab-bend';
+import { pinTabPlayingMarks } from './tab-playing-marks';
+import { TechnicalAnnotation } from './technical-annotation';
 import { isTechnicalMark } from './technical-mark';
-import { VexmlGraceNote } from './vexml-grace-note';
 import { VexmlStaveNote } from './vexml-stave-note';
 import { VoiceArticulationPlacer } from './voice-articulation-placer';
 import { offsetAdjacentVoices, type VoiceTieEnds } from './voice-note-offset';
@@ -108,7 +116,8 @@ export class SystemFormatter {
 		| ReadonlyMap<StaveNote | TabNote, PaintVoice>
 		| undefined;
 	private readonly crossStaveNotes: ReadonlySet<StaveNote>;
-	private readonly shrunk = new WeakSet<object>();
+	private readonly scaler = new StaffScaler();
+	private readonly stemWidth = new StemWidth();
 	private readonly articulationPlacer = new VoiceArticulationPlacer();
 
 	constructor(private readonly opts: SystemFormatterOptions) {
@@ -183,10 +192,6 @@ export class SystemFormatter {
 	 * the columns shear apart even when the ticks match. Returns the topmost/lowest y any
 	 * content reaches so the page can grow to fit high notes and deep ledger lines.
 	 */
-	/*
-	 * A staff drawn at staff-size percent keeps its glyphs in proportion: its noteheads shrink
-	 * with the line spacing (vexflow sizes them off a fixed font scale, not the stave).
-	 */
 	private voiceTieEnds(
 		noteChords: ReadonlyArray<{ note: StaveNote; chord: Chord }>,
 	): VoiceTieEnds {
@@ -204,44 +209,6 @@ export class SystemFormatter {
 			}
 		}
 		return { starts, stops };
-	}
-
-	private shrinkNoteheads(note: Tickable, stave: Stave): void {
-		const ratio = staveRatio(stave);
-		if (ratio === 1 || !(note instanceof StaveNote)) {
-			return;
-		}
-		for (const head of note.noteHeads) {
-			if (!this.shrunk.has(head)) {
-				this.shrunk.add(head);
-				head.setFontSize(head.fontSizeInPoints * ratio);
-			}
-		}
-		// Stems, flags and accidentals are sized off the same fixed scale as the heads: a stem
-		// drawn at full length beside shrunk heads reads as a different staff.
-		const sized = [
-			...note.getModifiers().filter((m) => m.getCategory() === 'Accidental'),
-			(note as unknown as { flag?: Element }).flag,
-		];
-		for (const el of sized) {
-			if (el && !this.shrunk.has(el)) {
-				this.shrunk.add(el);
-				el.setFontSize(el.fontSizeInPoints * ratio);
-			}
-		}
-		if (!this.shrunk.has(note)) {
-			this.shrunk.add(note);
-			if (note.hasStem()) {
-				let customScale = 1;
-				if (note instanceof VexmlGraceNote && note.customScale !== null) {
-					customScale = note.customScale;
-				} else if (note instanceof VexmlStaveNote && note.flagScale !== 1) {
-					customScale = note.flagScale;
-				}
-				note.setStemLength(Stem.HEIGHT * customScale * ratio);
-				note.getStem()?.setExtension(note.getStemExtension());
-			}
-		}
 	}
 
 	formatAndDraw(
@@ -274,19 +241,58 @@ export class SystemFormatter {
 				// every beam to read real y's.
 				for (const note of vexVoice.getTickables()) {
 					note.setStave(p.stave);
-					this.shrinkNoteheads(note, p.stave);
+					this.scaler.scaleNote(note, notationScaleOf(p.stave));
 				}
+			}
+		}
+
+		for (const p of pending) {
+			for (const beam of p.beams) {
+				this.scaler.scaleBeam(beam, beamScale(beam));
 			}
 		}
 
 		// joinVoices per stave (voices on one stave share accidental/stem columns), then
 		// format every voice at once to share tick contexts across staves. The note area
 		// was sized to a global px-per-tick, so spacing stays consistent across measures.
+		const rightLimit =
+			noteEndX - Stave.defaultPadding - column.measureTrailingPad;
+		const availableWidth = Math.max(1, rightLimit - paddedStartX);
+		let harmonySpans: Map<Tickable, number> | undefined;
+		if (column.harmonyBeatSpans && column.harmonyBeatSpans.size > 0) {
+			harmonySpans = new Map();
+			for (const p of pending) {
+				for (const { note, chord } of [...p.noteChords, ...p.tabChords]) {
+					const beat = this.opts.reader.measureBeatOf(chord.lead);
+					const span =
+						beat !== null
+							? column.harmonyBeatSpans.get(beatKey(beat))
+							: undefined;
+					if (span === undefined || span <= 0) {
+						continue;
+					}
+					// Skip beats whose natural softmax share already clears the symbol so
+					// spacious bars keep their exact default note x positions.
+					const voice = note.getVoice();
+					const expected = voice
+						? voice.softmax(note.getTicks().value()) * availableWidth
+						: 0;
+					if (expected < span + 8) {
+						harmonySpans.set(note, span);
+					}
+				}
+			}
+			if (harmonySpans.size === 0) {
+				harmonySpans = undefined;
+			}
+		}
 		const formatter = new AlignedFormatter({
 			softmaxFactor: this.softmaxFactor,
+			harmonySpans,
 		});
 		for (const p of pending) {
-			this.articulationPlacer.place(p.vexVoices);
+			this.articulationPlacer.place(p.vexVoices, p.defaultStems);
+			this.prepareMergedRestFermatas(p);
 			formatter.joinVoices(p.vexVoices);
 			this.pinSimultaneousPitchedRests(p);
 			offsetAdjacentVoices(
@@ -295,11 +301,12 @@ export class SystemFormatter {
 			);
 			tuckChordAccidentals(p.vexVoices);
 		}
+		for (const p of pending) {
+			this.stackScaledMarks(p);
+		}
 		const allVoices = pending.flatMap((p) => p.vexVoices);
 		// The trailing pad is inside the stave but off-limits to the formatter, so the last
 		// note stops short of the barline and its words directive prints in the gap.
-		const rightLimit =
-			noteEndX - Stave.defaultPadding - column.measureTrailingPad;
 		let startX = paddedStartX;
 		const desiredStartX = this.desiredNoteStart(pending, column, startX);
 		if (desiredStartX > startX) {
@@ -388,9 +395,10 @@ export class SystemFormatter {
 		// tuplets sit a hair higher than the stem; the PAGE_MARGIN_TOP buffer the crop keeps
 		// above this top covers them (their own getBoundingBox is unreliable too).
 		let top = Infinity;
-		// A notation grace group's width, keyed by its main note's (shared) tick context, so a
-		// tab grace group at the same tick can match its notation counterpart by identity.
-		const notationGraceWidths = new Map<unknown, number>();
+		// A notation grace group's placement, keyed by its main note's (shared) tick context, so
+		// a tab grace group at the same tick can match its notation counterpart by identity.
+		const notationGraces = new Map<unknown, GracePlacement>();
+		const notationAfterGraces = new Map<unknown, number>();
 		const maxNotationModLeft = this.maxNotationModLeftByTick(pending);
 		for (const p of pending) {
 			if (p.isTab) {
@@ -400,9 +408,16 @@ export class SystemFormatter {
 			this.closeStaveGraces(p.vexVoices, maxNotationModLeft);
 			for (const vexVoice of p.vexVoices) {
 				for (const note of vexVoice.getTickables() as StaveNote[]) {
-					const group = this.graceGroupOf(this.translator, note);
-					if (group) {
-						notationGraceWidths.set(note.getTickContext(), group.getWidth());
+					for (const mod of note.getModifiers()) {
+						if (mod instanceof AfterGraceGroup) {
+							notationAfterGraces.set(note.getTickContext(), mod.getReach());
+						} else if (mod instanceof GraceNoteGroup) {
+							const pullback = this.releaseGraces(note, mod);
+							notationGraces.set(note.getTickContext(), {
+								width: mod.getWidth(),
+								pullback,
+							});
+						}
 					}
 				}
 			}
@@ -451,6 +466,9 @@ export class SystemFormatter {
 				}
 			}
 			for (const note of p.staveNotes) {
+				if (this.isHidden(note)) {
+					continue;
+				}
 				drop = Math.max(
 					drop,
 					this.noteBottom(note) + LYRIC_NOTE_CLEARANCE - floorY,
@@ -498,10 +516,11 @@ export class SystemFormatter {
 				this.stretchVibratos(tabStave, p.vexVoices);
 				this.stretchBends(tabStave, p.vexVoices);
 				this.pinTabAnnotations(tabStave, p);
-				this.alignTabGraces(p.vexVoices, notationGraceWidths);
+				this.alignTabGraces(p, notationGraces, notationAfterGraces, noteEndX);
 			} else {
 				this.stretchBends(p.stave, p.vexVoices);
 				this.stackMultiVoiceArticulations(p);
+				this.clearRestFermatas(p);
 			}
 			this.pinTechnicals(p);
 			// Exclude grace notes from lyric placement and melisma bounds: a grace note
@@ -567,7 +586,10 @@ export class SystemFormatter {
 				RecordingCanvasContext.withVoice(
 					this.context,
 					p.voiceTags?.[index] ?? null,
-					() => vexVoice.draw(this.context, p.stave),
+					() =>
+						this.stemWidth.drawScaled(notationScaleOf(p.stave), () =>
+							vexVoice.draw(this.context, p.stave),
+						),
 				);
 			});
 			// The mid-measure dividers vexflow drew nothing for: their BarNote reserved the
@@ -586,7 +608,10 @@ export class SystemFormatter {
 				RecordingCanvasContext.withVoice(
 					this.context,
 					this.voiceOfNote(notes[0]),
-					() => beam.setContext(this.context).drawWithStyle(),
+					() =>
+						this.stemWidth.drawScaled(beamScale(beam), () =>
+							beam.setContext(this.context).drawWithStyle(),
+						),
 				);
 				if (p.isTab) {
 					const left = notes[0]?.getStemX() ?? 0;
@@ -692,6 +717,7 @@ export class SystemFormatter {
 				);
 			}
 			this.offsetTupletsOverArticulations(p);
+			this.offsetTupletsOverTechnicals(p);
 			this.offsetTupletsOverSlurs(p);
 			this.separateOverlappingTuplets(p);
 			for (const tuplet of p.tuplets) {
@@ -749,6 +775,9 @@ export class SystemFormatter {
 				}
 			}
 			for (const note of p.staveNotes) {
+				if (this.isHidden(note)) {
+					continue;
+				}
 				const box = note.getBoundingBox();
 				bottom = Math.max(bottom, box.getY() + box.getH());
 				top = Math.min(top, this.noteTop(note), this.accidentalTop(note));
@@ -776,6 +805,20 @@ export class SystemFormatter {
 					kind: 'note',
 					band: p.row,
 				});
+				// Register note fermatas by their actual drawn ink bounds so below-stave words
+				// drop past an inverted fermata and above-stave marks clear the full arc width.
+				for (const mod of note.getModifiers()) {
+					if (mod instanceof StaveArticulation && mod.fermata) {
+						const fb = mod.inkBounds(true);
+						if (fb.w > 0 && fb.h > 0) {
+							this.collisionResolver.add({
+								rect: new Rect(fb.x, fb.y, fb.w, fb.h),
+								kind: 'note',
+								band: p.row,
+							});
+						}
+					}
+				}
 				if (heads && note.hasStem()) {
 					const { topY, baseY } = note.getStemExtents();
 					this.collisionResolver.add({
@@ -833,6 +876,11 @@ export class SystemFormatter {
 						);
 						top = Math.min(top, mrect.y);
 						this.recordStaveSpill(p, mrect);
+						this.collisionResolver.add({
+							rect: mrect,
+							kind: 'note',
+							band: p.row,
+						});
 					} else if (mod instanceof PauseMark) {
 						const mbox = mod.getBoundingBox();
 						const mrect = new Rect(
@@ -850,9 +898,8 @@ export class SystemFormatter {
 				}
 			}
 			for (const { note } of p.noteChords) {
-				const bend = this.tabBendRect(note);
-				if (bend) {
-					this.collisionResolver.add({ rect: bend, kind: 'note', band: p.row });
+				for (const rect of this.tabBendRects(note)) {
+					this.collisionResolver.add({ rect, kind: 'note', band: p.row });
 				}
 			}
 			for (const { note, chord } of p.tabChords) {
@@ -860,8 +907,7 @@ export class SystemFormatter {
 				if (rect) {
 					this.collisionResolver.add({ rect, kind: 'tie', band: p.row });
 				}
-				const bend = this.tabBendRect(note);
-				if (bend) {
+				for (const bend of this.tabBendRects(note)) {
 					this.collisionResolver.add({ rect: bend, kind: 'note', band: p.row });
 				}
 			}
@@ -891,6 +937,9 @@ export class SystemFormatter {
 			if (hasAboveLyrics) {
 				const ceilY = p.stave.getYForLine(0);
 				for (const note of p.staveNotes) {
+					if (this.isHidden(note)) {
+						continue;
+					}
 					const noteRise =
 						ceilY - (this.noteTop(note) - LYRIC_ABOVE_NOTE_CLEARANCE);
 					this.lyricPlacer.requestRise(column.systemIndex, p.row, noteRise);
@@ -970,6 +1019,33 @@ export class SystemFormatter {
 			}
 		}
 		return { top, bottom };
+	}
+
+	/*
+	 * vexflow places a rest's fermata off the line the rest sits on, not its glyph, so a tall
+	 * rest pushed off centre by another voice runs into it. Move the fermata past the glyph.
+	 */
+	private clearRestFermatas(p: PendingStave): void {
+		const gap = p.stave.getSpacingBetweenLines() / 4;
+		for (const rest of p.staveNotes) {
+			const ink = rest.isRest() ? rest.getHeadInk()[0] : undefined;
+			if (!ink || rest.renderOptions.draw === false) {
+				continue;
+			}
+			for (const mod of rest.getModifiers()) {
+				if (!(mod instanceof StaveArticulation && mod.fermata)) {
+					continue;
+				}
+				const box = mod.inkBounds(true);
+				const shift =
+					mod.getPosition() === Modifier.Position.BELOW
+						? Math.max(0, ink.y + ink.h + gap - box.y)
+						: Math.min(0, ink.y - gap - (box.y + box.h));
+				if (shift !== 0) {
+					mod.setStackShiftY(mod.getStackShiftY() + shift);
+				}
+			}
+		}
 	}
 
 	/*
@@ -1153,6 +1229,91 @@ export class SystemFormatter {
 	}
 
 	/*
+	 * Ensure every tuplet bracket/numeral clears same-side technical marks (fingerings,
+	 * <pluck> letters, string numbers) on any voice or grace note whose horizontal ink
+	 * overlaps the tuplet span (DisplayTuplet.getYPosition only checks the tuplet's own notes).
+	 */
+	private offsetTupletsOverTechnicals(p: PendingStave): void {
+		if (p.isTab || p.tuplets.length === 0) {
+			return;
+		}
+		const allNotes: StaveNote[] = [...p.staveNotes];
+		const seenNotes = new Set<StaveNote>(p.staveNotes);
+		for (const voice of p.vexVoices) {
+			for (const tickable of voice.getTickables()) {
+				for (const mod of tickable.getModifiers()) {
+					if (mod instanceof GraceNoteGroup) {
+						for (const grace of mod.getGraceNotes()) {
+							if (grace instanceof StaveNote && !seenNotes.has(grace)) {
+								seenNotes.add(grace);
+								allNotes.push(grace);
+							}
+						}
+					}
+				}
+			}
+		}
+		const space = p.stave.getSpacingBetweenLines();
+		for (const tuplet of p.tuplets) {
+			if (!(tuplet instanceof DisplayTuplet)) {
+				continue;
+			}
+			const notes = tuplet.getNotes();
+			const first = notes[0];
+			const last = notes[notes.length - 1];
+			if (!first || !last) {
+				continue;
+			}
+			const ownNotes = new Set<object>(notes);
+			const bracketed = tuplet.isBracketed();
+			const tLeft = bracketed ? first.getTieLeftX() - 5 : first.getAbsoluteX();
+			const tRight = bracketed ? last.getTieRightX() + 5 : last.getAbsoluteX();
+			const above = tuplet.getLocation() === Tuplet.LOCATION_TOP;
+			const hook = bracketed ? 10 : TUPLET_NUMERAL_HALF_HEIGHT;
+			const pad = hook + space / 4;
+			const nestingOffset = tuplet.getNestingOffset();
+			let delta = 0;
+			for (const note of allNotes) {
+				if (
+					ownNotes.has(note) ||
+					note.isRest() ||
+					note.renderOptions.draw === false
+				) {
+					continue;
+				}
+				for (const mod of note.getModifiers()) {
+					if (!(mod instanceof TechnicalAnnotation) || mod.below !== !above) {
+						continue;
+					}
+					const bounds = mod.inkVerticalBounds();
+					if (!bounds) {
+						continue;
+					}
+					const centerX = note.getModifierStartXY(
+						Modifier.Position.ABOVE,
+						mod.getIndex() ?? 0,
+					).x;
+					const halfW = mod.inkHalfWidth();
+					if (centerX + halfW <= tLeft - 2 || centerX - halfW >= tRight + 2) {
+						continue;
+					}
+					const baseY = tuplet.bracketYAt(centerX) - nestingOffset;
+					if (above) {
+						const target = bounds.top - pad;
+						delta = Math.min(delta, target - baseY);
+					} else {
+						const target = bounds.bottom + pad;
+						delta = Math.max(delta, target - baseY);
+					}
+				}
+			}
+			if (delta !== 0) {
+				tuplet.shiftYOffset(delta);
+			}
+		}
+	}
+
+	/*
 	 * Separate horizontally overlapping same-side bracketed tuplets from different voices
 	 * (such as simultaneous 3:4 and 7:4 polyrhythms) so their brackets and numerals stay clear.
 	 */
@@ -1184,8 +1345,10 @@ export class SystemFormatter {
 			const above = tuplet.getLocation() === Tuplet.LOCATION_TOP;
 			let yPos = tuplet.getYPosition();
 			let shifted = 0;
-			let moved = true;
-			while (moved) {
+			let moved =
+				Number.isFinite(yPos) && Number.isFinite(minStep) && minStep > 0;
+			const maxIter = placed.length + 1;
+			for (let iter = 0; moved && iter < maxIter; iter++) {
 				moved = false;
 				for (const other of placed) {
 					if (other.above !== above) {
@@ -1199,6 +1362,10 @@ export class SystemFormatter {
 					}
 					if (Math.abs(yPos - other.yPos) < minStep) {
 						const target = above ? other.yPos - minStep : other.yPos + minStep;
+						if (!Number.isFinite(target)) {
+							moved = false;
+							break;
+						}
 						shifted += target - yPos;
 						yPos = target;
 						moved = true;
@@ -1312,14 +1479,17 @@ export class SystemFormatter {
 	}
 
 	/*
-	 * The collision obstacle for a tab <bend>. Same problem tabArcApexRect solves: a Bend is a
-	 * note modifier that vexflow gives no bounding box, so above-stave words placed later see
-	 * nothing there and print straight through the arrow. TabBend.inkRect rebuilds it from
-	 * its own draw geometry, after stretchBends has set the leg widths.
+	 * The collision obstacles for every tab <bend> on a note. Same problem tabArcApexRect
+	 * solves: a Bend is a note modifier that vexflow gives no bounding box, so above-stave
+	 * words placed later see nothing there and print straight through the arrow.
+	 * TabBend.inkRect rebuilds each one from its own draw geometry, after stretchBends has
+	 * set the leg widths.
 	 */
-	private tabBendRect(note: StemmableNote): Rect | null {
-		const bend = this.translator.findModifier<TabBend>(note, Bend.CATEGORY);
-		return bend?.inkRect() ?? null;
+	private tabBendRects(note: StemmableNote): Rect[] {
+		return note
+			.getModifiersByType(Bend.CATEGORY)
+			.filter((mod): mod is TabBend => mod instanceof TabBend)
+			.map((bend) => bend.inkRect());
 	}
 
 	private desiredNoteStart(
@@ -1495,7 +1665,10 @@ export class SystemFormatter {
 					}
 					const next = tickables
 						.slice(i + 1)
-						.find((t) => !(t instanceof InvisibleStaveNote));
+						.find(
+							(t) =>
+								!(t instanceof InvisibleStaveNote) && !(t instanceof GhostNote),
+						);
 					const hostRightX =
 						note.getAbsoluteX() +
 						(note instanceof StaveNote
@@ -1655,8 +1828,10 @@ export class SystemFormatter {
 	 * purpose (see formatAndDraw). Falls back to the notehead bound if the stem
 	 * extents aren't available (e.g. a stemless whole note).
 	 */
-	private noteTop(note: StaveNote): number {
-		let top = this.noteGlyphTop(note);
+	private noteTop(note: StaveNote, includeStem = true): number {
+		let top = includeStem
+			? this.noteGlyphTop(note)
+			: note.getNoteHeadBounds().yTop;
 		// Clear articulations sitting above the notehead too (e.g. a staccato dot on a
 		// stem-down note), and the stacked <technical> marks, since a chord's fingering column
 		// reaches much further than any single glyph does. They're drawn before the
@@ -1669,6 +1844,12 @@ export class SystemFormatter {
 				if (!mod.below) {
 					top = Math.min(top, mod.getBoundingBox().getY());
 				}
+			} else if (
+				mod instanceof StaveOrnament &&
+				mod.getPosition() === Modifier.Position.ABOVE &&
+				mod.getStackShiftY() < 0
+			) {
+				top = Math.min(top, mod.getBoundingBox().getY());
 			} else if (
 				mod.getCategory() === 'Articulation' &&
 				mod.getPosition() === Modifier.Position.ABOVE
@@ -1693,6 +1874,9 @@ export class SystemFormatter {
 	 * glyph that isn't over them.
 	 */
 	private accidentalTop(note: StaveNote): number {
+		if (note instanceof InvisibleStaveNote) {
+			return Infinity;
+		}
 		let top = Infinity;
 		for (const mod of note.getModifiers()) {
 			if (mod.getCategory() === 'Accidental') {
@@ -1713,6 +1897,12 @@ export class SystemFormatter {
 			const { topY, baseY } = note.getStemExtents();
 			top = Math.min(top, topY, baseY);
 		}
+		if (note instanceof VexmlStaveNote) {
+			const opposite = note.getOppositeStemExtents();
+			if (opposite) {
+				top = Math.min(top, opposite.topY, opposite.baseY);
+			}
+		}
 		return top;
 	}
 
@@ -1727,6 +1917,12 @@ export class SystemFormatter {
 		if (note.getStem()) {
 			const { topY, baseY } = note.getStemExtents();
 			bottom = Math.max(bottom, topY, baseY);
+		}
+		if (note instanceof VexmlStaveNote) {
+			const opposite = note.getOppositeStemExtents();
+			if (opposite) {
+				bottom = Math.max(bottom, opposite.topY, opposite.baseY);
+			}
 		}
 		return bottom;
 	}
@@ -1861,53 +2057,26 @@ export class SystemFormatter {
 	 * bends on the same note, and register them with the collision resolver.
 	 */
 	private pinTabAnnotations(tabStave: TabStave, p: PendingStave): void {
-		const spacing = tabStave.getSpacingBetweenLines();
-		// Top-string fret digits center on line 0 and extend roughly half a line spacing above it.
-		const defaultBaseline =
-			tabStave.getYForLine(0) - spacing * 0.55 - TECHNICAL_EDGE_GAP;
-		for (const vexVoice of p.vexVoices) {
-			for (const tickable of vexVoice.getTickables()) {
-				if (!(tickable instanceof TabNote)) {
-					continue;
-				}
-				const mods = tickable.getModifiers();
-				const annotations = mods.filter(
-					(mod): mod is TabTextAnnotation => mod instanceof TabTextAnnotation,
-				);
-				if (annotations.length === 0) {
-					continue;
-				}
-				let baseline = defaultBaseline;
-				const hasVibrato = mods.some((mod) => mod instanceof Vibrato);
-				const hasBend = mods.some((mod) => mod instanceof Bend);
-				if (hasVibrato) {
-					baseline -= 10;
-				}
-				if (hasBend) {
-					baseline -= 14;
-				}
-				const height = 14;
-				for (const ann of annotations) {
-					ann.setBaselineY(baseline);
-					ann.setStyle({ fillStyle: this.notationColor });
-					const w = ann.getWidth();
-					const annRect = new Rect(
-						tickable.getAbsoluteX() - w / 2,
-						baseline - height,
-						w,
-						height,
-					);
-					this.collisionResolver.add({
-						rect: annRect,
-						kind: 'annotation',
-						band: p.row,
-					});
-					// Report the annotation's rise so pass two opens the inter-stave gap
-					// above TAB for below-stave dynamics/hairpins on the notation staff.
-					this.recordStaveSpill(p, annRect);
-					baseline -= height + TECHNICAL_ROW_GAP;
-				}
+		const vibratoNotes = new Set<TabNote>();
+		for (const { note, chord } of p.tabChords) {
+			if (chord.notes.some((member) => member.wavyLines.length > 0)) {
+				vibratoNotes.add(note);
 			}
+		}
+		const tickables = p.vexVoices.flatMap((v) => v.getTickables());
+		for (const rect of pinTabPlayingMarks(
+			tabStave,
+			tickables,
+			vibratoNotes,
+			this.notationColor,
+			notationScaleOf(tabStave),
+		)) {
+			this.collisionResolver.add({
+				rect,
+				kind: 'annotation',
+				band: p.row,
+			});
+			this.recordStaveSpill(p, rect);
 		}
 	}
 
@@ -1927,114 +2096,342 @@ export class SystemFormatter {
 	 * column is measured off the note's glyphs alone (noteGlyphTop/noteBottom).
 	 */
 	private pinTechnicals(p: PendingStave): void {
-		const hasTechnicalMarks = p.staveNotes.some((note) =>
+		const graceGroups: GraceNoteGroup[] = [];
+		const graceNotes: StaveNote[] = [];
+		for (const voice of p.vexVoices) {
+			for (const tickable of voice.getTickables()) {
+				for (const mod of tickable.getModifiers()) {
+					if (mod instanceof GraceNoteGroup) {
+						graceGroups.push(mod);
+						for (const grace of mod.getGraceNotes()) {
+							if (grace instanceof StaveNote) {
+								graceNotes.push(grace);
+							}
+						}
+					}
+				}
+			}
+		}
+		const seenNotes = new Set(p.staveNotes);
+		const allNotes = [...p.staveNotes];
+		for (const grace of graceNotes) {
+			if (!seenNotes.has(grace)) {
+				seenNotes.add(grace);
+				allNotes.push(grace);
+			}
+		}
+		const hasTechnicalMarks = allNotes.some((note) =>
 			note.getModifiers().some(isTechnicalMark),
 		);
 		if (!hasTechnicalMarks) {
 			return;
 		}
 		// The stave reaches the notes via Voice.draw, which hasn't run yet; attach it before
-		// building slurs so slur geometry can lift colliding technical marks outside the arc.
+		// positioning grace groups and building slurs so grace x/beams/slashes and slur geometry
+		// are final when pinning technical marks.
+		for (const voice of p.vexVoices) {
+			for (const tickable of voice.getTickables()) {
+				tickable.setStave(p.stave);
+			}
+		}
 		for (const note of p.staveNotes) {
 			note.setStave(p.stave);
 		}
+		const graceBeams: Beam[] = [];
+		for (const group of graceGroups) {
+			for (const el of group.getLayoutElements()) {
+				if (el instanceof Beam) {
+					graceBeams.push(el);
+				}
+			}
+		}
+		const graceNoteSet = new Set(graceNotes);
+		const allBeams = [...p.beams, ...graceBeams];
 		const slurs = p.isTab
 			? []
 			: this.spanners
 					.buildSlurs(
-						p.noteChords.map(({ chord }) => chord),
+						[...p.noteChords, ...p.graceChords].map(({ chord }) => chord),
 						this.byLead,
 					)
 					.filter((slur) => slur.stave === p.stave && !slur.crossStave);
-		for (const note of p.staveNotes) {
-			const marks = note.getModifiers().filter(isTechnicalMark);
-			if (marks.length === 0) {
+		const noteObstacles = allNotes
+			.filter((note) => !note.isRest() && note.renderOptions.draw !== false)
+			.map((note) => {
+				const stemX = note.hasStem() ? note.getStemX() : null;
+				return {
+					note,
+					left: Math.min(note.getNoteHeadBeginX(), stemX ?? Infinity),
+					right: Math.max(note.getNoteHeadEndX(), stemX ?? -Infinity),
+					top: this.noteGlyphTop(note),
+					bottom: this.noteBottom(note),
+				};
+			});
+		const slashObstacles: Array<{
+			left: number;
+			right: number;
+			top: number;
+			bottom: number;
+		}> = [];
+		for (const grace of graceNotes) {
+			if (grace instanceof GraceNote) {
+				const slash = grace.getSlash();
+				if (slash) {
+					slashObstacles.push({
+						left: Math.min(slash.x1, slash.x2),
+						right: Math.max(slash.x1, slash.x2),
+						top: Math.min(slash.y1, slash.y2),
+						bottom: Math.max(slash.y1, slash.y2),
+					});
+				}
+			}
+		}
+		const mainArticulationBounds: Array<{
+			note: StaveNote;
+			position: number;
+			left: number;
+			right: number;
+			top: number;
+			bottom: number;
+		}> = [];
+		if (graceNotes.length > 0) {
+			for (const note of p.staveNotes) {
+				if (graceNoteSet.has(note)) {
+					continue;
+				}
+				for (const mod of note.getModifiers()) {
+					if (!(mod instanceof StaveArticulation)) {
+						continue;
+					}
+					const pos = mod.getPosition();
+					if (
+						pos !== Modifier.Position.ABOVE &&
+						pos !== Modifier.Position.BELOW
+					) {
+						continue;
+					}
+					const bounds = mod.inkBounds();
+					mainArticulationBounds.push({
+						note,
+						position: pos,
+						left: bounds.x,
+						right: bounds.x + bounds.w,
+						top: bounds.y,
+						bottom: bounds.y + bounds.h,
+					});
+				}
+			}
+		}
+		const placedAbove: Array<{
+			left: number;
+			right: number;
+			top: number;
+			bottom: number;
+		}> = [];
+		const placedBelow: Array<{
+			left: number;
+			right: number;
+			top: number;
+			bottom: number;
+		}> = [];
+		for (const below of [false, true]) {
+			const entries = allNotes
+				.map((note) => ({
+					note,
+					isGrace: graceNoteSet.has(note),
+					sideMarks: note
+						.getModifiers()
+						.filter(isTechnicalMark)
+						.filter((m) => m.below === below),
+				}))
+				.filter((entry) => entry.sideMarks.length > 0);
+			if (entries.length === 0) {
 				continue;
 			}
-			const aboveArticulations = note
-				.getModifiers()
-				.filter(
-					(mod): mod is StaveArticulation =>
-						mod instanceof StaveArticulation &&
-						mod.getPosition() === Modifier.Position.ABOVE,
+			// Place main notes before grace notes so main-note marks keep their normal rows
+			// and any overlapping grace mark clears them; within each group, place the voice
+			// closer to this side first so cross-voice marks stack outward cleanly.
+			entries.sort((a, b) => {
+				if (a.isGrace !== b.isGrace) {
+					return a.isGrace ? 1 : -1;
+				}
+				const aBounds = a.note.getNoteHeadBounds();
+				const bBounds = b.note.getNoteHeadBounds();
+				const pitchOrder = below
+					? bBounds.yBottom - aBounds.yBottom
+					: aBounds.yTop - bBounds.yTop;
+				if (Math.abs(pitchOrder) > 0.5) {
+					return pitchOrder;
+				}
+				const aExplicit = a.sideMarks.some(
+					(m) => m instanceof FingeringAnnotation && m.explicitPlacement,
 				);
-			const innerAbove = aboveArticulations.filter(
-				(mod) => !mod.bowing && !mod.fermata,
-			);
-			const outerAbove = aboveArticulations.filter(
-				(mod) => mod.bowing || mod.fermata,
-			);
-			const maxMarkHalfWidth = marks.reduce(
-				(max, mark) => Math.max(max, mark.getWidth() / 2),
-				0,
-			);
-			const beamExtents = this.beamExtentsForNote(
-				note,
-				p.beams,
-				maxMarkHalfWidth,
-			);
-			let aboveEdge =
-				Math.min(
-					p.stave.getYForLine(0),
-					this.noteGlyphTop(note),
-					beamExtents.top ?? Infinity,
-				) - TECHNICAL_EDGE_GAP;
-			let belowEdge =
-				Math.max(
-					p.stave.getBottomLineY(),
-					this.noteBottom(note),
-					beamExtents.bottom ?? -Infinity,
-				) + TECHNICAL_EDGE_GAP;
-			// Behind Bars p. 396 (string-fingering-stack-order): above-stave technical marks
-			// (fingering, string numbers) sit outside articulations and harmonic symbols.
-			for (const art of innerAbove) {
-				const bounds = art.inkBounds();
-				aboveEdge = Math.min(aboveEdge, bounds.y - TECHNICAL_ROW_GAP);
-			}
-			// Slurs stay authoritative; technical marks hug outside any overlapping slur curve.
-			if (slurs.length > 0) {
-				const noteX = note.getAbsoluteX();
-				const pad = Math.max(maxMarkHalfWidth, 4);
-				const left = noteX - pad;
-				const right = noteX + pad;
-				for (const slur of slurs) {
-					if (right > slur.left && left < slur.right) {
-						if (slur.bulgeUp) {
-							const slurY = slur.outerYAt
-								? Math.min(
-										slur.outerYAt(left),
-										slur.outerYAt(noteX),
-										slur.outerYAt(right),
-									)
-								: slur.top;
-							aboveEdge = Math.min(aboveEdge, slurY - TECHNICAL_ROW_GAP);
+				const bExplicit = b.sideMarks.some(
+					(m) => m instanceof FingeringAnnotation && m.explicitPlacement,
+				);
+				if (aExplicit !== bExplicit) {
+					return aExplicit ? 1 : -1;
+				}
+				const aDir = a.note.getStemDirection();
+				const bDir = b.note.getStemDirection();
+				if (aDir !== bDir) {
+					return below ? aDir - bDir : bDir - aDir;
+				}
+				return 0;
+			});
+			const placed = below ? placedBelow : placedAbove;
+			for (const { note, isGrace, sideMarks } of entries) {
+				const maxMarkHalfWidth = sideMarks.reduce(
+					(max, mark) => Math.max(max, mark.getWidth() / 2),
+					0,
+				);
+				const colHalfWidth = Math.max(maxMarkHalfWidth, isGrace ? 3 : 4);
+				const centerX = note.getModifierStartXY(
+					Modifier.Position.ABOVE,
+					sideMarks[0]?.getIndex() ?? 0,
+				).x;
+				const colLeft = centerX - colHalfWidth;
+				const colRight = centerX + colHalfWidth;
+				const beamExtents = this.beamExtentsForNote(
+					note,
+					allBeams,
+					colHalfWidth,
+				);
+				let edge = below
+					? Math.max(
+							p.stave.getBottomLineY(),
+							this.noteBottom(note),
+							beamExtents.bottom ?? -Infinity,
+						) + TECHNICAL_EDGE_GAP
+					: Math.min(
+							p.stave.getYForLine(0),
+							this.noteGlyphTop(note),
+							beamExtents.top ?? Infinity,
+						) - TECHNICAL_EDGE_GAP;
+				// Clear other voices' noteheads and stems at the same horizontal position.
+				for (const obs of noteObstacles) {
+					if (obs.note === note) {
+						continue;
+					}
+					if (colRight > obs.left - 2 && colLeft < obs.right + 2) {
+						if (below) {
+							edge = Math.max(edge, obs.bottom + TECHNICAL_EDGE_GAP);
 						} else {
-							const slurY = slur.outerYAt
-								? Math.max(
-										slur.outerYAt(left),
-										slur.outerYAt(noteX),
-										slur.outerYAt(right),
-									)
-								: slur.bottom;
-							belowEdge = Math.max(belowEdge, slurY + TECHNICAL_ROW_GAP);
+							edge = Math.min(edge, obs.top - TECHNICAL_EDGE_GAP);
 						}
 					}
 				}
-			}
-			const sides = [
-				{
-					below: false,
-					edge: aboveEdge,
-				},
-				{
-					below: true,
-					edge: belowEdge,
-				},
-			];
-			let aboveColumnTop: number | null = null;
-			for (const { below, edge } of sides) {
-				const sideMarks = marks.filter((m) => m.below === below);
+				// Clear grace slashes overlapping this column.
+				for (const slash of slashObstacles) {
+					if (colRight > slash.left - 2 && colLeft < slash.right + 2) {
+						if (below) {
+							edge = Math.max(edge, slash.bottom + TECHNICAL_EDGE_GAP);
+						} else {
+							edge = Math.min(edge, slash.top - TECHNICAL_EDGE_GAP);
+						}
+					}
+				}
+				if (!below) {
+					const innerAbove = note
+						.getModifiers()
+						.filter(
+							(mod): mod is StaveArticulation =>
+								mod instanceof StaveArticulation &&
+								mod.getPosition() === Modifier.Position.ABOVE &&
+								!mod.bowing &&
+								!mod.fermata,
+						);
+					// Behind Bars p. 396 (string-fingering-stack-order): above-stave technical marks
+					// (fingering, string numbers) sit outside articulations and harmonic symbols.
+					for (const art of innerAbove) {
+						const bounds = art.inkBounds();
+						edge = Math.min(edge, bounds.y - TECHNICAL_ROW_GAP);
+					}
+				} else {
+					const innerBelow = note
+						.getModifiers()
+						.filter(
+							(mod): mod is StaveArticulation =>
+								mod instanceof StaveArticulation &&
+								mod.getPosition() === Modifier.Position.BELOW &&
+								!mod.bowing &&
+								!mod.fermata,
+						);
+					for (const art of innerBelow) {
+						const bounds = art.inkBounds();
+						edge = Math.max(edge, bounds.y + bounds.h + TECHNICAL_ROW_GAP);
+					}
+				}
+				if (isGrace && mainArticulationBounds.length > 0) {
+					const targetPos = below
+						? Modifier.Position.BELOW
+						: Modifier.Position.ABOVE;
+					for (const art of mainArticulationBounds) {
+						if (
+							art.position === targetPos &&
+							colRight > art.left - 1 &&
+							colLeft < art.right + 1
+						) {
+							if (below) {
+								edge = Math.max(edge, art.bottom + TECHNICAL_ROW_GAP);
+							} else {
+								edge = Math.min(edge, art.top - TECHNICAL_ROW_GAP);
+							}
+						}
+					}
+				}
+				// Slurs stay authoritative; technical marks hug outside any overlapping slur curve.
+				let liftedOverSlur = false;
+				if (slurs.length > 0) {
+					const left = isGrace ? colLeft : note.getAbsoluteX() - colHalfWidth;
+					const right = isGrace ? colRight : note.getAbsoluteX() + colHalfWidth;
+					const midX = isGrace ? centerX : note.getAbsoluteX();
+					for (const slur of slurs) {
+						if (right > slur.left && left < slur.right) {
+							if (!below && slur.bulgeUp) {
+								const slurY = slur.outerYAt
+									? Math.min(
+											slur.outerYAt(left),
+											slur.outerYAt(midX),
+											slur.outerYAt(right),
+										)
+									: slur.top;
+								edge = Math.min(edge, slurY - TECHNICAL_ROW_GAP);
+								liftedOverSlur = true;
+							} else if (below && !slur.bulgeUp) {
+								const slurY = slur.outerYAt
+									? Math.max(
+											slur.outerYAt(left),
+											slur.outerYAt(midX),
+											slur.outerYAt(right),
+										)
+									: slur.bottom;
+								edge = Math.max(edge, slurY + TECHNICAL_ROW_GAP);
+								liftedOverSlur = true;
+							}
+						}
+					}
+				}
+				if (liftedOverSlur) {
+					for (const mark of sideMarks) {
+						if (mark instanceof FingeringAnnotation) {
+							mark.clearedOverSlur = true;
+						}
+					}
+				}
+				// Stack outward past any same-side technical column already placed at this x.
+				for (const prev of placed) {
+					if (colRight > prev.left - 1 && colLeft < prev.right + 1) {
+						if (below) {
+							edge = Math.max(edge, prev.bottom);
+						} else {
+							edge = Math.min(edge, prev.top);
+						}
+					}
+				}
 				let y = edge;
+				let colTop = Infinity;
+				let colBottom = -Infinity;
 				for (const mark of sideMarks) {
 					const height = mark.rowHeight();
 					// A row's baseline is its bottom edge, so a column growing DOWN steps
@@ -2048,26 +2445,92 @@ export class SystemFormatter {
 					mark.setStyle({ fillStyle: this.notationColor });
 					const w = mark.getWidth();
 					this.collisionResolver.add({
-						rect: new Rect(note.getAbsoluteX() - w / 2, y - height, w, height),
+						rect: new Rect(centerX - w / 2, y - height, w, height),
 						kind: 'annotation',
 						band: p.row,
 					});
+					const inkBounds =
+						mark instanceof TechnicalAnnotation
+							? mark.inkVerticalBounds()
+							: null;
+					colTop = Math.min(colTop, y - height);
+					colBottom = Math.max(colBottom, inkBounds ? inkBounds.bottom : y);
 					if (!below) {
 						y -= height;
 					}
 				}
-				if (!below && sideMarks.length > 0) {
-					aboveColumnTop = y;
+				if (colTop < colBottom) {
+					placed.push({
+						left: colLeft,
+						right: colRight,
+						top: colTop,
+						bottom: colBottom,
+					});
 				}
 			}
-			// Behind Bars pp. 396, 427 (string-fingering-stack-order, string-symbol-stack-order):
-			// fermatas sit outside fingerings and string indications, and bowing signs sit outermost
-			// above fermatas without colliding.
-			if (aboveColumnTop !== null && outerAbove.length > 0) {
+		}
+		// Behind Bars pp. 396, 427 (string-fingering-stack-order, string-symbol-stack-order):
+		// ornaments (trills) and pre-bend arrows sit outside fingerings and string indications,
+		// fermatas sit outside them, and bowing signs sit outermost above fermatas without colliding.
+		if (placedAbove.length > 0) {
+			for (const note of p.staveNotes) {
+				const ornamentsAbove = note
+					.getModifiers()
+					.filter(
+						(mod): mod is StaveOrnament =>
+							mod instanceof StaveOrnament &&
+							mod.getPosition() === Modifier.Position.ABOVE,
+					);
+				const preBendsAbove = p.isTab
+					? []
+					: note
+							.getModifiers()
+							.filter(
+								(mod): mod is TabBend =>
+									mod instanceof TabBend && mod.hasPreBend(),
+							);
+				const outerAbove = note
+					.getModifiers()
+					.filter(
+						(mod): mod is StaveArticulation =>
+							mod instanceof StaveArticulation &&
+							mod.getPosition() === Modifier.Position.ABOVE &&
+							(mod.bowing || mod.fermata),
+					);
+				if (
+					ornamentsAbove.length === 0 &&
+					preBendsAbove.length === 0 &&
+					outerAbove.length === 0
+				) {
+					continue;
+				}
+				const noteLeft = note.getNoteHeadBeginX();
+				const noteRight = note.getNoteHeadEndX();
+				let ceiling = Infinity;
+				for (const col of placedAbove) {
+					if (noteRight > col.left - 1 && noteLeft < col.right + 1) {
+						ceiling = Math.min(ceiling, col.top);
+					}
+				}
+				if (ceiling === Infinity) {
+					continue;
+				}
+				for (const ornament of ornamentsAbove) {
+					const box = ornament.getBoundingBox();
+					const bottom = box.getY() + box.getH();
+					const delta = bottom > ceiling ? ceiling - bottom : 0;
+					if (delta !== 0) {
+						ornament.setStackShiftY(ornament.getStackShiftY() + delta);
+					}
+					ceiling = Math.min(ceiling, box.getY() + delta - TECHNICAL_ROW_GAP);
+				}
+				for (const bend of preBendsAbove) {
+					bend.setPreBendStartY(ceiling);
+					ceiling = Math.min(ceiling, bend.inkRect().y - TECHNICAL_ROW_GAP);
+				}
 				const sortedOuter = [...outerAbove].sort(
 					(a, b) => Number(a.bowing) - Number(b.bowing),
 				);
-				let ceiling = aboveColumnTop;
 				for (const art of sortedOuter) {
 					const bounds = art.inkBounds(true);
 					const bottom = bounds.y + bounds.h;
@@ -2079,52 +2542,353 @@ export class SystemFormatter {
 				}
 			}
 		}
+		if (placedBelow.length > 0) {
+			for (const note of p.staveNotes) {
+				const ornamentsBelow = note
+					.getModifiers()
+					.filter(
+						(mod): mod is StaveOrnament =>
+							mod instanceof StaveOrnament &&
+							mod.getPosition() === Modifier.Position.BELOW,
+					);
+				const outerBelow = note
+					.getModifiers()
+					.filter(
+						(mod): mod is StaveArticulation =>
+							mod instanceof StaveArticulation &&
+							mod.getPosition() === Modifier.Position.BELOW &&
+							(mod.bowing || mod.fermata),
+					);
+				if (ornamentsBelow.length === 0 && outerBelow.length === 0) {
+					continue;
+				}
+				const noteLeft = note.getNoteHeadBeginX();
+				const noteRight = note.getNoteHeadEndX();
+				let floor = -Infinity;
+				for (const col of placedBelow) {
+					if (noteRight > col.left - 1 && noteLeft < col.right + 1) {
+						floor = Math.max(floor, col.bottom + TECHNICAL_ROW_GAP);
+					}
+				}
+				if (floor === -Infinity) {
+					continue;
+				}
+				for (const ornament of ornamentsBelow) {
+					const box = ornament.getBoundingBox();
+					const top = box.getY();
+					const delta = top < floor ? floor - top : 0;
+					if (delta !== 0) {
+						ornament.setStackShiftY(ornament.getStackShiftY() + delta);
+					}
+					floor = Math.max(
+						floor,
+						box.getY() + box.getH() + delta + TECHNICAL_ROW_GAP,
+					);
+				}
+				const sortedOuter = [...outerBelow].sort(
+					(a, b) => Number(a.bowing) - Number(b.bowing),
+				);
+				for (const art of sortedOuter) {
+					const bounds = art.inkBounds(true);
+					const top = bounds.y;
+					const delta = top < floor ? floor - top : 0;
+					if (delta !== 0) {
+						art.setStackShiftY(art.getStackShiftY() + delta);
+					}
+					floor = Math.max(
+						floor,
+						bounds.y + bounds.h + delta + TECHNICAL_ROW_GAP,
+					);
+				}
+			}
+		}
+	}
+
+	/*
+	 * Stack a scaled stave's articulations and ornaments as a full-size stave would. VexFlow
+	 * counts the staff lines a stem covers at the full-size line distance, so a shortened stem
+	 * reads as covering fewer than it does and lifts the marks above it too far.
+	 */
+	private stackScaledMarks(p: PendingStave): void {
+		const scale = notationScaleOf(p.stave);
+		if (scale === 1 || p.isTab) {
+			return;
+		}
+		const stems = p.vexVoices
+			.flatMap((voice) => voice.getTickables())
+			.flatMap((note) => {
+				const stem = note instanceof StaveNote ? note.getStem() : undefined;
+				return stem ? [{ note, stem, extension: stem.getExtension() }] : [];
+			});
+		for (const { stem, extension } of stems) {
+			stem.setExtension((Stem.HEIGHT + extension) / scale - Stem.HEIGHT);
+		}
+		for (const { note } of stems) {
+			note.getModifierContext()?.preFormat();
+		}
+		for (const { stem, extension } of stems) {
+			stem.setExtension(extension);
+		}
+	}
+
+	private isHidden(note: StaveNote): boolean {
+		return (
+			note.renderOptions.draw === false &&
+			!(note instanceof InvisibleStaveNote && note.sign !== null)
+		);
+	}
+
+	/*
+	 * When two or three voices share an identical unpitched rest at the same tick, VexFlow's
+	 * StaveNote.format merges them by hiding the non-surviving rest(s). Carry any fermata from
+	 * a suppressed rest onto the survivor as a single upright fermata before joinVoices builds
+	 * the ModifierContext, so a lower-voice fermata is never lost and duplicate fermatas never
+	 * leave an undrawn modifier behind.
+	 */
+	private prepareMergedRestFermatas(p: PendingStave): void {
+		if (p.isTab || p.vexVoices.length < 2) {
+			return;
+		}
+		const restPositionOf = new Map<StaveNote, string>();
+		for (const { note, chord } of p.noteChords) {
+			if (note.isRest() && chord.lead.restPosition) {
+				const { step, octave } = chord.lead.restPosition;
+				restPositionOf.set(note, `${step}/${octave}`);
+			}
+		}
+		const byTick = new Map<number, StaveNote[]>();
+		for (const voice of p.vexVoices) {
+			let tick = 0;
+			for (const tickable of voice.getTickables()) {
+				if (
+					tickable instanceof StaveNote &&
+					tickable.isRest() &&
+					!(tickable instanceof InvisibleStaveNote) &&
+					tickable.renderOptions.draw !== false
+				) {
+					const list = byTick.get(tick);
+					if (list) {
+						list.push(tickable);
+					} else {
+						byTick.set(tick, [tickable]);
+					}
+				}
+				tick += tickable.getTicks().value();
+			}
+		}
+		for (const rests of byTick.values()) {
+			if (rests.length < 2 || rests.length > 3) {
+				continue;
+			}
+			const explicitPositions = new Set(
+				rests
+					.map((r) => restPositionOf.get(r))
+					.filter((pos): pos is string => pos !== undefined),
+			);
+			if (explicitPositions.size >= 2) {
+				continue;
+			}
+			const first = rests[0];
+			if (!first) {
+				continue;
+			}
+			const sameKind = rests.every(
+				(r) =>
+					r.getDuration() === first.getDuration() &&
+					Dot.getDots(r).length === Dot.getDots(first).length,
+			);
+			if (!sameKind) {
+				continue;
+			}
+			let survivor: StaveNote;
+			let suppressed: StaveNote[];
+			if (rests.length === 2) {
+				let [u, l] = rests as [StaveNote, StaveNote];
+				if (
+					u.getStemDirection() === Stem.DOWN &&
+					l.getStemDirection() === Stem.UP
+				) {
+					[u, l] = [l, u];
+				}
+				survivor = u;
+				suppressed = [l];
+			} else {
+				const [u, m, l] = rests as [StaveNote, StaveNote, StaveNote];
+				survivor = m;
+				suppressed = [u, l];
+			}
+			let hasFermata = false;
+			for (const mod of survivor.getModifiers()) {
+				if (mod instanceof StaveArticulation && mod.fermata) {
+					mod.uprightFermata();
+					hasFermata = true;
+				}
+			}
+			for (const rest of suppressed) {
+				const mods = rest.getModifiers();
+				for (let i = mods.length - 1; i >= 0; i--) {
+					const mod = mods[i];
+					if (mod instanceof StaveArticulation && mod.fermata) {
+						mods.splice(i, 1);
+						if (!hasFermata) {
+							mod.uprightFermata();
+							survivor.addModifier(mod);
+							hasFermata = true;
+						}
+					}
+				}
+			}
+		}
 	}
 
 	/* When two or more voices on one stave hold simultaneous rests with distinct explicit
-	 * display pitches, pin each rest's line before formatting so VexFlow's StaveNote.format
-	 * keeps every rest visible at its declared vertical position instead of suppressing one. */
+	 * display pitches, or with equal base durations but different dot counts (which VexFlow's
+	 * StaveNote.format would wrongly merge by ignoring dots), pin each rest's line before
+	 * formatting so every rest stays visible and vertically stacked instead of disappearing. */
 	private pinSimultaneousPitchedRests(p: PendingStave): void {
 		if (p.isTab || p.vexVoices.length < 2) {
 			return;
 		}
 		const pitched = new Map<StaveNote, string>();
+		const visibleRests = new Set<StaveNote>();
 		for (const { note, chord } of p.noteChords) {
 			if (
 				note.isRest() &&
 				!(note instanceof InvisibleStaveNote) &&
-				chord.lead.restPosition
+				note.renderOptions.draw !== false
 			) {
-				const { step, octave } = chord.lead.restPosition;
-				pitched.set(note, `${step}/${octave}`);
+				visibleRests.add(note);
+				if (chord.lead.restPosition) {
+					const { step, octave } = chord.lead.restPosition;
+					pitched.set(note, `${step}/${octave}`);
+				}
 			}
 		}
-		if (pitched.size < 2) {
+		if (visibleRests.size === 0) {
 			return;
 		}
+		const voiceOf = new Map(
+			p.vexVoices.flatMap((voice, index) =>
+				voice.getTickables().map((note) => [note, index] as const),
+			),
+		);
 		const visited = new Set<object>();
-		for (const note of pitched.keys()) {
+		for (const note of visibleRests) {
 			const context = note.getModifierContext();
 			if (!context || visited.has(context)) {
 				continue;
 			}
 			visited.add(context);
-			const rests = context
+			const members = context
 				.getMembers(StaveNote.CATEGORY)
 				.filter(
-					(m): m is StaveNote => m instanceof StaveNote && pitched.has(m),
+					(m): m is StaveNote =>
+						m instanceof StaveNote &&
+						!(m instanceof InvisibleStaveNote) &&
+						m.renderOptions.draw !== false,
 				);
+			const rests = members.filter((m) => visibleRests.has(m));
+			// When XML voice order puts the lower voice first (defaultStems[0] === 'down'),
+			// VexFlow's StaveNote.format treats visible[0] as the upper voice and shifts a
+			// lower-voice rest upward over the upper voice's stem. Pin that rest below the
+			// simultaneous pitched note(s) so it stays on its own staff.
+			if (
+				rests.length === 1 &&
+				members.length >= 2 &&
+				p.defaultStems?.[0] === 'down'
+			) {
+				const rest = rests[0];
+				if (rest && !pitched.has(rest) && voiceOf.get(rest) === 0) {
+					const peers = members.filter((m) => m !== rest && !m.isRest());
+					if (peers.length > 0) {
+						const peerMin = Math.min(
+							...peers.flatMap((peer) =>
+								peer.getKeyProps().map((prop) => prop.line),
+							),
+						);
+						const line = rest.getKeyLine(0);
+						const metrics = rest.noteHeads[0]?.getTextMetrics();
+						const ascent = metrics
+							? Math.ceil(metrics.actualBoundingBoxAscent / STAVE_LINE_DISTANCE)
+							: 1;
+						const maxLine = line + ascent;
+						const overlap = maxLine + 0.5 - peerMin;
+						if (overlap >= 0) {
+							rest.setKeyLine(0, line - (Math.floor(overlap) + 1));
+						}
+						rest.setRestLine(rest.getKeyLine(0));
+						rest.setStave(p.stave);
+						this.scaler.scaleNote(rest, notationScaleOf(p.stave));
+					}
+				}
+				continue;
+			}
 			if (rests.length < 2) {
 				continue;
 			}
-			const positions = new Set(rests.map((r) => pitched.get(r)));
-			if (positions.size < 2) {
+			const pitchedRests = rests.filter((r) => pitched.has(r));
+			const positions = new Set(pitchedRests.map((r) => pitched.get(r)));
+			if (positions.size >= 2) {
+				for (const rest of pitchedRests) {
+					rest.setRestLine(rest.getKeyLine(0));
+					rest.setStave(p.stave);
+					this.scaler.scaleNote(rest, notationScaleOf(p.stave));
+				}
 				continue;
 			}
-			for (const rest of rests) {
+			const durations = new Set(rests.map((r) => r.getDuration()));
+			const dotCounts = new Set(rests.map((r) => Dot.getDots(r).length));
+			const unequalDots = durations.size === 1 && dotCounts.size >= 2;
+			const unequalThree =
+				rests.length === 3 && (durations.size >= 2 || dotCounts.size >= 2);
+			if (!unequalDots && !unequalThree) {
+				continue;
+			}
+			const ordered = [...rests].sort((a, b) => {
+				const aDown = p.defaultStems?.[voiceOf.get(a) ?? 0] === 'down' ? 1 : 0;
+				const bDown = p.defaultStems?.[voiceOf.get(b) ?? 0] === 'down' ? 1 : 0;
+				return aDown !== bDown
+					? aDown - bDown
+					: b.getKeyLine(0) - a.getKeyLine(0);
+			});
+			const extents = (rest: StaveNote) => {
+				const line = rest.getKeyLine(0);
+				const metrics = rest.noteHeads[0]?.getTextMetrics();
+				const ascent = metrics
+					? Math.ceil(metrics.actualBoundingBoxAscent / STAVE_LINE_DISTANCE)
+					: 1;
+				const descent = metrics
+					? Math.ceil(metrics.actualBoundingBoxDescent / STAVE_LINE_DISTANCE)
+					: 1;
+				return { line, minLine: line - descent, maxLine: line + ascent };
+			};
+			// Ensure each adjacent pair clears VexFlow's positioned column threshold
+			// (`lower.maxLine + 0.5 < upper.minLine`) so they stay stacked at xShift 0.
+			for (let i = 0; i < ordered.length - 1; i++) {
+				const upper = ordered[i];
+				const lower = ordered[i + 1];
+				if (!upper || !lower) {
+					continue;
+				}
+				const u = extents(upper);
+				const l = extents(lower);
+				const overlap = l.maxLine + 0.5 - u.minLine;
+				if (overlap >= 0) {
+					const shift = Math.floor(overlap) + 1;
+					const upShift = shift / 2;
+					const downShift = shift - upShift;
+					if (!pitched.has(upper)) {
+						upper.setKeyLine(0, u.line + upShift);
+					}
+					if (!pitched.has(lower)) {
+						lower.setKeyLine(0, l.line - downShift);
+					}
+				}
+			}
+			for (const rest of ordered) {
 				rest.setRestLine(rest.getKeyLine(0));
 				rest.setStave(p.stave);
-				this.shrinkNoteheads(rest, p.stave);
+				this.scaler.scaleNote(rest, notationScaleOf(p.stave));
 			}
 		}
 	}
@@ -2164,6 +2928,21 @@ export class SystemFormatter {
 						),
 						kind: 'note',
 					});
+					if (note instanceof VexmlStaveNote) {
+						const opposite = note.getOppositeStemExtents();
+						const oppositeX = note.getOppositeStemX();
+						if (opposite && oppositeX !== null) {
+							resolver.add({
+								rect: new Rect(
+									oppositeX - Stem.WIDTH / 2,
+									Math.min(opposite.topY, opposite.baseY),
+									Stem.WIDTH,
+									Math.abs(opposite.baseY - opposite.topY),
+								),
+								kind: 'note',
+							});
+						}
+					}
 				}
 			}
 		}
@@ -2183,7 +2962,7 @@ export class SystemFormatter {
 			}
 			let rect = this.headRect(note, head);
 			if (!chord.lead.restPosition && resolver.query(rect).length > 0) {
-				const up = voiceOf.get(note) === 0;
+				const up = p.defaultStems?.[voiceOf.get(note) ?? 0] !== 'down';
 				const clear = up
 					? resolver.liftClear(rect, step, {})
 					: resolver.dropClear(rect, step, {});
@@ -2195,7 +2974,7 @@ export class SystemFormatter {
 						note.getKeyLine(0) - dy / p.stave.getSpacingBetweenLines(),
 					);
 					note.setStave(p.stave);
-					this.shrinkNoteheads(note, p.stave);
+					this.scaler.scaleNote(note, notationScaleOf(p.stave));
 					rect = this.headRect(note, note.noteHeads[0] ?? head);
 				}
 			}
@@ -2248,7 +3027,7 @@ export class SystemFormatter {
 				if (steps > 0) {
 					note.setKeyLine(0, note.getKeyLine(0) - direction * steps);
 					note.setStave(p.stave);
-					this.shrinkNoteheads(note, p.stave);
+					this.scaler.scaleNote(note, notationScaleOf(p.stave));
 				}
 			}
 		}
@@ -2281,8 +3060,15 @@ export class SystemFormatter {
 	 * below-stave words direction all sat in the band a low beam reaches into.
 	 */
 	noteRect(note: StaveNote): Rect {
-		const top = this.noteTop(note);
-		const bottom = this.noteBottom(note);
+		const isCenteredRest =
+			typeof note.isRest === 'function' &&
+			note.isRest() &&
+			typeof note.isCenterAligned === 'function' &&
+			note.isCenterAligned();
+		const top = this.noteTop(note, !isCenteredRest);
+		const bottom = isCenteredRest
+			? note.getNoteHeadBounds().yBottom
+			: this.noteBottom(note);
 		const hw = this.translator.noteheadHalfWidth();
 		return new Rect(note.getAbsoluteX() - hw, top, 2 * hw, bottom - top);
 	}
@@ -2307,24 +3093,67 @@ export class SystemFormatter {
 	/*
 	 * VexFlow draws a bend arrow at a fixed ~8px width. A guitar bend reads as sliding
 	 * into the next note, so stretch each so its arrow reaches the next note, or the
-	 * bar's end if it's the last note (same span as stretchVibratos). The arrow draws
-	 * from getAbsoluteX() + width + 2 + 3 (TabNote RIGHT modifier x, +3 in Bend.draw),
-	 * mirrored here (the modifier's own x isn't positioned until draw). getAbsoluteX()
-	 * is in stave coordinates only because formatAndDraw setStave's the notes first; else
-	 * it's stave-relative and the last note's span to getNoteEndX overshoots off the page.
-	 * TabBend.stretch decides how its legs share the span, and leaves a pre-bend alone.
+	 * bar's end if it's the last note (same span as stretchVibratos). When a chord bends
+	 * multiple strings at once, order travelling bends from highest string to lowest and
+	 * end upper-string bends slightly earlier so their curves nest without crossing and
+	 * their labels stay separated (lifting inner tips if the measure is too tight).
 	 */
 	private stretchBends(stave: Stave, voices: Voice[]): void {
+		const chordStagger = 22;
+		const preBendStagger = 14;
+		const spacing = stave.getSpacingBetweenLines();
 		for (const voice of voices) {
 			const tickables = voice.getTickables() as StemmableNote[];
 			tickables.forEach((note, i) => {
-				const bend = this.translator.findModifier<TabBend>(note, Bend.CATEGORY);
-				if (!bend) {
+				const bends = note
+					.getModifiersByType(Bend.CATEGORY)
+					.filter((mod): mod is TabBend => mod instanceof TabBend);
+				if (bends.length === 0) {
 					return;
 				}
-				const startX = note.getAbsoluteX() + note.getWidth() + 5;
 				const endX = tickables[i + 1]?.getAbsoluteX() ?? stave.getNoteEndX();
-				bend.stretch(Math.max(0, endX - startX));
+				const spanStartX = (bend: TabBend) =>
+					bend.hasPreBend()
+						? bend.travelStartX(note) + 10
+						: note.getAbsoluteX() + note.getWidth() + 5;
+				const preBends = bends
+					.filter((bend) => bend.hasPreBend())
+					.sort((a, b) => a.baseY(note) - b.baseY(note));
+				if (preBends.length > 1) {
+					const mid = (preBends.length - 1) / 2;
+					for (const [k, bend] of preBends.entries()) {
+						bend.setPreBendXOffset((k - mid) * preBendStagger);
+					}
+				}
+				const travelling = bends
+					.filter((bend) => bend.travels())
+					.sort((a, b) => a.baseY(note) - b.baseY(note));
+				if (travelling.length === 0) {
+					return;
+				}
+				if (travelling.length === 1) {
+					const bend = travelling[0];
+					if (bend) {
+						bend.stretch(Math.max(0, endX - spanStartX(bend)));
+					}
+					return;
+				}
+				const count = travelling.length;
+				const first = travelling[0];
+				const fullSpan = first ? Math.max(0, endX - spanStartX(first)) : 0;
+				const step = Math.min(
+					chordStagger,
+					(fullSpan * 0.5) / Math.max(1, count - 1),
+				);
+				const needsLift = step < 16;
+				for (const [k, bend] of travelling.entries()) {
+					const fromRight = count - 1 - k;
+					const span = Math.max(0, endX - spanStartX(bend));
+					bend.stretch(Math.max(0, span - fromRight * step));
+					if (needsLift && fromRight > 0) {
+						bend.setTipLift(fromRight * spacing * 0.9);
+					}
+				}
 			});
 		}
 	}
@@ -2489,25 +3318,76 @@ export class SystemFormatter {
 		}
 	}
 
+	/*
+	 * VexFlow draws a leading grace group left of its slot by the tick context's modRightPx
+	 * (dots, closing parentheses, after-graces), while only adding back the same modifier
+	 * context's after-grace width inside GraceNoteGroup.positionGraceNotes. Move the group
+	 * back by the uncompensated remainder so an opening grace clears the time signature
+	 * without double-shifting a note that also carries an after-grace.
+	 */
+	private releaseGraces(note: VexNote, group: GraceNoteGroup): number {
+		if (group.getPosition() === Modifier.Position.RIGHT) {
+			return 0;
+		}
+		const mcGroups = (note
+			.getModifierContext()
+			?.getMembers(GraceNoteGroup.CATEGORY) ?? []) as GraceNoteGroup[];
+		const afterWidth = Math.max(
+			0,
+			...mcGroups
+				.filter((g) => g.getPosition() === Modifier.Position.RIGHT)
+				.map((g) => g.getWidth() + (g.getNote() instanceof StaveNote ? 4 : 0)),
+		);
+		const pullback = Math.max(
+			0,
+			note.checkTickContext().getMetrics().modRightPx - afterWidth,
+		);
+		group.setSpacingFromNextModifier(
+			group.getSpacingFromNextModifier() + pullback,
+		);
+		return pullback;
+	}
+
 	private alignTabGraces(
-		voices: Voice[],
-		notationGraceWidths: Map<unknown, number>,
+		p: PendingStave,
+		notationGraces: ReadonlyMap<unknown, GracePlacement>,
+		notationAfterGraces: ReadonlyMap<unknown, number>,
+		areaEndX: number,
 	): void {
-		for (const voice of voices) {
-			for (const note of voice.getTickables() as TabNote[]) {
-				const group = this.graceGroupOf(this.translator, note);
-				if (!group) {
-					continue;
+		for (const voice of p.vexVoices) {
+			const tickables = voice.getTickables() as TabNote[];
+			for (const [i, note] of tickables.entries()) {
+				for (const group of note.getModifiers()) {
+					if (group instanceof AfterGraceGroup) {
+						const notationReach = notationAfterGraces.get(
+							note.getTickContext(),
+						);
+						if (notationReach !== undefined) {
+							group.setReach(notationReach);
+						} else {
+							const next = tickables[i + 1];
+							const endX = next ? next.getAbsoluteX() : areaEndX;
+							group.setReach(
+								endX - GRACE_SPACING - group.getWidth() - note.getAbsoluteX(),
+							);
+						}
+						continue;
+					}
+					if (!(group instanceof GraceNoteGroup)) {
+						continue;
+					}
+					const notation = notationGraces.get(note.getTickContext());
+					if (!notation) {
+						this.releaseGraces(note, group);
+						continue;
+					}
+					const own = note.getMetrics().modLeftPx;
+					group.setSpacingFromNextModifier(
+						group.getSpacingFromNextModifier() +
+							notation.pullback +
+							Math.max(0, notation.width + GRACE_GROUP_SPACING_STAVE - own),
+					);
 				}
-				const notationWidth = notationGraceWidths.get(note.getTickContext());
-				if (notationWidth === undefined) {
-					continue;
-				}
-				const own = note.getMetrics().modLeftPx;
-				group.setSpacingFromNextModifier(
-					group.getSpacingFromNextModifier() +
-						Math.max(0, notationWidth + GRACE_GROUP_SPACING_STAVE - own),
-				);
 			}
 		}
 	}
@@ -2584,6 +3464,22 @@ export class SystemFormatter {
 	}
 }
 
+/* A beam's share of full size. One crossing staves of two sizes keeps the larger's. */
+function beamScale(beam: Beam): number {
+	return Math.max(
+		...beam.getNotes().map((note) => {
+			const stave = note.getStave();
+			return stave ? notationScaleOf(stave) : 1;
+		}),
+	);
+}
+
+interface GracePlacement {
+	width: number;
+	/* How far the group moved back into its slot (see releaseGraces). */
+	pullback: number;
+}
+
 /* The measure loop's locals the system formatter reads, snapshotted at the call. */
 export interface FormatColumn {
 	/** Which system the column belongs to: the band its lyric-drop and spill
@@ -2598,6 +3494,8 @@ export interface FormatColumn {
 	measureTrailingPad: number;
 	/** Per lead note, how far to lift its `tr` sign so its wavy line clears spanned grace notes. */
 	trillLifts?: ReadonlyMap<Note, number>;
+	/** Per onset beat (keyed by beatKey), minimum horizontal span reserved for crowded harmonies. */
+	harmonyBeatSpans?: ReadonlyMap<number, number>;
 }
 
 // One stave's notes, built but not yet formatted or drawn. A part's staves are
@@ -2613,6 +3511,8 @@ export type PendingStave = {
 	vexVoices: Voice[];
 	// Parallel to vexVoices: the musical voice tag for each voice's recorded paint ops.
 	voiceTags?: readonly (PaintVoice | null)[];
+	// Parallel to vexVoices: the side of the stave each voice stems to when it shares it.
+	defaultStems?: readonly ('up' | 'down' | undefined)[];
 	beams: ReturnType<SpannerBuilder['buildBeams']>;
 	// Beam groups read off this stave's voices, waiting on the rest of the part's staves
 	// before they can be built: a cross-staff run names notes another stave drew. Consumed

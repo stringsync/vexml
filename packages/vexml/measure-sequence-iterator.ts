@@ -12,6 +12,7 @@ export interface MeasurePass {
 type RepeatEnd = {
 	measureIndex: number;
 	startIndex: number;
+	implicitStart: boolean;
 	times: number;
 	afterJump: boolean;
 };
@@ -50,9 +51,9 @@ type NavigationResult =
  *
  * A D.C. or D.S. is taken once, at the end of its measure: playback returns to the start or the
  * segno and plays straight through (skipping repeats unless `after-jump="yes"`; a volta without
- * `after-jump` plays its last ending), a `tocoda` then skips to the coda and a `fine` stops.
- * `time-only` (`passes`) on any navigation jump overrides those defaults by matching the 1-based
- * visit count of that measure.
+ * `after-jump` plays its last ending), a `tocoda` then skips to the coda (where repeats and voltas
+ * play normally again) and a `fine` stops. `time-only` (`passes`) on any navigation jump overrides
+ * those defaults by matching the 1-based visit count of that measure.
  */
 export class MeasureSequenceIterator implements Iterable<number> {
 	constructor(
@@ -87,11 +88,12 @@ export class MeasureSequenceIterator implements Iterable<number> {
 		let currentEnding: VoltaEnding | null = null;
 
 		/* Finish the open volta group: its repeat block is done, so drop the block's start off the
-		 * stack and leave the enclosing one (if any) exposed for the next group. */
+		 * stack and leave the enclosing one (if any) exposed for the next group. A volta with no
+		 * back-jumping endings never closed a repeat block, so it leaves the stack untouched. */
 		const closeVolta = (): void => {
 			currentEnding = null;
 			if (
-				currentVolta !== null &&
+				currentVolta?.endings.some((ending) => ending.times > 0) &&
 				startStack.at(-1) === currentVolta.startIndex
 			) {
 				startStack.pop();
@@ -137,7 +139,7 @@ export class MeasureSequenceIterator implements Iterable<number> {
 					ending = {
 						startIndex: i,
 						endIndex: i,
-						times: endingJump.times,
+						times: clampRepeatTimes(endingJump.times),
 						number: endingJump.number,
 						startPass: 0,
 						endPass: 0,
@@ -153,30 +155,59 @@ export class MeasureSequenceIterator implements Iterable<number> {
 			}
 
 			if (currentVolta !== null) {
+				const lastEnding = currentVolta.endings.at(-1);
+				if (
+					currentEnding === null &&
+					lastEnding !== undefined &&
+					lastEnding.times === 0
+				) {
+					const detached = this.findDetachedRepeatEnd(i, lastEnding.number);
+					if (detached !== null) {
+						lastEnding.endIndex = i;
+						endingByMeasure.set(i, { volta: currentVolta, ending: lastEnding });
+						if (i === detached.repeatEndIndex) {
+							lastEnding.times = clampRepeatTimes(
+								Math.max(
+									detached.times,
+									detached.nextNumber - lastEnding.number,
+								),
+							);
+							if (detached.afterJump) {
+								currentVolta.afterJump = true;
+							}
+						}
+						continue;
+					}
+				}
 				closeVolta();
 			}
 
 			const endJump = this.findJump(measure.jumps, 'repeatend');
 			if (endJump) {
-				const startIndex = startStack.pop() ?? 0;
+				const explicitStart = startStack.pop();
 				repeatEndsByMeasure.set(i, {
 					measureIndex: i,
-					startIndex,
-					times: endJump.times,
+					startIndex: explicitStart ?? 0,
+					implicitStart: explicitStart === undefined,
+					times: clampRepeatTimes(endJump.times),
 					afterJump: endJump.afterJump ?? false,
 				});
 			}
 		}
 
-		// Close any volta that runs to the end of the score.
-		if (
-			currentVolta !== null &&
-			startStack.at(-1) === currentVolta.startIndex
-		) {
-			startStack.pop();
-		}
+		closeVolta();
 
 		for (const volta of voltas) {
+			// A volta whose endings carry no backward repeats at all (e.g. a lone `discontinue`
+			// ending) has nothing to jump back from or skip, so play its measures straight through.
+			if (volta.endings.every((ending) => ending.times === 0)) {
+				for (const ending of volta.endings) {
+					for (let m = ending.startIndex; m <= ending.endIndex; m++) {
+						endingByMeasure.delete(m);
+					}
+				}
+				continue;
+			}
 			// A `repeatending` with `times: 0` on the LAST ending is the standard "discontinue" volta: it
 			// plays once on the final pass with no back-jump. Treat it as `times: 1` for pass ranges.
 			const last = volta.endings.at(-1);
@@ -206,12 +237,15 @@ export class MeasureSequenceIterator implements Iterable<number> {
 		const visits = new Map<number, number>();
 
 		let jumped = false;
+		let inReturn = false;
 		// The measure just played, until the step after it has been checked for a navigation jump:
 		// one only fires when playback runs on from the measure, not when a repeat sends it back.
 		let played: number | null = null;
 		let playedVisit = 0;
 		let i = 0;
-		while (i <= this.measures.length) {
+		const maxSteps = Math.max(this.measures.length * 64, 10_000);
+		let steps = 0;
+		while (i <= this.measures.length && steps++ < maxSteps) {
 			if (played !== null && i === played + 1) {
 				const jumps = this.measures[played]?.jumps ?? [];
 				const nav = this.navigate(jumps, jumped, playedVisit);
@@ -226,8 +260,12 @@ export class MeasureSequenceIterator implements Iterable<number> {
 				if (nav?.kind === 'jump') {
 					if (nav.isBackJump) {
 						jumped = true;
+						inReturn = true;
 						remainingBackJumps.clear();
 						voltaPass.clear();
+					} else {
+						// Entering a coda ends the D.C./D.S. return pass while keeping `jumped` set for `fine`.
+						inReturn = false;
 					}
 					i = nav.target;
 					continue;
@@ -241,7 +279,7 @@ export class MeasureSequenceIterator implements Iterable<number> {
 
 			const endingHit = structure.endingByMeasure.get(i);
 			if (endingHit) {
-				const skipRepeats = jumped && !endingHit.volta.afterJump;
+				const skipRepeats = inReturn && !endingHit.volta.afterJump;
 				const pass = skipRepeats
 					? endingHit.volta.totalPasses
 					: (voltaPass.get(endingHit.volta) ?? 1);
@@ -267,7 +305,7 @@ export class MeasureSequenceIterator implements Iterable<number> {
 					i++;
 					continue;
 				}
-				const skipRepeats = jumped && !volta.afterJump;
+				const skipRepeats = inReturn && !volta.afterJump;
 				const nextPass = (voltaPass.get(volta) ?? 1) + 1;
 				if (skipRepeats || nextPass > volta.totalPasses) {
 					voltaPass.delete(volta);
@@ -288,7 +326,7 @@ export class MeasureSequenceIterator implements Iterable<number> {
 
 			const repeatEnd = structure.repeatEndsByMeasure.get(i);
 			if (repeatEnd) {
-				if (repeatEnd.times === 0 || (jumped && !repeatEnd.afterJump)) {
+				if (repeatEnd.times === 0 || (inReturn && !repeatEnd.afterJump)) {
 					i++;
 					continue;
 				}
@@ -304,7 +342,9 @@ export class MeasureSequenceIterator implements Iterable<number> {
 					);
 					i = repeatEnd.startIndex;
 				} else {
-					remainingBackJumps.delete(i);
+					if (!repeatEnd.implicitStart) {
+						remainingBackJumps.delete(i);
+					}
 					i++;
 				}
 				continue;
@@ -392,8 +432,12 @@ export class MeasureSequenceIterator implements Iterable<number> {
 		startIndex: number,
 		endIndex: number,
 	): void {
-		for (const measureIndex of structure.repeatEndsByMeasure.keys()) {
-			if (measureIndex > startIndex && measureIndex < endIndex) {
+		for (const [measureIndex, repeatEnd] of structure.repeatEndsByMeasure) {
+			if (
+				!repeatEnd.implicitStart &&
+				measureIndex > startIndex &&
+				measureIndex < endIndex
+			) {
 				remainingBackJumps.delete(measureIndex);
 			}
 		}
@@ -404,6 +448,49 @@ export class MeasureSequenceIterator implements Iterable<number> {
 		}
 	}
 
+	/* When an ending closes without a backward repeat, a following `repeatend` barline (with no
+	 * `repeatstart` or `repeatending` in between) immediately before a higher-numbered ending
+	 * belongs to that ending's volta rather than starting a separate repeat block. */
+	private findDetachedRepeatEnd(
+		fromIndex: number,
+		afterNumber: number,
+	): {
+		repeatEndIndex: number;
+		times: number;
+		nextNumber: number;
+		afterJump: boolean;
+	} | null {
+		for (let j = fromIndex; j < this.measures.length; j++) {
+			const jumps = this.measures[j]?.jumps ?? [];
+			if (
+				this.findJump(jumps, 'repeatstart') ||
+				this.findJump(jumps, 'repeatending')
+			) {
+				return null;
+			}
+			const endJump = this.findJump(jumps, 'repeatend');
+			if (endJump) {
+				if (endJump.times <= 0) {
+					return null;
+				}
+				const nextEnding = this.findJump(
+					this.measures[j + 1]?.jumps ?? [],
+					'repeatending',
+				);
+				if (!nextEnding || nextEnding.number <= afterNumber) {
+					return null;
+				}
+				return {
+					repeatEndIndex: j,
+					times: endJump.times,
+					nextNumber: nextEnding.number,
+					afterJump: endJump.afterJump ?? false,
+				};
+			}
+		}
+		return null;
+	}
+
 	private findJump<K extends Jump['type']>(
 		jumps: Jump[],
 		type: K,
@@ -412,4 +499,13 @@ export class MeasureSequenceIterator implements Iterable<number> {
 			(jump): jump is Extract<Jump, { type: K }> => jump.type === type,
 		);
 	}
+}
+
+const MAX_REPEAT_TIMES = 64;
+
+function clampRepeatTimes(times: number): number {
+	if (!Number.isFinite(times) || times <= 0) {
+		return 0;
+	}
+	return Math.min(MAX_REPEAT_TIMES, Math.floor(times));
 }

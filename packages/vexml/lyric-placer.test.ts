@@ -654,6 +654,53 @@ describe('LyricPlacer', () => {
 		);
 		placer.drawSystemMelismas(1, { isLastSystem: true });
 
-		expect(strokes).toEqual(['#00AA00', '#123456', '#FF0000', '#FF0000']);
+		expect(strokes).toEqual([
+			'#00AA00',
+			'#123456',
+			'#FF0000',
+			'#FF0000',
+			'#123456',
+		]);
+	});
+
+	it('carries a bare extender across a system break and stops before cautionary signatures', () => {
+		const { placer, lines } = makePlacer();
+		const sys0Stave = {
+			getYForLine: () => 100,
+			getBottomLineY: () => 140,
+			getX: () => 30,
+			getWidth: () => 500,
+			getTieEndX: () => 460,
+		} as unknown as Stave;
+		const sys1Stave = {
+			getYForLine: () => 260,
+			getBottomLineY: () => 300,
+			getX: () => 30,
+			getWidth: () => 300,
+			getTieStartX: () => 95,
+		} as unknown as Stave;
+		const noteOn = (s: Stave, x: number, modifiers: unknown[]) =>
+			({
+				getAbsoluteX: () => x,
+				getNoteHeadBeginX: () => x,
+				getNoteHeadEndX: () => x + 12,
+				getModifiers: () => modifiers,
+				checkStave: () => s,
+			}) as unknown as StaveNote;
+
+		const stars = new FakeLyricMark(0, { extend: true, width: 30 });
+		placer.pin([noteOn(sys0Stave, 380, [stars])], 0, 170, { system: 0 });
+		placer.drawSystemMelismas(0, {
+			isLastSystem: false,
+			continuesOnNextSystem: () => true,
+		});
+
+		placer.pin([noteOn(sys1Stave, 110, [])], 0, 330, { system: 1 });
+		placer.drawSystemMelismas(1, { isLastSystem: true });
+
+		expect(lines).toEqual([
+			{ x1: 398, x2: 460, y: 170.5 },
+			{ x1: 95, x2: 116, y: 330.5 },
+		]);
 	});
 });

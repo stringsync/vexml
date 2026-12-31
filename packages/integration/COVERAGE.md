@@ -61,7 +61,7 @@ are picked by hand.
 | `actual-notes` | drawn | `tuplet_triplet.musicxml`: tuplet ratio via timeModification |
 | `alter` | drawn | `accidentals.musicxml`: pitch alter read for note pitch; printed glyph comes from accidental |
 | `appearance` | drawn | `defaults_appearance.musicxml`, under documentLayout follow or strict: its line widths and distances (see `line-width`, `distance`), glyphs (see `glyph`, `defaults_appearance_glyphs.musicxml`), and note sizes (see `note-size`, `defaults_appearance_note_sizes.musicxml`) |
-| `arpeggiate` | drawn | `arpeggio.musicxml`, `arpeggio_numbered.musicxml` |
+| `arpeggiate` | drawn | `arpeggio.musicxml`, `arpeggio_numbered.musicxml`; `expression-resolver.test.ts` rolls playback across staves by number and direction |
 | `arpeggiate@direction` | drawn | `arpeggio.musicxml`: up and down arrowheads |
 | `arpeggiate@unbroken` | drawn | `arpeggio_unbroken.musicxml`, `arpeggio_numbered.musicxml`: one line across both staves of a part, grouped by beat and number |
 | `arrow` | drawn | `technical_marks.musicxml`, `technical_holes_arrows.musicxml`: single, filled, hollow, double, paired, combined, two-headed, and circular arrows |
@@ -123,7 +123,7 @@ are picked by hand.
 | `cue` | drawn | `cue_notes.musicxml`: cue-size note, silent in playback |
 | `damp` | drawn | `direction_symbols.musicxml`: pluckedDamp glyph |
 | `damp-all` | drawn | `direction_symbols.musicxml`: pluckedDampAll glyph |
-| `dashes` | drawn | `direction_lines.musicxml`; `direction_lines_cross_system.musicxml`: cross-system wrapping and custom `dash-length`/`space-length` |
+| `dashes` | drawn | `direction_lines.musicxml`; `direction_lines_cross_system.musicxml`: cross-system wrapping and custom `dash-length`/`space-length`; a gradual tempo change ends with its line (`read-timeline.test.ts`) |
 | `defaults` | drawn | `document_layout.musicxml`: page size, margins, system and staff layout when documentLayout follows the document |
 | `degree` | drawn | `harmony.musicxml` M15-M18: add, alter and subtract degrees |
 | `degree-alter` | drawn | `harmony.musicxml` M16 |
@@ -173,7 +173,7 @@ are picked by hand.
 | `f` | drawn | `dynamics.musicxml` |
 | `falloff` | drawn | `articulations_extended.musicxml` |
 | `feature` | ignored | analysis metadata |
-| `fermata` | drawn | `fermata.musicxml`: every shape (normal, angled, square, double-angled, double-square, double-dot, half-curve, curlew) above and below; M7-M8 edge `<barline>` fermatas; `barline_navigation.musicxml` M2: middle-barline fermatas |
+| `fermata` | drawn | `fermata.musicxml`: every shape (normal, angled, square, double-angled, double-square, double-dot, half-curve, curlew) above and below; M7-M8 edge `<barline>` fermatas; `barline_navigation.musicxml` M2: middle-barline fermatas; `fermata_rest_voices.musicxml`: lower-voice rests invert; `read-timeline.test.ts` holds notes and rests in playback by shape |
 | `fermata@type` | drawn | `fermata.musicxml`: inverted fermata drawn below |
 | `ff` | drawn | `dynamics.musicxml` |
 | `fff` | drawn | `dynamics.musicxml` |
@@ -202,7 +202,7 @@ are picked by hand.
 | `function` | drawn | `harmony_analysis.musicxml` M6: T, S, D7 under the stave |
 | `fz` | drawn | `dynamics.musicxml` |
 | `glass` | drawn | `direction_pictograms.musicxml` M2: SMuFL pictogram |
-| `glissando` | drawn | `glissando.musicxml`: straight and wavy lines with optional text labels, across a barline, or a tick into a lone stop |
+| `glissando` | drawn | `glissando.musicxml`: straight and wavy lines, across a barline, or a tick into a lone stop |
 | `glissando@line-type` | drawn | `spanner_line_types.musicxml` M6, `glissando.musicxml` M4 (solid, dashed, wavy) |
 | `glyph` | drawn | `defaults_appearance_glyphs.musicxml`, under documentLayout follow or strict: quarter rest, C, F and percussion clefs, G clef ottava bassa, and the octave-shift up and down labels by SMuFL name; the continue types have no continuation label to apply to |
 | `golpe` | drawn | `technical_marks.musicxml` M23: the golpe glyph above the note |
@@ -345,7 +345,7 @@ are picked by hand.
 | `note-size` | drawn | `defaults_appearance_note_sizes.musicxml`, under documentLayout follow or strict: cue, grace, grace-cue, and large percentages scale noteheads, stems, flags, and accidentals |
 | `notehead` | drawn | `notehead_shapes.musicxml`, `notehead_shapes_aiken.musicxml`, `notehead_shapes_custom.musicxml`: all 28 MusicXML shapes including distinct rectangle and `@smufl`/`other` |
 | `notehead@filled` | drawn | `notehead_shapes_extended.musicxml`, `notehead_shapes_custom.musicxml`: filled and open overrides across shapes with SMuFL pairs |
-| `notehead@parentheses` | drawn | `notehead_parentheses.musicxml`: per-member parenthesized noteheads |
+| `notehead@parentheses` | drawn | `notehead_parentheses.musicxml`: per-member parenthesized noteheads; `grace_parentheses.musicxml`: grace notes |
 | `notehead-text` | drawn | `notehead_text.musicxml`: display-text and accidental-text runs joined and centered in the head |
 | `numeral` | drawn | `harmony_analysis.musicxml` M1-M4: Roman numerals under the stave, cased by the kind |
 | `numeral-alter` | drawn | `harmony_analysis.musicxml` M4: ♭VI, and IV♯ with location="right" |
@@ -464,7 +464,7 @@ are picked by hand.
 | `slash` | drawn | `measure_style.musicxml`: beat slashes, and rhythm slashes with `use-stems` |
 | `slash-dot` | drawn | `measure_style.musicxml`: M12's dotted beats |
 | `slash-type` | drawn | `measure_style.musicxml`: M12's quarter slashes |
-| `slide` | drawn | `glissando.musicxml` M5, `slide_in.musicxml`, `tab_slide.musicxml`, `tab_slide_styles.musicxml` |
+| `slide` | drawn | `glissando.musicxml` M5, `slide_in.musicxml`, `tab_slide.musicxml`, `tab_slide_styles.musicxml`; `expression-resolver.test.ts` glides paired and lone slides |
 | `slide@line-type` | drawn | `spanner_line_types.musicxml` M7, `glissando.musicxml` M5, `tab_slide_styles.musicxml` M1-M2: notation and tab slides (solid, dashed, dotted, wavy) |
 | `slur` | drawn | `slur_default.musicxml` |
 | `slur@bezier-x` | drawn | `document_curves.musicxml`: slur and tied endpoint bezier-x/y, continuation bezier-x2/y2, and division bezier-offset/offset2 under documentLayout follow/strict |
@@ -492,13 +492,14 @@ are picked by hand.
 | `staccato` | drawn | `articulations.musicxml` |
 | `staff` | drawn | `voices_grand_staff.musicxml`: assigns notes and directions to staves |
 | `staff-details` | drawn | `staff_details_lines.musicxml`; `mid_measure_signatures.musicxml` (mid-measure line-count update) |
-| `staff-details@print-object` | drawn | `print_object.musicxml` M7; hides the staff lines only, clef and key stay |
+| `staff-details@print-object` | drawn | `print_object.musicxml` M7 (notes present: hides staff lines only, clef and notes stay); `print_object_hidden_staves.musicxml`, `score_mozart_an_chloe.musicxml`, `score_mozart_das_veilchen.musicxml` (whole-system rest-only staff suppressed per system) |
+| `staff-details@print-spacing` | drawn | `print_object_hidden_staves.musicxml` M5-6: explicit `print-spacing="yes"` reserves a blank vertical cutaway slot while omitting it or setting `"no"` collapses the slot |
 | `staff-details@show-frets` | drawn | `tab_letter_frets.musicxml`: French lute fret letters (`a, b, c...`) |
 | `staff-distance` | drawn | `document_layout.musicxml`: from the stave above's bottom line, when documentLayout follows the document; music that reaches further still opens it |
 | `staff-divide` | drawn | `direction_symbols.musicxml`: up, down and up-down arrows |
 | `staff-layout` | drawn | `document_layout.musicxml`: `<defaults>` and each part's `<print>`, by staff number, when documentLayout follows the document |
 | `staff-lines` | drawn | `staff_details_lines.musicxml` |
-| `staff-size` | drawn | `staff_details_size.musicxml`, `staff_size_scaling.musicxml`: line spacing and notation glyphs (noteheads, clefs, key signatures, plain/extended/group time signatures, accidentals, flags, stems) scale with `staff-size` and independently with `staff-size@scaling` |
+| `staff-size` | drawn | `staff_details_size.musicxml`, `staff_size_scaling.musicxml`, `staff_size_modifiers.musicxml`: line spacing and notation glyphs (noteheads, clefs, mid-bar clefs, key signatures, plain/extended/group time signatures, accidentals, flags, stems, beams, grace notes, dots, parentheses, articulations, ornaments, tremolos, TAB frets) scale with `staff-size` and independently with `staff-size@scaling` |
 | `staff-tuning` | drawn | `clef_tab_staff_tuning.musicxml`: tuning derives frets and marks the staff as tab |
 | `staff-type` | drawn | `staff_type.musicxml`: cue staves draw at 75 percent unless staff-size says otherwise; ossia, editorial, regular and alternate staves draw at full size with stave lines kept in silent measures |
 | `staves` | drawn | `structure_grand_staff.musicxml` |
@@ -534,7 +535,7 @@ are picked by hand.
 | `text` | drawn | `lyrics.musicxml`: lyric syllable text |
 | `thumb-position` | drawn | `technical_marks.musicxml` |
 | `tie` | ignored | sound only (the drawn arc is tied) |
-| `tied` | drawn | `tie.musicxml` |
+| `tied` | drawn | `tie.musicxml`; `tie_open.musicxml`: unpaired start, stop and continue; `tie_signature_clearance.musicxml`; `tie_unpitched_chord.musicxml` |
 | `tied@orientation` | drawn | `spanner_line_types.musicxml` M4 |
 | `time` | drawn | `time.musicxml` |
 | `time@number` | drawn | `time_per_staff.musicxml`: a different signature on each staff of a grand staff, also honored in playback timelines |
@@ -588,7 +589,7 @@ are picked by hand.
 | `with-bar` | drawn | `tab_bend.musicxml` M6-M7: dip and scoop glyphs, else "w/bar" text |
 | `wood` | drawn | `direction_pictograms.musicxml` M1: SMuFL pictogram |
 | `word-font` | drawn | `text_formatting.musicxml`: its style and weight are the words default, its size the base text sizes scale against; `text_font_family.musicxml` M1: its face, under the documentFonts setting |
-| `words` | drawn | `words.musicxml` |
+| `words` | drawn | `words.musicxml`; `read-timeline.test.ts` plays rit., accel. and a tempo |
 | `work` | drawn | `header_catalog.musicxml`: its work-title |
 | `work-number` | drawn | `header_catalog.musicxml`: a subtitle under the work title in the catalog fallback |
 | `work-title` | drawn | `header_catalog.musicxml`: the title, with showHeader and no credits |

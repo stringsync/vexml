@@ -1,8 +1,8 @@
 {
 	"screenshot": "engraving_vocal-extenders.png",
 	"measures": [
-		{ "index": 0, "system": 0, "x": 31, "w": 614.16 },
-		{ "index": 1, "system": 0, "x": 645.16, "w": 255.84 },
+		{ "index": 0, "system": 0, "x": 31, "w": 616.05 },
+		{ "index": 1, "system": 0, "x": 647.05, "w": 253.95 },
 		{ "index": 2, "system": 1, "x": 31, "w": 621.56 },
 		{ "index": 3, "system": 1, "x": 652.56, "w": 248.44 },
 		{ "index": 4, "system": 2, "x": 31, "w": 870 },
@@ -15,15 +15,15 @@
 			"staff": 1,
 			"lines": [96, 106, 116, 126, 136],
 			"x": 31,
-			"w": 614.16
+			"w": 616.05
 		},
 		{
 			"part": 0,
 			"measure": 1,
 			"staff": 1,
 			"lines": [96, 106, 116, 126, 136],
-			"x": 645.16,
-			"w": 255.84
+			"x": 647.05,
+			"w": 253.95
 		},
 		{
 			"part": 0,

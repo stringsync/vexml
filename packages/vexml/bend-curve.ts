@@ -11,6 +11,10 @@ const STEP_SEMITONES: Readonly<Record<string, number>> = {
 	B: 11,
 };
 
+// How far an unpaired <slide> travels, up into its note or up out of it: the way its tick is
+// drawn (see SingleSlide), since the mark names no other pitch.
+const LONE_SLIDE_SEMITONES = 2;
+
 /** Continuous MIDI pitch number of a note's written pitch, or null for rests/unpitched notes. */
 export function noteMidi(note: MNote): number | null {
 	const pitch = note.pitch;
@@ -33,8 +37,9 @@ export interface PitchContourResult {
 
 /**
  * Derive a note's pitch-bend contour from its `<bend>` elements (including tied
- * bend continuations), paired `<slide>`/`<glissando>` spanners, and jazz
- * `<scoop>`/`<plop>`/`<doit>`/`<falloff>` articulations.
+ * bend continuations), `<slide>` spanners (paired, or a lone slide into or out of the
+ * note), paired `<glissando>` spanners, and jazz `<scoop>`/`<plop>`/`<doit>`/`<falloff>`
+ * articulations.
  */
 export function resolvePitchContour(
 	note: MNote,
@@ -88,9 +93,16 @@ export function resolvePitchContour(
 	if (startSlide || stopSlide) {
 		techniques.push('slide');
 	}
+	if (stopSlide && !stopSlide.partner) {
+		entrySemitones ??= -LONE_SLIDE_SEMITONES;
+	}
 	if (startSlide) {
-		const delta = partnerDelta(note, startSlide.partner?.note ?? null);
-		if (delta !== null && delta !== 0) {
+		const target = startSlide.partner?.note ?? null;
+		const delta = partnerDelta(note, target);
+		if (!target) {
+			exitStart = 0.7;
+			exitSemitones = LONE_SLIDE_SEMITONES;
+		} else if (delta !== null && delta !== 0) {
 			exitStart = 0.45;
 			exitSemitones = delta;
 		}

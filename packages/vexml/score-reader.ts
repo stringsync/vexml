@@ -37,6 +37,13 @@ import {
 } from './inferred-accidentals';
 import type { ImageSourceRef } from './loaded-images';
 import type { ModulationNote, TempoModulation } from './metronome-glyph';
+import {
+	isTechniqueLabel,
+	type LabelledLine,
+	type LineLabel,
+	mergeVoiceLines,
+	OpenLines,
+} from './open-lines';
 import type { PaintVoice } from './paint-op';
 import {
 	BEATER_GLYPHS,
@@ -45,10 +52,11 @@ import {
 	TIMPANI_GLYPH,
 	TIP_INDEX,
 } from './percussion-glyphs';
-import type { Jump, TempoChange } from './sequence';
+import type { Jump, TempoChange, TempoCue } from './sequence';
 import { smuflGlyph } from './smufl';
+import { readTempoWord } from './tempo-words';
 import { ENCLOSURE_SHAPES, type EnclosureShape } from './text-enclosure';
-import { theoreticalKeySpec } from './theoretical-key';
+import { fifthsKeySpec } from './theoretical-key';
 
 interface NoteReads {
 	beams: Note['beams'];
@@ -67,6 +75,7 @@ export class ScoreReader {
 	private readonly lengths = new Map<Note, number | null>();
 	private readonly noteLists = new WeakMap<Measure, Note[]>();
 	private readonly noteReads = new WeakMap<Note, Partial<NoteReads>>();
+	private readonly pickupCache = new WeakMap<Measure, boolean>();
 	// Read per measure and staff by the layout and every draw pass alike.
 	private readonly midClefCache = new WeakMap<
 		Measure,
@@ -94,6 +103,14 @@ export class ScoreReader {
 	private readonly wordFonts = new WeakMap<Score, MElement | null>();
 	// Staves of a part that carry lyrics anywhere in the score, walked once per part.
 	private readonly lyricStavesByPart = new WeakMap<Part, Set<string>>();
+	private readonly directionLineCache = new WeakMap<
+		Part,
+		ReturnType<typeof mergeVoiceLines>
+	>();
+	private readonly tempoWordCache = new WeakMap<
+		Measure,
+		Map<Direction, Direction>
+	>();
 	private readonly inferredAccidentalScores = new WeakMap<Score, boolean>();
 	private readonly inferredAccidentalCache = new WeakMap<
 		Measure,
@@ -334,15 +351,27 @@ export class ScoreReader {
 		return this.readNote(note, 'chordMember', () => note.isChordMember);
 	}
 
+	/*
+	 * The beam groups of one voice's leads. A visible `<stem>none</stem>` note has no stem for a
+	 * beam to join, so the run splits around it; a side left with one note has no beam and
+	 * keeps its flag. Rests never have stems, and a hidden note draws nothing to protect, so
+	 * neither splits a run.
+	 */
 	beamRuns(notes: Note[]): BeamRun[] {
 		const runs: BeamRun[] = [];
-		let current: BeamRun | null = null;
+		let main: BeamRun | null = null;
+		let grace: BeamRun | null = null;
 		for (const note of notes) {
 			if (this.isChordMember(note)) {
 				continue;
 			}
+			const isGrace = note.isGrace;
+			if (!isGrace) {
+				grace = null;
+			}
 			const beams = this.beamsOf(note);
 			const value = beams.find((beam) => beam.number === '1')?.text ?? null;
+			let current: BeamRun | null = isGrace ? grace : main;
 			if (value === 'begin') {
 				current = { notes: [note], breaksAfter: [] };
 				runs.push(current);
@@ -352,7 +381,11 @@ export class ScoreReader {
 				continue;
 			} else {
 				current = null;
-				continue;
+			}
+			if (isGrace) {
+				grace = current;
+			} else {
+				main = current;
 			}
 			if (
 				current &&
@@ -361,12 +394,38 @@ export class ScoreReader {
 				current.breaksAfter.push(current.notes.length - 1);
 			}
 		}
-		for (const run of runs) {
+		const split = runs.flatMap((run) => this.splitAtStemless(run));
+		for (const run of split) {
 			run.breaksAfter = run.breaksAfter.filter(
 				(index) => index < run.notes.length - 1,
 			);
 		}
-		return runs;
+		return split;
+	}
+
+	private splitAtStemless(run: BeamRun): BeamRun[] {
+		const pieces: BeamRun[] = [];
+		let piece: BeamRun | null = null;
+		for (const [index, note] of run.notes.entries()) {
+			if (
+				note.stem === 'none' &&
+				!note.isRest &&
+				note.printObject &&
+				!this.noteStyleOf(note).hidden
+			) {
+				piece = null;
+				continue;
+			}
+			if (!piece) {
+				piece = { notes: [], breaksAfter: [] };
+				pieces.push(piece);
+			}
+			piece.notes.push(note);
+			if (run.breaksAfter.includes(index)) {
+				piece.breaksAfter.push(piece.notes.length - 1);
+			}
+		}
+		return pieces;
 	}
 
 	/*
@@ -453,43 +512,177 @@ export class ScoreReader {
 	 * measure's to spot a mid-piece key change, and the test for "does this staff draw a
 	 * signature at all" (null when it draws nothing).
 	 *
-	 * A traditional key is identified by its tonic, a theoretical one past ±7 by its count
-	 * ('flats_8', which has no tonic to name it). A non-traditional one (<key-step>/
-	 * <key-alter> instead of <fifths>) has no tonic, so it's identified by the alterations it
-	 * lists, read positionally the way the drawing side reads them.
+	 * Traditional and theoretical keys are identified by their `<fifths>` spec so modes sharing
+	 * the same sharp/flat count do not trigger a false key change. A non-traditional key
+	 * (<key-step>/<key-alter> instead of <fifths>) is identified by the alterations it lists,
+	 * read positionally the way the drawing side reads them.
 	 */
 	keyIdentity(key: Key | null): string | null {
-		if (key?.rootNote) {
-			return key.rootNote;
+		if (!key) {
+			return null;
 		}
-		const theoretical = theoreticalKeySpec(key?.fifths ?? null);
-		if (theoretical && (key?.alterations.length ?? 0) === 0) {
-			return theoretical;
-		}
-		const alterations = key?.alterations ?? [];
+		const alterations = key.alterations ?? [];
 		if (alterations.length === 0) {
+			if (key.fifths !== null && key.fifths !== undefined) {
+				return fifthsKeySpec(key.fifths);
+			}
+			if (key.rootNote) {
+				return key.rootNote;
+			}
 			return null;
 		}
 		return alterations.map((a) => `${a.step}${a.alter}`).join(' ');
 	}
 
 	/*
-	 * The beat length a measure's width is floored at (see meterBeats), except for a
-	 * <measure implicit="yes"> (a pickup bar, or the back half of a measure split across a
-	 * system break), which floors at 0 so it is sized to the music it actually holds. An
-	 * implicit measure is short BY DECLARATION, not underfull by accident, so padding it out
-	 * to the meter would draw a pickup as wide as a full bar.
+	 * Whether a measure should be sized proportionally to its notes instead of padded to a full
+	 * bar: any explicit `<measure implicit="yes">` (pickup bar or split-bar second half), or an
+	 * incomplete opening measure 1 (`0 < beats < meter`, excluding empty bars and whole-measure
+	 * rests) as exported by notation tools such as MuseScore. Evaluated across the score column
+	 * so a resting sibling part does not pad an opening pickup back to a full bar.
 	 */
-	meterFloor(measure: Measure, staffNumber?: string): number {
-		if (measure.isImplicit) {
-			return 0;
+	isPickupMeasure(measure: Measure): boolean {
+		const cached = this.pickupCache.get(measure);
+		if (cached !== undefined) {
+			return cached;
 		}
+		const result = this.computeIsPickupMeasure(measure);
+		this.pickupCache.set(measure, result);
+		return result;
+	}
+
+	private computeIsPickupMeasure(measure: Measure): boolean {
+		const index = measure.index;
+		const column = measure.part.score.parts
+			.map((part) => part.measures[index])
+			.filter((m): m is Measure => m !== undefined);
+		if (column.some((m) => m.isImplicit)) {
+			return true;
+		}
+		if (index !== 0 || !column.some((m) => m.part.measures.length > 1)) {
+			return false;
+		}
+		const nextColumn = measure.part.score.parts
+			.map((part) => part.measures[1])
+			.filter((m): m is Measure => m !== undefined);
+		if (!this.columnFillsMeter(nextColumn)) {
+			return false;
+		}
+		let hasMeter = false;
+		let hasRealContent = false;
+		for (const m of column) {
+			const notes = this.notesOf(m).filter(
+				(n) => !n.isGrace && !this.isChordMember(n),
+			);
+			const voiceCounts = new Map<string, number>();
+			const voiceBeats = new Map<string, number>();
+			const byStaff = new Map<string | undefined, Note[]>();
+			for (const n of notes) {
+				const voiceKey = `${n.staff ?? ''}:${n.voice}`;
+				voiceCounts.set(voiceKey, (voiceCounts.get(voiceKey) ?? 0) + 1);
+				const list = byStaff.get(n.staff);
+				if (list) {
+					list.push(n);
+				} else {
+					byStaff.set(n.staff, [n]);
+				}
+			}
+			for (const [staff, staffNotes] of byStaff) {
+				const meter = this.effectiveMeterBeats(m, staff);
+				if (meter > 0) {
+					hasMeter = true;
+				}
+				for (const n of staffNotes) {
+					const voiceKey = `${n.staff ?? ''}:${n.voice}`;
+					const voiceCount = voiceCounts.get(voiceKey) ?? 0;
+					if (this.isWholeMeasureRest(n, voiceCount)) {
+						continue;
+					}
+					hasRealContent = true;
+					const duration = this.beatsOf(n) ?? 0;
+					const total = (voiceBeats.get(voiceKey) ?? 0) + duration;
+					voiceBeats.set(voiceKey, total);
+					const end = Math.max((this.measureBeatOf(n) ?? 0) + duration, total);
+					if (meter > 0 && end >= meter - EPSILON) {
+						return false;
+					}
+				}
+			}
+		}
+		return hasMeter && hasRealContent;
+	}
+
+	private columnFillsMeter(column: Measure[]): boolean {
+		for (const m of column) {
+			const notes = this.notesOf(m).filter(
+				(n) => !n.isGrace && !this.isChordMember(n),
+			);
+			const voiceCounts = new Map<string, number>();
+			const voiceBeats = new Map<string, number>();
+			const byStaff = new Map<string | undefined, Note[]>();
+			for (const n of notes) {
+				const voiceKey = `${n.staff ?? ''}:${n.voice}`;
+				voiceCounts.set(voiceKey, (voiceCounts.get(voiceKey) ?? 0) + 1);
+				const list = byStaff.get(n.staff);
+				if (list) {
+					list.push(n);
+				} else {
+					byStaff.set(n.staff, [n]);
+				}
+			}
+			for (const [staff, staffNotes] of byStaff) {
+				const meter = this.effectiveMeterBeats(m, staff);
+				if (meter <= 0) {
+					continue;
+				}
+				for (const n of staffNotes) {
+					const voiceKey = `${n.staff ?? ''}:${n.voice}`;
+					const voiceCount = voiceCounts.get(voiceKey) ?? 0;
+					if (this.isWholeMeasureRest(n, voiceCount)) {
+						return true;
+					}
+					const duration = this.beatsOf(n) ?? 0;
+					const total = (voiceBeats.get(voiceKey) ?? 0) + duration;
+					voiceBeats.set(voiceKey, total);
+					const end = Math.max((this.measureBeatOf(n) ?? 0) + duration, total);
+					if (end >= meter - EPSILON) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	private isWholeMeasureRest(note: Note, voiceCount: number): boolean {
+		if (!note.isRest) {
+			return false;
+		}
+		if (note.isMeasureRest) {
+			return true;
+		}
+		return voiceCount === 1 && (note.type === 'whole' || note.type === 'breve');
+	}
+
+	private effectiveMeterBeats(measure: Measure, staffNumber?: string): number {
 		const beats = this.meterBeats(measure.getTime(staffNumber));
 		if (beats === 0) {
 			return 0;
 		}
 		const ratio = this.polymetreRatio(measure, staffNumber);
 		return ratio ? (beats * ratio.normal) / ratio.actual : beats;
+	}
+
+	/*
+	 * The beat length a measure's width is floored at (see meterBeats), except for a pickup or
+	 * split-bar measure (see isPickupMeasure), which floors at 0 so it is sized to the music it
+	 * actually holds instead of padded out to a full bar.
+	 */
+	meterFloor(measure: Measure, staffNumber?: string): number {
+		if (this.isPickupMeasure(measure)) {
+			return 0;
+		}
+		return this.effectiveMeterBeats(measure, staffNumber);
 	}
 
 	/*
@@ -1012,30 +1205,40 @@ export class ScoreReader {
 	 * stem kept but its pitch shown as a slash notehead on the middle line.
 	 */
 	/*
-	 * A note's tab <bend>, or null when it has none. mdom's Note.bend reads only <bend-alter>
-	 * and <release>; the rest (<pre-bend>, <with-bar>, the shape attribute) comes off the
-	 * element itself. <pre-bend> and <release> are a schema choice, so at most one is set.
-	 * A bend and release may also be two <bend> elements, the second carrying <release/>.
+	 * A note's tab <bend> sequence, or null when it has none. Every <bend> element in
+	 * <technical> becomes a stage in document order (multi-stage bends like ½ -> 1,
+	 * bend -> release -> bend, or pre-bend -> release). The top-level fields mirror the
+	 * first stage (with `release` true when a single- or two-stage bend releases) so
+	 * existing single-stage callers keep working.
 	 */
 	bendOf(note: Note): TabBendMark | null {
-		const bend = note.bend;
 		const elements = this.technicalsOf(note).filter(
 			(t) => t.technicalType === 'bend',
 		);
-		const element = elements[0];
-		if (!bend || !element) {
+		if (elements.length === 0) {
 			return null;
 		}
-		const released =
-			bend.release ||
-			elements.slice(1).some((e) => e.child('release') !== null);
-		const bar = element.child('with-bar');
+		const stages: TabBendStage[] = elements.map((element) => {
+			const bar = element.child('with-bar');
+			return {
+				semitones: Number(element.child('bend-alter')?.text ?? 0),
+				release: element.child('release') !== null,
+				preBend: element.child('pre-bend') !== null,
+				shape: element.getAttribute('shape') === 'angled' ? 'angled' : 'curved',
+				bar: bar ? (bar.text ?? '').trim() : null,
+			};
+		});
+		const first = stages[0];
+		if (!first) {
+			return null;
+		}
 		return {
-			semitones: bend.semitones,
-			release: released,
-			preBend: element.child('pre-bend') !== null,
-			shape: element.getAttribute('shape') === 'angled' ? 'angled' : 'curved',
-			bar: bar ? (bar.text ?? '').trim() : null,
+			semitones: first.semitones,
+			release: first.release || stages.slice(1).some((stage) => stage.release),
+			preBend: first.preBend,
+			shape: first.shape,
+			bar: first.bar,
+			stages,
 		};
 	}
 
@@ -1312,13 +1515,20 @@ export class ScoreReader {
 					this.wordFontOf(measure),
 					direction,
 				);
+				const units = this.tiedUnitsOf(metronome)[0] ?? [first];
+				const resolved = this.resolveMetronomeRate(
+					metronome.perMinute,
+					direction.soundTempo,
+					units,
+				);
 				return {
 					direction,
 					duration: first.type,
 					dots: first.dots,
-					bpm:
-						Number(metronome.perMinute ?? direction.soundTempo) ||
-						DEFAULT_TEMPO_BPM,
+					bpm: resolved.bpm,
+					...(resolved.text !== String(resolved.bpm)
+						? { bpmText: resolved.text }
+						: {}),
 					duration2: second?.type ?? null,
 					dots2: second?.dots ?? 0,
 					parenthesis: metronome.parentheses,
@@ -1352,12 +1562,18 @@ export class ScoreReader {
 				continue;
 			}
 			const shifted = this.offsetAnchorOf(direction, measure);
+			const beat = shifted.beat;
+			const opensBar = beat !== null && Math.abs(beat) < EPSILON;
+			const closesBar =
+				beat !== null && !opensBar && beat > measure.endBeat - EPSILON;
 			const nextNote = direction.nextNote;
-			const midMeasureLead =
-				shifted.lead ??
-				(nextNote && firstNote && nextNote !== firstNote
-					? nextNote
-					: undefined);
+			const midMeasureLead = closesBar
+				? undefined
+				: (shifted.lead ??
+					(nextNote && firstNote && nextNote !== firstNote
+						? nextNote
+						: undefined));
+			const subBeat = closesBar ? undefined : shifted.subBeat;
 			let tempo: TempoMark | null = null;
 			const modulations: TempoModulation[] = [];
 			let justify: 'left' | 'center' | 'right' | null = null;
@@ -1376,21 +1592,23 @@ export class ScoreReader {
 				if (firstUnit) {
 					const hasTied = units.some((u) => u.length > 1);
 					const hasLong = units.some((u) => u.some((b) => b.type === 'long'));
-					const bpm =
-						Number(metronome.perMinute ?? direction.soundTempo) ||
-						DEFAULT_TEMPO_BPM;
+					const resolved = this.resolveMetronomeRate(
+						metronome.perMinute,
+						direction.soundTempo,
+						firstUnit,
+					);
 					if (hasTied || hasArrows || hasLong) {
 						modulations.push({
 							left: this.unitNotesOf(firstUnit),
 							right: secondUnit ? this.unitNotesOf(secondUnit) : [],
-							rate: secondUnit ? null : String(bpm),
+							rate: secondUnit ? null : resolved.text,
 							parenthesis: metronome.parentheses,
 							arrows: hasArrows,
 							justify: this.justifyOf(metronome),
 							position: this.positionOf(metronome),
 							...(format ? { format } : {}),
 							...(midMeasureLead ? { lead: midMeasureLead } : {}),
-							...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+							...(subBeat ? { subBeat } : {}),
 						});
 					} else if (!tempo) {
 						const [first, second] = metronome.beatUnits;
@@ -1399,7 +1617,10 @@ export class ScoreReader {
 								direction,
 								duration: first.type,
 								dots: first.dots,
-								bpm,
+								bpm: resolved.bpm,
+								...(resolved.text !== String(resolved.bpm)
+									? { bpmText: resolved.text }
+									: {}),
 								duration2: second?.type ?? null,
 								dots2: second?.dots ?? 0,
 								parenthesis: metronome.parentheses,
@@ -1407,7 +1628,7 @@ export class ScoreReader {
 								position: this.positionOf(metronome),
 								...(format ? { format } : {}),
 								...(midMeasureLead ? { lead: midMeasureLead } : {}),
-								...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+								...(subBeat ? { subBeat } : {}),
 							};
 						}
 					}
@@ -1437,18 +1658,21 @@ export class ScoreReader {
 					justify: this.justifyOf(metronome),
 					position: this.positionOf(metronome),
 					...(midMeasureLead ? { lead: midMeasureLead } : {}),
-					...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+					...(subBeat ? { subBeat } : {}),
 				});
 			}
 
 			if (tempo || modulations.length > 0) {
 				// Exporters routinely duplicate the same `<metronome>` back-to-back on the
 				// same beat (e.g. once per voice or staff); keep only one copy per anchor.
-				const anchorKey = midMeasureLead
-					? `${this.measureBeatOf(midMeasureLead)}:${shifted.subBeat?.fraction ?? ''}`
-					: `0:${shifted.subBeat?.fraction ?? ''}`;
+				let anchorKey = `0:${subBeat?.fraction ?? ''}`;
+				if (closesBar) {
+					anchorKey = 'end';
+				} else if (midMeasureLead) {
+					anchorKey = `${this.measureBeatOf(midMeasureLead)}:${subBeat?.fraction ?? ''}`;
+				}
 				const tempoKey = tempo
-					? `${tempo.duration}:${tempo.dots}:${tempo.bpm}:${tempo.duration2 ?? ''}:${tempo.dots2}:${tempo.parenthesis ? 1 : 0}`
+					? `${tempo.duration}:${tempo.dots}:${tempo.bpmText ?? tempo.bpm}:${tempo.duration2 ?? ''}:${tempo.dots2}:${tempo.parenthesis ? 1 : 0}`
 					: '';
 				const modKey = modulations
 					.map(
@@ -1467,7 +1691,8 @@ export class ScoreReader {
 						position,
 						...(groupFormat ? { format: groupFormat } : {}),
 						...(midMeasureLead ? { lead: midMeasureLead } : {}),
-						...(shifted.subBeat ? { subBeat: shifted.subBeat } : {}),
+						...(subBeat ? { subBeat } : {}),
+						...(closesBar ? { closesBar: true } : {}),
 					});
 				}
 			}
@@ -1558,15 +1783,17 @@ export class ScoreReader {
 				) {
 					continue;
 				}
-				const bpm =
-					Number(metronome.perMinute ?? direction.soundTempo) ||
-					DEFAULT_TEMPO_BPM;
+				const resolved = this.resolveMetronomeRate(
+					metronome.perMinute,
+					direction.soundTempo,
+					first,
+				);
 				const shifted = this.offsetAnchorOf(direction, measure);
 				return {
 					direction,
 					left: this.unitNotesOf(first),
 					right: second ? this.unitNotesOf(second) : [],
-					rate: second ? null : String(bpm),
+					rate: second ? null : resolved.text,
 					parenthesis: metronome.parentheses,
 					arrows: hasArrows,
 					justify: this.justifyOf(metronome),
@@ -1622,6 +1849,58 @@ export class ScoreReader {
 		}));
 	}
 
+	/*
+	 * Separate a metronome's written `<per-minute>` text from its numeric playback rate:
+	 * plain positive numbers drive playback directly; otherwise `<sound tempo>` (already
+	 * quarter-note BPM) wins, then the first positive number in the text, then the default.
+	 */
+	private resolveMetronomeRate(
+		perMinute: string | null,
+		soundTempo: number | null,
+		units: Array<{ type: string; dots: number }>,
+	): { bpm: number; quarterBpm: number; text: string } {
+		let quartersPerUnit = 0;
+		for (const item of units) {
+			const unit = own(QUARTERS_PER_BEAT_UNIT, item.type) ?? 1;
+			const dotScale = item.dots > 0 ? 2 - 0.5 ** item.dots : 1;
+			quartersPerUnit += unit * dotScale;
+		}
+		if (quartersPerUnit <= 0) {
+			quartersPerUnit = 1;
+		}
+		const raw = perMinute ?? '';
+		const trimmed = raw.trim();
+		let bpm: number;
+		let quarterBpm: number;
+		if (/^\d+(?:\.\d+)?$/.test(trimmed) && Number(trimmed) > 0) {
+			bpm = Number(trimmed);
+			quarterBpm = bpm * quartersPerUnit;
+		} else if (
+			soundTempo != null &&
+			Number.isFinite(soundTempo) &&
+			soundTempo > 0
+		) {
+			quarterBpm = soundTempo;
+			bpm = soundTempo / quartersPerUnit;
+		} else {
+			let firstNum: number | null = null;
+			for (const match of trimmed.matchAll(/\d+(?:\.\d+)?/g)) {
+				const n = Number(match[0]);
+				if (Number.isFinite(n) && n > 0) {
+					firstNum = n;
+					break;
+				}
+			}
+			bpm = firstNum ?? DEFAULT_TEMPO_BPM;
+			quarterBpm = bpm * quartersPerUnit;
+		}
+		return {
+			bpm,
+			quarterBpm,
+			text: trimmed !== '' ? raw : String(bpm),
+		};
+	}
+
 	/* A <metronome>'s `justify`, which part of the mark sits on its anchor. */
 	private justifyOf(metronome: Metronome): 'left' | 'center' | 'right' | null {
 		const justify = metronome.getAttribute('justify');
@@ -1673,17 +1952,18 @@ export class ScoreReader {
 				if (metronome) {
 					const first = metronome.beatUnits[0];
 					if (first) {
-						const rawBpm =
-							Number(metronome.perMinute ?? child.soundTempo) ||
-							DEFAULT_TEMPO_BPM;
-						const unit = QUARTERS_PER_BEAT_UNIT[first.type] ?? 1;
-						const dotScale = first.dots > 0 ? 2 - 0.5 ** first.dots : 1;
+						const units = this.tiedUnitsOf(metronome)[0] ?? [first];
+						const resolved = this.resolveMetronomeRate(
+							metronome.perMinute,
+							child.soundTempo,
+							units,
+						);
 						const beat = sound
 							? this.soundPlaybackBeatOf(sound)
 							: (child.playbackBeat ?? 0);
 						changes.push({
 							beat,
-							bpm: rawBpm * unit * dotScale,
+							bpm: resolved.quarterBpm,
 							...(passes && passes.length > 0 ? { passes } : {}),
 						});
 					}
@@ -1708,6 +1988,47 @@ export class ScoreReader {
 			}
 		}
 		return changes;
+	}
+
+	/*
+	 * The words in `measure` that move the playback tempo without stating a rate ("rit.",
+	 * "accel.", "a tempo"), positioned like {@link playbackTempoChangesOf}. A direction that also
+	 * carries a `<metronome>` or a `<sound tempo>` says what it plays at, so its words add
+	 * nothing. A `<dashes>` line opened with the words ends the change where the line stops.
+	 */
+	tempoCuesOf(measure: Measure): TempoCue[] {
+		const cues: TempoCue[] = [];
+		for (const direction of measure.directions) {
+			const word = readTempoWord(direction.words.join(' '));
+			if (
+				!word ||
+				direction.soundTempo !== null ||
+				direction.metronomes.some((m) => m.beatUnits[0] !== undefined)
+			) {
+				continue;
+			}
+			const { sound } = direction;
+			const passes = sound?.passes ?? [];
+			const lineEnd = direction.dashes.find(
+				(dashes) => dashes.getAttribute('type') === 'start',
+			)?.partner;
+			cues.push({
+				...word,
+				beat: sound
+					? this.soundPlaybackBeatOf(sound)
+					: (direction.playbackBeat ?? 0),
+				...(passes.length > 0 ? { passes } : {}),
+				...(lineEnd
+					? {
+							until: {
+								measureIndex: lineEnd.measure.index,
+								beat: lineEnd.direction.playbackBeat ?? 0,
+							},
+						}
+					: {}),
+			});
+		}
+		return cues;
 	}
 
 	/*
@@ -1775,6 +2096,10 @@ export class ScoreReader {
 	 * (or with a name the font lacks) it is its own text, set like words.
 	 * `position` is the element's own document position (see {@link positionOf}), null
 	 * when it sets none.
+	 * `tempoDirection` is the metronome mark the words lead into on one line, in their own
+	 * direction or a separate one on the same beat (see {@link tempoWordsOf}), and
+	 * `afterTempoDirection` the one they trail in their own direction.
+	 * The label of a line merged into another voice's (see {@link directionLinesOf}) is left out.
 	 */
 	wordsOf(measure: Measure): {
 		text: string;
@@ -1785,6 +2110,7 @@ export class ScoreReader {
 		dynamicDirection?: Direction;
 		subitoAfterDynamic?: boolean;
 		tempoDirection?: Direction;
+		afterTempoDirection?: Direction;
 		staffNumber: string;
 		lead: Note | null;
 		subBeat?: SubBeatAnchor;
@@ -1799,6 +2125,8 @@ export class ScoreReader {
 		voice?: PaintVoice;
 	}[] {
 		const wordFont = this.wordFontOf(measure);
+		const tempoWords = this.tempoWordsOf(measure);
+		const dynamicWords = this.dynamicWordsOf(measure, tempoWords, wordFont);
 		const written = measure.directions.flatMap((d) => {
 			if (!isPrinted(d)) {
 				return [];
@@ -1818,7 +2146,11 @@ export class ScoreReader {
 				subBeat = shifted.subBeat;
 			}
 			const directive = d.getAttribute('directive') === 'yes';
-			const tempo = d.soundTempo !== null || d.metronomes.length > 0;
+			const separateMetronome = tempoWords.get(d);
+			const tempo =
+				d.soundTempo !== null ||
+				d.metronomes.length > 0 ||
+				separateMetronome !== undefined;
 			const types = d.childrenNamed('direction-type');
 			const firstMetronomeIndex = types.findIndex(
 				(type) => type.childrenNamed('metronome').length > 0,
@@ -1828,6 +2160,17 @@ export class ScoreReader {
 					? new Set(
 							types
 								.slice(0, firstMetronomeIndex)
+								.flatMap((type) => type.childrenNamed('words')),
+						)
+					: null;
+			const lastMetronomeIndex = types.findLastIndex((type) =>
+				type.childrenNamed('metronome').some((mark) => isPrinted(mark)),
+			);
+			const afterMetronome =
+				lastMetronomeIndex >= 0
+					? new Set(
+							types
+								.slice(lastMetronomeIndex + 1)
 								.flatMap((type) => type.childrenNamed('words')),
 						)
 					: null;
@@ -1855,6 +2198,10 @@ export class ScoreReader {
 			const printedDynamics = d.dynamics.filter(
 				(dyn) => isPrinted(dyn) && dyn.marks.some(Boolean),
 			);
+			const separateDynamic =
+				printedDynamics.length === 0 ? dynamicWords.get(d) : undefined;
+			const targetDynamic =
+				printedDynamics.length > 0 ? d : separateDynamic?.direction;
 			const firstDynamicOrder =
 				printedDynamics.length > 0
 					? Math.min(
@@ -1864,30 +2211,40 @@ export class ScoreReader {
 						)
 					: null;
 			const words = d.wordsElements
-				.filter((words) => isPrinted(words) && words.text)
+				.filter(
+					(words) =>
+						isPrinted(words) &&
+						words.text &&
+						!this.repeatsVoiceLine(words, d, measure),
+				)
 				.map((words) => {
 					const order = inlineOrder.get(words);
+					const directionOrder =
+						separateDynamic !== undefined
+							? separateDynamic.orderOffset + (order ?? 0)
+							: order;
 					// Behind Bars p. 107 (dyn-subito-placement): a bare `sub.`/`subito`
-					// before a dynamic in the same direction still prints to the right of
-					// the dynamic so the dynamic stays centered under its note.
+					// before a dynamic still prints to the right of the dynamic so the
+					// dynamic stays centered under its note.
 					const subitoAfterDynamic =
-						firstDynamicOrder !== null &&
-						order !== undefined &&
-						order < firstDynamicOrder &&
-						/^(sub\.|subito)$/i.test(words.text.trim());
+						/^(sub\.|subito)$/i.test(words.text.trim()) &&
+						(firstDynamicOrder !== null
+							? order !== undefined && order < firstDynamicOrder
+							: Boolean(separateDynamic?.beforeDynamic));
 					return {
 						...at,
 						direction: d,
-						...(order !== undefined ? { directionOrder: order } : {}),
+						...(directionOrder !== undefined ? { directionOrder } : {}),
 						text: levelWrap
 							? `${levelWrap[0]}${words.text}${levelWrap[1]}`
 							: words.text,
 						glyph: false,
 						tempo,
 						explicitSize: words.getAttribute('font-size') !== null,
-						dynamicDirection: printedDynamics.length > 0 ? d : undefined,
+						dynamicDirection: targetDynamic,
 						...(subitoAfterDynamic ? { subitoAfterDynamic: true } : {}),
-						tempoDirection: beforeMetronome?.has(words) ? d : undefined,
+						tempoDirection: beforeMetronome?.has(words) ? d : separateMetronome,
+						afterTempoDirection: afterMetronome?.has(words) ? d : undefined,
 						format: this.formatOf(words, tempo ? null : wordFont, wordFont, d),
 						position: this.positionOf(words, d),
 					};
@@ -1939,6 +2296,224 @@ export class ScoreReader {
 				})),
 		);
 		return [...attributed, ...written];
+	}
+
+	/* Whether `words` label a line merged into another voice's, which prints them. Only a
+	 * technique can be, so no other words cost a walk over the part's lines. */
+	private repeatsVoiceLine(
+		words: MElement,
+		direction: Direction,
+		measure: Measure,
+	): boolean {
+		return (
+			isTechniqueLabel(lineLabelOf(direction)) &&
+			this.mergedLinesOf(measure.part).repeatedWords.has(words)
+		);
+	}
+
+	/*
+	 * The tempo words of a measure written in a `<direction>` of their own beside a metronome
+	 * mark's, each with the metronome's direction: exporters split "Allegro ♩ = 120" in two. The
+	 * pair shares a beat, staff and side. Words lead the mark whichever comes first in the file
+	 * (Behind Bars p. 183), the ones before it winning.
+	 */
+	private tempoWordsOf(measure: Measure): Map<Direction, Direction> {
+		const cached = this.tempoWordCache.get(measure);
+		if (cached) {
+			return cached;
+		}
+		const pairs = new Map<Direction, Direction>();
+		this.tempoWordCache.set(measure, pairs);
+		const directions = measure.directions.filter((d) => isPrinted(d));
+		const isMark = (d: Direction) => d.metronomes.some((m) => isPrinted(m));
+		if (!directions.some(isMark)) {
+			return pairs;
+		}
+		const beatOf = (d: Direction) => this.offsetAnchorOf(d, measure).beat;
+		for (const [at, mark] of directions.entries()) {
+			if (
+				!isMark(mark) ||
+				mark.wordsElements.some((words) => isPrinted(words) && words.text)
+			) {
+				continue;
+			}
+			const beat = beatOf(mark);
+			const partner = [
+				...directions.slice(0, at).reverse(),
+				...directions.slice(at + 1),
+			].find((d) => {
+				const other = isTempoText(d) && !pairs.has(d) ? beatOf(d) : null;
+				return (
+					other !== null &&
+					beat !== null &&
+					Math.abs(other - beat) < EPSILON &&
+					d.staff === mark.staff &&
+					this.placementOf(d, 'above') === this.placementOf(mark, 'above')
+				);
+			});
+			if (partner) {
+				pairs.set(partner, mark);
+			}
+		}
+		return pairs;
+	}
+
+	/*
+	 * Italic expression words (or bare `sub.`/`subito`) written in a separate `<direction>`
+	 * from a dynamic on the same beat, staff, and side (e.g. `p` + `sempre`, `sub.` + `p`,
+	 * `f` + `espr.`), mapped to their dynamic direction and a relative `directionOrder` offset
+	 * so they lay out inline in document order like same-direction pairs. Roman technical
+	 * instructions, tempo words, directives, character cues, rehearsal marks, line-anchored
+	 * words, and words that would collide with a co-located hairpin start stay independent.
+	 */
+	private dynamicWordsOf(
+		measure: Measure,
+		tempoWords: Map<Direction, Direction>,
+		wordFont: MElement | null,
+	): Map<
+		Direction,
+		{ direction: Direction; orderOffset: number; beforeDynamic: boolean }
+	> {
+		const pairs = new Map<
+			Direction,
+			{ direction: Direction; orderOffset: number; beforeDynamic: boolean }
+		>();
+		const directions = measure.directions.filter((d) => isPrinted(d));
+		const hasPrintedDynamics = (d: Direction) =>
+			d.dynamics.some((dyn) => isPrinted(dyn) && dyn.marks.some(Boolean));
+		if (!directions.some(hasPrintedDynamics)) {
+			return pairs;
+		}
+		const beatOf = (d: Direction) => this.offsetAnchorOf(d, measure).beat;
+		const dynamicSideOf = (d: Direction): Placement => {
+			const hasLyrics = this.staffHasLyrics(measure.part, d.staff);
+			const firstDyn = d.dynamics.find(
+				(dyn) => isPrinted(dyn) && dyn.marks.some(Boolean),
+			);
+			const position = firstDyn ? this.positionOf(firstDyn, d) : null;
+			return this.placementOf(
+				d,
+				hasLyrics ? (position?.side ?? 'above') : 'below',
+			);
+		};
+		const hairpinStarts: {
+			staff: string;
+			beat: number;
+			side: Placement;
+		}[] = [];
+		for (const d of directions) {
+			const startWedge = d.wedges.find(
+				(w) =>
+					isPrinted(w) &&
+					(w.wedgeType === 'crescendo' || w.wedgeType === 'diminuendo'),
+			);
+			if (!startWedge) {
+				continue;
+			}
+			const beat = beatOf(d);
+			if (beat === null) {
+				continue;
+			}
+			const hasLyrics = this.staffHasLyrics(measure.part, d.staff);
+			const position = this.positionOf(startWedge, d);
+			const side = this.placementOf(
+				d,
+				hasLyrics ? (position?.side ?? 'above') : 'below',
+			);
+			hairpinStarts.push({ staff: d.staff, beat, side });
+		}
+		const hasHairpinStartAt = (
+			staff: string,
+			beat: number,
+			side: Placement,
+		): boolean =>
+			hairpinStarts.some(
+				(h) =>
+					h.staff === staff &&
+					h.side === side &&
+					Math.abs(h.beat - beat) < EPSILON,
+			);
+		for (const [wIdx, wDir] of directions.entries()) {
+			if (
+				hasPrintedDynamics(wDir) ||
+				wDir.getAttribute('directive') === 'yes' ||
+				wDir.soundTempo !== null ||
+				wDir.metronomes.length > 0 ||
+				tempoWords.has(wDir) ||
+				isTempoText(wDir) ||
+				wDir.dashes.length > 0 ||
+				wDir.brackets.length > 0 ||
+				wDir
+					.childrenNamed('direction-type')
+					.some((type) => type.childrenNamed('rehearsal').length > 0)
+			) {
+				continue;
+			}
+			const printedWords = wDir.wordsElements.filter(
+				(words) =>
+					isPrinted(words) &&
+					words.text &&
+					!this.repeatsVoiceLine(words, wDir, measure),
+			);
+			if (printedWords.length === 0) {
+				continue;
+			}
+			const isExpressionWords = printedWords.every((words) => {
+				const trimmed = words.text?.trim() ?? '';
+				if (/\b[A-Z]{2,}\b/.test(trimmed)) {
+					return false;
+				}
+				return (
+					/^(sub\.|subito)$/i.test(trimmed) ||
+					this.formatOf(words, wordFont, wordFont, wDir).italic === true
+				);
+			});
+			if (!isExpressionWords) {
+				continue;
+			}
+			const wBeat = beatOf(wDir);
+			if (wBeat === null) {
+				continue;
+			}
+			const wSide = this.placementOf(wDir, 'above');
+			const allSubito = printedWords.every((words) =>
+				/^(sub\.|subito)$/i.test(words.text?.trim() ?? ''),
+			);
+			let bestIdx = -1;
+			let bestDist = Number.POSITIVE_INFINITY;
+			for (const [dIdx, dDir] of directions.entries()) {
+				if (!hasPrintedDynamics(dDir) || dDir.staff !== wDir.staff) {
+					continue;
+				}
+				const dBeat = beatOf(dDir);
+				if (dBeat === null || Math.abs(wBeat - dBeat) >= EPSILON) {
+					continue;
+				}
+				if (dynamicSideOf(dDir) !== wSide) {
+					continue;
+				}
+				const printsAfterDynamic = wIdx > dIdx || allSubito;
+				if (printsAfterDynamic && hasHairpinStartAt(dDir.staff, dBeat, wSide)) {
+					continue;
+				}
+				const dist = Math.abs(dIdx - wIdx);
+				if (dist < bestDist) {
+					bestDist = dist;
+					bestIdx = dIdx;
+				}
+			}
+			if (bestIdx >= 0) {
+				const dDir = directions[bestIdx];
+				if (dDir) {
+					pairs.set(wDir, {
+						direction: dDir,
+						orderOffset: (wIdx - bestIdx) * 1000,
+						beforeDynamic: wIdx < bestIdx,
+					});
+				}
+			}
+		}
+		return pairs;
 	}
 
 	private directionVoiceOf(
@@ -2132,6 +2707,7 @@ export class ScoreReader {
 		staffNumber: string;
 		lead: Note | null;
 		subBeat?: SubBeatAnchor;
+		closesBar: boolean;
 		placement: Placement;
 		format: TextFormat;
 		position: DocumentPosition | null;
@@ -2150,6 +2726,7 @@ export class ScoreReader {
 			staffNumber: string;
 			lead: Note | null;
 			subBeat?: SubBeatAnchor;
+			closesBar: boolean;
 			placement: Placement;
 			format: TextFormat;
 			position: DocumentPosition | null;
@@ -2164,12 +2741,19 @@ export class ScoreReader {
 				const staffNumber = child.staff;
 				const voice = this.directionVoiceOf(child, measure.part);
 				const shifted = this.offsetAnchorOf(child, measure);
-				const lead =
-					shifted.offset !== 0 && shifted.beat !== null
-						? (shifted.lead ?? child.nextNote)
-						: child.nextNote;
+				const beat = shifted.beat;
+				const opensBar = beat !== null && Math.abs(beat) < EPSILON;
+				const closesBar =
+					beat !== null && !opensBar && beat > measure.endBeat - EPSILON;
+				let lead: Note | null = null;
+				if (!closesBar) {
+					lead =
+						shifted.offset !== 0 && beat !== null
+							? (shifted.lead ?? child.nextNote)
+							: child.nextNote;
+				}
 				const subBeat =
-					shifted.offset !== 0 && shifted.beat !== null
+					!closesBar && shifted.offset !== 0 && beat !== null
 						? shifted.subBeat
 						: undefined;
 				const hasLyrics = this.staffHasLyrics(measure.part, staffNumber);
@@ -2184,26 +2768,26 @@ export class ScoreReader {
 						hasLyrics ? (position?.side ?? 'above') : 'below',
 					);
 					const order = inlineOrder.get(dynamics);
-					for (const text of dynamics.marks) {
-						if (!text) {
-							continue;
-						}
-						const glyph = this.dynamics.canSpell(text);
-						entries.push({
-							text,
-							source: child,
-							direction: child,
-							...(order !== undefined ? { directionOrder: order } : {}),
-							glyph,
-							format: this.formatOf(dynamics, null, base(glyph), child),
-							staffNumber,
-							lead,
-							...(subBeat ? { subBeat } : {}),
-							placement,
-							position,
-							...(voice ? { voice } : {}),
-						});
+					const text = dynamics.marks.join('');
+					if (!text) {
+						continue;
 					}
+					const glyph = this.dynamics.canSpell(text);
+					entries.push({
+						text,
+						source: child,
+						direction: child,
+						...(order !== undefined ? { directionOrder: order } : {}),
+						glyph,
+						format: this.formatOf(dynamics, null, base(glyph), child),
+						staffNumber,
+						lead,
+						...(subBeat ? { subBeat } : {}),
+						closesBar,
+						placement,
+						position,
+						...(voice ? { voice } : {}),
+					});
 				}
 			} else if (child instanceof Note) {
 				if (!child.isChordMember) {
@@ -2229,23 +2813,23 @@ export class ScoreReader {
 						const placement =
 							dynamics.placement ??
 							(hasLyrics ? (position?.side ?? 'above') : 'below');
-						for (const text of dynamics.marks) {
-							if (!text) {
-								continue;
-							}
-							const glyph = this.dynamics.canSpell(text);
-							entries.push({
-								text,
-								source: dynamics,
-								glyph,
-								format: this.formatOf(dynamics, null, base(glyph), child),
-								staffNumber,
-								lead,
-								placement,
-								position,
-								voice,
-							});
+						const text = dynamics.marks.join('');
+						if (!text) {
+							continue;
 						}
+						const glyph = this.dynamics.canSpell(text);
+						entries.push({
+							text,
+							source: dynamics,
+							glyph,
+							format: this.formatOf(dynamics, null, base(glyph), child),
+							staffNumber,
+							lead,
+							closesBar: false,
+							placement,
+							position,
+							voice,
+						});
 					}
 				}
 			}
@@ -2643,15 +3227,17 @@ export class ScoreReader {
 
 			const figures: FiguredBassFigure[] = stack.figures
 				.map((figure) => {
-					const raw =
-						(FIGURE_SIGN[figure.prefix ?? ''] ?? '') +
-						(figure.number ?? '') +
-						(FIGURE_SIGN[figure.suffix ?? ''] ?? '');
+					const prefix = own(FIGURE_SIGN, figure.prefix ?? '') ?? '';
+					const core = figure.number ?? '';
+					const suffix = own(FIGURE_SIGN, figure.suffix ?? '') ?? '';
+					const raw = prefix + core + suffix;
 					const text = raw && stack.parentheses ? `(${raw})` : raw;
+					const lead = raw && stack.parentheses ? `(${prefix}` : prefix;
 					const extend: FiguredBassExtend | null = figure.extend
 						? (figure.extendType ?? 'bare')
 						: null;
-					return { text, extend };
+					const aligned = core.length > 0 && (lead.length > 0 || text !== core);
+					return aligned ? { text, lead, core, extend } : { text, extend };
 				})
 				.filter((f) => f.text.length > 0 || f.extend !== null);
 
@@ -2815,16 +3401,12 @@ export class ScoreReader {
 				return [];
 			}
 			const shifted = this.offsetAnchorOf(d, measure);
-			const hasOffset = shifted.offset !== 0 && shifted.beat !== null;
+			const beat = shifted.beat;
+			const hasOffset = shifted.offset !== 0 && beat !== null;
+			const opensBar = beat !== null && Math.abs(beat) < EPSILON;
 			const closesBar =
-				hasOffset &&
-				shifted.beat !== null &&
-				shifted.beat > measure.endBeat - EPSILON;
-			const midBar =
-				hasOffset &&
-				!closesBar &&
-				shifted.beat !== null &&
-				shifted.beat > EPSILON;
+				beat !== null && !opensBar && beat > measure.endBeat - EPSILON;
+			const midBar = hasOffset && !closesBar && beat !== null && beat > EPSILON;
 			return d
 				.childrenNamed('direction-type')
 				.flatMap((type) => [
@@ -2956,12 +3538,13 @@ export class ScoreReader {
 			const voice = this.directionVoiceOf(direction, measure.part);
 			const shifted = this.offsetAnchorOf(direction, measure);
 			const hasOffset = shifted.offset !== 0 && shifted.beat !== null;
+			const explicitStaff = direction.child('staff')?.text?.trim() || null;
 			for (const pedal of direction.pedals) {
 				if (!isPrinted(pedal)) {
 					continue;
 				}
 				const raw = pedal.getAttribute('type');
-				const type = PEDAL_TYPES[raw ?? ''];
+				const type = own(PEDAL_TYPES, raw ?? '');
 				if (!type) {
 					continue;
 				}
@@ -2970,11 +3553,34 @@ export class ScoreReader {
 						? direction.previousNote
 						: (direction.nextNote ??
 							(type === 'change' ? direction.previousNote : null));
-				const lead = hasOffset ? (shifted.lead ?? nativeLead) : nativeLead;
+				let lead = hasOffset ? (shifted.lead ?? nativeLead) : nativeLead;
+				let subBeat = hasOffset ? shifted.subBeat : undefined;
+				if (
+					!hasOffset &&
+					explicitStaff !== null &&
+					lead !== null &&
+					lead.staff !== explicitStaff
+				) {
+					const beat = direction.measureBeat;
+					if (beat !== null) {
+						const anchored =
+							type === 'stop'
+								? this.stopAnchorAtBeat(measure, beat, explicitStaff)
+								: this.anchorAtBeat(measure, beat, explicitStaff);
+						if (anchored.lead) {
+							lead = anchored.lead;
+							subBeat = anchored.subBeat;
+						}
+					} else {
+						lead =
+							type === 'stop'
+								? (this.lastOnStaff(measure, explicitStaff, lead) ?? lead)
+								: this.onStaffOf(measure, explicitStaff, lead);
+					}
+				}
 				if (!lead) {
 					continue;
 				}
-				const subBeat = hasOffset ? shifted.subBeat : undefined;
 				const line = pedal.line;
 				const sign = pedal.getAttribute('sign');
 				out.push({
@@ -2994,6 +3600,56 @@ export class ScoreReader {
 			}
 		}
 		return out;
+	}
+
+	/*
+	 * The last chord on `staffNumber` held at `beat` (starting strictly before `beat`, or
+	 * the first chord when `beat` is at the start of the bar), with `subBeat` when `beat`
+	 * releases strictly before the next chord or bar end.
+	 */
+	private stopAnchorAtBeat(
+		measure: Measure,
+		beat: number,
+		staffNumber: string,
+	): { lead: Note | null; subBeat?: SubBeatAnchor } {
+		const pool = measure.chords
+			.map(({ lead }) => ({ lead, at: this.measureBeatOf(lead) }))
+			.filter(
+				(entry): entry is { lead: Note; at: number } =>
+					entry.at !== null && entry.lead.staff === staffNumber,
+			)
+			.sort((a, b) => a.at - b.at);
+		if (pool.length === 0) {
+			return { lead: null };
+		}
+		let chosenIndex = 0;
+		for (let i = 0; i < pool.length; i++) {
+			const entry = pool[i];
+			if (entry && entry.at < beat - EPSILON) {
+				chosenIndex = i;
+			} else {
+				break;
+			}
+		}
+		const chosen = pool[chosenIndex];
+		if (!chosen) {
+			return { lead: null };
+		}
+		const next = pool[chosenIndex + 1] ?? null;
+		const endBeat = next ? next.at : measure.endBeat;
+		if (beat > chosen.at + EPSILON && beat < endBeat - EPSILON) {
+			const fraction = Math.max(
+				0,
+				Math.min(1, (beat - chosen.at) / (endBeat - chosen.at)),
+			);
+			if (fraction > EPSILON) {
+				return {
+					lead: chosen.lead,
+					subBeat: { nextLead: next?.lead ?? null, fraction },
+				};
+			}
+		}
+		return { lead: chosen.lead };
 	}
 
 	/*
@@ -3107,24 +3763,41 @@ export class ScoreReader {
 						prevEnd !== null &&
 						nextBeat !== null &&
 						nextBeat < prevEnd - EPSILON;
-					const last =
-						type === 'stop' &&
-						(!direction.nextNote ||
-							(next !== null && next.staff !== direction.staff) ||
-							backedUp)
-							? this.lastOnStaff(
-									measure,
-									direction.staff,
-									direction.previousNote,
-								)
-							: null;
-					lead = last ?? next;
-					trailing = last !== null;
-					downbeat =
-						type === 'stop' &&
-						!trailing &&
-						lead !== null &&
-						this.measureBeatOf(lead) === 0;
+					const backedUpAtBarEnd =
+						backedUp && prevEnd >= measure.endBeat - EPSILON;
+					if (type === 'stop' && backedUp && !backedUpAtBarEnd) {
+						const anchored = this.anchorAtBeat(
+							measure,
+							prevEnd,
+							direction.staff,
+						);
+						lead = anchored.lead;
+						subBeat = anchored.subBeat;
+						trailing = false;
+						downbeat =
+							lead !== null &&
+							subBeat === undefined &&
+							this.measureBeatOf(lead) === 0;
+					} else {
+						const last =
+							type === 'stop' &&
+							(!direction.nextNote ||
+								(next !== null && next.staff !== direction.staff) ||
+								backedUpAtBarEnd)
+								? this.lastOnStaff(
+										measure,
+										direction.staff,
+										direction.previousNote,
+									)
+								: null;
+						lead = last ?? next;
+						trailing = last !== null;
+						downbeat =
+							type === 'stop' &&
+							!trailing &&
+							lead !== null &&
+							this.measureBeatOf(lead) === 0;
+					}
 				}
 				if (!lead) {
 					continue;
@@ -3150,7 +3823,7 @@ export class ScoreReader {
 					),
 					dash: lineDashOf(wedge),
 					niente: wedge.getAttribute('niente') === 'yes',
-					spread: Number.parseFloat(wedge.getAttribute('spread') ?? '') || null,
+					spread: boundedWedgeSpread(wedge.getAttribute('spread')),
 					trailing,
 					downbeat,
 					positioned: pos !== null && (pos.x !== null || pos.dx !== 0),
@@ -3172,18 +3845,71 @@ export class ScoreReader {
 	 * octaveShift option reads it (positive draws lower), so it can be handed straight to the
 	 * note builder.
 	 *
-	 * A start binds to the note that follows it and a stop to the note before it, and everything
-	 * between them in document order on the start direction's staff is shifted: a grand staff's
-	 * other hand prints at its sounding pitch. Paired by `number` across the part, so a span
-	 * can cross barlines.
+	 * Marks are ordered by measure and onset before pairing so a `<backup>` that writes a
+	 * `stop` ahead of its start in document order still pairs cleanly. Paired by staff and
+	 * `number` across the part (falling back to `number` alone when a stop omits `<staff>`),
+	 * and every non-chord note on the start direction's staff within the span's musical time
+	 * range is shifted in onset order: a grand staff's other hand prints at its sounding pitch.
 	 * ponytail: a start with no note after it in its own measure (or a stop with none before it)
 	 * is dropped rather than reaching into the neighbouring measure, and a span that wraps onto a
 	 * later system draws one bracket running right-to-left. Both need a fixture first.
 	 */
 	octaveShiftsOf(part: Part): OctaveShiftSpan[] {
-		const notes = part.measures.flatMap((measure) => this.notesOf(measure));
-		const indexOf = new Map(notes.map((note, index) => [note, index]));
+		const comparePos = (
+			left: { measure: number; beat: number },
+			right: { measure: number; beat: number },
+		): number => {
+			if (left.measure !== right.measure) {
+				return left.measure - right.measure;
+			}
+			const diff = left.beat - right.beat;
+			return Math.abs(diff) <= EPSILON ? 0 : diff;
+		};
+		const positionedNotes = part.measures
+			.flatMap((measure, measureIndex) =>
+				this.notesOf(measure)
+					.filter((note) => !this.isChordMember(note))
+					.map((note) => ({
+						note,
+						measure: measureIndex,
+						beat: this.measureBeatOf(note) ?? 0,
+					})),
+			)
+			.sort(comparePos);
+		const posOf = new Map(
+			positionedNotes.map((entry) => [
+				entry.note,
+				{ measure: entry.measure, beat: entry.beat },
+			]),
+		);
 		const finaleStopBefore = this.isFinaleSoftware(part.score);
+		const entries: {
+			measure: Measure;
+			measureIndex: number;
+			beat: number;
+			direction: Direction;
+			marker: Direction['octaveShifts'][number];
+		}[] = [];
+		part.measures.forEach((measure, measureIndex) => {
+			for (const direction of measure.directions) {
+				if (!isPrinted(direction)) {
+					continue;
+				}
+				const beat = direction.playbackBeat ?? direction.measureBeat ?? 0;
+				for (const marker of direction.octaveShifts) {
+					if (!isPrinted(marker)) {
+						continue;
+					}
+					entries.push({ measure, measureIndex, beat, direction, marker });
+				}
+			}
+		});
+		entries.sort((left, right) =>
+			comparePos(
+				{ measure: left.measureIndex, beat: left.beat },
+				{ measure: right.measureIndex, beat: right.beat },
+			),
+		);
 		const spans: OctaveShiftSpan[] = [];
 		const open = new Map<
 			string,
@@ -3192,88 +3918,121 @@ export class ScoreReader {
 				size: number;
 				down: boolean;
 				staff: string;
+				number: string;
 				voice?: PaintVoice;
 				color: string | null;
 			}
 		>();
-		for (const measure of part.measures) {
-			for (const direction of measure.directions) {
-				if (!isPrinted(direction)) {
-					continue;
-				}
-				const voice = this.directionVoiceOf(direction, part);
-				const shifted = this.offsetAnchorOf(direction, measure);
-				const hasOffset = shifted.offset !== 0 && shifted.beat !== null;
-				for (const marker of direction.octaveShifts) {
-					if (!isPrinted(marker)) {
-						continue;
-					}
-					const type = marker.octaveShiftType;
-					if (type === 'up' || type === 'down') {
-						// Pitch transposition only follows `<offset>` when `sound="yes"` (or a
-						// positive forward offset); a negative print-only offset (as Finale
-						// writes on 1-note ottavas) leaves the preceding note untransposed.
-						const from =
-							hasOffset && (direction.offset?.sound || shifted.offset > 0)
-								? (shifted.lead ?? direction.nextNote)
-								: direction.nextNote;
-						if (from) {
-							open.set(marker.number, {
-								from,
-								size: marker.size,
-								down: type === 'down',
-								staff: direction.staff,
-								...(voice ? { voice } : {}),
-								color: colorOf(marker) ?? colorOf(direction),
-							});
-						}
-						continue;
-					}
-					if (type !== 'stop') {
-						continue;
-					}
-					const opened = open.get(marker.number);
-					open.delete(marker.number);
-					// Pitch transposition only follows `<offset>` when `sound="yes"`, or for
-					// Finale's stop-before-note convention where a positive `<offset>` points
-					// at the last shifted note. Otherwise (MuseScore / standard stop-after-note),
-					// a print-only `<offset>` leaves the stop anchored to the preceding note.
-					const to =
-						hasOffset &&
-						(direction.offset?.sound ||
-							(finaleStopBefore && shifted.offset > 0))
-							? (shifted.lead ?? direction.previousNote)
-							: direction.previousNote;
-					if (!opened || !to) {
-						continue;
-					}
-					const first = indexOf.get(opened.from);
-					const last = indexOf.get(to);
-					if (first === undefined || last === undefined) {
-						continue;
-					}
-					// <octave-shift size> is an interval (8, 15, 22), i.e. 1, 2 or 3 octaves.
-					const octaves = Math.max(1, Math.round((opened.size - 1) / 7));
-					// "8va"/"8vb" for one octave; two or three take the -ma/-mb suffixes.
-					let suffix: string;
-					if (octaves === 1) {
-						suffix = opened.down ? 'va' : 'vb';
-					} else {
-						suffix = opened.down ? 'ma' : 'mb';
-					}
-					spans.push({
-						notes: notes
-							.slice(first, last + 1)
-							.filter((note) => note.staff === opened.staff),
-						octaves: opened.down ? octaves : -octaves,
-						label: String(opened.size),
-						suffix,
-						above: opened.down,
-						...(opened.voice ? { voice: opened.voice } : {}),
-						color: opened.color,
+		for (const { measure, measureIndex, beat, direction, marker } of entries) {
+			const voice = this.directionVoiceOf(direction, part);
+			const shifted = this.offsetAnchorOf(direction, measure);
+			const hasOffset = shifted.offset !== 0 && shifted.beat !== null;
+			const type = marker.octaveShiftType;
+			if (type === 'up' || type === 'down') {
+				// Pitch transposition only follows `<offset>` when `sound="yes"` (or a
+				// positive forward offset); a negative print-only offset (as Finale
+				// writes on 1-note ottavas) leaves the preceding note untransposed.
+				const from =
+					hasOffset && (direction.offset?.sound || shifted.offset > 0)
+						? (shifted.lead ?? direction.nextNote)
+						: direction.nextNote;
+				if (from) {
+					const staff = direction.staff;
+					open.set(`${staff}:${marker.number}`, {
+						from,
+						size: marker.size,
+						down: type === 'down',
+						staff,
+						number: marker.number,
+						...(voice ? { voice } : {}),
+						color: colorOf(marker) ?? colorOf(direction),
 					});
 				}
+				continue;
 			}
+			if (type !== 'stop') {
+				continue;
+			}
+			const staffKey = `${direction.staff}:${marker.number}`;
+			let openKey = open.has(staffKey) ? staffKey : null;
+			if (!openKey) {
+				for (const [key, candidate] of open) {
+					if (candidate.number === marker.number) {
+						openKey = key;
+						break;
+					}
+				}
+			}
+			const opened = openKey ? open.get(openKey) : undefined;
+			if (openKey) {
+				open.delete(openKey);
+			}
+			// Pitch transposition only follows `<offset>` when `sound="yes"`, or for
+			// Finale's stop-before-note convention where a positive `<offset>` points
+			// at the last shifted note. Otherwise (MuseScore / standard stop-after-note),
+			// a print-only `<offset>` leaves the stop anchored to the preceding note.
+			const to =
+				hasOffset &&
+				(direction.offset?.sound || (finaleStopBefore && shifted.offset > 0))
+					? (shifted.lead ?? direction.previousNote)
+					: direction.previousNote;
+			if (!opened || !to) {
+				continue;
+			}
+			const startPos = posOf.get(opened.from);
+			const toPos = posOf.get(to);
+			if (!startPos || !toPos) {
+				continue;
+			}
+			const stopPos = { measure: measureIndex, beat };
+			const stopBeforeNote = comparePos(toPos, stopPos) >= 0;
+			const endPos = stopBeforeNote ? toPos : stopPos;
+			let lo = 0;
+			let hi = positionedNotes.length;
+			while (lo < hi) {
+				const mid = (lo + hi) >>> 1;
+				const entry = positionedNotes[mid];
+				if (entry && comparePos(entry, startPos) < 0) {
+					lo = mid + 1;
+				} else {
+					hi = mid;
+				}
+			}
+			const spanNotes: Note[] = [];
+			for (let idx = lo; idx < positionedNotes.length; idx++) {
+				const entry = positionedNotes[idx];
+				if (!entry) {
+					continue;
+				}
+				const cmpEnd = comparePos(entry, endPos);
+				if (stopBeforeNote ? cmpEnd > 0 : cmpEnd >= 0) {
+					break;
+				}
+				if (entry.note.staff === opened.staff) {
+					spanNotes.push(entry.note);
+				}
+			}
+			if (spanNotes.length === 0) {
+				continue;
+			}
+			// <octave-shift size> is an interval (8, 15, 22), i.e. 1, 2 or 3 octaves.
+			const octaves = Math.max(1, Math.round((opened.size - 1) / 7));
+			// "8va"/"8vb" for one octave; two or three take the -ma/-mb suffixes.
+			let suffix: string;
+			if (octaves === 1) {
+				suffix = opened.down ? 'va' : 'vb';
+			} else {
+				suffix = opened.down ? 'ma' : 'mb';
+			}
+			spans.push({
+				notes: spanNotes,
+				octaves: opened.down ? octaves : -octaves,
+				label: String(opened.size),
+				suffix,
+				above: opened.down,
+				...(opened.voice ? { voice: opened.voice } : {}),
+				color: opened.color,
+			});
 		}
 		return spans;
 	}
@@ -3295,35 +4054,49 @@ export class ScoreReader {
 	 * A part's <direction-type><bracket> and <dashes> spans: the phrase/analysis brackets and
 	 * the dashed line that trails a "cresc." or "rit.".
 	 *
-	 * Paired by type and `number` across the whole part, so a span can cross barlines. Both ends
-	 * bind to the note that FOLLOWS the direction (the wedge convention, not the pedal one: a
-	 * bracket's stop marks the moment the passage ends, and MusicXML writes it before the last
-	 * note it covers). A stop trailing the measure's last note has no next note, so it falls
-	 * back to the previous one.
+	 * Paired by type, `number`, staff and voice across the whole part, so a span can cross
+	 * barlines and two voices can share a number. Both ends bind to the note that FOLLOWS the
+	 * direction (the wedge convention, not the pedal one: a bracket's stop marks the moment the
+	 * passage ends, and MusicXML writes it before the last note it covers). A stop trailing the
+	 * measure's or voice's last note has no next note, so it falls back to the previous one. A
+	 * span both of whose ends bind to one note runs to that note's end.
+	 *
+	 * A line without a placement takes the side of the words it continues, one whose last note is
+	 * tied on holds through the tie, and a technique two voices share prints once (see
+	 * {@link mergeVoiceLines}).
 	 *
 	 * `line-end` belongs to the end it is written on: the start element's names the opening
 	 * hook, the stop element's the closing hook. A <dashes> carries neither and is a plain
 	 * dashed line.
-	 * ponytail: a span whose start has no note after it, or that never stops, is dropped. One
-	 * wrapping onto a later system is dropped by the drawing side rather than split the way
-	 * buildTies splits a tie; neither needs handling until a fixture has one.
+	 * ponytail: a span whose start has no note after it, or that never stops, is dropped;
+	 * neither needs handling until a fixture has one.
 	 */
 	directionLinesOf(part: Part): DirectionLineSpan[] {
-		const spans: DirectionLineSpan[] = [];
-		const open = new Map<
-			string,
-			{
-				kind: 'bracket' | 'dashes';
-				from: Note;
-				above: boolean;
-				dash: number[] | null;
-				startEnd: LineEnd;
-				startEndLength: number | null;
-				voice?: PaintVoice;
-				color: string | null;
-				source?: MElement;
-			}
-		>();
+		return this.mergedLinesOf(part).spans;
+	}
+
+	private mergedLinesOf(part: Part): ReturnType<typeof mergeVoiceLines> {
+		let merged = this.directionLineCache.get(part);
+		if (!merged) {
+			merged = mergeVoiceLines(
+				this.labelledLinesOf(part).map((line) => this.heldOverTies(line)),
+				(note) => {
+					const onset = this.measureBeatOf(note) ?? 0;
+					return {
+						measure: note.measure.index,
+						onset,
+						end: onset + (this.beatsOf(note) ?? 0),
+					};
+				},
+			);
+			this.directionLineCache.set(part, merged);
+		}
+		return merged;
+	}
+
+	private labelledLinesOf(part: Part): LabelledLine[] {
+		const lines: LabelledLine[] = [];
+		const open = new OpenLines();
 		const readEndLength = (element: MElement): number | null => {
 			const value = Number(element.getAttribute('end-length'));
 			return Number.isFinite(value) && value > 0 ? value : null;
@@ -3374,47 +4147,219 @@ export class ScoreReader {
 									endLength: readEndLength(mark),
 									dash: lineDashOf(mark),
 								};
-					const key = `${spec.kind}:${mark.number}`;
+					const bound = this.lineNotesOf(direction, measure);
+					const native =
+						spec.type === 'stop' ? (bound.next ?? bound.previous) : bound.next;
+					const note = hasOffset ? (shifted.lead ?? native) : native;
+					const key = {
+						number: mark.number,
+						staff: direction.staff,
+						voiceId:
+							voice?.voiceId ?? (bound.next ?? bound.previous)?.voice ?? null,
+					};
 					if (spec.type === 'stop') {
-						const opened = open.get(key);
-						open.delete(key);
-						const nativeTo = direction.nextNote ?? direction.previousNote;
-						const to = hasOffset ? (shifted.lead ?? nativeTo) : nativeTo;
-						if (opened && to && opened.from !== to) {
-							spans.push({
+						const opened = open.close({ ...key, kind: spec.kind });
+						if (opened && note) {
+							lines.push({
 								...opened,
-								to,
-								stopEnd: spec.lineEnd,
-								stopEndLength: spec.endLength,
+								span: {
+									...opened.span,
+									to: note,
+									...(opened.span.from === note
+										? { runsUntil: this.noteAfter(note) }
+										: {}),
+									stopEnd: spec.lineEnd,
+									stopEndLength: spec.endLength,
+								},
 							});
 						}
 						continue;
 					}
 					// 'continue' only re-states an open span, so only a 'start' opens one.
-					if (spec.type !== 'start') {
+					if (spec.type !== 'start' || !note) {
 						continue;
 					}
-					const from = hasOffset
-						? (shifted.lead ?? direction.nextNote)
-						: direction.nextNote;
-					if (!from) {
-						continue;
-					}
-					open.set(key, {
-						kind: spec.kind,
-						from,
-						above: this.placementOf(direction, 'above') === 'above',
-						dash: spec.dash,
-						startEnd: spec.lineEnd,
-						startEndLength: spec.endLength,
-						...(voice ? { voice } : {}),
-						color: colorOf(mark) ?? colorOf(direction),
-						source: direction,
+					const leading = this.lineWordsOf(direction, measure);
+					const side = direction.placement ?? leading?.placement ?? 'above';
+					open.open({
+						...key,
+						label: leading?.placement === side ? leading.label : null,
+						span: {
+							kind: spec.kind,
+							from: note,
+							above: side === 'above',
+							...(leading?.placement === side ? { labelled: true } : {}),
+							dash: spec.dash,
+							startEnd: spec.lineEnd,
+							startEndLength: spec.endLength,
+							...(voice ? { voice } : {}),
+							color: colorOf(mark) ?? colorOf(direction),
+							source: direction,
+						},
 					});
 				}
 			}
 		}
-		return spans;
+		return lines;
+	}
+
+	/*
+	 * The notes either side of a line's direction. mdom reads them in document order, which a
+	 * `<backup>` breaks: after a voice's last note the next one in the file is another voice's,
+	 * back at an earlier beat. A direction naming a `<staff>` binds to that staff's note however
+	 * the file orders the staves.
+	 */
+	private lineNotesOf(
+		direction: Direction,
+		measure: Measure,
+	): { next: Note | null; previous: Note | null } {
+		const beat = direction.measureBeat;
+		const { nextNote, previousNote } = direction;
+		const rewound =
+			nextNote !== null &&
+			beat !== null &&
+			(this.measureBeatOf(nextNote) ?? beat) < beat - EPSILON;
+		const next = rewound ? null : nextNote;
+		const nearest = next ?? previousNote;
+		if (
+			beat !== null &&
+			nearest !== null &&
+			direction.child('staff') !== null &&
+			nearest.staff !== direction.staff
+		) {
+			const lead = this.leadAtBeat(measure, beat, direction.staff);
+			return beat < measure.endBeat - EPSILON
+				? { next: lead, previous: null }
+				: { next: null, previous: lead };
+		}
+		return { next, previous: previousNote };
+	}
+
+	/* The words a line's direction continues: its own, else those of the nearest direction on
+	 * its beat and staff, the ones before it winning. */
+	private lineWordsOf(
+		direction: Direction,
+		measure: Measure,
+	): { placement: Placement; label: LineLabel } | null {
+		const read = (d: Direction) => {
+			const label = lineLabelOf(d);
+			return label && { placement: this.placementOf(d, 'above'), label };
+		};
+		const own = read(direction);
+		if (own) {
+			return own;
+		}
+		const directions = measure.directions;
+		const at = directions.indexOf(direction);
+		const { beat } = this.offsetAnchorOf(direction, measure);
+		for (const other of [
+			...directions.slice(0, at).reverse(),
+			...directions.slice(at + 1),
+		]) {
+			if (!isPrinted(other) || other.staff !== direction.staff) {
+				continue;
+			}
+			const words = read(other);
+			if (!words) {
+				continue;
+			}
+			const otherBeat = this.offsetAnchorOf(other, measure).beat;
+			if (
+				beat !== null &&
+				otherBeat !== null &&
+				Math.abs(otherBeat - beat) < EPSILON
+			) {
+				return words;
+			}
+		}
+		return null;
+	}
+
+	/* The lead of the next chord in `note`'s voice and staff once it has sounded, or null when
+	 * it lasts to the barline. */
+	private noteAfter(note: Note): Note | null {
+		const end = (this.measureBeatOf(note) ?? 0) + (this.beatsOf(note) ?? 0);
+		return (
+			this.notesOf(note.measure).find(
+				(other) =>
+					!this.isChordMember(other) &&
+					!other.isGrace &&
+					other !== note &&
+					other.staff === note.staff &&
+					other.voice === note.voice &&
+					(this.measureBeatOf(other) ?? 0) >= end - EPSILON,
+			) ?? null
+		);
+	}
+
+	/*
+	 * `line` held through the ties leaving its last note, up to a note where something else
+	 * begins: a "cresc." line stops at the dynamic it arrives at, however long that is tied.
+	 */
+	private heldOverTies(line: LabelledLine): LabelledLine {
+		const { from, to } = line.span;
+		let last = to;
+		if (from === to || !this.concludesLine(to, line)) {
+			for (
+				let next = this.tiedOnto(last);
+				next && !this.concludesLine(next, line);
+				next = this.tiedOnto(last)
+			) {
+				last = next;
+			}
+		}
+		return last === to
+			? line
+			: { ...line, span: { ...line.span, to: last, runsUntil: undefined } };
+	}
+
+	/* Whether a mark at `note` ends `line`: words or another line on its side of the staff, or,
+	 * unless it is a held technique, a dynamic on either side. */
+	private concludesLine(note: Note, line: LabelledLine): boolean {
+		const measure = note.measure;
+		const onset = this.measureBeatOf(note);
+		return measure.directions.some((d) => {
+			const hasDynamic = d.dynamics.some((mark) => isPrinted(mark));
+			const starts =
+				hasDynamic ||
+				d.metronomes.length > 0 ||
+				d.wordsElements.some((words) => isPrinted(words) && words.text) ||
+				d.brackets.some((mark) => mark.bracketType === 'start') ||
+				d.dashes.some((mark) => mark.dashesType === 'start');
+			if (!starts || !isPrinted(d) || d.staff !== line.staff) {
+				return false;
+			}
+			const { beat } = this.offsetAnchorOf(d, measure);
+			if (
+				beat === null ||
+				onset === null ||
+				Math.abs(beat - onset) >= EPSILON
+			) {
+				return false;
+			}
+			if (hasDynamic && !isTechniqueLabel(line.label)) {
+				return true;
+			}
+			const above =
+				this.placementOf(d, hasDynamic ? 'below' : 'above') === 'above';
+			return above === line.span.above;
+		});
+	}
+
+	/* The lead of the chord a tie from any note of `lead`'s chord holds into, or null. */
+	private tiedOnto(lead: Note): Note | null {
+		const chord = lead.measure.chords.find((c) => c.lead === lead);
+		for (const note of chord?.notes ?? [lead]) {
+			const target = this.tiesOf(note).find((tie) => tie.tieType === 'start')
+				?.partner?.note;
+			if (target && target.staff === lead.staff) {
+				const held = target.measure.chords.find((c) =>
+					c.notes.includes(target),
+				);
+				return held && held.lead !== lead ? held.lead : null;
+			}
+		}
+		return null;
 	}
 
 	/*
@@ -3430,12 +4375,16 @@ export class ScoreReader {
 	 * repeats an identical one after every <backup> (once per voice), and drawing each
 	 * copy stacks the same chord symbol/diagram on itself. The same chord genuinely
 	 * restruck later in the measure lands on a different beat, so it survives.
+	 *
+	 * A `type="alternate"` harmony shares the anchor of the chord it follows, so the two
+	 * stack; other consecutive harmonies before one note spread across its duration.
 	 */
 	harmoniesOf(measure: Measure): {
 		lead: Note;
 		subBeat?: SubBeatAnchor;
 		beat: number | null;
 		spread?: true;
+		alternate?: true;
 		staff: string;
 		text: string;
 		symbol: HarmonySymbol;
@@ -3453,6 +4402,7 @@ export class ScoreReader {
 			subBeat?: SubBeatAnchor;
 			beat: number | null;
 			spread?: true;
+			alternate?: true;
 			staff: string;
 			text: string;
 			symbol: HarmonySymbol;
@@ -3466,8 +4416,14 @@ export class ScoreReader {
 		};
 		const harmonies: HarmonyEntry[] = [];
 		const offsetlessGroups = new Map<Note, Map<string, HarmonyEntry[]>>();
-		const seen = new Set<string>();
+		const seen = new Map<string, HarmonyEntry>();
+		let primary: { key: string; entry: HarmonyEntry } | null = null;
+		const alternates: { entry: HarmonyEntry; primary: HarmonyEntry }[] = [];
 		for (const harmony of measure.harmonies) {
+			const isAlternate = harmony.getAttribute('type')?.trim() === 'alternate';
+			if (!isAlternate) {
+				primary = null;
+			}
 			if (!isPrinted(harmony)) {
 				continue;
 			}
@@ -3475,12 +4431,17 @@ export class ScoreReader {
 			const offset = this.offsetBeatsOf(harmony);
 			const written = harmony.nextNote;
 			const writtenBeat = written ? this.measureBeatOf(written) : null;
-			const at =
-				offset !== 0 ? (harmony.measureBeat ?? writtenBeat) : writtenBeat;
+			const at = harmony.measureBeat ?? writtenBeat;
 			const targetBeat = at === null ? null : at + offset;
+			const resolvedByBeat =
+				targetBeat !== null &&
+				(offset !== 0 ||
+					written === null ||
+					(writtenBeat !== null &&
+						Math.abs(targetBeat - writtenBeat) > EPSILON));
 			let lead: Note | null;
 			let subBeat: SubBeatAnchor | undefined;
-			if (offset !== 0 && targetBeat !== null) {
+			if (resolvedByBeat) {
 				const anchored = this.anchorAtBeat(measure, targetBeat, staff);
 				lead = anchored.lead ?? written;
 				subBeat = anchored.subBeat;
@@ -3512,15 +4473,33 @@ export class ScoreReader {
 				targetBeat !== null
 					? targetBeat.toFixed(4)
 					: String(this.measureBeatOf(lead) ?? 0);
-			const key = `${staff}|${beatKey}|${text}|${JSON.stringify(frame)}`;
-			if (seen.has(key)) {
+			// An alternate names the same moment as the chord it follows, so it takes that chord's
+			// anchor even when the chord itself is spread or offset. Its own offset wins.
+			const owner: { key: string; entry: HarmonyEntry } | null =
+				isAlternate &&
+				offset === 0 &&
+				primary?.entry.staff === staff &&
+				primary.entry.source.nextNote === written
+					? primary
+					: null;
+			const ownKey = `${staff}|${beatKey}|${text}|${JSON.stringify(frame)}`;
+			// Two chords spread over one note may carry the same alternate, so an alternate is a
+			// duplicate only under the same primary.
+			const key: string = isAlternate
+				? `${ownKey}|alternate|${owner?.key ?? ''}`
+				: ownKey;
+			const duplicate = seen.get(key);
+			if (duplicate) {
+				if (!isAlternate) {
+					primary = { key, entry: duplicate };
+				}
 				continue;
 			}
-			seen.add(key);
 			const placement = harmony.placement ?? (analysis ? 'below' : 'above');
 			const entry: HarmonyEntry = {
 				lead,
 				...(subBeat ? { subBeat } : {}),
+				...(isAlternate ? { alternate: true as const } : {}),
 				beat: targetBeat ?? this.measureBeatOf(lead),
 				staff,
 				text,
@@ -3534,7 +4513,13 @@ export class ScoreReader {
 				format: this.formatOf(harmony, null, wordFont),
 			};
 			harmonies.push(entry);
-			if (offset === 0) {
+			seen.set(key, entry);
+			if (!isAlternate) {
+				primary = { key, entry };
+			} else if (owner) {
+				alternates.push({ entry, primary: owner.entry });
+			}
+			if (offset === 0 && !isAlternate && !subBeat) {
 				let bySlot = offsetlessGroups.get(lead);
 				if (!bySlot) {
 					bySlot = new Map();
@@ -3586,7 +4571,35 @@ export class ScoreReader {
 				}
 			}
 		}
+		for (const { entry, primary } of alternates) {
+			entry.lead = primary.lead;
+			entry.beat = primary.beat;
+			if (primary.subBeat) {
+				entry.subBeat = primary.subBeat;
+			}
+			if (primary.spread) {
+				entry.spread = true;
+			}
+		}
 		return harmonies;
+	}
+
+	/*
+	 * Where `beat` falls on one staff of a measure, for a mark carried over from a staff the
+	 * render hides. Null when the staff writes nothing in the measure.
+	 */
+	staffAnchorAt(
+		measure: Measure,
+		beat: number,
+		staffNumber: string,
+	): { lead: Note; subBeat?: SubBeatAnchor } | null {
+		if (!measure.chords.some(({ lead }) => lead.staff === staffNumber)) {
+			return null;
+		}
+		const { lead, subBeat } = this.anchorAtBeat(measure, beat, staffNumber);
+		return lead?.staff === staffNumber
+			? { lead, ...(subBeat ? { subBeat } : {}) }
+			: null;
 	}
 
 	/*
@@ -4153,7 +5166,9 @@ export class ScoreReader {
 			const y = rawY !== null ? Number(rawY) : Number.NaN;
 			const rawSize = Number(el.getAttribute('font-size'));
 			const fontSize =
-				Number.isFinite(rawSize) && rawSize > 0 ? rawSize : undefined;
+				Number.isFinite(rawSize) && rawSize > 0
+					? Math.max(4, Math.min(144, rawSize))
+					: undefined;
 			const rawWeight = el.getAttribute('font-weight');
 			let explicitBold: boolean | undefined;
 			if (rawWeight === 'bold') {
@@ -4419,12 +5434,13 @@ export class ScoreReader {
 			.childrenNamed('identification')
 			.flatMap((identification) => identification.childrenNamed('creator'))
 			.flatMap((creator) => {
-				const text = creator.text?.trim();
-				if (!text) {
-					return [];
-				}
 				const role = CREDIT_ROLES.get(creator.getAttribute('type') ?? '');
-				return [{ text, role: role === 'left' ? 'left' : 'right' }];
+				const side = role === 'left' ? 'left' : 'right';
+				return (creator.text ?? '')
+					.split('\n')
+					.map((line) => line.trim())
+					.filter(Boolean)
+					.map((text) => ({ text, role: side }));
 			});
 		// A movement of a larger work prints under the work's title; either alone is the title.
 		const work =
@@ -4496,7 +5512,7 @@ export class ScoreReader {
 				}
 				let text = '';
 				if (run.tag === 'accidental-text') {
-					text = ACCIDENTAL_TEXT[run.text?.trim() ?? ''] ?? '';
+					text = own(ACCIDENTAL_TEXT, run.text?.trim() ?? '') ?? '';
 				} else if (run.tag === 'display-text') {
 					text = (run.text ?? '').replace(/\r\n?/g, '\n');
 				}
@@ -4615,8 +5631,27 @@ export class ScoreReader {
 	 * (measureRepeats, which the renderer reads too). An ending supersedes a co-located backward
 	 * repeat: the iterator drives the back-jump off the ending instead. */
 	measureJumps(measures: readonly Measure[]): Jump[][] {
-		return this.measureRepeats(measures).map(
+		const repeats = this.measureRepeats(measures);
+		let runHasRepeatEnd = false;
+		return repeats.map(
 			({ repeatBegin, repeatEnd, repeatTimes, repeatAfterJump, ending }, i) => {
+				if (ending?.first) {
+					runHasRepeatEnd = false;
+					for (let j = i; j < repeats.length; j++) {
+						const row = repeats[j];
+						if (!row?.ending) {
+							break;
+						}
+						if (row.repeatEnd) {
+							runHasRepeatEnd = true;
+						}
+						if (row.ending.last) {
+							break;
+						}
+					}
+				} else if (!ending) {
+					runHasRepeatEnd = false;
+				}
 				const jumps: Jump[] = [];
 				const measure = measures[i];
 				if (measure) {
@@ -4630,7 +5665,7 @@ export class ScoreReader {
 				if (ending) {
 					jumps.push({
 						type: 'repeatending',
-						times: this.endingPasses(ending.number),
+						times: runHasRepeatEnd ? this.endingPasses(ending.number) : 0,
 						last: ending.last,
 						number: this.endingFirstPass(ending.number),
 						...(repeatEnd && repeatAfterJump ? { afterJump: true } : {}),
@@ -5069,9 +6104,9 @@ export class ScoreReader {
 		const alter = this.harmonyAlter(rootEl?.child('root-alter'));
 		const symbols = kindEl?.getAttribute('use-symbols') === 'yes';
 		const kind = this.harmonyExtensionSigns(
-			(symbols ? HARMONY_KIND_SYMBOLS[kindValue] : undefined) ??
+			(symbols ? own(HARMONY_KIND_SYMBOLS, kindValue) : undefined) ??
 				chord?.kind?.text ??
-				(kindEl ? (HARMONY_KIND_SUFFIX[kindValue] ?? '') : ''),
+				(kindEl ? (own(HARMONY_KIND_SUFFIX, kindValue) ?? '') : ''),
 		);
 		const degrees =
 			chordIndex === 0
@@ -5134,10 +6169,11 @@ export class ScoreReader {
 	}
 
 	private alterSign(alter: number | null | undefined): string {
-		if (!alter) {
+		if (!alter || !Number.isFinite(alter)) {
 			return '';
 		}
-		return alter > 0 ? '♯'.repeat(alter) : '♭'.repeat(-alter);
+		const count = Math.min(4, Math.max(0, Math.round(Math.abs(alter))));
+		return alter > 0 ? '♯'.repeat(count) : '♭'.repeat(count);
 	}
 
 	/*
@@ -5160,12 +6196,12 @@ export class ScoreReader {
 		}
 		const kindEl = harmony.child('kind');
 		const kindValue = harmony.kind?.value ?? '';
-		const quality = NUMERAL_QUALITY[kindValue];
-		const tones = HARMONY_KIND_TONES[kindValue] ?? [];
+		const quality = own(NUMERAL_QUALITY, kindValue);
+		const tones = own(HARMONY_KIND_TONES, kindValue) ?? [];
 		const seventh = tones.length === 3 && tones[2]?.[0] === 7;
 		const kindText = kindEl?.getAttribute('text');
 		const suffix =
-			kindText ?? quality?.suffix ?? HARMONY_KIND_SUFFIX[kindValue] ?? '';
+			kindText ?? quality?.suffix ?? own(HARMONY_KIND_SUFFIX, kindValue) ?? '';
 		const inversionEl = harmony.child('inversion');
 		const inversion = Number(inversionEl?.text ?? 0);
 		const figures =
@@ -5279,15 +6315,18 @@ export class ScoreReader {
 				if (type === 'subtract' && spelled === null && hasFrame) {
 					return '';
 				}
-				const typeText = spelled ?? DEGREE_TYPE_TEXT[type] ?? '';
+				const typeText = spelled ?? own(DEGREE_TYPE_TEXT, type) ?? '';
 				const semitones = Number(alterEl?.text ?? 0);
 				const plusMinus = alterEl?.getAttribute('plus-minus') === 'yes';
 				const signs = plusMinus ? DEGREE_PLUS_MINUS : DEGREE_SIGNS;
+				const repeatCount = Number.isFinite(semitones)
+					? Math.min(4, Math.max(0, Math.round(Math.abs(semitones))))
+					: 0;
 				const sign = (semitones > 0 ? signs.up : signs.down).repeat(
-					Math.abs(semitones),
+					repeatCount,
 				);
 				const symbol =
-					HARMONY_SYMBOLS[valueEl?.getAttribute('symbol') ?? ''] ?? '';
+					own(HARMONY_SYMBOLS, valueEl?.getAttribute('symbol') ?? '') ?? '';
 				const value =
 					valueEl?.getAttribute('text') ?? valueEl?.text?.trim() ?? '';
 				return typeText + sign + symbol + value;
@@ -5301,7 +6340,7 @@ export class ScoreReader {
 		if (print === 'no' || !alter || (Number(alter) === 0 && print !== 'yes')) {
 			return '';
 		}
-		return HARMONY_ALTER[String(Number(alter))] ?? '';
+		return own(HARMONY_ALTER, String(Number(alter))) ?? '';
 	}
 
 	/*
@@ -5329,7 +6368,9 @@ export class ScoreReader {
 			return `/${text}`;
 		}
 		const root = harmony.root;
-		const tone = HARMONY_KIND_TONES[harmony.kind?.value ?? '']?.[inversion - 1];
+		const tone = own(HARMONY_KIND_TONES, harmony.kind?.value ?? '')?.[
+			inversion - 1
+		];
 		const rootIndex = STEPS.indexOf(root?.step ?? '');
 		if (!root || !tone || rootIndex < 0) {
 			return '';
@@ -5340,7 +6381,7 @@ export class ScoreReader {
 			(STEP_SEMITONES[rootIndex] as number) + (root.alter ?? 0) + semitones;
 		const natural = STEP_SEMITONES[STEPS.indexOf(step)] as number;
 		const alter = ((((target - natural) % 12) + 18) % 12) - 6;
-		return `/${step}${alter === 0 ? '' : (HARMONY_ALTER[String(alter)] ?? '')}`;
+		return `/${step}${alter === 0 ? '' : (own(HARMONY_ALTER, String(alter)) ?? '')}`;
 	}
 
 	/*
@@ -5607,6 +6648,8 @@ export type TempoMark = {
 	direction?: Direction;
 	duration: string;
 	bpm: number;
+	/** Written `<per-minute>` text when it differs from `String(bpm)` (e.g. `"c. 108"`, `"108-112"`). */
+	bpmText?: string;
 	dots?: number;
 	duration2?: string | null;
 	dots2?: number;
@@ -5632,6 +6675,7 @@ export type TempoGroup = {
 	format?: TextFormat;
 	lead?: Note;
 	subBeat?: SubBeatAnchor;
+	closesBar?: boolean;
 };
 
 /** A non-note editorial `<footnote>` or `<level>` mark on a measure, direction, or barline. */
@@ -5683,6 +6727,11 @@ export type FiguredBassExtend = 'start' | 'continue' | 'stop' | 'bare';
 export type FiguredBassFigure = {
 	/** Printed text (prefix sign + numeral + suffix sign), or empty for an extend-only row. */
 	text: string;
+	/** Leading characters before the numeral (opening parenthesis and/or prefix accidental)
+	 * when the row aligns on `core` rather than centering the whole string. */
+	lead?: string;
+	/** Numeral core centered on the anchor column, when present with a prefix, suffix, or parentheses. */
+	core?: string;
 	/** Continuation line marker, or null when absent. */
 	extend: FiguredBassExtend | null;
 };
@@ -5898,7 +6947,12 @@ export type DirectionLineSpan = {
 	kind: 'bracket' | 'dashes';
 	from: Note;
 	to: Note;
+	/** Set on a line that runs to the end of `to` rather than to its notehead: the note it
+	 * stops short of, or null when `to` lasts to the barline. */
+	runsUntil?: Note | null;
 	above: boolean;
+	/** Whether words on its side and beat lead into the line ("rit. - - -"). */
+	labelled?: boolean;
 	dash: number[] | null;
 	startEnd: LineEnd;
 	stopEnd: LineEnd;
@@ -5931,7 +6985,7 @@ export function lineDashOf(
 	defaultLineType = 'solid',
 ): number[] | null {
 	const lineType = element.getAttribute('line-type') ?? defaultLineType;
-	const base = LINE_TYPE_DASH[lineType] ?? null;
+	const base = own(LINE_TYPE_DASH, lineType) ?? null;
 	if (!base) {
 		return null;
 	}
@@ -6478,9 +7532,9 @@ export type StyleSign =
 	| { kind: 'beat-repeat'; slashes: number; dots: boolean }
 	| { kind: 'beat-slash'; unit: number; dots: boolean };
 
-/* A tab <bend> as the file spells it (see bendOf). */
-export type TabBendMark = {
-	/** <bend-alter>: 2 is a whole step; negative bends the pitch down. */
+/* One <bend> element inside a note's <technical> block (see bendOf). */
+export type TabBendStage = {
+	/** <bend-alter>: 2 is a whole step; negative bends the pitch down or releases. */
 	semitones: number;
 	release: boolean;
 	/** <pre-bend/>: bent before the string is struck. */
@@ -6489,6 +7543,12 @@ export type TabBendMark = {
 	shape: 'curved' | 'angled';
 	/** The trimmed <with-bar> text ("dip", "scoop", free text, often empty); null when absent. */
 	bar: string | null;
+};
+
+/* A tab <bend> sequence as the file spells it (see bendOf). */
+export type TabBendMark = TabBendStage & {
+	/** Every <bend> element on this note in document order. */
+	stages: readonly TabBendStage[];
 };
 
 /* What a span does to one note: hide it, and maybe stand a sign where it was. */
@@ -6610,7 +7670,7 @@ const NOTE_TYPE_BEATS: Record<string, number> = {
  */
 function slashUnit(style: MElement): number | null {
 	const type = style.child('slash-type')?.text;
-	const beats = type ? NOTE_TYPE_BEATS[type] : undefined;
+	const beats = type ? own(NOTE_TYPE_BEATS, type) : undefined;
 	if (!beats) {
 		return null;
 	}
@@ -6751,6 +7811,8 @@ export interface SystemDividersPlan {
 /**
  * Normalize a MusicXML `@color` attribute (`#RRGGBB` or `#AARRGGBB`, alpha first) to a CSS
  * color string, or null when absent. Preserves paint-time Ink roles when callers fall back on null.
+ * MuseScore exports 8-digit colors alpha-last (`#RRGGBBAA`), so scores whose
+ * `<identification><encoding><software>` starts with `MuseScore` are read that way.
  */
 export function colorOf(element: MElement | null | undefined): string | null {
 	const raw = element?.getAttribute('color')?.trim();
@@ -6758,12 +7820,104 @@ export function colorOf(element: MElement | null | undefined): string | null {
 		return null;
 	}
 	if (/^#[0-9a-fA-F]{8}$/.test(raw)) {
-		const alpha = raw.slice(1, 3);
-		const rgb = raw.slice(3);
+		const [rgb, alpha] =
+			element && isMuseScoreSoftware(element)
+				? [raw.slice(1, 7), raw.slice(7, 9)]
+				: [raw.slice(3), raw.slice(1, 3)];
 		return alpha.toUpperCase() === 'FF' ? `#${rgb}` : `#${rgb}${alpha}`;
 	}
-	return raw;
+	if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6})$/.test(raw)) {
+		return raw;
+	}
+	return null;
 }
+
+const MUSE_SCORE_CACHE = new WeakMap<MElement, boolean>();
+
+function isMuseScoreSoftware(element: MElement): boolean {
+	let root = element;
+	while (root.parent) {
+		root = root.parent;
+	}
+	const cached = MUSE_SCORE_CACHE.get(root);
+	if (cached !== undefined) {
+		return cached;
+	}
+	const result = root
+		.childrenNamed('identification')
+		.flatMap((id) => id.childrenNamed('encoding'))
+		.flatMap((enc) => enc.childrenNamed('software'))
+		.some((sw) => /^\s*musescore\b/i.test(sw.text ?? ''));
+	MUSE_SCORE_CACHE.set(root, result);
+	return result;
+}
+
+function own<T>(
+	table: Readonly<Record<string, T>>,
+	key: string,
+): T | undefined {
+	return Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
+function boundedWedgeSpread(raw: string | null): number | null {
+	const value = Number.parseFloat(raw ?? '');
+	if (!Number.isFinite(value) || value <= 0) {
+		return null;
+	}
+	return Math.min(200, value);
+}
+
+/* The words `direction` prints, as the label of a line they lead into, or null without any. */
+function lineLabelOf(direction: Direction): LineLabel | null {
+	const words = direction.wordsElements.filter(
+		(element) => isPrinted(element) && element.text?.trim(),
+	);
+	return words.length > 0
+		? {
+				text: words
+					.map((element) => element.text)
+					.join('')
+					.trim(),
+				words,
+			}
+		: null;
+}
+
+/* Whether `direction` is tempo text a metronome mark elsewhere may join: words that set the
+ * playback tempo, are marked a directive, are set in the bold type tempo marks take, or name a
+ * tempo. Boxed words are section labels, and jumps ("D.C. al Coda") are bold without being one. */
+function isTempoText(direction: Direction): boolean {
+	const words = direction.wordsElements.filter(
+		(element) => isPrinted(element) && element.text?.trim(),
+	);
+	if (
+		words.length === 0 ||
+		direction.metronomes.length > 0 ||
+		direction.dynamics.length > 0 ||
+		direction.dashes.length > 0 ||
+		direction.brackets.length > 0 ||
+		words.some((element) => {
+			const enclosure = element.getAttribute('enclosure');
+			return enclosure !== null && enclosure !== 'none';
+		})
+	) {
+		return false;
+	}
+	const text = words.map((element) => element.text).join('');
+	if (JUMP_WORDS.test(text)) {
+		return false;
+	}
+	return (
+		direction.soundTempo !== null ||
+		direction.getAttribute('directive') === 'yes' ||
+		words.some((element) => element.getAttribute('font-weight') === 'bold') ||
+		TEMPO_WORDS.test(text)
+	);
+}
+
+const JUMP_WORDS = /\b(d\. ?[cs]\.|da capo|dal segno|fine|(to )?coda|segno)/i;
+const TEMPO_WORDS =
+	/\b(tempo|grave|larg(o|hetto|amente)|lento|adagi(o|etto)|andant(e|ino)|moderato|allegr(o|etto)|viva(ce|cissimo)|prest(o|issimo)|langsam|schnell|lebhaft)\b/i;
 
 /** True unless `element` explicitly sets `print-object="no"`. */
 export function isPrinted(element: MElement | null | undefined): boolean {

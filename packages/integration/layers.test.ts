@@ -7,7 +7,7 @@ describe('layers', () => {
 	// resizes. The fn reads layer.ctx.canvas to check sizing: a test-only peek, since the public
 	// Layer hides the canvas.
 	it.concurrent('content layers span the score, viewport layers span the visible box and re-fit on resize', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'structure_single_stave.musicxml',
 			{},
 			async ({ score, container }) => {

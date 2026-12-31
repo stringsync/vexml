@@ -1,7 +1,7 @@
 {
 	"screenshot": "engraving_part-percussion-playing-score-barlines.png",
 	"width": 932,
-	"height": 416,
+	"height": 402,
 	"marks": [
 		{
 			"kind": "box",
@@ -11,7 +11,7 @@
 			},
 			"to": {
 				"x": 32,
-				"y": 311
+				"y": 297
 			},
 			"label": "Connector",
 			"note": "Connector",
@@ -26,7 +26,7 @@
 			},
 			"to": {
 				"x": 42,
-				"y": 329
+				"y": 315
 			},
 			"label": "Connector",
 			"note": "Connector",
@@ -41,7 +41,7 @@
 			},
 			"to": {
 				"x": 426,
-				"y": 310
+				"y": 296
 			},
 			"label": "Connector",
 			"note": "Connector",
@@ -56,7 +56,7 @@
 			},
 			"to": {
 				"x": 659,
-				"y": 310
+				"y": 296
 			},
 			"label": "Connector",
 			"note": "Connector",
@@ -71,7 +71,7 @@
 			},
 			"to": {
 				"x": 902,
-				"y": 310
+				"y": 296
 			},
 			"label": "Connector",
 			"note": "Connector",

@@ -8,12 +8,17 @@ import {
 	type Stave,
 	type StaveNote,
 	type StaveTie,
-	type TabNote,
+	type StemmableNote,
+	TabNote,
 	Tuplet,
+	type Voice,
 } from 'vexflow/core';
 import type { Appearance, GlyphType } from './appearance';
-import { CollisionResolver } from './collision-resolver';
+import { AttributedClefNote } from './attributed-clef-note';
+import { type ClosingBar, closingBarlineInset } from './barline-widths';
+import { type Collidable, CollisionResolver } from './collision-resolver';
 import {
+	DIRECTION_LINE_WORD_GAP,
 	HAIRPIN_BARLINE_STOP_MAX_SPACES,
 	HAIRPIN_CHAIN_GAP,
 	HAIRPIN_DYNAMIC_GAP,
@@ -21,16 +26,23 @@ import {
 	PEDAL_BOTTOM_MARGIN,
 	PEDAL_BOTTOM_TEXT_LINE,
 	PEDAL_INK_RISE,
+	TECHNICAL_ROW_GAP,
 	WORDS_NOTE_CLEARANCE,
 } from './constants';
 import { CrispCurve } from './crisp-curve';
 import { DashedTie } from './dashed-tie';
-import type { DirectionLineTask, DirectionPlacer } from './direction-placer';
+import type {
+	DirectionLineEnd,
+	DirectionLineTask,
+	DirectionPlacer,
+	MovedDirectionLine,
+} from './direction-placer';
 import { DisplayTuplet } from './display-tuplet';
 import type { GeometryCollector } from './geometry-collector';
 import type { Hairpin } from './hairpin';
 import { Ink } from './ink';
 import { curveBounds, type MarkingCurve, wedgeBounds } from './marking';
+import { MidKeyNote } from './mid-key-note';
 import { OttavaBracket } from './ottava-bracket';
 import type { PaintVoice } from './paint-op';
 import { RecordingCanvasContext } from './recording-canvas-context';
@@ -46,9 +58,15 @@ import { type SpanEnd, type SpanScope, WHOLE_SCORE } from './span-scope';
 import type { SpannerBuilder } from './spanner-builder';
 import type { SpillTracker } from './spill-tracker';
 import { StaveArticulation } from './stave-articulation';
+import { TabBend } from './tab-bend';
 import { drawTabHammerPullLabel } from './tab-hammer-pull-label';
+import { TabMark } from './tab-mark';
+import { TabTextAnnotation } from './tab-text-annotation';
+import { TabTremolo } from './tab-tremolo';
+import { TechnicalAnnotation } from './technical-annotation';
 import { TrillLine } from './trill-line';
 import type { VoiceTranslator } from './voice-translator';
+import { pairWedges } from './wedge-pairs';
 
 /*
  * The whole-pass endpoint registries handed to resolve(), snapshotted once every note is
@@ -59,6 +77,7 @@ import type { VoiceTranslator } from './voice-translator';
 export interface SpannerAnchors {
 	byLead: Map<Note, StaveNote>;
 	byTabLead: Map<Note, TabNote>;
+	byTabGhost?: Map<Note, StemmableNote>;
 }
 
 /*
@@ -142,7 +161,12 @@ export class SpannerResolver {
 			part?: string;
 			staff?: number;
 			measureIndex?: number;
+			closingBar?: ClosingBar;
 		}
+	>();
+	private readonly inlineSignatures = new WeakMap<
+		Stave,
+		(AttributedClefNote | MidKeyNote)[]
 	>();
 	private readonly systemOfMeasure: (measureIndex: number) => number;
 	// Where each system's chords and markers start in the lists above (see beginSystem).
@@ -169,7 +193,8 @@ export class SpannerResolver {
 	// Pedals already placed on a stave row, so simultaneous overlapping pedals stack
 	// vertically without colliding (damper above sostenuto, Behind Bars pp. 332–333).
 	private readonly placedPedals = new Map<Stave, Rect[]>();
-	// Per system, the below-stave hairpins a words direction ran into (see observeStackedWords).
+	// Per system, the hairpins a words direction ran into (see observeStackedWords), and the
+	// bands that move words along with the line continuing them (see observeMovedLine).
 	private readonly stackedHairpins = new Map<number, HairpinBand[]>();
 	// Per system, the above-stave ottava brackets an above-stave annotation ran into (see
 	// observeStackedOttava).
@@ -177,6 +202,15 @@ export class SpannerResolver {
 	// Per system, the above-stave slurs an above-stave words direction ran into (see
 	// observeStackedSlur).
 	private readonly stackedSlurs = new Map<number, HairpinBand[]>();
+	// Append logs for maps that a wrapped spanner can populate on an earlier system during
+	// resolveSystem(), so rewind() undoes cross-system additions cleanly instead of leaking
+	// stale bows/bands onto settled systems.
+	private readonly bowLog: Stave[] = [];
+	private readonly belowOttavaLog: Stave[] = [];
+	private readonly placedPedalLog: Stave[] = [];
+	private readonly stackedHairpinLog: number[] = [];
+	private readonly stackedOttavaLog: number[] = [];
+	private readonly stackedSlurLog: number[] = [];
 	// Per system, how far each trill sign (`tr`) had to lift so its wavy line clears spanned
 	// grace notes (see clearTrillLine).
 	private readonly liftedTrills = new Map<number, Map<Note, number>>();
@@ -211,22 +245,44 @@ export class SpannerResolver {
 			: null;
 	}
 
-	/* How many chords and markers are recorded, for {@link rewind}. */
-	mark(): SystemStart {
+	/* How many chords, markers, and resolved spanner entries are recorded, for {@link rewind}. */
+	mark(): SpannerMark {
 		return {
 			chords: this.allChords.length,
 			tabChords: this.allTabChords.length,
 			pedals: this.allPedals.length,
 			wedges: this.allWedges.length,
+			slurNesting: this.slurNesting.mark(),
+			bows: this.bowLog.length,
+			belowOttavas: this.belowOttavaLog.length,
+			placedPedals: this.placedPedalLog.length,
+			stackedHairpins: this.stackedHairpinLog.length,
+			stackedOttavas: this.stackedOttavaLog.length,
+			stackedSlurs: this.stackedSlurLog.length,
 		};
 	}
 
 	/* Forget what was recorded since `mark`, as the redraw records it afresh. */
-	rewind(mark: SystemStart): void {
+	rewind(mark: SpannerMark): void {
 		this.allChords.length = mark.chords;
 		this.allTabChords.length = mark.tabChords;
 		this.allPedals.length = mark.pedals;
 		this.allWedges.length = mark.wedges;
+		this.slurNesting.rewind(mark.slurNesting);
+		rewindMapped(this.bows, this.bowLog, mark.bows);
+		rewindMapped(this.belowOttavas, this.belowOttavaLog, mark.belowOttavas);
+		rewindMapped(this.placedPedals, this.placedPedalLog, mark.placedPedals);
+		rewindMapped(
+			this.stackedHairpins,
+			this.stackedHairpinLog,
+			mark.stackedHairpins,
+		);
+		rewindMapped(
+			this.stackedOttavas,
+			this.stackedOttavaLog,
+			mark.stackedOttavas,
+		);
+		rewindMapped(this.stackedSlurs, this.stackedSlurLog, mark.stackedSlurs);
 	}
 
 	/* Forget what `system` started, reached and stacked, as its redraw settles it afresh. */
@@ -240,6 +296,8 @@ export class SpannerResolver {
 		const forgotten = new Set<Stave>();
 		for (const [stave, placement] of this.staveRows) {
 			if (placement.system === system) {
+				this.staveRows.delete(stave);
+				this.bows.delete(stave);
 				this.belowOttavas.delete(stave);
 				this.placedPedals.delete(stave);
 				const key = `${placement.system}:${placement.row}`;
@@ -270,13 +328,19 @@ export class SpannerResolver {
 		stave: Stave,
 		row: number,
 		system: number,
-		owner?: { part: string; staff: number; measureIndex: number },
+		owner?: {
+			part: string;
+			staff: number;
+			measureIndex: number;
+			/** What closes the stave's measure, for a line held to its end to stop before. */
+			closingBar?: ClosingBar;
+		},
 	): void {
 		this.staveRows.set(stave, { row, system, ...owner });
 	}
 
 	/* The system a drawn note's stave belongs to, -1 for one not registered. */
-	private systemOfNote(note: StaveNote): number {
+	private systemOfNote(note: SpanEnd): number {
 		const stave = note.getStave();
 		return (stave && this.systemOf(stave)) ?? -1;
 	}
@@ -284,6 +348,30 @@ export class SpannerResolver {
 	/* Which system a registered stave belongs to, or undefined before its part is built. */
 	systemOf(stave: Stave): number | undefined {
 		return this.staveRows.get(stave)?.system;
+	}
+
+	/* The clefs and key signatures drawn between a stave's notes, which ties bow clear of. */
+	addInlineSignatures(stave: Stave, voices: readonly Voice[]): void {
+		const signatures = voices
+			.flatMap((voice) => voice.getTickables())
+			.filter(
+				(tickable) =>
+					tickable instanceof AttributedClefNote ||
+					tickable instanceof MidKeyNote,
+			);
+		if (signatures.length > 0) {
+			this.inlineSignatures.set(stave, signatures);
+		}
+	}
+
+	private signatureRects(stave: Stave): Rect[] {
+		return (this.inlineSignatures.get(stave) ?? []).flatMap((note) => {
+			if (note instanceof MidKeyNote) {
+				return note.accidentalRects();
+			}
+			const box = note.getBoundingBox();
+			return [new Rect(box.getX(), box.getY(), box.getW(), box.getH())];
+		});
 	}
 
 	/* A drawn notation voice's chords, the pool ties/slurs/wedges resolve their pairs from. */
@@ -453,8 +541,10 @@ export class SpannerResolver {
 			}
 			return open.size > 0;
 		};
+		const ownWedges = pairWedges(this.allWedges.slice(own.wedges));
 		if (
-			hasUnbalanced(this.allWedges.slice(own.wedges)) ||
+			ownWedges.open.length > 0 ||
+			ownWedges.orphans.length > 0 ||
 			hasUnbalanced(this.allPedals.slice(own.pedals))
 		) {
 			return true;
@@ -530,23 +620,28 @@ export class SpannerResolver {
 				}
 			}
 		}
-		for (const [marks, list] of [
-			[this.allWedges, 'wedges'],
-			[this.allPedals, 'pedals'],
-		] as const) {
+		const openPedals = (marks: readonly PedalMark[]) => {
 			const open = new Map<string, number>();
-			// Only what was recorded before `system` began: a stop `system` itself holds still
-			// leaves its start open, so the window reaches back to the system it sits on.
-			const before = this.systemStarts.get(system)?.[list] ?? marks.length;
-			marks.slice(0, before).forEach((mark, index) => {
+			for (const [index, mark] of marks.entries()) {
 				if (mark.type === 'start') {
 					open.set(mark.number, index);
 				} else if (mark.type === 'stop') {
 					open.delete(mark.number);
 				}
-			});
+			}
+			return [...open.values()];
+		};
+		const openWedges = (marks: readonly WedgeMark[]) =>
+			pairWedges(marks).open.map((mark) => marks.indexOf(mark));
+		// Only what was recorded before `system` began: a stop `system` itself holds still
+		// leaves its start open, so the window reaches back to the system it sits on.
+		const before = this.systemStarts.get(system);
+		for (const [open, list] of [
+			[openWedges(this.allWedges.slice(0, before?.wedges)), 'wedges'],
+			[openPedals(this.allPedals.slice(0, before?.pedals)), 'pedals'],
+		] as const) {
 			// The system an open start was recorded on: the last to begin at or before it.
-			for (const index of open.values()) {
+			for (const index of open) {
 				let recordedOn = from;
 				for (const [earlier, start] of this.systemStarts) {
 					if (start[list] <= index) {
@@ -576,6 +671,7 @@ export class SpannerResolver {
 		for (const tie of this.spanners.buildTies(pool.chords, anchors.byLead, {
 			scope,
 			wraps: (from, to) => this.systemOfNote(to) > this.systemOfNote(from),
+			signatures: (stave) => this.signatureRects(stave),
 		})) {
 			const { firstNote, lastNote } = tie.getNotes();
 			RecordingCanvasContext.withVoice(
@@ -610,7 +706,7 @@ export class SpannerResolver {
 					firstRow !== undefined &&
 					lastRow !== undefined &&
 					firstRow !== lastRow;
-				this.reportBow(stave, rect, crossStave);
+				this.reportBow(stave, rect, crossStave, lastStave);
 				this.addBow(stave, rect);
 			}
 		}
@@ -630,16 +726,13 @@ export class SpannerResolver {
 					this.context.closeGroup();
 				},
 			);
-			if (
-				this.geometry &&
-				slur.source &&
-				slur.stave &&
+			const painted =
 				slur.curve instanceof CrispCurve
-			) {
-				const painted = slur.curve.getPaintedCurve();
+					? slur.curve.getPaintedCurve()
+					: undefined;
+			if (this.geometry && slur.source && slur.stave && painted) {
 				const placement = this.staveRows.get(slur.stave);
 				if (
-					painted &&
 					placement?.part !== undefined &&
 					placement.staff !== undefined &&
 					placement.measureIndex !== undefined
@@ -656,14 +749,17 @@ export class SpannerResolver {
 					});
 				}
 			}
-			const rect = new Rect(
-				slur.left,
-				slur.top,
-				slur.right - slur.left,
-				slur.bottom - slur.top,
-			);
+			const rect =
+				slur.crossStave && painted
+					? curveBounds(painted)
+					: new Rect(
+							slur.left,
+							slur.top,
+							slur.right - slur.left,
+							slur.bottom - slur.top,
+						);
 			if (slur.stave) {
-				this.reportBow(slur.stave, rect, slur.crossStave);
+				this.reportBow(slur.stave, rect, slur.crossStave, slur.endStave);
 				this.addBow(slur.stave, rect);
 				if (slur.crossStave && slur.endStave && slur.endStave !== slur.stave) {
 					this.addBow(slur.endStave, rect);
@@ -712,6 +808,47 @@ export class SpannerResolver {
 				}
 			}
 		}
+		const vibratoRectsByRow = new Map<string | Stave, Rect[]>();
+		if (typeof this.spanners.buildTabVibratos === 'function') {
+			for (const vibrato of this.spanners.buildTabVibratos(
+				pool.tabChords,
+				{
+					byTabLead: anchors.byTabLead,
+					byTabGhost: anchors.byTabGhost,
+				},
+				{
+					scope,
+					wraps: (from, to) => this.wrapsAcrossTabSystems(from, to),
+				},
+			)) {
+				RecordingCanvasContext.withVoice(
+					this.context,
+					vibrato.startNote instanceof TabNote
+						? this.voiceOfNote(vibrato.startNote)
+						: null,
+					() => {
+						this.context.openGroup('vexml-tab-vibrato');
+						vibrato.setContext(this.context).draw();
+						this.context.closeGroup();
+					},
+				);
+				const topY = vibrato.getTopY();
+				if (topY !== undefined) {
+					this.reporter.growPageTop(topY);
+				}
+				const rect = vibrato.inkRect();
+				const stave = vibrato.startNote.getStave();
+				if (rect && stave) {
+					const key = this.tabRowKey(stave);
+					const list = vibratoRectsByRow.get(key);
+					if (list) {
+						list.push(rect);
+					} else {
+						vibratoRectsByRow.set(key, [rect]);
+					}
+				}
+			}
+		}
 		if (
 			this.showTabHammerPullText &&
 			typeof this.spanners.buildHammerPullLabels === 'function'
@@ -751,6 +888,7 @@ export class SpannerResolver {
 							labelFont: this.labelFont,
 							curves: this.paintedTabCurves.get(key) ?? [],
 							rowNotes: rowNotes.get(key) ?? [],
+							vibratoRects: vibratoRectsByRow.get(key),
 							placed,
 						});
 						this.context.closeGroup();
@@ -787,7 +925,11 @@ export class SpannerResolver {
 		for (const slide of this.spanners.buildSlides(
 			pool.tabChords,
 			anchors.byTabLead,
-			{ showText: this.showTabSlideText, scope },
+			{
+				showText: this.showTabSlideText,
+				scope,
+				wraps: (from, to) => this.wrapsAcrossTabSystems(from, to),
+			},
 		)) {
 			let anchor: unknown;
 			if (slide instanceof SingleSlide) {
@@ -811,7 +953,10 @@ export class SpannerResolver {
 		for (const line of this.spanners.buildGlissandos(
 			pool.chords,
 			anchors.byLead,
-			scope,
+			{
+				scope,
+				wraps: (from, to) => this.systemOfNote(to) > this.systemOfNote(from),
+			},
 		)) {
 			const anchor = line instanceof SingleSlide ? line.note : line.from;
 			RecordingCanvasContext.withVoice(
@@ -824,110 +969,54 @@ export class SpannerResolver {
 				},
 			);
 		}
-		// Ottava brackets (<octave-shift>): the "8va"/"15mb" label and its dashed line over
-		// (or under) the notes it covers. The notes were already drawn at the shifted
-		// position by buildNotes; this is the label that says so. A span crossing a system
-		// break splits per system: each earlier system's line runs to its last barline
-		// without an end corner, and each new system repeats the label before its first note.
-		for (const span of this.octaveShiftSpans) {
-			const first = span.notes[0];
-			const last = span.notes.at(-1);
-			const start = first && anchors.byLead.get(first);
-			const stop = last && anchors.byLead.get(last);
-			// Either endpoint off a hidden staff leaves nothing to bracket.
-			if (!start || !stop || !scope.owns(start, stop)) {
-				continue;
-			}
-			const drawnNotes = span.notes
-				.map((note) => anchors.byLead.get(note))
-				.filter((note): note is StaveNote => note !== undefined);
-			const segments = this.splitBySystem(drawnNotes);
-			// The label is "8" for a size of 8, so this names the span's own glyph type.
-			const glyph = this.appearance.glyph(
-				`octave-shift-${span.above ? 'down' : 'up'}-${span.label}` as GlyphType,
-			);
-			segments.forEach((segment, index) => {
-				const segStart = segment[0];
-				const segStop = segment.at(-1);
-				if (!segStart || !segStop) {
-					return;
-				}
-				const continues = index < segments.length - 1;
-				const bracket = new OttavaBracket({
-					start: segStart,
-					stop: segStop,
-					text: span.label,
-					superscript: span.suffix,
-					position: span.above
-						? OttavaBracket.Position.TOP
-						: OttavaBracket.Position.BOTTOM,
-				});
-				if (glyph !== null) {
-					bracket.useGlyph(glyph, this.notationFont);
-				}
-				// vexflow paints a bracket in its own black, over the context's notation ink.
-				const bracketColor = span.color ?? Ink.NOTATION;
-				bracket.renderOptions.color = bracketColor;
-				bracket.renderOptions.lineWidth =
-					this.appearance.lineWidth('octave shift') ??
-					bracket.renderOptions.lineWidth;
-				const barlineX = continues
-					? this.systemEndX(segStop.checkStave())
-					: undefined;
-				if (barlineX !== undefined) {
-					bracket.runToBarline(barlineX);
-				}
-				this.clearOctaveBracket(bracket, segment, span.above, barlineX);
-				RecordingCanvasContext.withVoice(
-					this.context,
-					span.voice ?? null,
-					() => {
-						this.context.openGroup('vexml-bracket');
-						// TextBracket.draw never applies its render options, so its line took whatever width and
-						// color the context was left with.
-						this.context.save();
-						this.context.setLineWidth(bracket.renderOptions.lineWidth);
-						this.context.setStrokeStyle(bracketColor);
-						this.context.setFillStyle(bracketColor);
-						bracket.setContext(this.context).draw();
-						this.context.restore();
-						this.context.closeGroup();
-					},
-				);
-				if (span.above) {
-					this.observeStackedOttava(bracket, segment);
-				} else {
-					const stave = segStart.getStave();
-					if (stave) {
-						const box = bracket.getBoundingBox();
-						this.addBelowOttava(
-							stave,
-							new Rect(box.getX(), box.getY(), box.getW(), box.getH()),
-						);
-					}
-				}
-			});
-		}
 		// The <bracket>/<dashes> spans, with each endpoint resolved to its drawn note (or
-		// left undefined when it sits on a hidden staff). Spans crossing system breaks split
-		// into one open-ended segment per system.
-		this.directionPlacer.drawDirectionLines(
+		// left undefined when it sits on a hidden staff). Notation notes win over TAB notes
+		// so a part showing both draws one line; TAB-only staves fall back to their tab note
+		// (or held-note ghost). Spans crossing system breaks split into one open-ended
+		// segment per system.
+		const lineEnd = (note: Note): DirectionLineEnd | undefined =>
+			anchors.byLead.get(note) ??
+			anchors.byTabLead.get(note) ??
+			anchors.byTabGhost?.get(note);
+		const movedLines = this.directionPlacer.drawDirectionLines(
 			this.directionLineSpans.flatMap((span) => {
-				const start = anchors.byLead.get(span.from);
-				const stop = anchors.byLead.get(span.to);
+				const start = lineEnd(span.from);
+				const stop = lineEnd(span.to);
 				return start && stop && scope.owns(start, stop)
-					? this.splitDirectionLine(span, start, stop)
+					? this.splitDirectionLine(span, start, stop).map((task) => {
+							if (!task.stop || span.runsUntil === undefined) {
+								return task;
+							}
+							const after = span.runsUntil
+								? lineEnd(span.runsUntil)
+								: undefined;
+							return { ...task, rightX: this.noteEndX(task.stop, after) };
+						})
 					: [];
 			}),
-			(stave) => this.lyricObstaclesOnRowOf(stave),
-			(stave) => this.staveRows.get(stave),
+			{
+				obstaclesOn: (stave, above) =>
+					this.directionLineObstacles(
+						stave,
+						above,
+						anchors.byLead.values(),
+						anchors.byTabLead.values(),
+					),
+				ownerOf: (stave) => this.staveRows.get(stave),
+			},
 		);
+		for (const move of movedLines) {
+			this.observeMovedLine(move);
+		}
 		// Trill extension lines, resolved over the whole score like the other spanners so a
 		// trill can be held across a barline.
 		for (const bracket of this.spanners.buildWavyLines(
 			pool.chords,
 			anchors.byLead,
-			scope,
+			{
+				scope,
+				wraps: (from, to) => this.systemOfNote(to) > this.systemOfNote(from),
+			},
 		)) {
 			if (bracket instanceof TrillLine) {
 				this.clearTrillLine(bracket, anchors.byLead.values());
@@ -1006,10 +1095,7 @@ export class SpannerResolver {
 		for (const wedge of wedges) {
 			this.placeOutsideCrossingStems(wedge, anchors.byLead.values());
 			this.clearWedge(wedge, anchors.byLead.values());
-			this.startPastDynamic(wedge);
-			if (!this.stopAtBarlineBeforeDynamic(wedge)) {
-				this.stopBeforeDynamic(wedge);
-			}
+			this.fitBetweenDynamics(wedge);
 		}
 		this.alignWedgeChains(wedges);
 		for (const wedge of wedges) {
@@ -1063,6 +1149,89 @@ export class SpannerResolver {
 			}
 		}
 		this.observeStackedWords(wedges);
+		// Ottava brackets (<octave-shift>): the "8va"/"15mb" label and its dashed line over
+		// (or under) the notes it covers. Resolved after hairpins so brackets can clear
+		// co-located wedges, and before pedals so pedals still drop beneath below-stave
+		// ottava lines.
+		for (const span of this.octaveShiftSpans) {
+			const first = span.notes[0];
+			const last = span.notes.at(-1);
+			const start = first && anchors.byLead.get(first);
+			const stop = last && anchors.byLead.get(last);
+			// Either endpoint off a hidden staff leaves nothing to bracket.
+			if (!start || !stop || !scope.owns(start, stop)) {
+				continue;
+			}
+			const drawnNotes = span.notes
+				.map((note) => anchors.byLead.get(note))
+				.filter((note): note is StaveNote => note !== undefined);
+			const segments = this.splitBySystem(drawnNotes);
+			// The label is "8" for a size of 8, so this names the span's own glyph type.
+			const glyph = this.appearance.glyph(
+				`octave-shift-${span.above ? 'down' : 'up'}-${span.label}` as GlyphType,
+			);
+			segments.forEach((segment, index) => {
+				const segStart = segment[0];
+				const segStop = segment.at(-1);
+				if (!segStart || !segStop) {
+					return;
+				}
+				const continues = index < segments.length - 1;
+				const bracket = new OttavaBracket({
+					start: segStart,
+					stop: segStop,
+					text: span.label,
+					superscript: span.suffix,
+					position: span.above
+						? OttavaBracket.Position.TOP
+						: OttavaBracket.Position.BOTTOM,
+				});
+				if (glyph !== null) {
+					bracket.useGlyph(glyph, this.notationFont);
+				}
+				// vexflow paints a bracket in its own black, over the context's notation ink.
+				const bracketColor = span.color ?? Ink.NOTATION;
+				bracket.renderOptions.color = bracketColor;
+				bracket.renderOptions.lineWidth =
+					this.appearance.lineWidth('octave shift') ??
+					bracket.renderOptions.lineWidth;
+				const barlineX = continues
+					? this.systemEndX(segStop.checkStave())
+					: undefined;
+				if (barlineX !== undefined) {
+					bracket.runToBarline(barlineX);
+				}
+				this.clearOctaveBracket(bracket, segment, span.above, wedges, barlineX);
+				RecordingCanvasContext.withVoice(
+					this.context,
+					span.voice ?? null,
+					() => {
+						this.context.openGroup('vexml-bracket');
+						// TextBracket.draw never applies its render options, so its line took whatever width and
+						// color the context was left with.
+						this.context.save();
+						this.context.setLineWidth(bracket.renderOptions.lineWidth);
+						this.context.setStrokeStyle(bracketColor);
+						this.context.setFillStyle(bracketColor);
+						bracket.setContext(this.context).draw();
+						this.context.restore();
+						this.context.closeGroup();
+					},
+				);
+				if (span.above) {
+					this.observeStackedOttava(bracket, segment);
+				} else {
+					const stave = segStart.getStave();
+					if (stave) {
+						const box = bracket.getBoundingBox();
+						this.addBelowOttava(
+							stave,
+							new Rect(box.getX(), box.getY(), box.getW(), box.getH()),
+						);
+					}
+				}
+			});
+		}
 		// Pedals draw under the stave (vexflow's getYForBottomText), below the notes, so
 		// grow the bottom crop to keep their "Ped…*" text / bracket from being clipped.
 		// Place damper pedals before sostenuto pedals so overlapping simultaneous spans stack
@@ -1409,107 +1578,108 @@ export class SpannerResolver {
 
 	/*
 	 * A dynamic sits centered on its note and shares its hairpin's line, so a hairpin that
-	 * starts on that note (p with a diminuendo, f with a crescendo) opens through the glyph.
-	 * Begin the wedge just past the dynamic instead.
+	 * starts or ends on that note (f > p) runs through the glyph. Put the wedge on the line of
+	 * the dynamics at its ends and stop it just short of each, in the same bar or across a
+	 * barline.
 	 */
-	private startPastDynamic(wedge: Hairpin): void {
-		const { top, bottom } = wedge.bounds;
+	private fitBetweenDynamics(wedge: Hairpin): void {
+		const start = wedge.startsOnNote ? this.startDynamicOf(wedge) : null;
+		const end = wedge.endsOnNote ? this.endDynamicOf(wedge) : null;
+		this.centerOnDynamics(
+			wedge,
+			[start, end].filter((dynamic) => dynamic !== null),
+		);
 		const { left, right } = wedge.rect;
-		const headEnd = left + 2 * this.translator.noteheadHalfWidth();
-		for (const dynamic of this.directionPlacer.dynamicsOn(wedge.stave)) {
-			const onLine = dynamic.top < bottom && dynamic.bottom > top;
-			if (!onLine || dynamic.left > headEnd || dynamic.right <= left) {
-				continue;
-			}
-			const inset = dynamic.right + HAIRPIN_DYNAMIC_GAP - left;
+		if (start) {
+			const inset = start.right + HAIRPIN_DYNAMIC_GAP - left;
 			if (left + inset < right) {
 				wedge.setStartInset(inset);
 			}
-			// A SMuFL dynamic's box is its full font em, so its ink sits in the lower
-			// half near the baseline while a below-stave wedge parks at the top of that
-			// band. Center the wedge vertically on the dynamic's ink so they read as one
-			// horizontal line (Behind Bars pp. 105, 495).
-			const wedgeMid = (top + bottom) / 2;
-			const dynamicInkMid = dynamic.bottom - dynamic.h * 0.25;
-			if (!wedge.above && dynamicInkMid > wedgeMid) {
-				wedge.setOffset(wedge.getOffset() + (dynamicInkMid - wedgeMid));
+		}
+		if (end && !wedge.hasPositionedEnd) {
+			const inset = this.stopsAtBarline(wedge)
+				? right - wedge.endStave.getX()
+				: right + HAIRPIN_DYNAMIC_GAP - end.left;
+			if (inset > 0 && wedge.rect.left < right - inset) {
+				wedge.setEndInset(inset);
 			}
-			return;
+		}
+	}
+
+	/* The dynamic on the note a hairpin starts on, when the two share a line. */
+	private startDynamicOf(wedge: Hairpin): Rect | null {
+		const { top, bottom, left } = wedge.rect;
+		const headEnd = left + 2 * this.translator.noteheadHalfWidth();
+		return (
+			this.directionPlacer
+				.dynamicsOn(wedge.stave)
+				.find(
+					(dynamic) =>
+						dynamic.top < bottom &&
+						dynamic.bottom > top &&
+						dynamic.left <= headEnd &&
+						dynamic.right > left,
+				) ?? null
+		);
+	}
+
+	/* The dynamic on the note a hairpin ends on, when the two share a line. */
+	private endDynamicOf(wedge: Hairpin): Rect | null {
+		const { top, bottom, right } = wedge.rect;
+		return (
+			this.directionPlacer
+				.dynamicsOn(wedge.endStave)
+				.find(
+					(dynamic) =>
+						dynamic.top < bottom &&
+						dynamic.bottom > top &&
+						dynamic.left < right + HAIRPIN_DYNAMIC_GAP &&
+						dynamic.right >= right,
+				) ?? null
+		);
+	}
+
+	/*
+	 * Center a hairpin on the ink of the dynamics at its ends so they read as one horizontal
+	 * line (Behind Bars pp. 105, 495). A SMuFL dynamic's box is its full font em, with the ink
+	 * in the lower half near the baseline. The wedge already cleared the notes it spans, so it
+	 * only ever moves away from the staff, to the further of two dynamics at different heights.
+	 */
+	private centerOnDynamics(wedge: Hairpin, dynamics: readonly Rect[]): void {
+		const { top, bottom } = wedge.bounds;
+		const outward = dynamics.map((dynamic) => {
+			const drop = dynamic.bottom - dynamic.h * 0.25 - (top + bottom) / 2;
+			return wedge.above ? -drop : drop;
+		});
+		const shift = Math.max(0, ...outward);
+		if (shift > 0) {
+			wedge.setOffset(wedge.getOffset() + shift);
 		}
 	}
 
 	/*
 	 * When a crescendo resolves into a dynamic on the next measure's downbeat and that downbeat
-	 * sits close to the barline, stop the wedge at the barline instead of running across into
-	 * the dynamic. Widely spaced downbeats, explicitly positioned stops, and other hairpins
-	 * keep their full span.
+	 * sits close to the barline, stop the wedge at the barline instead of running across it.
+	 * Widely spaced downbeats and other hairpins cross the barline to the dynamic.
 	 */
-	private stopAtBarlineBeforeDynamic(wedge: Hairpin): boolean {
+	private stopsAtBarline(wedge: Hairpin): boolean {
+		const stopStave = wedge.endStave;
 		if (
 			!wedge.opens ||
 			wedge.isWrapped ||
 			!wedge.endsOnDownbeat ||
-			wedge.hasPositionedEnd
+			stopStave === wedge.stave
 		) {
-			return false;
-		}
-		const stopStave = wedge.endStave;
-		if (stopStave === wedge.stave) {
 			return false;
 		}
 		const barlineX = stopStave.getX();
 		const { left, right } = wedge.rect;
-		const space = stopStave.getSpacingBetweenLines();
-		if (
-			left >= barlineX ||
-			right <= barlineX ||
-			right - barlineX > HAIRPIN_BARLINE_STOP_MAX_SPACES * space
-		) {
-			return false;
-		}
-		const { top, bottom } = wedge.bounds;
-		const hasDownbeatDynamic = this.directionPlacer
-			.dynamicsOn(stopStave)
-			.some(
-				(dynamic) =>
-					dynamic.top < bottom &&
-					dynamic.bottom > top &&
-					dynamic.left <= right &&
-					dynamic.right >= right - space,
-			);
-		if (!hasDownbeatDynamic) {
-			return false;
-		}
-		wedge.setEndInset(right - barlineX);
-		return true;
-	}
-
-	/*
-	 * A dynamic sits centered on its note and shares its hairpin's line, so a hairpin ending
-	 * on that note (p < ff, f > mp) runs into the dynamic's left side. End the wedge just
-	 * before the dynamic instead.
-	 */
-	private stopBeforeDynamic(wedge: Hairpin): void {
-		if (
-			wedge.isWrapped ||
-			wedge.hasPositionedEnd ||
-			wedge.endStave !== wedge.stave
-		) {
-			return;
-		}
-		const { top, bottom } = wedge.bounds;
-		const { left, right } = wedge.rect;
-		for (const dynamic of this.directionPlacer.dynamicsOn(wedge.endStave)) {
-			const onLine = dynamic.top < bottom && dynamic.bottom > top;
-			if (!onLine || dynamic.left >= right || dynamic.right < right) {
-				continue;
-			}
-			const inset = right - (dynamic.left - HAIRPIN_DYNAMIC_GAP);
-			if (inset > 0 && left < right - inset) {
-				wedge.setEndInset(inset);
-			}
-			return;
-		}
+		return (
+			left < barlineX &&
+			right > barlineX &&
+			right - barlineX <=
+				HAIRPIN_BARLINE_STOP_MAX_SPACES * stopStave.getSpacingBetweenLines()
+		);
 	}
 
 	/*
@@ -1570,12 +1740,12 @@ export class SpannerResolver {
 				row: placement.row,
 				rect: rect.translate(0, -lineTop),
 			};
-			const bands = this.stackedHairpins.get(placement.system);
-			if (bands) {
-				bands.push(band);
-			} else {
-				this.stackedHairpins.set(placement.system, [band]);
-			}
+			pushMapped(
+				this.stackedHairpins,
+				this.stackedHairpinLog,
+				placement.system,
+				band,
+			);
 		}
 	}
 
@@ -1633,12 +1803,12 @@ export class SpannerResolver {
 			row: placement.row,
 			rect: rect.translate(0, -lineTop),
 		};
-		const bands = this.stackedOttavas.get(placement.system);
-		if (bands) {
-			bands.push(band);
-		} else {
-			this.stackedOttavas.set(placement.system, [band]);
-		}
+		pushMapped(
+			this.stackedOttavas,
+			this.stackedOttavaLog,
+			placement.system,
+			band,
+		);
 	}
 
 	/* Per system, the above-stave ottava brackets annotations ran into this pass, each
@@ -1652,7 +1822,7 @@ export class SpannerResolver {
 		return placement ? `${placement.system}:${placement.row}` : stave;
 	}
 
-	private wrapsAcrossTabSystems(from: TabNote, to: TabNote): boolean {
+	private wrapsAcrossTabSystems(from: SpanEnd, to: SpanEnd): boolean {
 		const fromStave = from.getStave();
 		const toStave = to.getStave();
 		const fromSystem = fromStave ? this.systemOf(fromStave) : undefined;
@@ -1746,12 +1916,12 @@ export class SpannerResolver {
 			row: placement.row,
 			rect: padded.translate(0, -lineTop),
 		};
-		const bands = this.stackedOttavas.get(placement.system);
-		if (bands) {
-			bands.push(band);
-		} else {
-			this.stackedOttavas.set(placement.system, [band]);
-		}
+		pushMapped(
+			this.stackedOttavas,
+			this.stackedOttavaLog,
+			placement.system,
+			band,
+		);
 	}
 
 	/*
@@ -1779,11 +1949,19 @@ export class SpannerResolver {
 			) {
 				continue;
 			}
-			for (const words of this.directionPlacer.aboveWordsOn(rowStave)) {
-				const lifted = scoped.liftClear(words, WORDS_NOTE_CLEARANCE, {
+			const marks = [
+				...(typeof this.directionPlacer.aboveAnnotationsOn === 'function'
+					? this.directionPlacer.aboveAnnotationsOn(rowStave)
+					: []),
+				...(typeof this.directionPlacer.aboveWordsOn === 'function'
+					? this.directionPlacer.aboveWordsOn(rowStave)
+					: []),
+			];
+			for (const mark of marks) {
+				const lifted = scoped.liftClear(mark, WORDS_NOTE_CLEARANCE, {
 					yMargin: WORDS_NOTE_CLEARANCE,
 				});
-				if (lifted.y === words.y) {
+				if (lifted.y === mark.y) {
 					continue;
 				}
 				stacked = true;
@@ -1805,12 +1983,7 @@ export class SpannerResolver {
 			row: placement.row,
 			rect: rect.translate(0, -lineTop),
 		};
-		const bands = this.stackedSlurs.get(placement.system);
-		if (bands) {
-			bands.push(band);
-		} else {
-			this.stackedSlurs.set(placement.system, [band]);
-		}
+		pushMapped(this.stackedSlurs, this.stackedSlurLog, placement.system, band);
 	}
 
 	observedSlurBands(): Map<number, HairpinBand[]> {
@@ -1843,6 +2016,7 @@ export class SpannerResolver {
 			if (line.trillSign) {
 				return;
 			}
+			let maxTechBottom = -Infinity;
 			for (const note of notes) {
 				const noteStave = note.getStave();
 				if (!noteStave) {
@@ -1860,10 +2034,21 @@ export class SpannerResolver {
 					continue;
 				}
 				const rect = this.reporter.noteObstacle(note);
-				if (rect.right < natural.left || rect.left > natural.right) {
-					continue;
+				if (rect.right >= natural.left && rect.left <= natural.right) {
+					scoped.add({ rect, kind: 'note' });
 				}
-				scoped.add({ rect, kind: 'note' });
+				for (const mod of note.getModifiers()) {
+					if (mod instanceof TechnicalAnnotation && mod.below) {
+						const rect = mod.inkRect();
+						if (
+							rect &&
+							rect.right >= natural.left &&
+							rect.left <= natural.right
+						) {
+							maxTechBottom = Math.max(maxTechBottom, rect.bottom);
+						}
+					}
+				}
 			}
 			for (const rect of this.bowsOnRowOf(stave)) {
 				scoped.add({ rect, kind: 'tie' });
@@ -1871,7 +2056,12 @@ export class SpannerResolver {
 			for (const rect of this.lyricObstaclesOnRowOf(stave)) {
 				scoped.add({ rect, kind: 'lyric' });
 			}
-			const placed = scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
+			const scopedPlaced = scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
+			const finalY =
+				maxTechBottom > -Infinity
+					? Math.max(scopedPlaced.y, maxTechBottom + TECHNICAL_ROW_GAP)
+					: scopedPlaced.y;
+			const placed = new Rect(natural.x, finalY, natural.w, natural.h);
 			const drop = placed.y - natural.y;
 			if (drop > 0.5) {
 				line.setDrop(drop);
@@ -1886,10 +2076,8 @@ export class SpannerResolver {
 			}
 			return;
 		}
+		let minTechTop = Infinity;
 		for (const note of notes) {
-			if (!(note instanceof GraceNote)) {
-				continue;
-			}
 			const noteStave = note.getStave();
 			if (!noteStave) {
 				continue;
@@ -1905,13 +2093,31 @@ export class SpannerResolver {
 			} else if (noteStave !== stave) {
 				continue;
 			}
-			const rect = this.reporter.noteObstacle(note);
-			if (rect.right < natural.left || rect.left > natural.right) {
-				continue;
+			if (line.continued || note instanceof GraceNote) {
+				const rect = this.reporter.noteObstacle(note);
+				if (rect.right >= natural.left && rect.left <= natural.right) {
+					scoped.add({ rect, kind: 'note' });
+				}
 			}
-			scoped.add({ rect, kind: 'note' });
+			for (const mod of note.getModifiers()) {
+				if (mod instanceof TechnicalAnnotation && !mod.below) {
+					const rect = mod.inkRect();
+					if (
+						rect &&
+						rect.right >= natural.left &&
+						rect.left <= natural.right
+					) {
+						minTechTop = Math.min(minTechTop, rect.top);
+					}
+				}
+			}
 		}
-		const placed = scoped.liftClear(natural, WORDS_NOTE_CLEARANCE, {});
+		const scopedPlaced = scoped.liftClear(natural, WORDS_NOTE_CLEARANCE, {});
+		const finalY =
+			minTechTop < Infinity
+				? Math.min(scopedPlaced.y, minTechTop - TECHNICAL_ROW_GAP - natural.h)
+				: scopedPlaced.y;
+		const placed = new Rect(natural.x, finalY, natural.w, natural.h);
 		const lift = natural.y - placed.y;
 		if (lift <= 0.5) {
 			return;
@@ -1927,9 +2133,10 @@ export class SpannerResolver {
 					lifts = new Map();
 					this.liftedTrills.set(placement.system, lifts);
 				}
+				const totalLift = lift + Math.max(0, -line.trillSign.getStackShiftY());
 				lifts.set(
 					line.startLead,
-					Math.max(lifts.get(line.startLead) ?? 0, lift),
+					Math.max(lifts.get(line.startLead) ?? 0, totalLift),
 				);
 			}
 		}
@@ -1939,37 +2146,38 @@ export class SpannerResolver {
 	 * Put hairpins that run end to end on one line: a crescendo straight into a diminuendo
 	 * reads as one swell, so each cleared on its own (one dropped under low notes, the next
 	 * left at the staff) would draw the swell as a step. Every wedge in a chain takes the
-	 * furthest offset any of them needed, which still clears what each one cleared. A
-	 * crescendo and the diminuendo it meets keep a small gap between their mouths.
+	 * furthest offset any of them needed, which still clears what each one cleared. Two that
+	 * meet keep a small gap, on top of any room a dynamic between them already took.
 	 */
 	private alignWedgeChains(wedges: readonly Hairpin[]): void {
 		const touch = 2 * this.translator.noteheadHalfWidth();
 		const sorted = [...wedges].sort((a, b) => a.rect.left - b.rect.left);
 		const chained = new Set<Hairpin>();
-		for (const head of sorted) {
+		for (const [index, head] of sorted.entries()) {
 			if (chained.has(head)) {
 				continue;
 			}
 			const chain = [head];
 			let tail = head;
-			for (const next of sorted) {
+			for (const next of sorted.slice(index + 1)) {
+				const gap = next.rect.left - tail.rect.right;
 				if (
-					!chained.has(next) &&
-					next !== tail &&
-					next.stave === tail.stave &&
-					next.layoutStave === tail.layoutStave &&
-					next.above === tail.above &&
-					Math.abs(next.rect.left - tail.rect.right) <= touch
+					chained.has(next) ||
+					next.above !== tail.above ||
+					Math.abs(gap) > touch ||
+					!this.isSameRow(next.stave, tail.stave) ||
+					!this.isSameRow(
+						next.layoutStave ?? next.stave,
+						tail.layoutStave ?? tail.stave,
+					)
 				) {
-					if (tail.opens && !next.opens) {
-						const gap = next.rect.left - tail.rect.right;
-						const inset = Math.max(0, (HAIRPIN_CHAIN_GAP - gap) / 2);
-						tail.setEndInset(inset);
-						next.setStartInset(inset);
-					}
-					chain.push(next);
-					tail = next;
+					continue;
 				}
+				const inset = Math.max(0, (HAIRPIN_CHAIN_GAP - gap) / 2);
+				tail.setEndInset(tail.getEndInset() + inset);
+				next.setStartInset(next.getStartInset() + inset);
+				chain.push(next);
+				tail = next;
 			}
 			const offset = Math.max(...chain.map((wedge) => wedge.getOffset()));
 			for (const wedge of chain) {
@@ -1977,6 +2185,19 @@ export class SpannerResolver {
 				chained.add(wedge);
 			}
 		}
+	}
+
+	/* Whether two staves are one row of one system, in the same measure or not. */
+	private isSameRow(a: Stave, b: Stave): boolean {
+		const rowA = this.staveRows.get(a);
+		const rowB = this.staveRows.get(b);
+		return (
+			a === b ||
+			(rowA !== undefined &&
+				rowB !== undefined &&
+				rowA.system === rowB.system &&
+				rowA.row === rowB.row)
+		);
 	}
 
 	/* Every bow drawn over the stave row `stave` sits on: a bow keeps the stave of the measure
@@ -2000,12 +2221,7 @@ export class SpannerResolver {
 	/* Keep a drawn bow for the hairpins on its stave to clear: a wedge parks at a fixed gap
 	 * from the staff, the same band a slur or tie bowing the same way lands in. */
 	private addBow(stave: Stave, rect: Rect): void {
-		const bows = this.bows.get(stave);
-		if (bows) {
-			bows.push(rect);
-		} else {
-			this.bows.set(stave, [rect]);
-		}
+		pushMapped(this.bows, this.bowLog, stave, rect);
 	}
 
 	/* Every lyric box pinned on the stave row `stave` sits on, so a below-stave spanner
@@ -2032,7 +2248,7 @@ export class SpannerResolver {
 
 	/* Keep a drawn below-stave ottava bracket so pedals on the same stave row drop beneath it. */
 	private addBelowOttava(stave: Stave, rect: Rect): void {
-		this.addRectOnStave(this.belowOttavas, stave, rect);
+		pushMapped(this.belowOttavas, this.belowOttavaLog, stave, rect);
 	}
 
 	/* Every pedal already placed on the stave row `stave` sits on, for overlapping simultaneous
@@ -2043,7 +2259,7 @@ export class SpannerResolver {
 
 	/* Record a placed pedal's band so later simultaneous pedals on the same row stack below it. */
 	private addPlacedPedal(stave: Stave, rect: Rect): void {
-		this.addRectOnStave(this.placedPedals, stave, rect);
+		pushMapped(this.placedPedals, this.placedPedalLog, stave, rect);
 	}
 
 	private rectsOnRowOf(map: Map<Stave, Rect[]>, stave: Stave): Rect[] {
@@ -2061,19 +2277,6 @@ export class SpannerResolver {
 		return rects;
 	}
 
-	private addRectOnStave(
-		map: Map<Stave, Rect[]>,
-		stave: Stave,
-		rect: Rect,
-	): void {
-		const items = map.get(stave);
-		if (items) {
-			items.push(rect);
-		} else {
-			map.set(stave, [rect]);
-		}
-	}
-
 	/*
 	 * Report a drawn bow (slur or tie) as ink the layout has to make room for.
 	 *
@@ -2086,12 +2289,18 @@ export class SpannerResolver {
 	 * that lands on the singer's lyrics. Report it as spill so pass two opens the gap instead
 	 * (the arc is pinned to its noteheads and has nowhere else to go).
 	 *
-	 * Except a cross-stave bow, which is a passenger in the gap rather than a thing the gap
-	 * has to hold: its height IS the distance between the two staves, so reporting it would
-	 * have the gap widen to make room for a curve that then grows to match. Same reason
-	 * crossStaveNotes drops a cross-staff stem tip.
+	 * For a cross-stave bow, only its outer overhang matters: its inner span is a passenger
+	 * in the gap between its own two staves (reporting inner drop/rise would inflate that gap
+	 * to fit a curve that then grows to match, same reason crossStaveNotes drops cross-staff
+	 * stem tips). Report outer rise on the upper stave and outer drop on the lower stave so
+	 * neighbouring staves (like vocal lyrics above a piano staff) open clear of the arc.
 	 */
-	private reportBow(stave: Stave, rect: Rect, crossStave: boolean): void {
+	private reportBow(
+		stave: Stave,
+		rect: Rect,
+		crossStave: boolean,
+		endStave?: Stave,
+	): void {
 		this.reporter.growPageTop(rect.top);
 		this.reporter.growPageBottom(rect.bottom);
 		const placement = this.staveRows.get(stave);
@@ -2100,6 +2309,30 @@ export class SpannerResolver {
 		}
 		if (!crossStave) {
 			this.spill.recordStave(placement.system, placement.row, stave, rect);
+		} else if (endStave) {
+			const endPlacement = this.staveRows.get(endStave);
+			if (endPlacement) {
+				const upper =
+					placement.row <= endPlacement.row
+						? { stave, placement }
+						: { stave: endStave, placement: endPlacement };
+				const lower =
+					placement.row <= endPlacement.row
+						? { stave: endStave, placement: endPlacement }
+						: { stave, placement };
+				this.spill.recordRise(
+					upper.placement.system,
+					upper.placement.row,
+					upper.stave,
+					rect,
+				);
+				this.spill.recordDrop(
+					lower.placement.system,
+					lower.placement.row,
+					lower.stave,
+					rect,
+				);
+			}
 		}
 		// And against the system above: a bow over a middle system's top stave has nothing
 		// but the previous system over it, so report it the way an above-placed wedge does.
@@ -2196,11 +2429,188 @@ export class SpannerResolver {
 		return segments;
 	}
 
+	/* Where a line held to the end of `note` stops: just short of the note after it, or of its
+	 * barline. */
+	private noteEndX(
+		note: DirectionLineEnd,
+		after: DirectionLineEnd | undefined,
+	): number {
+		if (after) {
+			const leftEdge =
+				after instanceof TabNote
+					? after.getAbsoluteX() - after.getWidth() / 2
+					: after.getAbsoluteX();
+			return leftEdge - DIRECTION_LINE_WORD_GAP;
+		}
+		const stave = note.checkStave();
+		const bar = this.staveRows.get(stave)?.closingBar;
+		const inset = bar
+			? closingBarlineInset(
+					bar,
+					stave.getSpacingBetweenLines(),
+					this.appearance,
+				)
+			: 0;
+		return stave.getX() + stave.getWidth() - inset - DIRECTION_LINE_WORD_GAP;
+	}
+
+	/* What a <bracket>/<dashes> line on one side of `stave` has to clear along its row: the
+	 * notes, the slurs and ties, and the words, marks or lyrics on that side. */
+	private directionLineObstacles(
+		stave: Stave,
+		above: boolean,
+		notes: Iterable<StaveNote>,
+		tabNotes: Iterable<TabNote> = [],
+	): Collidable[] {
+		const placement = this.staveRows.get(stave);
+		const onRow = (other: Stave | undefined) => {
+			const at = other && this.staveRows.get(other);
+			return placement && at
+				? at.system === placement.system && at.row === placement.row
+				: other === stave;
+		};
+		const out: Collidable[] = this.bowsOnRowOf(stave).map((rect) => ({
+			rect,
+			kind: 'tie',
+		}));
+		const tabKey = this.tabRowKey(stave);
+		for (const curve of this.paintedTabCurves.get(tabKey) ?? []) {
+			out.push({ rect: curveBounds(curve), kind: 'tie' });
+		}
+		for (const rect of this.placedTabLabels.get(tabKey) ?? []) {
+			out.push({ rect, kind: 'annotation' });
+		}
+		for (const note of notes) {
+			if (onRow(note.getStave())) {
+				out.push({ rect: this.lineNoteObstacle(note, above), kind: 'note' });
+			}
+		}
+		for (const tabNote of tabNotes) {
+			if (!onRow(tabNote.getStave())) {
+				continue;
+			}
+			for (const mod of tabNote.getModifiers()) {
+				if (mod instanceof TabBend) {
+					const rect = mod.inkRect();
+					if (rect) {
+						out.push({ rect, kind: 'note' });
+					}
+				} else if (mod instanceof TabTextAnnotation) {
+					const baseline = mod.getBaselineY();
+					if (baseline !== null) {
+						const w = mod.getWidth();
+						out.push({
+							rect: new Rect(
+								tabNote.getAbsoluteX() - w / 2,
+								baseline - 14,
+								w,
+								14,
+							),
+							kind: 'annotation',
+						});
+					}
+				} else if (mod instanceof TabMark || mod instanceof TabTremolo) {
+					const rect = mod.inkRect(tabNote.getAbsoluteX());
+					if (rect) {
+						out.push({ rect, kind: 'annotation' });
+					}
+				}
+			}
+			if (tabNote.hasStem()) {
+				const { topY, baseY } = tabNote.getStemExtents();
+				out.push({
+					rect: new Rect(
+						tabNote.getStemX() - 1,
+						Math.min(topY, baseY),
+						2,
+						Math.abs(baseY - topY),
+					),
+					kind: 'note',
+				});
+			}
+		}
+		const row = placement
+			? [...this.staveRows.keys()].filter((other) => onRow(other))
+			: [stave];
+		for (const other of row) {
+			const marks = above
+				? this.directionPlacer.aboveAnnotationsOn(other)
+				: this.directionPlacer.belowAnnotationsOn(other);
+			out.push(...marks.map((rect) => ({ rect, kind: 'annotation' as const })));
+		}
+		if (!above) {
+			for (const rect of this.lyricObstaclesOnRowOf(stave)) {
+				out.push({ rect, kind: 'lyric' });
+			}
+		}
+		return out;
+	}
+
+	/* `note` as a direction line meets it: from the stave out, so the line cannot pass through
+	 * its ledger lines, and to the edge of an outer notehead rather than its middle, where the
+	 * note's own obstacle ends. */
+	private lineNoteObstacle(note: StaveNote, above: boolean): Rect {
+		const rect = this.reporter.noteObstacle(note);
+		const stave = note.checkStave();
+		const headIsOuter =
+			!note.hasStem() || note.getStemDirection() === (above ? -1 : 1);
+		const head = headIsOuter ? stave.getSpacingBetweenLines() / 2 : 0;
+		const top = above
+			? rect.top - head
+			: Math.min(rect.top, stave.getYForLine(0));
+		const bottom = above
+			? Math.max(rect.bottom, stave.getYForLine(stave.getNumLines() - 1))
+			: rect.bottom + head;
+		return new Rect(rect.x, top, rect.w, bottom - top);
+	}
+
+	/*
+	 * A <bracket>/<dashes> line that left its row to clear something. The room it takes is
+	 * reported for the next pass to open. A line continuing a word has also parted from it, as
+	 * the word was placed with its measure before the line was resolved: record a band that
+	 * moves the word as far on that pass, so the two share a row again (see
+	 * DrawPassOptions.hairpinBands).
+	 */
+	private observeMovedLine(move: MovedDirectionLine): void {
+		const { stave, above, by, word } = move;
+		const placement = this.staveRows.get(stave);
+		if (!placement) {
+			return;
+		}
+		const moved = word?.translate(0, by);
+		for (const rect of moved ? [move.rect, moved] : [move.rect]) {
+			if (above) {
+				this.reporter.growPageTop(rect.top);
+				this.spill.recordRise(placement.system, placement.row, stave, rect);
+				this.spill.growHighestTop(placement.system, rect.top);
+			} else {
+				this.reporter.growPageBottom(rect.bottom);
+				this.spill.recordDrop(placement.system, placement.row, stave, rect);
+			}
+		}
+		if (!moved) {
+			return;
+		}
+		const bandY = above
+			? moved.bottom + WORDS_NOTE_CLEARANCE
+			: moved.top - WORDS_NOTE_CLEARANCE - 1;
+		const band: HairpinBand = {
+			row: placement.row,
+			rect: new Rect(moved.x, bandY - stave.getYForLine(0), moved.w, 1),
+		};
+		pushMapped(
+			this.stackedHairpins,
+			this.stackedHairpinLog,
+			placement.system,
+			band,
+		);
+	}
+
 	/* Split a <bracket>/<dashes> span across system breaks into one segment per system. */
 	private splitDirectionLine(
 		span: DirectionLineSpan,
-		start: StaveNote,
-		stop: StaveNote,
+		start: DirectionLineEnd,
+		stop: DirectionLineEnd,
 	): DirectionLineTask[] {
 		if (
 			typeof start.getStave !== 'function' ||
@@ -2299,6 +2709,7 @@ export class SpannerResolver {
 		bracket: OttavaBracket,
 		notes: StaveNote[],
 		above: boolean,
+		wedges: readonly Hairpin[],
 		endX?: number,
 	): void {
 		const stave = notes[0]?.getStave();
@@ -2322,9 +2733,26 @@ export class SpannerResolver {
 				? Math.max(Math.max(...xs) + hw, endX)
 				: Math.max(...xs) + hw;
 		const natural = new Rect(left, baseline - height, right - left, height);
+		const halfSpace = stave.getSpacingBetweenLines() / 2;
 		const scoped = new CollisionResolver(this.scratchViewport, {});
 		for (const note of notes) {
-			scoped.add({ rect: this.reporter.noteObstacle(note), kind: 'note' });
+			const obs = this.reporter.noteObstacle(note);
+			// noteObstacle uses notehead centers (getNoteHeadBounds), not the ink edges, so a
+			// whole note on the 2nd ledger line sits right at the natural baseline with a 0-height
+			// box. Expand to cover the notehead's own ±½-space ink without shifting stem tips.
+			const headBounds = note.getNoteHeadBounds?.();
+			const top =
+				headBounds !== undefined
+					? Math.min(obs.y, headBounds.yTop - halfSpace)
+					: obs.y;
+			const bottom =
+				headBounds !== undefined
+					? Math.max(obs.bottom, headBounds.yBottom + halfSpace)
+					: obs.bottom;
+			scoped.add({
+				rect: new Rect(obs.x, top, obs.w, bottom - top),
+				kind: 'note',
+			});
 			// An ornament (a trill sign) sits above or below the note outside its obstacle, and
 			// the octave line must stay clear of it too (Behind Bars p. 29).
 			for (const mod of note.getModifiers()) {
@@ -2337,14 +2765,52 @@ export class SpannerResolver {
 				}
 			}
 		}
+		for (const rect of this.bowsOnRowOf(stave)) {
+			scoped.add({ rect, kind: 'tie' });
+		}
+		const staves = new Set<Stave>();
+		for (const note of notes) {
+			const noteStave = note.getStave();
+			if (noteStave) {
+				staves.add(noteStave);
+			}
+		}
+		const placement = this.staveRows.get(stave);
+		for (const wedge of wedges) {
+			if (wedge.above !== above) {
+				continue;
+			}
+			const wedgeStave = wedge.layoutStave ?? wedge.stave;
+			const wedgePlacement = this.staveRows.get(wedgeStave);
+			const sameRow =
+				placement && wedgePlacement
+					? wedgePlacement.system === placement.system &&
+						wedgePlacement.row === placement.row
+					: staves.has(wedgeStave);
+			if (sameRow) {
+				scoped.add({ rect: wedge.rect, kind: 'annotation' });
+			}
+		}
 		if (!above) {
+			for (const s of staves) {
+				for (const rect of this.directionPlacer.dynamicsOn(s)) {
+					scoped.add({ rect, kind: 'annotation' });
+				}
+				for (const rect of this.directionPlacer.belowWordsOn(s)) {
+					scoped.add({ rect, kind: 'annotation' });
+				}
+			}
 			for (const rect of this.lyricObstaclesOnRowOf(stave)) {
 				scoped.add({ rect, kind: 'lyric' });
 			}
 		}
 		const placed = above
-			? scoped.liftClear(natural, WORDS_NOTE_CLEARANCE, {})
-			: scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {});
+			? scoped.liftClear(natural, WORDS_NOTE_CLEARANCE, {
+					yMargin: halfSpace,
+				})
+			: scoped.dropClear(natural, WORDS_NOTE_CLEARANCE, {
+					yMargin: halfSpace,
+				});
 		// getYForTopText counts away from the stave upward and getYForBottomText downward, so
 		// the same "further out" shift has the opposite sign in line units.
 		const shift =
@@ -2356,7 +2822,6 @@ export class SpannerResolver {
 		// Report the band the label ended up in so pass two opens room for it, as spill
 		// against the neighbouring stave inside the system (a piano 8va sits in the gap
 		// under the vocal part's lyrics), and as overflow against the system above.
-		const placement = this.staveRows.get(stave);
 		if (placement) {
 			this.spill.recordStave(placement.system, placement.row, stave, placed);
 			if (above) {
@@ -2372,6 +2837,51 @@ interface SystemStart {
 	tabChords: number;
 	pedals: number;
 	wedges: number;
+}
+
+/* Snapshot taken before drawSystem() so rewind() undoes cross-system spanner state too. */
+interface SpannerMark extends SystemStart {
+	slurNesting: number;
+	bows: number;
+	belowOttavas: number;
+	placedPedals: number;
+	stackedHairpins: number;
+	stackedOttavas: number;
+	stackedSlurs: number;
+}
+
+function pushMapped<K, V>(map: Map<K, V[]>, log: K[], key: K, value: V): void {
+	const list = map.get(key);
+	if (list) {
+		list.push(value);
+	} else {
+		map.set(key, [value]);
+	}
+	log.push(key);
+}
+
+function rewindMapped<K, V>(map: Map<K, V[]>, log: K[], to: number): void {
+	if (log.length <= to) {
+		return;
+	}
+	const drop = new Map<K, number>();
+	while (log.length > to) {
+		const key = log.pop();
+		if (key !== undefined) {
+			drop.set(key, (drop.get(key) ?? 0) + 1);
+		}
+	}
+	for (const [key, count] of drop) {
+		const list = map.get(key);
+		if (!list) {
+			continue;
+		}
+		if (count >= list.length) {
+			map.delete(key);
+		} else {
+			map.set(key, list.slice(0, list.length - count));
+		}
+	}
 }
 
 export interface SpannerResolverOptions {

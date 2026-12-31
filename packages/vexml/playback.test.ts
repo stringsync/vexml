@@ -8,6 +8,7 @@ import {
 	DEFAULT_VELOCITY,
 	evalPitchCurve,
 	evalVibrato,
+	expandOrnament,
 	GRACE_DURATION_MS,
 	hasPitchModulation,
 	isDefaultExpression,
@@ -15,6 +16,8 @@ import {
 	MELODIC_CHANNELS,
 	MIN_AFTER_DELAY_MS,
 	MIN_GATE_MS,
+	MIN_ORNAMENT_STEP_MS,
+	MORDENT_STEP_MS,
 	PEDAL_BOUNDARY_EPS_MS,
 	PEDAL_CC,
 	PITCH_WHEEL_CENTER,
@@ -24,6 +27,9 @@ import {
 	samplePitchCurve,
 	semitonesToPitchBend14,
 	semitonesToPitchWheel14,
+	TRILL_STEP_MS,
+	TURN_STEP_MS,
+	UNMEASURED_TREMOLO_STEP_MS,
 	VoiceScheduler,
 } from '@stringsync/vexml/playback';
 
@@ -65,5 +71,25 @@ describe('@stringsync/vexml/playback', () => {
 		expect(
 			samplePitchCurve({ pitchCurve: [{ offset: 0, semitones: 2 }] }, 100),
 		).toHaveLength(6);
+		expect(TRILL_STEP_MS).toBe(75);
+		expect(UNMEASURED_TREMOLO_STEP_MS).toBe(50);
+		expect(MORDENT_STEP_MS).toBe(75);
+		expect(TURN_STEP_MS).toBe(125);
+		expect(MIN_ORNAMENT_STEP_MS).toBe(20);
+		expect(
+			expandOrnament(
+				'C/4',
+				{
+					kind: 'mordent',
+					count: null,
+					stepMs: 75,
+					upperPitch: null,
+					lowerPitch: 'B/3',
+					partnerPitches: [],
+					startOn: 'principal',
+				},
+				500,
+			).map((sub) => sub.pitches),
+		).toEqual([['C/4'], ['B/3'], ['C/4']]);
 	});
 });

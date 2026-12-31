@@ -5,7 +5,7 @@ import type {
 	ScoreReader,
 	SystemRelation,
 } from './score-reader';
-import type { StavePlan } from './stave-plan';
+import type { StavePlan, SystemStavePlan } from './stave-plan';
 
 export type MeasureNumberPlanOptions = {
 	mode: MeasureNumbering;
@@ -50,12 +50,13 @@ export class MeasureNumberPlan {
 		staffNumber: string,
 		m: number,
 		isSystemStart: boolean,
+		systemStaves?: SystemStavePlan,
 	): boolean {
 		if (this.parts[partIndex]?.measures[m]?.isImplicit) {
 			return false;
 		}
 		if (!this.followsDocument) {
-			const top = this.topStave(m);
+			const top = this.topStave(m, systemStaves);
 			return (
 				top?.partIndex === partIndex &&
 				top.staffNumber === staffNumber &&
@@ -67,7 +68,7 @@ export class MeasureNumberPlan {
 			if (!mark || !this.shows(mark, from, m, isSystemStart)) {
 				return false;
 			}
-			return this.targets(mark, from, m).some(
+			return this.targets(mark, from, m, systemStaves).some(
 				(target) =>
 					target.partIndex === partIndex && target.staffNumber === staffNumber,
 			);
@@ -121,11 +122,12 @@ export class MeasureNumberPlan {
 		mark: MeasureNumberingMark,
 		from: number,
 		m: number,
+		systemStaves?: SystemStavePlan,
 	): { partIndex: number; staffNumber: string }[] {
 		const relation: SystemRelation = mark.system ?? 'only-top';
-		const own = this.ownStave(from, m, mark.staff);
-		const top = this.topStave(m);
-		const bottom = this.bottomStave(m);
+		const own = this.ownStave(from, m, mark.staff, systemStaves);
+		const top = this.topStave(m, systemStaves);
+		const bottom = this.bottomStave(m, systemStaves);
 		const targets = {
 			'only-top': [top],
 			'only-bottom': [bottom],
@@ -140,8 +142,9 @@ export class MeasureNumberPlan {
 		partIndex: number,
 		m: number,
 		staff: string | null,
+		systemStaves?: SystemStavePlan,
 	): { partIndex: number; staffNumber: string } | null {
-		const visible = this.visibleOf(partIndex, m);
+		const visible = this.visibleOf(partIndex, m, systemStaves);
 		const staffNumber =
 			staff !== null && visible.includes(staff) ? staff : visible[0];
 		return staffNumber ? { partIndex, staffNumber } : null;
@@ -149,9 +152,10 @@ export class MeasureNumberPlan {
 
 	private topStave(
 		m: number,
+		systemStaves?: SystemStavePlan,
 	): { partIndex: number; staffNumber: string } | null {
 		for (let partIndex = 0; partIndex < this.parts.length; partIndex++) {
-			const own = this.ownStave(partIndex, m, null);
+			const own = this.ownStave(partIndex, m, null, systemStaves);
 			if (own) {
 				return own;
 			}
@@ -161,9 +165,10 @@ export class MeasureNumberPlan {
 
 	private bottomStave(
 		m: number,
+		systemStaves?: SystemStavePlan,
 	): { partIndex: number; staffNumber: string } | null {
 		for (let partIndex = this.parts.length - 1; partIndex >= 0; partIndex--) {
-			const own = this.ownStave(partIndex, m, null);
+			const own = this.ownStave(partIndex, m, null, systemStaves);
 			if (own) {
 				return own;
 			}
@@ -172,8 +177,17 @@ export class MeasureNumberPlan {
 	}
 
 	/** The staves the part draws in measure `m`: none when it has no such measure. */
-	private visibleOf(partIndex: number, m: number): string[] {
+	private visibleOf(
+		partIndex: number,
+		m: number,
+		systemStaves?: SystemStavePlan,
+	): string[] {
 		const part = this.parts[partIndex];
-		return part?.measures[m] ? this.staves.visibleNumbers(part) : [];
+		if (!part?.measures[m]) {
+			return [];
+		}
+		return systemStaves
+			? systemStaves.visibleNumbers(part)
+			: this.staves.visibleNumbers(part);
 	}
 }

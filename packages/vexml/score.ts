@@ -5,6 +5,7 @@ import {
 	type Events,
 	type Unlisten,
 } from 'core/events';
+import type { Rect } from 'core/geometry';
 import { Barline } from './barline';
 import { ColorStyle } from './color-style';
 import { CompleteDrawing } from './complete-drawing';
@@ -44,6 +45,12 @@ import type { SnapshotSource } from './snapshot-source';
 import type { System } from './system';
 import { TabPosition } from './tab-position';
 import type { VoiceFocus } from './voice-filter';
+
+/** Options for `Score.paintRegion`. */
+export interface PaintRegionOptions {
+	/** Device px per score px to paint at; defaults to the stage's pixel ratio. */
+	scale?: number;
+}
 
 /** A rendered gap measure's sync metadata: see `Config.gaps` and `Score.getGaps`. */
 export interface GapInfo {
@@ -264,6 +271,60 @@ export class Score implements Eventful<ScoreEventMap> {
 	 * without waiting for `requestAnimationFrame`. */
 	flush(): void {
 		this.host.flush();
+	}
+
+	/** Paint the engraving over a score-space `region` into a caller-owned 2D canvas context
+	 * already transformed into score space (for example via
+	 * `ctx.setTransform(scale, 0, 0, scale, -region.x * scale, -region.y * scale)`).
+	 *
+	 * On progressive renders, any undrawn systems intersecting `region` are engraved first so
+	 * off-screen regions paint completely rather than blank or forecasted. Honors the score's
+	 * active ink colors and voice focus, defaults `opts.scale` to the stage's pixel ratio, and
+	 * throws once the score is disposed. */
+	paintRegion(
+		ctx: CanvasRenderingContext2D,
+		region: Rect,
+		opts?: PaintRegionOptions,
+	): void {
+		if (this.disposer.disposed) {
+			throw new Error('vexml: the score was disposed');
+		}
+		if (region.w > 0 && region.h > 0 && !this.drawing.isComplete()) {
+			let drawnThrough = -1;
+			// Advance one system at a time until a settled system reaches `region.bottom`:
+			// forecast systems can underestimate real heights (placing the target past the
+			// forecast bottom) or overestimate them (shifting a later system up into `region`).
+			while (!this.drawing.isComplete()) {
+				let target = -1;
+				for (const system of this.elements.systems()) {
+					const last = system.getMeasureBoxes().at(-1);
+					if (!last) {
+						continue;
+					}
+					const measureIndex = last.getIndex();
+					if (measureIndex <= drawnThrough) {
+						if (system.rect.bottom >= region.bottom) {
+							target = -1;
+							break;
+						}
+						continue;
+					}
+					if (system.rect.y >= region.bottom) {
+						break;
+					}
+					target = measureIndex;
+					if (system.rect.bottom > region.y) {
+						break;
+					}
+				}
+				if (target <= drawnThrough) {
+					break;
+				}
+				this.drawing.drawThroughMeasure(target);
+				drawnThrough = target;
+			}
+		}
+		this.host.paintEngraving(ctx, region, opts?.scale ?? this.host.pixelRatio);
 	}
 
 	/* Dim every voice other than `focus` at paint time by repainting visible tiles in place,
@@ -505,23 +566,29 @@ export class Score implements Eventful<ScoreEventMap> {
 	}
 
 	// The step range an element spans: a note/fret is its single onset step; a measure is its first
-	// occurrence's contiguous run, so a point maps across the whole bar.
+	// occurrence's contiguous run, so a point maps across the whole bar. Walk all elements under the
+	// point so clicks on non-timing overlays (such as a multi-measure rest bar or repeat marking)
+	// fall through to the underlying measure.
 	private stepRangeAt(point: {
 		x: number;
 		y: number;
 	}): { start: number; end: number } | null {
-		const target = this.elements.at(point);
-		if (target instanceof Note || target instanceof TabPosition) {
-			const note = target instanceof Note ? target : target.getNote();
-			const index = this.sequence.getFirstStepOfNote(note);
-			return index === null ? null : { start: index, end: index };
-		}
-		if (target instanceof Measure || target instanceof Barline) {
-			const measure = target instanceof Measure ? target : target.getMeasure();
-			return this.sequence.getStepRangeOfMeasure(measure.getIndex());
-		}
-		if (target instanceof MeasureBox) {
-			return this.sequence.getStepRangeOfMeasure(target.getIndex());
+		for (const target of this.elements.allAt(point)) {
+			if (target instanceof Note || target instanceof TabPosition) {
+				const note = target instanceof Note ? target : target.getNote();
+				const index = this.sequence.getFirstStepOfNote(note);
+				return index !== null
+					? { start: index, end: index }
+					: this.sequence.getStepRangeOfMeasure(note.getMeasure().getIndex());
+			}
+			if (target instanceof Measure || target instanceof Barline) {
+				const measure =
+					target instanceof Measure ? target : target.getMeasure();
+				return this.sequence.getStepRangeOfMeasure(measure.getIndex());
+			}
+			if (target instanceof MeasureBox) {
+				return this.sequence.getStepRangeOfMeasure(target.getIndex());
+			}
 		}
 		return null;
 	}

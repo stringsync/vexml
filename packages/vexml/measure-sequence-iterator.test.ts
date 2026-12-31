@@ -115,7 +115,29 @@ describe('MeasureSequenceIterator', () => {
 				{ index: 1, jumps: [{ type: 'repeatend', times: 1 }] },
 				{ index: 2, jumps: [{ type: 'repeatend', times: 1 }] },
 			]),
-		).toEqual([0, 1, 0, 1, 2, 0, 1, 0, 1, 2]);
+		).toEqual([0, 1, 0, 1, 2, 0, 1, 2]);
+	});
+
+	it('iterator: does not re-take an exhausted bar-1 implicit-start repeat on a later implicit-start return', () => {
+		expect(
+			order([
+				{ index: 0, jumps: [{ type: 'repeatend', times: 1 }] },
+				{ index: 1, jumps: [] },
+				{ index: 2, jumps: [{ type: 'repeatend', times: 1 }] },
+				{ index: 3, jumps: [] },
+			]),
+		).toEqual([0, 0, 1, 2, 0, 1, 2, 3]);
+	});
+
+	it('iterator: replays an explicit inner repeat during each pass of an outer implicit-start repeat', () => {
+		expect(
+			order([
+				{ index: 0, jumps: [] },
+				{ index: 1, jumps: [{ type: 'repeatstart' }] },
+				{ index: 2, jumps: [{ type: 'repeatend', times: 1 }] },
+				{ index: 3, jumps: [{ type: 'repeatend', times: 1 }] },
+			]),
+		).toEqual([0, 1, 2, 1, 2, 3, 0, 1, 2, 1, 2, 3]);
 	});
 
 	it('iterator: handles a repeat ending with an implicit start', () => {
@@ -356,6 +378,15 @@ describe('MeasureSequenceIterator', () => {
 		).toEqual([0, 1, 0, 1, 2, 0, 1, 0, 1, 2]);
 	});
 
+	it('iterator: replays an implicit-start backward repeat after D.C. when afterJump is true', () => {
+		expect(
+			order([
+				m([{ type: 'repeatend', times: 1, afterJump: true }], 0),
+				m([{ type: 'dacapo' }], 1),
+			]),
+		).toEqual([0, 0, 1, 0, 0, 1]);
+	});
+
 	it('iterator: replays a volta after D.C. when its ending carries afterJump', () => {
 		expect(
 			order([
@@ -440,5 +471,104 @@ describe('MeasureSequenceIterator', () => {
 			{ index: 0, visit: 2 },
 			{ index: 1, visit: 2, fineEndBeat: 2 },
 		]);
+	});
+
+	it('iterator: plays a plain repeat inside a coda while skipping repeats before tocoda', () => {
+		expect(
+			order([
+				m([{ type: 'segno', id: 's' }, { type: 'repeatstart' }], 0),
+				m(
+					[
+						{ type: 'repeatend', times: 1 },
+						{ type: 'tocoda', id: 'k' },
+					],
+					1,
+				),
+				m([{ type: 'dalsegno', id: 's' }], 2),
+				m([{ type: 'coda', id: 'k' }, { type: 'repeatstart' }], 3),
+				m([{ type: 'repeatend', times: 1 }], 4),
+				m([], 5),
+			]),
+		).toEqual([0, 1, 0, 1, 2, 0, 1, 3, 4, 3, 4, 5]);
+	});
+
+	it('iterator: plays a volta inside a coda after D.C. al Coda', () => {
+		expect(
+			order([
+				m([{ type: 'repeatstart' }], 0),
+				m(
+					[
+						{ type: 'repeatend', times: 1 },
+						{ type: 'tocoda', id: 'k' },
+					],
+					1,
+				),
+				m([{ type: 'dacapo' }], 2),
+				m([{ type: 'coda', id: 'k' }, { type: 'repeatstart' }], 3),
+				m([{ type: 'repeatending', times: 2, last: true, number: 1 }], 4),
+				m([{ type: 'repeatending', times: 1, last: true, number: 3 }], 5),
+				m([], 6),
+			]),
+		).toEqual([0, 1, 0, 1, 2, 0, 1, 3, 4, 3, 4, 3, 5, 6]);
+	});
+
+	it('iterator: still honors fine inside a coda after clearing return repeat-skipping', () => {
+		expect(
+			order([
+				m([{ type: 'tocoda', id: 'k' }], 0),
+				m([{ type: 'dacapo' }], 1),
+				m([{ type: 'coda', id: 'k' }, { type: 'repeatstart' }], 2),
+				m([{ type: 'repeatend', times: 1 }], 3),
+				m([{ type: 'fine' }], 4),
+				m([], 5),
+			]),
+		).toEqual([0, 1, 0, 2, 3, 2, 3, 4]);
+	});
+
+	it('iterator: does not back-jump on a lone ending with times: 0', () => {
+		expect(
+			order([
+				m([], 0),
+				m([{ type: 'repeatending', times: 0, last: true, number: 2 }], 1),
+				m([], 2),
+			]),
+		).toEqual([0, 1, 2]);
+	});
+
+	it('iterator: does not pop an enclosing repeatstart for a lone non-repeating ending', () => {
+		expect(
+			order([
+				m([], 0),
+				m([{ type: 'repeatstart' }], 1),
+				m([{ type: 'repeatending', times: 0, last: true, number: 2 }], 2),
+				m([{ type: 'repeatend', times: 1 }], 3),
+			]),
+		).toEqual([0, 1, 2, 3, 1, 2, 3]);
+	});
+
+	it('iterator: absorbs a backward repeat placed after a non-repeating 1st ending before the 2nd ending', () => {
+		expect(
+			order([
+				m([{ type: 'repeatstart' }], 0),
+				m([], 1),
+				m([{ type: 'repeatending', times: 0, last: true, number: 1 }], 2),
+				m([{ type: 'repeatend', times: 1 }], 3),
+				m([{ type: 'repeatending', times: 0, last: true, number: 2 }], 4),
+				m([], 5),
+			]),
+		).toEqual([0, 1, 2, 3, 0, 1, 4, 5]);
+	});
+
+	it('iterator: keeps an outer repeatend separate after an inner volta whose 2nd ending has times: 0', () => {
+		expect(
+			order([
+				m([{ type: 'repeatstart' }], 0),
+				m([{ type: 'repeatstart' }], 1),
+				m([{ type: 'repeatending', times: 1, last: true, number: 1 }], 2),
+				m([{ type: 'repeatending', times: 0, last: true, number: 2 }], 3),
+				m([{ type: 'repeatend', times: 1 }], 4),
+				m([], 5),
+			]),
+		).toEqual([0, 1, 2, 1, 3, 4, 0, 1, 2, 1, 3, 4, 5]);
 	});
 });

@@ -382,6 +382,10 @@ export class LazyLayoutPlan implements LayoutPlan {
 			lone: this.finished && this.systems.length === 1,
 			areaOf: (m, systemStart) => this.rules.areaOf(m, systemStart),
 		});
+		const systemOffsets = this.rules.systemStaveOffsetsOf?.(measures);
+		if (systemOffsets) {
+			this.layout.systemStaveOffsets.set(s, systemOffsets);
+		}
 		// The page box always covers what was actually drawn. Short lines sit left with
 		// margin and never widen it; panoramic grows it to fit its single long system,
 		// and a standard system that bottomed out on its minimum grows it by however far
@@ -551,4 +555,5 @@ export interface LayoutRules {
 	rightIndentOf(first: number): number;
 	usableOf(systemIndex: number, first: number): number;
 	measureDistanceOf?(m: number): number;
+	systemStaveOffsetsOf?(measures: readonly number[]): number[] | null;
 }

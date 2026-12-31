@@ -15,7 +15,7 @@ const WIDE: ConfigInput = {
 
 describe('tiles', () => {
 	it.concurrent('paints a score wider than one canvas can be, out to its last measure once scrolled there', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'tiles_wide.musicxml',
 			WIDE,
 			async ({ container }) => {
@@ -55,7 +55,7 @@ describe('tiles', () => {
 	});
 
 	it.concurrent('keeps a content layer at full resolution over a long score', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'tiles_wide.musicxml',
 			WIDE,
 			async ({ score, container }) => {

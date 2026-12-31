@@ -118,8 +118,12 @@ function harness(
 	const durations = new DurationTranslator(reader);
 	const barlines = new BarlineTranslator();
 	const signatures = new SignatureTranslator();
-	const staves = new StavePlan({ showTabs: true, showNotation: true });
-	const tab = new TabVoiceTranslator(durations, reader, 'none');
+	const staves = new StavePlan(config);
+	const tab = new TabVoiceTranslator(
+		durations,
+		reader,
+		config.tabStemPlacement,
+	);
 	const chords = new ChordTranslator(
 		durations,
 		new NotationTranslator(reader),

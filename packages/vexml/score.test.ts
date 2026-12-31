@@ -416,6 +416,121 @@ describe('Score', () => {
 		score.flush();
 		expect(host.flushCalls).toBe(1);
 	});
+
+	it('paints a score-space region at the host pixel ratio by default and respects an explicit scale', () => {
+		host.pixelRatio = 2;
+		const ctx = {} as CanvasRenderingContext2D;
+		const region = new Rect(10, 20, 300, 150);
+
+		score.paintRegion(ctx, region);
+		score.paintRegion(ctx, region, { scale: 3 });
+
+		expect(host.paintedRegions).toEqual([
+			{ ctx, region, scale: 2 },
+			{ ctx, region, scale: 3 },
+		]);
+	});
+
+	it('draws through the last measure of progressive systems intersecting the region before painting', () => {
+		const events: string[] = [];
+		const sys0 = systemWithMeasures(0, new Rect(0, 0, 500, 100), [0, 1]);
+		const sys1 = systemWithMeasures(1, new Rect(0, 120, 500, 100), [2, 3]);
+		const sys2 = systemWithMeasures(2, new Rect(0, 240, 500, 100), [4, 5]);
+		const systemMap = new Map<number, System>([
+			[0, sys0],
+			[1, sys1],
+			[2, sys2],
+		]);
+		class ShiftingDrawing extends FakeDrawing {
+			override drawThroughMeasure(m: number): void {
+				events.push(`draw:${m}`);
+				super.drawThroughMeasure(m);
+				if (m === 3) {
+					systemMap.set(
+						1,
+						systemWithMeasures(1, new Rect(0, 120, 500, 50), [2, 3]),
+					);
+					systemMap.set(
+						2,
+						systemWithMeasures(2, new Rect(0, 180, 500, 100), [4, 5]),
+					);
+				}
+			}
+		}
+		class RecordingHost extends FakeHost {
+			override paintEngraving(
+				c: CanvasRenderingContext2D,
+				r: Rect,
+				s: number,
+			): void {
+				events.push(`paint:${s}`);
+				super.paintEngraving(c, r, s);
+			}
+		}
+		const drawing = new ShiftingDrawing();
+		const recordingHost = new RecordingHost();
+		const progressiveElements = new ElementIndex(
+			index,
+			new Map(),
+			new Map(),
+			new Map(),
+			[],
+			[],
+			[],
+			systemMap,
+		);
+		const progressive = new Score(
+			recordingHost,
+			progressiveElements,
+			decorations,
+			EMPTY_SEQUENCE,
+			recordingHost.scroller,
+			[],
+			{ drawing },
+		);
+		const ctx = {} as CanvasRenderingContext2D;
+
+		const region = new Rect(0, 120, 500, 100);
+		progressive.paintRegion(ctx, region);
+
+		expect(events).toEqual(['draw:3', 'draw:5', 'paint:1']);
+		expect(drawing.drawnThrough).toEqual([3, 5]);
+		expect(recordingHost.paintedRegions).toEqual([{ ctx, region, scale: 1 }]);
+	});
+
+	it('throws without drawing or painting when paintRegion is called on a disposed score', () => {
+		const drawing = new FakeDrawing();
+		const sys0 = systemWithMeasures(0, new Rect(0, 0, 500, 100), [0, 1]);
+		const progressiveElements = new ElementIndex(
+			index,
+			new Map(),
+			new Map(),
+			new Map(),
+			[],
+			[],
+			[],
+			new Map([[0, sys0]]),
+		);
+		const progressive = new Score(
+			host,
+			progressiveElements,
+			decorations,
+			EMPTY_SEQUENCE,
+			host.scroller,
+			[],
+			{ drawing },
+		);
+		progressive.dispose();
+
+		expect(() =>
+			progressive.paintRegion(
+				{} as CanvasRenderingContext2D,
+				new Rect(0, 0, 500, 100),
+			),
+		).toThrow('vexml: the score was disposed');
+		expect(drawing.drawnThrough).toEqual([]);
+		expect(host.paintedRegions).toEqual([]);
+	});
 });
 
 /* An empty timeline: these tests exercise events/layers/hover, not playback. */
@@ -451,4 +566,19 @@ function measureBox(rect: Rect): MeasureBox {
 		new System(rect, viewport, 0, []),
 		[],
 	);
+}
+
+function systemWithMeasures(
+	systemIndex: number,
+	rect: Rect,
+	measureIndices: number[],
+): System {
+	const boxes: MeasureBox[] = [];
+	const system = new System(rect, viewport, systemIndex, boxes);
+	for (const m of measureIndices) {
+		boxes.push(
+			new MeasureBox(rect, viewport, String(m + 1), m, [], system, []),
+		);
+	}
+	return system;
 }

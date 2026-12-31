@@ -10,6 +10,8 @@ export class TabTextAnnotation extends Annotation {
 
 	constructor(text: string) {
 		super(text);
+		// Pinned by SystemFormatter.pinTabAnnotations rather than VexFlow's Annotation stacking.
+		this.phraseManaged = true;
 		this.setVerticalJustification(Annotation.VerticalJustify.TOP);
 	}
 
@@ -19,6 +21,17 @@ export class TabTextAnnotation extends Annotation {
 
 	getBaselineY(): number | null {
 		return this.pinnedBaselineY;
+	}
+
+	/** Vertical ink span once pinned by SystemFormatter.pinTabAnnotations, or null beforehand. */
+	inkVerticalBounds(): { top: number; bottom: number } | null {
+		if (this.pinnedBaselineY === null) {
+			return null;
+		}
+		return {
+			top: this.pinnedBaselineY - 14,
+			bottom: this.pinnedBaselineY,
+		};
 	}
 
 	override draw(): void {

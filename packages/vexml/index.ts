@@ -27,6 +27,9 @@ export type {
 	MeasureNumbering,
 	PagedLayout,
 	PanoramicLayout,
+	PartStaffFilter,
+	StaffFilter,
+	StaffFilterTarget,
 	StandardLayout,
 	SystemOverflow,
 } from './config';
@@ -111,6 +114,11 @@ export {
 export { Measure } from './measure';
 export { MeasureBox } from './measure-box';
 export { Note } from './note';
+export {
+	type ExpandOrnamentOptions,
+	expandOrnament,
+	type OrnamentSubNote,
+} from './ornament-playback';
 export { Page } from './page';
 export { Part } from './part';
 export type { PitchInput } from './pitch-edit';
@@ -121,6 +129,8 @@ export {
 	DEFAULT_VELOCITY,
 	isDefaultExpression,
 	type NoteExpression,
+	type OrnamentPlayback,
+	type OrnamentPlaybackKind,
 	type PedalEvent,
 	type PedalKind,
 	type PitchPoint,
@@ -133,9 +143,9 @@ export {
 	type PlayheadGapMarkers,
 	type PlayheadOptions,
 } from './playhead';
-export { readTimeline } from './read-timeline';
+export { type ReadTimelineConfig, readTimeline } from './read-timeline';
 export { render, renderLive } from './render';
-export { type GapInfo, Score } from './score';
+export { type GapInfo, type PaintRegionOptions, Score } from './score';
 export { ScoreEditingLayout } from './score-editing-layout';
 export {
 	type ScoreSnapshot,

@@ -41,6 +41,10 @@ describe('ConnectorDrawer', () => {
 			getNumLines: () => 5,
 			getTopLineTopY: () => opts.lineTop ?? 100,
 			getBottomLineBottomY: () => opts.lineBottom ?? 140,
+			getBarlineBounds: () => ({
+				topY: opts.lineTop ?? 100,
+				botY: opts.lineBottom ?? 140,
+			}),
 			getSpacingBetweenLines: () => opts.spacing ?? 10,
 			getYForLine: (line = 0) =>
 				(opts.lineTop ?? 100) + line * (opts.spacing ?? 10),

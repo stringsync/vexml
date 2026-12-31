@@ -1,5 +1,6 @@
 import type { Resource } from 'core/disposable';
 import type { Eventful } from 'core/events';
+import type { Rect } from 'core/geometry';
 import type { LayerHost } from './layer-host';
 import type { LoupeHost } from './loupe';
 import type { MarkerHost } from './marker';
@@ -61,4 +62,13 @@ export interface Host
 	getVoiceFocus(): VoiceFocus | null;
 	/* Paper beneath the transparent score ink, if the host can resolve it. */
 	paperColor?(): string;
+	/** Device px per CSS px the stage paints at. */
+	readonly pixelRatio: number;
+	/** Paint the engraving over a score-space `region` into a context already mapped to score
+	 * space, at `scale` device px per CSS px. Throws once the score is disposed. */
+	paintEngraving(
+		ctx: CanvasRenderingContext2D,
+		region: Rect,
+		scale: number,
+	): void;
 }

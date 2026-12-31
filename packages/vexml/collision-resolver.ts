@@ -145,8 +145,12 @@ export class CollisionResolver {
 	 * new right edge; the target only ever grows, so it terminates.
 	 */
 	pushRightOf(rect: Rect, kind: CollisionKind, gap: number): Rect {
+		if (!Number.isFinite(rect.x) || !Number.isFinite(gap)) {
+			return rect;
+		}
 		let out = rect;
-		for (;;) {
+		const maxIter = this.registered.length + 1;
+		for (let iter = 0; iter < maxIter; iter++) {
 			// Span everything from far left up to the rect's right edge, within its y-band.
 			const probe = new Rect(-FAR, out.y, FAR + out.right, out.h);
 			let targetX = out.x;
@@ -155,11 +159,12 @@ export class CollisionResolver {
 					targetX = Math.max(targetX, c.other.rect.right + gap);
 				}
 			}
-			if (targetX === out.x) {
+			if (!Number.isFinite(targetX) || targetX <= out.x) {
 				return out;
 			}
 			out = out.translate(targetX - out.x, 0);
 		}
+		return out;
 	}
 
 	/*
@@ -228,6 +233,7 @@ export type CollisionKind =
 	| 'cross-slur'
 	| 'cross-beam'
 	| 'annotation'
+	| 'harmony'
 	| 'tempo'
 	| 'volta'
 	| 'lyric'
@@ -240,7 +246,7 @@ export type CollisionKind =
  * part's annotations share the lead note's x, would otherwise cascade the whole system's
  * text into one pile above the top stave). Obstacles with no band are visible to everyone.
  */
-type Collidable = { rect: Rect; kind: CollisionKind; band?: number };
+export type Collidable = { rect: Rect; kind: CollisionKind; band?: number };
 type Axis = 'x' | 'y';
 type Edge = 'top' | 'bottom' | 'left' | 'right';
 
@@ -263,8 +269,8 @@ export interface ClearOptions {
 	 * the rect still counts. 0 when absent: ordinary text may sit edge to edge with its
 	 * neighbor. */
 	xMargin?: number;
-	/* liftClear only: reaches the probe this far below the rect's bottom, so an obstacle that
-	 * sits just short of it still counts and the lift keeps the full gap. 0 when absent: an
-	 * obstacle the rect doesn't reach leaves it where it is. */
+	/* liftClear/dropClear: reaches the probe this far past the rect's leading edge, so an
+	 * obstacle that sits just short of it still counts and the move keeps the full gap.
+	 * 0 when absent: an obstacle the rect doesn't reach leaves it where it is. */
 	yMargin?: number;
 }

@@ -60,6 +60,125 @@ describe('envHash', () => {
 		);
 		expect(await envHash(fs, root, vexmlDir)).not.toBe(afterFont);
 	});
+
+	it('ignores unrelated mono workspaces and catalog entries in bun.lock and root package.json', async () => {
+		const { fs, root, vexmlDir } = await setup('mono');
+		await writeFile(
+			fs,
+			'/mono/package.json',
+			JSON.stringify({
+				workspaces: {
+					packages: ['*/packages/*'],
+					catalog: {
+						zod: '^4.4.3',
+						'unrelated-ui': '^1.0.0',
+					},
+				},
+			}),
+		);
+		await writeFile(
+			fs,
+			`${vexmlDir}/packages/vexml/package.json`,
+			JSON.stringify({
+				name: '@stringsync/vexml',
+				dependencies: { vexflow: '5.12.0', zod: 'catalog:' },
+			}),
+		);
+		interface LockVariants {
+			unrelatedVersion: string;
+			vexflowTransitiveVersion: string;
+			unrelatedCatalogVersion: string;
+		}
+		const lockOf = (variants: LockVariants) =>
+			JSON.stringify({
+				lockfileVersion: 2,
+				configVersion: 1,
+				catalog: {
+					zod: '^4.4.3',
+					'unrelated-ui': variants.unrelatedCatalogVersion,
+				},
+				workspaces: {
+					'': { name: 'mono' },
+					'core/packages/core': { name: 'core' },
+					'vexml/packages/vexml': {
+						name: '@stringsync/vexml',
+						dependencies: { vexflow: '5.12.0', zod: 'catalog:' },
+					},
+					'vexml/packages/integration': { name: '@vexml/integration' },
+					'sound2score/packages/web': {
+						name: '@sound2score/web',
+						dependencies: { 'unrelated-pkg': variants.unrelatedVersion },
+					},
+				},
+				packages: {
+					vexflow: [
+						'vexflow@5.12.0',
+						'',
+						{ dependencies: { 'vexflow-sub': '^1.0.0' } },
+						'sha-vf',
+					],
+					'vexflow-sub': [
+						`vexflow-sub@${variants.vexflowTransitiveVersion}`,
+						'',
+						{},
+						'sha-sub',
+					],
+					zod: ['zod@4.4.3', '', {}, 'sha-zod'],
+					'unrelated-pkg': [
+						`unrelated-pkg@${variants.unrelatedVersion}`,
+						'',
+						{},
+						'sha-unrel',
+					],
+				},
+			});
+
+		await writeFile(
+			fs,
+			'/mono/bun.lock',
+			lockOf({
+				unrelatedVersion: '1.0.0',
+				vexflowTransitiveVersion: '1.0.0',
+				unrelatedCatalogVersion: '^1.0.0',
+			}),
+		);
+		const base = await envHash(fs, root, vexmlDir);
+
+		await writeFile(
+			fs,
+			'/mono/package.json',
+			JSON.stringify({
+				workspaces: {
+					packages: ['*/packages/*'],
+					catalog: {
+						zod: '^4.4.3',
+						'unrelated-ui': '^2.0.0',
+					},
+				},
+			}),
+		);
+		await writeFile(
+			fs,
+			'/mono/bun.lock',
+			lockOf({
+				unrelatedVersion: '2.0.0',
+				vexflowTransitiveVersion: '1.0.0',
+				unrelatedCatalogVersion: '^2.0.0',
+			}),
+		);
+		expect(await envHash(fs, root, vexmlDir)).toBe(base);
+
+		await writeFile(
+			fs,
+			'/mono/bun.lock',
+			lockOf({
+				unrelatedVersion: '2.0.0',
+				vexflowTransitiveVersion: '1.0.1',
+				unrelatedCatalogVersion: '^2.0.0',
+			}),
+		);
+		expect(await envHash(fs, root, vexmlDir)).not.toBe(base);
+	});
 });
 
 describe('test', () => {
@@ -73,7 +192,9 @@ describe('test', () => {
 		const ran = calls(ps);
 		expect(ran).toEqual([
 			`docker image inspect ${tag}`,
-			expect.stringContaining(` ${tag} --timeout 30000`),
+			expect.stringContaining(
+				` --entrypoint bun ${tag} packages/vex/run-test-shards.ts --timeout 30000`,
+			),
 		]);
 		expect(ran.some((call) => call.startsWith('docker build'))).toBe(false);
 		expect(ran.some((call) => call.startsWith('docker image rm'))).toBe(false);
@@ -92,7 +213,9 @@ describe('test', () => {
 		const [inspect, build, run] = calls(ps);
 		expect(inspect).toBe(`docker image inspect ${tag}`);
 		expect(build).toBe(`docker build -q -t ${tag} -f Dockerfile /mono`);
-		expect(run).toEndWith(` ${tag} --timeout 30000`);
+		expect(run).toEndWith(
+			` --entrypoint bun ${tag} packages/vex/run-test-shards.ts --timeout 30000`,
+		);
 		expect(calls(ps)).toHaveLength(3);
 	});
 
@@ -131,7 +254,9 @@ describe('test', () => {
 		const ran = calls(ps);
 		expect(ran).toHaveLength(1);
 		expect(ran[0]).toContain('-v /mono/vexml:/app/vexml:ro');
-		expect(ran[0]).toEndWith(' vexml-tests --timeout 30000');
+		expect(ran[0]).toEndWith(
+			' --entrypoint bun vexml-tests packages/vex/run-test-shards.ts --timeout 30000',
+		);
 	});
 
 	it('mounts mono source read-only, preserves package node_modules, and keeps integration outputs writable', async () => {
@@ -193,6 +318,28 @@ describe('test', () => {
 		);
 		expect(run).toContain(`-v ${base}/__diffs__:${target}/__diffs__`);
 		expect(run).toContain(`-v ${base}/__marks__:${target}/__marks__`);
+	});
+
+	it('forwards pattern, update, clean, and VEX_TEST_SHARDS into the container', async () => {
+		const { ps, opts, fs, root, vexmlDir } = await setup('mono');
+		const hash = await envHash(fs, root, vexmlDir);
+		const tag = `vexml-tests:env-${hash}`;
+		ps.setEnv({ VEX_TEST_SHARDS: '3' });
+
+		await test({
+			...opts,
+			update: true,
+			clean: true,
+			pattern: 'stem_length',
+		});
+
+		const run = calls(ps)[1];
+		expect(run).toContain('-e UPDATE_SCREENSHOTS=1');
+		expect(run).toContain('-e CLEANUP_ORPHANED_SCREENSHOTS=1');
+		expect(run).toContain('-e VEX_TEST_SHARDS=3');
+		expect(run).toEndWith(
+			` --entrypoint bun ${tag} packages/vex/run-test-shards.ts --timeout 30000 -t stem_length`,
+		);
 	});
 });
 

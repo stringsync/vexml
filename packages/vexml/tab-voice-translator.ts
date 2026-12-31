@@ -1,4 +1,4 @@
-import type { Chord, Note } from '@stringsync/mdom';
+import type { Chord, Note, Part, WavyLine } from '@stringsync/mdom';
 import {
 	Element,
 	GhostNote,
@@ -9,6 +9,7 @@ import {
 	TabNote,
 	Vibrato,
 } from 'vexflow/core';
+import { AfterGraceGroup } from './after-grace-group';
 import type { TabStemPlacement } from './config';
 import {
 	TAB_FRET_SCALE,
@@ -16,9 +17,14 @@ import {
 	TAB_GRACE_SPACING,
 } from './constants';
 import type { DurationTranslator } from './duration-translator';
+import { GraceHostGhostNote } from './grace-host-ghost-note';
+import { PartialFretTabNote } from './partial-fret-tab-note';
 import type { ScoreReader } from './score-reader';
 import { StaveFactory } from './stave-factory';
 import { bendLabel, TabBend } from './tab-bend';
+import { attachTabOnlyPlayingMarks } from './tab-playing-marks';
+import { TabRestNote } from './tab-rest-note';
+import { TabStemDot } from './tab-stem-dot';
 import { TabTextAnnotation } from './tab-text-annotation';
 
 /*
@@ -62,6 +68,11 @@ type FretElement = Element & { fontWeight: string };
  * notation path never touches.
  */
 export class TabVoiceTranslator {
+	private readonly multiNoteWavyStarts = new WeakMap<
+		Part,
+		ReadonlySet<WavyLine>
+	>();
+
 	constructor(
 		private readonly durations: DurationTranslator,
 		private readonly reader: ScoreReader,
@@ -90,101 +101,232 @@ export class TabVoiceTranslator {
 	 * later hammer-on/pull-off resolution; the layout pass reuses this to size tab
 	 * measures and passes none. `tuning` is the staff's open-string pitches, used to
 	 * derive the string/fret of a note whose `<technical>` omits them (see positions()).
+	 * `recordGhost` captures where each unprinted rest or held note begins. It is separate
+	 * from `record`, whose notes have their ticks rescaled by the tuplets they belong to.
 	 */
 	tickables(
 		chords: Chord[],
 		tuning: number[] | null,
-		record?: (lead: Note, tickable: StemmableNote) => void,
-		showTabTuplets = false,
+		opts: TabTickablesOptions = {},
 	): StemmableNote[] {
+		const { record, recordGhost, notationScale = 1, tabOnly = false } = opts;
 		const tickables: StemmableNote[] = [];
 		let pendingGrace: { note: GraceTabNote; lead: Note }[] = [];
-		for (const chord of chords) {
-			if (
-				chord.lead.isRest &&
-				!(showTabTuplets && chord.lead.timeModification)
-			) {
-				tickables.push(...this.durations.ghostNotes(chord.lead.beats ?? 0));
-				continue;
+		let lastNonGraceIndex = -1;
+		for (let i = chords.length - 1; i >= 0; i--) {
+			if (!chords[i]?.lead.isGrace) {
+				lastNonGraceIndex = i;
+				break;
 			}
+		}
+		const hasTrailingGrace =
+			lastNonGraceIndex >= 0 && lastNonGraceIndex < chords.length - 1;
+		// A lone whole, breve, or explicit measure rest fills the whole measure; center it.
+		const soleLead = chords.filter((c) => !c.lead.isGrace).map((c) => c.lead);
+		const lone = soleLead.length === 1 ? soleLead[0] : undefined;
+		const loneCode = lone?.isRest ? this.durations.code(lone) : undefined;
+		const centerWholeRest =
+			Boolean(lone?.isMeasureRest) || loneCode === 'w' || loneCode === '1/2';
+		const attachLeadingGraces = (host: StemmableNote) => {
+			if (pendingGrace.length === 0) {
+				return;
+			}
+			// No beamNotes() unlike the standard-notation path: tab grace notes have no
+			// stem to anchor a beam, so beaming floats it off the staff; they render as
+			// plain small fret numbers.
+			const group = new GraceNoteGroup(pendingGrace.map((g) => g.note));
+			// preFormat now so the width pad survives format()'s preFormatted guard.
+			group.preFormat();
+			group.setWidth(group.getWidth() + TAB_GRACE_SPACING * notationScale);
+			host.addModifier(group, 0);
+			// Record grace leads too so a slur from a grace note to its main note
+			// resolves in buildHammerPulls (the GraceTabNote is a valid tie endpoint).
+			for (const g of pendingGrace) {
+				record?.(g.lead, g.note);
+			}
+			pendingGrace = [];
+		};
+		for (const [index, chord] of chords.entries()) {
 			if (chord.lead.isGrace) {
 				pendingGrace.push({
-					note: this.tabGrace(chord, tuning),
+					note: this.tabGrace(chord, tuning, notationScale),
 					lead: chord.lead,
 				});
 				continue;
 			}
-			// A wholly tied-into (held) chord re-strikes no string, so guitar tab convention
-			// omits every fret. Reserve its time with invisible ghosts (keeping the tab
-			// aligned with the notation stave, which still draws the tied noteheads) rather
-			// than printing the held frets.
-			if (chord.lead.isRest || chord.notes.every((note) => this.isHeld(note))) {
+			// A rest or wholly tied-into (held) chord re-strikes no string, so guitar tab
+			// convention omits every fret. Reserve its time with invisible ghosts (keeping
+			// the tab aligned with the notation stave, which still draws the rests and tied
+			// noteheads) rather than printing anything, unless a held note carries a <bend>,
+			// in which case build a hidden-fret TabNote so only the bend draws from that string.
+			const allHeld =
+				!chord.lead.isRest && chord.notes.every((note) => this.isHeld(note));
+			const hasHeldBend =
+				allHeld &&
+				chord.notes.some((note) => this.reader.bendOf(note) !== null);
+			if (
+				chord.lead.isRest &&
+				this.hasStems() &&
+				chord.lead.printObject !== false
+			) {
+				const rest = new TabRestNote({
+					duration: this.durations.code(chord.lead),
+					dots: chord.lead.isMeasureRest ? 0 : this.reader.dotsOf(chord.lead),
+					alignCenter: centerWholeRest,
+					notationScale,
+				});
+				attachLeadingGraces(rest);
+				tickables.push(rest);
+				record?.(chord.lead, rest);
+				recordGhost?.(chord.lead, rest);
+				continue;
+			}
+			if (chord.lead.isRest || (allHeld && !hasHeldBend)) {
+				const needsLeadingHost = pendingGrace.length > 0;
+				const needsTrailingHost =
+					hasTrailingGrace && index === lastNonGraceIndex;
 				if (chord.lead.timeModification) {
-					// A rest or held note needs one duration-coded ghost so the bracket
-					// spans its onset and buildTuplets rescales its ticks:
-					// a triplet that opens on a tied note (measure 25 of the jazz corpus) must
-					// compress the frets after it or they drift right. the duration translator's ghosts can't stand in:
-					// a tuplet-sized hole isn't dyadic, so it would drop a sub-128th remainder.
-					const ghost = new GhostNote({
+					// A tuplet rest or held note needs one duration-coded ghost so
+					// buildTuplets and unbracketed time-modification scaling rescale its
+					// ticks: a tuplet-sized hole isn't dyadic, so pushHeldTime would drop
+					// a sub-128th remainder and drift every fret after it.
+					const struct = {
 						duration: this.durations.code(chord.lead),
 						dots: this.reader.dotsOf(chord.lead),
-					});
+					};
+					const ghost =
+						needsLeadingHost || needsTrailingHost
+							? new GraceHostGhostNote(struct)
+							: new GhostNote(struct);
+					attachLeadingGraces(ghost);
 					tickables.push(ghost);
 					record?.(chord.lead, ghost);
+					recordGhost?.(chord.lead, ghost);
 				} else {
 					// Outside a tuplet, keep the dyadic gap-fill: collapsing a compound duration
 					// (e.g. a dotted held note) into one ghost would shift the softmax spacing of
 					// neighboring notes (see grace_spacing).
-					tickables.push(...this.durations.ghostNotes(chord.lead.beats ?? 0));
+					const firstGhost = this.pushHeldTime(
+						chord.lead,
+						tickables,
+						recordGhost,
+						needsLeadingHost,
+						needsTrailingHost,
+					);
+					if (firstGhost) {
+						attachLeadingGraces(firstGhost);
+					}
 				}
 				continue;
 			}
-			const tabNote = this.tabChord(chord, tuning);
-			if (pendingGrace.length > 0) {
-				// No beamNotes() unlike the standard-notation path: tab grace notes have no
-				// stem to anchor a beam, so beaming floats it off the staff; they render as
-				// plain small fret numbers.
-				const group = new GraceNoteGroup(pendingGrace.map((g) => g.note));
-				// preFormat now so the width pad survives format()'s preFormatted guard.
-				group.preFormat();
-				group.setWidth(group.getWidth() + TAB_GRACE_SPACING);
-				tabNote.addModifier(group, 0);
-				// Record grace leads too so a slur from a grace note to its main note
-				// resolves in buildHammerPulls (the GraceTabNote is a valid tie endpoint).
-				for (const g of pendingGrace) {
-					record?.(g.lead, g.note);
-				}
-				pendingGrace = [];
-			}
+			const tabNote = this.tabChord(chord, tuning, notationScale, tabOnly);
+			attachLeadingGraces(tabNote);
 			record?.(chord.lead, tabNote);
 			tickables.push(tabNote);
 		}
+		if (pendingGrace.length > 0) {
+			const host = tickables.at(-1);
+			if (host) {
+				const group = new AfterGraceGroup(pendingGrace.map((g) => g.note));
+				group.preFormat();
+				host.addModifier(group, 0);
+				for (const g of pendingGrace) {
+					record?.(g.lead, g.note);
+				}
+			}
+		}
 		return tickables;
+	}
+
+	private pushHeldTime(
+		lead: Note,
+		tickables: StemmableNote[],
+		recordGhost?: (lead: Note, ghost: StemmableNote) => void,
+		hostFirst = false,
+		hostLast = false,
+	): GhostNote | undefined {
+		const ghosts = this.durations.ghostNotes(lead.beats ?? 0);
+		if (ghosts.length > 0) {
+			if (hostFirst) {
+				const first = ghosts[0];
+				if (first) {
+					ghosts[0] = new GraceHostGhostNote({
+						duration: first.getDuration(),
+					});
+				}
+			}
+			if (hostLast) {
+				const lastIndex = ghosts.length - 1;
+				const last = ghosts[lastIndex];
+				if (last && !(last instanceof GraceHostGhostNote)) {
+					ghosts[lastIndex] = new GraceHostGhostNote({
+						duration: last.getDuration(),
+					});
+				}
+			}
+		}
+		tickables.push(...ghosts);
+		if (ghosts[0]) {
+			recordGhost?.(lead, ghosts[0]);
+		}
+		return ghosts[0];
 	}
 
 	/*
 	 * Build a vexflow TabNote for one chord on a tablature stave: each member's
 	 * <string>/<fret> becomes a position (string 1 = highest-pitched). Tab notes carry
-	 * no clef, accidentals, or stems, just the fret numbers stacked on their strings,
-	 * plus any bend/vibrato/annotation modifiers from <notations>.
+	 * no clef or accidentals, just the fret numbers stacked on their strings, plus any
+	 * bend/vibrato/annotation modifiers from <notations>, and a rhythm stem when
+	 * tabStemPlacement asks for one and the note isn't <stem>none</stem>.
 	 */
-	private tabChord(chord: Chord, tuning: number[] | null): TabNote {
+	private tabChord(
+		chord: Chord,
+		tuning: number[] | null,
+		notationScale: number,
+		tabOnly = false,
+	): TabNote {
 		const lead = chord.lead;
 		const duration = this.durations.code(lead);
-		const tabNote = new TabNote(
-			{
-				positions: this.positions(chord, tuning),
-				duration,
-				// Count the dot(s) in the note's ticks (as the notation path does) so a dotted
-				// tab note isn't a tick-position short and drift out of alignment with the
-				// notation stave it's formatted against. Tab omits the drawn dot glyph.
-				dots: this.reader.dotsOf(lead),
-				stemDirection: this.tabStemPlacement === 'above' ? Stem.UP : Stem.DOWN,
-			},
-			this.tabStemPlacement !== 'none',
+		const activeNotes = this.displayedNotes(chord);
+		const hiddenIndices = new Set<number>();
+		for (const [index, note] of activeNotes.entries()) {
+			if (this.isHeld(note)) {
+				hiddenIndices.add(index);
+			}
+		}
+		const allHidden = hiddenIndices.size === activeNotes.length;
+		const noteStruct = {
+			positions: this.positionsFor(chord, activeNotes, tuning, hiddenIndices),
+			duration,
+			// Count the dot(s) in the note's ticks (as the notation path does) so a dotted
+			// tab note isn't a tick-position short and drift out of alignment with the
+			// notation stave it's formatted against. Tab omits the drawn dot glyph.
+			dots: this.reader.dotsOf(lead),
+			stemDirection: this.tabStemPlacement === 'above' ? Stem.UP : Stem.DOWN,
+		};
+		const drawStem =
+			!allHidden && this.tabStemPlacement !== 'none' && lead.stem !== 'none';
+		const tabNote =
+			hiddenIndices.size > 0
+				? new PartialFretTabNote(noteStruct, drawStem, hiddenIndices)
+				: new TabNote(noteStruct, drawStem);
+		this.styleFrets(tabNote, TAB_FRET_SCALE * notationScale, hiddenIndices);
+		if (drawStem && noteStruct.dots > 0) {
+			const stemDot = new TabStemDot(noteStruct.dots, notationScale);
+			tabNote.addModifier(stemDot, 0);
+			const dotSpan = stemDot.dotSpanWidth();
+			if (dotSpan > tabNote.getRightDisplacedHeadPx()) {
+				tabNote.setRightDisplacedHeadPx(dotSpan);
+			}
+		}
+		this.addTabModifiers(
+			tabNote,
+			chord,
+			activeNotes,
+			allHidden,
+			tabOnly,
+			notationScale,
 		);
-		this.styleFrets(tabNote, TAB_FRET_SCALE);
-		this.addTabModifiers(tabNote, lead);
 		return tabNote;
 	}
 
@@ -193,7 +335,11 @@ export class TabVoiceTranslator {
 	 * note it precedes by tickables. GraceTabNote already applies vexflow's grace fontScale
 	 * (2/3), so divide it out to land cleanly on TAB_GRACE_SCALE of the main fret size.
 	 */
-	private tabGrace(chord: Chord, tuning: number[] | null): GraceTabNote {
+	private tabGrace(
+		chord: Chord,
+		tuning: number[] | null,
+		notationScale: number,
+	): GraceTabNote {
 		const duration = this.durations.code(chord.lead);
 		const grace = new GraceTabNote({
 			positions: this.positions(chord, tuning),
@@ -201,7 +347,7 @@ export class TabVoiceTranslator {
 		});
 		this.styleFrets(
 			grace,
-			TAB_FRET_SCALE * (TAB_GRACE_SCALE / grace.getFontScale()),
+			TAB_FRET_SCALE * (TAB_GRACE_SCALE / grace.getFontScale()) * notationScale,
 		);
 		return grace;
 	}
@@ -221,7 +367,30 @@ export class TabVoiceTranslator {
 	 * replaces it with a ghost note), but keep an all-members fallback so the grace path (which
 	 * also calls this) can never hand vexflow an empty position list.
 	 */
+	/*
+	 * Chord members that get a TabNote position: every struck note, plus any held
+	 * (tie-stop) note that carries a <bend> (so its bend anchors on its string with its
+	 * fret hidden). Falls back to all members so the grace path never passes an empty list.
+	 */
+	private displayedNotes(chord: Chord): Chord['notes'] {
+		const active = chord.notes.filter(
+			(note) => !this.isHeld(note) || this.reader.bendOf(note) !== null,
+		);
+		return active.length > 0 ? active : chord.notes;
+	}
+
 	private positions(chord: Chord, tuning: number[] | null) {
+		const struck = chord.notes.filter((note) => !this.isHeld(note));
+		const notes = struck.length > 0 ? struck : chord.notes;
+		return this.positionsFor(chord, notes, tuning);
+	}
+
+	private positionsFor(
+		chord: Chord,
+		notes: Chord['notes'],
+		tuning: number[] | null,
+		hiddenIndices?: ReadonlySet<number>,
+	) {
 		const letters =
 			StaveFactory.effectiveStaffDetails(chord.lead.measure, chord.lead.staff)
 				?.showFrets === 'letters';
@@ -233,9 +402,13 @@ export class TabVoiceTranslator {
 				? (LETTER_FRETS[fret] ?? fret)
 				: fret;
 		};
-		const toPosition = (note: Chord['notes'][number]) => {
+		return notes.map((note, index) => {
 			const derived =
 				tuning && note.fret == null ? this.derivePosition(note, tuning) : null;
+			const str = note.string ?? derived?.str ?? 1;
+			if (hiddenIndices?.has(index)) {
+				return { str, fret: '' };
+			}
 			const fret = note.fret ?? derived?.fret ?? 0;
 			const displayFret = formatFret(fret);
 			// A dead note (<notehead>x</notehead>) prints "X" on its string instead of a fret;
@@ -252,13 +425,8 @@ export class TabVoiceTranslator {
 				// A ghost/optional fret reads as "(2)". vexflow renders the fret string verbatim.
 				fretText = `(${displayFret})`;
 			}
-			return {
-				str: note.string ?? derived?.str ?? 1,
-				fret: fretText,
-			};
-		};
-		const struck = chord.notes.filter((note) => !this.isHeld(note));
-		return (struck.length > 0 ? struck : chord.notes).map(toPosition);
+			return { str, fret: fretText };
+		});
 	}
 
 	private derivePosition(
@@ -293,28 +461,118 @@ export class TabVoiceTranslator {
 	}
 
 	/*
-	 * Attach the lead note's tablature articulations to its TabNote, reading straight
-	 * from <notations>: a <bend> (see TabBend for what it draws),
-	 * free-text <other-technical>, and <ornaments><wavy-line> vibrato. All are vexflow
-	 * modifiers, so attaching them here means the layout pass, which also calls this,
-	 * sizes measures with the extra width they take. (A <harmonic> is drawn as an
-	 * angle-bracketed fret in positions(), not a modifier.)
+	 * Attach tablature articulations to a TabNote, reading straight from <notations>:
+	 * every chord member's <bend> (anchored to its own string index), the lead's
+	 * free-text <other-technical>, and single-note <ornaments><wavy-line> vibratos
+	 * (unpaired starts or same-chord start+stop, read from every chord member). Multi-note
+	 * paired vibrato spans resolve in TabVibratoBuilder so they cross barlines, ties, and
+	 * system breaks. All modifiers attached here size measures during the layout pass.
+	 * (<harmonic> is drawn as an angle-bracketed fret in positions(), not a modifier.)
 	 */
-	private addTabModifiers(tabNote: TabNote, lead: Note): void {
-		const bend = this.reader.bendOf(lead);
-		if (bend) {
-			// ponytail: a release to a non-zero target would need its own label; add when a
-			// fixture wants it.
-			tabNote.addModifier(new TabBend(bendLabel(bend.semitones), bend), 0);
+	private addTabModifiers(
+		tabNote: TabNote,
+		chord: Chord,
+		notes: Chord['notes'],
+		allHidden: boolean,
+		tabOnly: boolean,
+		notationScale: number,
+	): void {
+		const lead = chord.lead;
+		for (const [index, note] of notes.entries()) {
+			const bend = this.reader.bendOf(note);
+			if (bend) {
+				tabNote.addModifier(
+					new TabBend(bendLabel(bend.semitones), bend),
+					index,
+				);
+			}
 		}
-		const other = lead.otherTechnical[0];
-		if (other) {
-			const noteWidth = (tabNote as unknown as { width: number }).width;
-			tabNote.addModifier(this.tabAnnotation(other, noteWidth), 0);
+		if (allHidden) {
+			return;
 		}
-		if (lead.wavyLines.some((w) => w.wavyLineType === 'start')) {
+		const noteWidth = (tabNote as unknown as { width: number }).width;
+		for (const other of lead.otherTechnical) {
+			if (other) {
+				tabNote.addModifier(this.tabAnnotation(other, noteWidth), 0);
+			}
+		}
+		const multiNote = this.multiNoteWavyStartsOf(lead.measure?.part);
+		const hasSingleNoteVibrato = chord.notes.some((member) =>
+			member.wavyLines.some(
+				(w) => w.wavyLineType === 'start' && !multiNote.has(w),
+			),
+		);
+		if (hasSingleNoteVibrato) {
 			tabNote.addModifier(new Vibrato(), 0);
 		}
+		if (tabOnly && !this.hidesNotations(lead)) {
+			attachTabOnlyPlayingMarks(
+				tabNote,
+				chord,
+				notes,
+				this.reader,
+				notationScale,
+			);
+		}
+	}
+
+	private hidesNotations(note: Note): boolean {
+		const groups = note.childrenNamed('notations');
+		return (
+			groups.length > 0 &&
+			groups.every((group) => group.getAttribute('print-object') === 'no')
+		);
+	}
+
+	private multiNoteWavyStartsOf(part: Part | undefined): ReadonlySet<WavyLine> {
+		if (!part) {
+			return new Set();
+		}
+		const cached = this.multiNoteWavyStarts.get(part);
+		if (cached) {
+			return cached;
+		}
+		const result = new Set<WavyLine>();
+		const open = new Map<string, { wavy: WavyLine; chordId: number }>();
+		let chordId = 0;
+		const lastChordByStaffVoice = new Map<string, number>();
+		for (const measure of part.measures) {
+			lastChordByStaffVoice.clear();
+			for (const note of measure.notes) {
+				const svKey = `${note.staff}:${note.voice}`;
+				let id = lastChordByStaffVoice.get(svKey);
+				if (!note.isChordMember || id === undefined) {
+					id = ++chordId;
+					lastChordByStaffVoice.set(svKey, id);
+				}
+				if (note.wavyLines.length === 0) {
+					continue;
+				}
+				for (const wavy of note.wavyLines) {
+					const key = `${note.staff}:${wavy.number}`;
+					if (wavy.wavyLineType === 'stop') {
+						const prev = open.get(key);
+						if (prev && prev.chordId !== id) {
+							result.add(prev.wavy);
+							open.delete(key);
+						}
+					}
+				}
+				for (const wavy of note.wavyLines) {
+					const key = `${note.staff}:${wavy.number}`;
+					if (wavy.wavyLineType === 'start') {
+						open.set(key, { wavy, chordId: id });
+					} else if (wavy.wavyLineType === 'stop') {
+						const prev = open.get(key);
+						if (prev && prev.chordId === id) {
+							open.delete(key);
+						}
+					}
+				}
+			}
+		}
+		this.multiNoteWavyStarts.set(part, result);
+		return result;
 	}
 
 	/*
@@ -335,13 +593,20 @@ export class TabVoiceTranslator {
 	 * each digit's vertical centering and the note width off the new glyphs so the formatter
 	 * reserves the right horizontal space. Grace notes pass a smaller scale.
 	 */
-	private styleFrets(tabNote: TabNote | GraceTabNote, scale: number): void {
+	private styleFrets(
+		tabNote: TabNote | GraceTabNote,
+		scale: number,
+		hiddenIndices?: ReadonlySet<number>,
+	): void {
 		const note = tabNote as unknown as {
 			fretElement: FretElement[];
 			width: number;
 		};
 		let width = 0;
-		for (const el of note.fretElement) {
+		for (const [index, el] of note.fretElement.entries()) {
+			if (hiddenIndices?.has(index)) {
+				continue;
+			}
 			if (el.getText().includes('<')) {
 				this.styleHarmonicFret(el, scale);
 			} else {
@@ -397,4 +662,17 @@ export class TabVoiceTranslator {
 		el.setFontSize(el.fontSizeInPoints * scale);
 		el.setYShift(el.getHeight() / 2);
 	}
+}
+
+/** Settings for TabVoiceTranslator.tickables; every one has a default. */
+export interface TabTickablesOptions {
+	record?: (lead: Note, tickable: StemmableNote) => void;
+	/* Print tuplet brackets on this stave, so its rests need tickables to span. */
+	showTabTuplets?: boolean;
+	/* Called with each unprinted rest or held note (or drawn TAB rest) and its tickable. */
+	recordGhost?: (lead: Note, ghost: StemmableNote) => void;
+	/* The stave's share of full size (`<staff-size>`), which its frets draw at. */
+	notationScale?: number;
+	/* True when no notation stave is visible above this TAB stave, enabling TAB-only playing marks. */
+	tabOnly?: boolean;
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { Browser } from './browser';
 import type { Tab } from './tab';
 import { type PageSpec, TabPool } from './tab-pool';
+import { TabPools } from './tab-pools';
 
 describe('TabPool', () => {
 	it('evicts a crashed tab, retries once on a fresh tab, and never hands out the crashed tab again', async () => {
@@ -138,6 +139,17 @@ describe('TabPool', () => {
 		expect(id).toBe(1);
 
 		await pool.disposeAsync();
+	});
+});
+
+describe('TabPools.configuredPoolSize', () => {
+	it('parses positive integers and falls back to 8 for missing or invalid values', () => {
+		expect(TabPools.configuredPoolSize(undefined)).toBe(8);
+		expect(TabPools.configuredPoolSize('')).toBe(8);
+		expect(TabPools.configuredPoolSize('0')).toBe(8);
+		expect(TabPools.configuredPoolSize('-3')).toBe(8);
+		expect(TabPools.configuredPoolSize('abc')).toBe(8);
+		expect(TabPools.configuredPoolSize('4')).toBe(4);
 	});
 });
 

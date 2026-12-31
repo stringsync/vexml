@@ -21,7 +21,7 @@ export class MNoteFacts implements NoteFacts {
 	}
 
 	get pitch(): string | null {
-		const pitch = this.mnote.pitch;
+		const pitch = this.mnote.soundingPitch;
 		return pitch ? this.pitchToKey(pitch) : null;
 	}
 

@@ -59,9 +59,16 @@ export class PaintDecoder {
 				),
 			);
 		}
-		const propSets = props.map(
-			(changed): PaintProps => ({ ...PaintState.INITIAL.props, ...changed }),
-		);
+		const propSets = props.map((changed): PaintProps => {
+			const merged: PaintProps = { ...PaintState.INITIAL.props, ...changed };
+			if (
+				typeof merged.filter === 'string' &&
+				EXTERNAL_URL_FILTER.test(merged.filter)
+			) {
+				return { ...merged, filter: 'none' };
+			}
+			return merged;
+		});
 		const clipLists = clips.map((list) =>
 			list.map(([path, matrix, fillRule, rect]): Clip => {
 				const segments: PathSegment[] = [];
@@ -106,6 +113,9 @@ export class PaintDecoder {
 			const length = next();
 			let path: PathSegment[] | null = null;
 			if (length >= 0) {
+				if (!Number.isInteger(length) || length > stream.length - at) {
+					throw new Error('vexml: invalid path length in a snapshot');
+				}
 				path = [];
 				at = this.path(
 					stream,
@@ -114,6 +124,8 @@ export class PaintDecoder {
 					must(this.stateMatrices[stateIndex]),
 					path,
 				);
+			} else if (length !== -1) {
+				throw new Error('vexml: invalid path length in a snapshot');
 			}
 			const kind = PAINT_CALLS[Math.floor(code / CALL_FLAGS)];
 			let call: PaintCall;
@@ -146,6 +158,13 @@ export class PaintDecoder {
 				case 'drawImage': {
 					const imageIndex = next();
 					const argCount = next();
+					if (
+						!Number.isInteger(argCount) ||
+						argCount < 0 ||
+						argCount > stream.length - at
+					) {
+						throw new Error('vexml: invalid drawImage argCount in a snapshot');
+					}
 					const args: number[] = [];
 					for (let i = 0; i < argCount; i++) {
 						args.push(next());
@@ -188,8 +207,18 @@ export class PaintDecoder {
 		from: number,
 		out: PathSegment[],
 	): number {
+		if (
+			!Number.isInteger(length) ||
+			length < 0 ||
+			length > stream.length - at
+		) {
+			throw new Error('vexml: invalid path length in a snapshot');
+		}
 		let matrix = this.matrix(from);
 		for (let i = 0; i < length; i++) {
+			if (at >= stream.length) {
+				throw new Error('vexml: truncated path in a snapshot');
+			}
 			const code = num(stream[at++]);
 			const kind = PATH_KINDS[code % SEGMENT_MATRIX];
 			if (!kind) {
@@ -200,6 +229,11 @@ export class PaintDecoder {
 			}
 			const count =
 				code & SEGMENT_COUNT ? num(stream[at++]) : (PATH_ARGS[kind] ?? 0);
+			if (!Number.isInteger(count) || count < 0 || count > stream.length - at) {
+				throw new Error(
+					'vexml: invalid path segment argument count in a snapshot',
+				);
+			}
 			out.push({ kind, matrix, args: stream.slice(at, at + count) });
 			at += count;
 		}
@@ -260,6 +294,8 @@ export class PaintDecoder {
 		return must(this.matrices[index]);
 	}
 }
+
+const EXTERNAL_URL_FILTER = /url\s*\(/i;
 
 function num(value: unknown): number {
 	if (typeof value !== 'number') {

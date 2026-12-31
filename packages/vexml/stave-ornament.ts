@@ -54,6 +54,8 @@ export class StaveOrnament extends Ornament {
 	/* Lower accidentals above the bottommost `this.accidentalLower`, ordered top-to-bottom
 	 * (closest to the ornament first). */
 	private readonly extraLowerAccidentals: Element[] = [];
+	private staffScale = 1;
+	private stackShiftY = 0;
 
 	constructor(type: string, placement: 'above' | 'below' | null = null) {
 		super(type);
@@ -61,6 +63,16 @@ export class StaveOrnament extends Ornament {
 		if (placement === 'below') {
 			this.setPosition(Modifier.Position.BELOW);
 		}
+	}
+
+	/** Vertical stacking shift (px) applied on top of text-line placement. */
+	setStackShiftY(shift: number): void {
+		this.stackShiftY = shift;
+		this.setLayoutShiftY(shift);
+	}
+
+	getStackShiftY(): number {
+		return this.stackShiftY;
 	}
 
 	get isTrill(): boolean {
@@ -119,6 +131,29 @@ export class StaveOrnament extends Ornament {
 		return this;
 	}
 
+	/** Size the attached accidentals, and the air around them, to a scaled stave. */
+	scaleAccidentals(ratio: number): void {
+		this.staffScale *= ratio;
+		this.renderOptions.accidentalUpperPadding *= ratio;
+		this.renderOptions.accidentalLowerPadding *= ratio;
+		for (const el of [
+			this.accidentalUpper,
+			this.accidentalLower,
+			...this.extraUpperAccidentals,
+			...this.extraLowerAccidentals,
+		]) {
+			el?.setFontSize(el.fontSizeInPoints * ratio);
+		}
+	}
+
+	private get lowerGap(): number {
+		return LOWER_ACCIDENTAL_GAP * this.staffScale;
+	}
+
+	private get stackedGap(): number {
+		return STACKED_ACCIDENTAL_GAP * this.staffScale;
+	}
+
 	override getBoundingBox(): BoundingBox {
 		this.syncLowerAccidentalPadding();
 		let bounds = super.getBoundingBox();
@@ -155,11 +190,10 @@ export class StaveOrnament extends Ornament {
 		let extraHeight = 0;
 		for (const el of this.extraLowerAccidentals) {
 			const ink = el.getTextInk(0, 0);
-			extraHeight +=
-				(ink.h > 0 ? ink.h : el.getHeight()) + STACKED_ACCIDENTAL_GAP;
+			extraHeight += (ink.h > 0 ? ink.h : el.getHeight()) + this.stackedGap;
 		}
 		this.renderOptions.accidentalLowerPadding =
-			LOWER_ACCIDENTAL_GAP + descent + extraHeight;
+			this.lowerGap + descent + extraHeight;
 	}
 
 	private extraAccidentalPositions(): Array<{
@@ -199,8 +233,8 @@ export class StaveOrnament extends Ornament {
 						: centerX - el.getWidth() / 2;
 				const y =
 					ink.h > 0
-						? cursorTop - STACKED_ACCIDENTAL_GAP - (ink.y + ink.h)
-						: cursorTop - STACKED_ACCIDENTAL_GAP;
+						? cursorTop - this.stackedGap - (ink.y + ink.h)
+						: cursorTop - this.stackedGap;
 				positions.push({ element: el, x, y });
 				cursorTop = ink.h > 0 ? y + ink.y : y - el.getHeight();
 			}
@@ -225,8 +259,8 @@ export class StaveOrnament extends Ornament {
 						: centerX - el.getWidth() / 2;
 				const y =
 					ink.h > 0
-						? cursorBottom + LOWER_ACCIDENTAL_GAP - ink.y
-						: cursorBottom + LOWER_ACCIDENTAL_GAP + el.getHeight();
+						? cursorBottom + this.lowerGap - ink.y
+						: cursorBottom + this.lowerGap + el.getHeight();
 				positions.push({ element: el, x, y });
 				cursorBottom = ink.h > 0 ? y + ink.y + ink.h : y;
 			}

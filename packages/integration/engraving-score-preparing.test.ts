@@ -61,12 +61,14 @@ describe('Behind Bars preparing materials and score conventions (pp. 495–510)'
 		const pianoWords = e
 			.inMeasure('words', 0, 1)
 			.filter((w) => w.box.y > pianoUpperBottom)
-			.sort((a, b) => a.box.y - b.box.y);
+			.sort((a, b) => a.box.x - b.box.x);
 		const pianoDyn = must(pianoWords[0], 'piano p');
 		const cantabile = must(pianoWords[1], 'piano cantabile');
 		const pianoBetweenStaves =
 			pianoDyn.box.y > pianoUpperBottom &&
-			cantabile.box.y > bottomEdge(pianoDyn.box) &&
+			cantabile.box.y > pianoUpperBottom &&
+			cantabile.box.x > rightEdge(pianoDyn.box) &&
+			bottomEdge(pianoDyn.box) < pianoLowerTop &&
 			bottomEdge(cantabile.box) < pianoLowerTop;
 
 		expect(
@@ -164,11 +166,9 @@ describe('Behind Bars preparing materials and score conventions (pp. 495–510)'
 		const m2Notes = e.notes
 			.filter((n) => n.measure === 1)
 			.sort((a, b) => a.head.x - b.head.x || a.head.y - b.head.y);
-		// Measure 1 beat 3: main C4 (higher, smaller y) + cue E3 (lower, larger y).
 		const m1Chord = m1Notes.slice(2, 4).sort((a, b) => a.head.y - b.head.y);
 		const m1Main = must(m1Chord[0], 'm1 main C4');
 		const m1Ossia = must(m1Chord[1], 'm1 ossia E3');
-		// Measure 2 beat 1: main B3 (higher, smaller y) + cue D3 (lower, larger y).
 		const m2Chord = m2Notes.slice(0, 2).sort((a, b) => a.head.y - b.head.y);
 		const m2Main = must(m2Chord[0], 'm2 main B3');
 		const m2Ossia = must(m2Chord[1], 'm2 ossia D3');

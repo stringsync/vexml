@@ -32,6 +32,7 @@ export class HeadCurve extends CrispCurve {
 			openX?: number;
 			openStartX?: number;
 			openEndX?: number;
+			squareWeight?: boolean;
 		},
 	) {
 		super(opts.from, opts.to, opts);

@@ -22,7 +22,7 @@ describe('panoramic scale', () => {
 	});
 
 	it.concurrent('sizes everything to the fitted strip', async () => {
-		const { result } = await testing.eval(
+		const result = await testing.inspect(
 			'score_amazing_grace.musicxml',
 			{
 				layout: { type: 'panoramic', stickySignatures: true, fitHeight: FIT },
@@ -48,22 +48,13 @@ describe('panoramic scale', () => {
 			layout: { type: 'panoramic' as const, scale },
 			width: WIDTH,
 		});
-		const full = await testing.eval(
-			'score_amazing_grace.musicxml',
-			config(1),
-			measure,
-		);
-		const half = await testing.eval(
-			'score_amazing_grace.musicxml',
-			config(0.5),
-			measure,
-		);
-		expect(half.result.canvasHeight).toBeCloseTo(
-			full.result.canvasHeight / 2,
-			1,
-		);
-		expect(half.result.canvasWidth).toBeCloseTo(full.result.canvasWidth / 2, 1);
-		expect(half.result.tileDensity).toBeCloseTo(half.result.dpr, 1);
+		const [full, half] = await Promise.all([
+			testing.inspect('score_amazing_grace.musicxml', config(1), measure),
+			testing.inspect('score_amazing_grace.musicxml', config(0.5), measure),
+		]);
+		expect(half.canvasHeight).toBeCloseTo(full.canvasHeight / 2, 1);
+		expect(half.canvasWidth).toBeCloseTo(full.canvasWidth / 2, 1);
+		expect(half.tileDensity).toBeCloseTo(half.dpr, 1);
 	});
 });
 

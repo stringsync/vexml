@@ -6,12 +6,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 525,
+				"x": 524,
 				"y": 237
 			},
 			"to": {
 				"x": 615,
-				"y": 254
+				"y": 255
 			},
 			"label": "Short slur",
 			"note": "Short slur",

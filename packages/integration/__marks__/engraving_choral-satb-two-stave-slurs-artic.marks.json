@@ -1,47 +1,17 @@
 {
 	"screenshot": "engraving_choral-satb-two-stave-slurs-artic.png",
 	"width": 932,
-	"height": 499,
+	"height": 516,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 152,
-				"y": 94
+				"x": 154,
+				"y": 95
 			},
 			"to": {
-				"x": 227,
-				"y": 109
-			},
-			"label": "Syllabic slur",
-			"note": "Syllabic slur",
-			"role": "measure",
-			"pass": true
-		},
-		{
-			"kind": "box",
-			"from": {
-				"x": 152,
-				"y": 206
-			},
-			"to": {
-				"x": 216,
-				"y": 221
-			},
-			"label": "Syllabic slur",
-			"note": "Syllabic slur",
-			"role": "measure",
-			"pass": true
-		},
-		{
-			"kind": "box",
-			"from": {
-				"x": 160,
-				"y": 260
-			},
-			"to": {
-				"x": 235,
-				"y": 273
+				"x": 230,
+				"y": 110
 			},
 			"label": "Syllabic slur",
 			"note": "Syllabic slur",
@@ -52,11 +22,41 @@
 			"kind": "box",
 			"from": {
 				"x": 154,
-				"y": 373
+				"y": 207
 			},
 			"to": {
-				"x": 167,
-				"y": 375
+				"x": 219,
+				"y": 222
+			},
+			"label": "Syllabic slur",
+			"note": "Syllabic slur",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 154,
+				"y": 277
+			},
+			"to": {
+				"x": 230,
+				"y": 290
+			},
+			"label": "Syllabic slur",
+			"note": "Syllabic slur",
+			"role": "measure",
+			"pass": true
+		},
+		{
+			"kind": "box",
+			"from": {
+				"x": 147,
+				"y": 391
+			},
+			"to": {
+				"x": 160,
+				"y": 393
 			},
 			"label": "Bass tenuto below",
 			"note": "Bass tenuto below",

@@ -67,8 +67,19 @@ export async function test(opts: TestOptions) {
 	if (opts.clean) {
 		args.push('-e', 'CLEANUP_ORPHANED_SCREENSHOTS=1');
 	}
-	// Anything after the image is forwarded to the container's test command.
-	args.push(image, ...testArgs);
+	const shards = opts.ps.env('VEX_TEST_SHARDS');
+	if (shards) {
+		args.push('-e', `VEX_TEST_SHARDS=${shards}`);
+	}
+	// Run the mounted shard runner inside the container so full runs fan out across parallel
+	// `bun test` workers without rebuilding or invalidating cached Docker images.
+	args.push(
+		'--entrypoint',
+		'bun',
+		image,
+		'packages/vex/run-test-shards.ts',
+		...testArgs,
+	);
 
 	const { exitCode } = await opts.ps.spawn(['docker', ...args]);
 	if (exitCode !== 0) {
@@ -192,8 +203,10 @@ async function ensureImage(
 }
 
 /**
- * Content hash of `Dockerfile` and every build-context file it `COPY`s (fonts, lockfile,
- * root and workspace manifests). Source edits never change this hash.
+ * Content hash of `Dockerfile` and the vexml-relevant build-context files it `COPY`s
+ * (fonts, config, copied workspace manifests, and the slice of `package.json` / `bun.lock`
+ * reachable from those copied workspaces). Source edits and unrelated mono project
+ * dependency changes never invalidate this hash.
  */
 export async function envHash(
 	fs: Fs,
@@ -210,18 +223,257 @@ export async function envHash(
 		hash.update(bytes);
 		dockerfileText = new TextDecoder().decode(bytes);
 	}
-	for (const rel of dockerfileCopySources(dockerfileText)) {
+	const sources = dockerfileCopySources(dockerfileText);
+	const copiedWorkspaces = new Set<string>();
+	const catalogRefs = new Set<string>();
+	const fileBytes = new Map<string, Uint8Array | null>();
+
+	for (const rel of sources) {
 		const full = join(root, rel);
-		hash.update(`${rel}\0`);
-		if (await fs.exists(full)) {
-			const bytes = await fs.readBytes(full);
-			hash.update(`${bytes.length}\0`);
-			hash.update(bytes);
-		} else {
-			hash.update('missing\0');
+		const bytes = (await fs.exists(full)) ? await fs.readBytes(full) : null;
+		fileBytes.set(rel, bytes);
+		if (rel === 'package.json') {
+			copiedWorkspaces.add('');
+		} else if (rel.endsWith('/package.json')) {
+			copiedWorkspaces.add(rel.slice(0, -'/package.json'.length));
+		}
+		if (bytes && (rel === 'package.json' || rel.endsWith('/package.json'))) {
+			collectCatalogRefs(bytes, catalogRefs);
 		}
 	}
+
+	for (const rel of sources) {
+		hash.update(`${rel}\0`);
+		const bytes = fileBytes.get(rel) ?? null;
+		if (!bytes) {
+			hash.update('missing\0');
+			continue;
+		}
+		let normalized = bytes;
+		if (rel === 'bun.lock') {
+			normalized = scopedLockfileBytes(bytes, copiedWorkspaces, catalogRefs);
+		} else if (rel === 'package.json') {
+			normalized = scopedRootManifestBytes(bytes, catalogRefs);
+		}
+		hash.update(`${normalized.length}\0`);
+		hash.update(normalized);
+	}
 	return hash.digest('hex').slice(0, 12);
+}
+
+const DEP_FIELDS = [
+	'dependencies',
+	'devDependencies',
+	'optionalDependencies',
+	'peerDependencies',
+] as const;
+
+function collectCatalogRefs(bytes: Uint8Array, refs: Set<string>): void {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(new TextDecoder().decode(bytes));
+	} catch {
+		return;
+	}
+	if (!isRecord(parsed)) {
+		return;
+	}
+	for (const field of DEP_FIELDS) {
+		const deps = parsed[field];
+		if (!isRecord(deps)) {
+			continue;
+		}
+		for (const [name, version] of Object.entries(deps)) {
+			if (typeof version === 'string' && version.startsWith('catalog:')) {
+				refs.add(name);
+			}
+		}
+	}
+}
+
+function scopedRootManifestBytes(
+	bytes: Uint8Array,
+	catalogRefs: ReadonlySet<string>,
+): Uint8Array {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(new TextDecoder().decode(bytes));
+	} catch {
+		return bytes;
+	}
+	if (!isRecord(parsed) || !isRecord(parsed.workspaces)) {
+		return bytes;
+	}
+	const catalog = parsed.workspaces.catalog;
+	if (!isRecord(catalog)) {
+		return bytes;
+	}
+	const filteredCatalog = pickSorted(catalog, catalogRefs);
+	const scoped = {
+		...parsed,
+		workspaces: {
+			...parsed.workspaces,
+			catalog: filteredCatalog,
+		},
+	};
+	return new TextEncoder().encode(canonicalJson(scoped));
+}
+
+function scopedLockfileBytes(
+	bytes: Uint8Array,
+	copiedWorkspaces: ReadonlySet<string>,
+	catalogRefs: ReadonlySet<string>,
+): Uint8Array {
+	let parsed: unknown;
+	try {
+		parsed = Bun.JSONC.parse(new TextDecoder().decode(bytes));
+	} catch {
+		return bytes;
+	}
+	if (
+		!isRecord(parsed) ||
+		!isRecord(parsed.workspaces) ||
+		!isRecord(parsed.packages)
+	) {
+		return bytes;
+	}
+	const allWorkspaces = parsed.workspaces;
+	const allPackages = parsed.packages;
+	const selectedWorkspaces: Record<string, unknown> = {};
+	const queue: string[] = [];
+	const seenPackages = new Set<string>();
+	const seenWorkspaces = new Set<string>();
+
+	const enqueueWorkspace = (wsKey: string) => {
+		if (seenWorkspaces.has(wsKey) || !(wsKey in allWorkspaces)) {
+			return;
+		}
+		seenWorkspaces.add(wsKey);
+		const entry = allWorkspaces[wsKey];
+		selectedWorkspaces[wsKey] = entry;
+		if (!isRecord(entry)) {
+			return;
+		}
+		for (const field of DEP_FIELDS) {
+			const deps = entry[field];
+			if (!isRecord(deps)) {
+				continue;
+			}
+			for (const dep of Object.keys(deps)) {
+				queue.push(dep);
+			}
+		}
+	};
+
+	for (const wsKey of copiedWorkspaces) {
+		enqueueWorkspace(wsKey);
+	}
+
+	// Bun stores hoisted-conflict overrides under `<parent>/<dep>`, which must travel with their parent.
+	const nestedByParent = new Map<string, string[]>();
+	for (const key of Object.keys(allPackages)) {
+		const slash = key.startsWith('@')
+			? key.indexOf('/', key.indexOf('/') + 1)
+			: key.indexOf('/');
+		if (slash > 0) {
+			const parent = key.slice(0, slash);
+			const list = nestedByParent.get(parent);
+			if (list) {
+				list.push(key);
+			} else {
+				nestedByParent.set(parent, [key]);
+			}
+		}
+	}
+
+	const selectedPackages: Record<string, unknown> = {};
+	while (queue.length > 0) {
+		const key = queue.pop();
+		if (!key || seenPackages.has(key) || !(key in allPackages)) {
+			continue;
+		}
+		seenPackages.add(key);
+		const entry = allPackages[key];
+		selectedPackages[key] = entry;
+
+		const nested = nestedByParent.get(key);
+		if (nested) {
+			for (const child of nested) {
+				queue.push(child);
+			}
+		}
+
+		if (Array.isArray(entry)) {
+			const spec = entry[0];
+			if (typeof spec === 'string') {
+				const wsIdx = spec.indexOf('@workspace:');
+				if (wsIdx >= 0) {
+					enqueueWorkspace(spec.slice(wsIdx + '@workspace:'.length));
+				}
+			}
+			const meta = entry[2];
+			if (isRecord(meta)) {
+				for (const field of DEP_FIELDS) {
+					const deps = meta[field];
+					if (!isRecord(deps)) {
+						continue;
+					}
+					for (const dep of Object.keys(deps)) {
+						queue.push(dep);
+						const scopedDep = `${key}/${dep}`;
+						if (scopedDep in allPackages) {
+							queue.push(scopedDep);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	const scoped: Record<string, unknown> = {
+		lockfileVersion: parsed.lockfileVersion,
+		configVersion: parsed.configVersion,
+		overrides: parsed.overrides,
+		patchedDependencies: parsed.patchedDependencies,
+		trustedDependencies: parsed.trustedDependencies,
+		workspaces: selectedWorkspaces,
+		packages: selectedPackages,
+	};
+	if (isRecord(parsed.catalog)) {
+		scoped.catalog = pickSorted(parsed.catalog, catalogRefs);
+	}
+	return new TextEncoder().encode(canonicalJson(scoped));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function pickSorted(
+	source: Record<string, unknown>,
+	keys: ReadonlySet<string>,
+): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+	for (const key of [...keys].sort()) {
+		if (key in source) {
+			out[key] = source[key];
+		}
+	}
+	return out;
+}
+
+function canonicalJson(value: unknown): string {
+	if (Array.isArray(value)) {
+		return `[${value.map(canonicalJson).join(',')}]`;
+	}
+	if (isRecord(value)) {
+		const entries = Object.keys(value)
+			.sort()
+			.filter((k) => value[k] !== undefined)
+			.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`);
+		return `{${entries.join(',')}}`;
+	}
+	return JSON.stringify(value);
 }
 
 /**

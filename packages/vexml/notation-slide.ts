@@ -6,14 +6,21 @@ import {
 } from 'vexflow/core';
 import { SLIDE_MIN_SLANT, SLIDE_PADDING } from './constants';
 
+export type NotationSlideSegment = {
+	side: 'out' | 'in';
+	edgeX: number;
+	otherEdgeX: number;
+};
+
 export type NotationSlideOptions = {
 	fromIndex: number;
 	toIndex: number;
 	dash?: number[] | null;
 	wavy?: boolean;
-	text?: string;
 	/** Pitch direction for same-staff-position slides (e.g. F4 to F#4 rises, B4 to Bb4 falls). */
 	direction?: 'up' | 'down';
+	/** System-break half: 'out' runs from `from` to `edgeX`, 'in' runs from `edgeX` into `to`. */
+	segment?: NotationSlideSegment;
 };
 
 /*
@@ -21,8 +28,7 @@ export type NotationSlideOptions = {
  * the two noteheads: trimmed radially outside each notehead ellipse (plus symmetric gap) and
  * clamped clear of any accidental on the target note, so the angle stays true to the pitch
  * interval even across wide gaps or accidentals. Stroked slightly bolder than staff lines with
- * rounded caps, or drawn with SMuFL `wiggleGlissando` when `line-type="wavy"`. Optional text
- * labels (`gliss.`, `text`, etc.) render rotated along the line above its midpoint.
+ * rounded caps, or drawn with SMuFL `wiggleGlissando` when `line-type="wavy"`.
  * Same-staff-position slides (e.g. F4 -> F#4) tilt symmetrically around their shared Y in the
  * direction of the alteration (Behind Bars p. 142).
  */
@@ -30,8 +36,8 @@ export class NotationSlide {
 	private context?: RenderContext;
 	private readonly dash: number[] | null;
 	private readonly wavy: boolean;
-	private readonly text?: string;
 	private readonly direction?: 'up' | 'down';
+	private readonly segment?: NotationSlideSegment;
 	private readonly fromIndex: number;
 	private readonly toIndex: number;
 	constructor(
@@ -43,8 +49,8 @@ export class NotationSlide {
 		this.toIndex = opts.toIndex;
 		this.dash = opts.dash ?? null;
 		this.wavy = opts.wavy ?? false;
-		this.text = opts.text;
 		this.direction = opts.direction;
+		this.segment = opts.segment;
 	}
 	setContext(context: RenderContext): this {
 		this.context = context;
@@ -70,78 +76,98 @@ export class NotationSlide {
 		const toWidth = this.to.getGlyphWidth();
 		const cx1 = fromLeft + fromWidth / 2;
 		const cx2 = toLeft + toWidth / 2;
-		const dx = cx2 - cx1;
-		if (dx <= 1) {
-			return;
-		}
 		const fromStave = this.from.getStave();
 		const toStave = this.to.getStave();
-		const accLeft = this.accidentalLeftEdge(startY, endY);
-		const crossStave =
-			fromStave !== undefined &&
-			toStave !== undefined &&
-			toLeft > fromLeft &&
-			Math.abs(fromStave.getYForLine(0) - toStave.getYForLine(0)) > 1;
-		const rise = endY - startY;
 
 		let x1: number;
 		let y1: number;
 		let x2: number;
 		let y2: number;
 
-		if (!crossStave && Math.abs(rise) < 0.5) {
-			// Same-staff-position slide (e.g. F4 -> F#4, B4 -> Bb4): tilt symmetrically around
-			// the shared staff Y in the direction of the alteration (Behind Bars p. 142).
-			x1 = fromRight + GLISS_GAP;
-			const headX2 = toLeft - GLISS_GAP;
-			x2 =
-				accLeft !== null
-					? Math.max(x1 + 1, Math.min(headX2, accLeft - GLISS_GAP))
-					: Math.max(x1 + 1, headX2);
-			const sign = this.direction === 'up' ? -1 : 1;
-			const dy = sign * Math.min(SLIDE_MIN_SLANT, x2 - x1);
-			y1 = startY - dy / 2;
-			y2 = startY + dy / 2;
+		if (this.segment) {
+			const endpoints = this.wrappedEndpoints({
+				segment: this.segment,
+				startY,
+				endY,
+				fromWidth,
+				fromRight,
+				toLeft,
+				toWidth,
+				cx1,
+				cx2,
+				fromTopY: fromStave?.getYForLine(0),
+				toTopY: toStave?.getYForLine(0),
+			});
+			if (!endpoints) {
+				return;
+			}
+			[x1, y1, x2, y2] = endpoints;
 		} else {
-			// Trim the true center-to-center ray radially outside each notehead ellipse plus
-			// GLISS_GAP, then clamp horizontally clear of any accidental on the target note.
-			const len = Math.hypot(dx, rise);
-			const ux = dx / len;
-			const uy = rise / len;
-			const rx1 = Math.max(fromWidth / 2, 1);
-			const rx2 = Math.max(toWidth / 2, 1);
-			const r1 = 1 / Math.hypot(ux / rx1, uy / NOTEHEAD_RY);
-			const r2 = 1 / Math.hypot(ux / rx2, uy / NOTEHEAD_RY);
-			let t1 = (r1 + GLISS_GAP) / len;
-			let t2 = 1 - (r2 + GLISS_GAP) / len;
-			if (!crossStave) {
-				t1 = Math.max(t1, (fromRight + SLIDE_PADDING - cx1) / dx);
-				t2 = Math.min(t2, (toLeft - SLIDE_PADDING - cx1) / dx);
+			const dx = cx2 - cx1;
+			if (dx <= 1) {
+				return;
 			}
-			if (accLeft !== null) {
-				t2 = Math.min(t2, (accLeft - GLISS_GAP - cx1) / dx);
+			const accLeft = this.accidentalLeftEdge(startY, endY);
+			const crossStave =
+				fromStave !== undefined &&
+				toStave !== undefined &&
+				toLeft > fromLeft &&
+				Math.abs(fromStave.getYForLine(0) - toStave.getYForLine(0)) > 1;
+			const rise = endY - startY;
+
+			if (!crossStave && Math.abs(rise) < 0.5) {
+				// Same-staff-position slide (e.g. F4 -> F#4, B4 -> Bb4): tilt symmetrically around
+				// the shared staff Y in the direction of the alteration (Behind Bars p. 142).
+				x1 = fromRight + GLISS_GAP;
+				const headX2 = toLeft - GLISS_GAP;
+				x2 =
+					accLeft !== null
+						? Math.max(x1 + 1, Math.min(headX2, accLeft - GLISS_GAP))
+						: Math.max(x1 + 1, headX2);
+				const sign = this.direction === 'up' ? -1 : 1;
+				const dy = sign * Math.min(SLIDE_MIN_SLANT, x2 - x1);
+				y1 = startY - dy / 2;
+				y2 = startY + dy / 2;
+			} else {
+				// Trim the true center-to-center ray radially outside each notehead ellipse plus
+				// GLISS_GAP, then clamp horizontally clear of any accidental on the target note.
+				const len = Math.hypot(dx, rise);
+				const ux = dx / len;
+				const uy = rise / len;
+				const rx1 = Math.max(fromWidth / 2, 1);
+				const rx2 = Math.max(toWidth / 2, 1);
+				const r1 = 1 / Math.hypot(ux / rx1, uy / NOTEHEAD_RY);
+				const r2 = 1 / Math.hypot(ux / rx2, uy / NOTEHEAD_RY);
+				let t1 = (r1 + GLISS_GAP) / len;
+				let t2 = 1 - (r2 + GLISS_GAP) / len;
+				if (!crossStave) {
+					t1 = Math.max(t1, (fromRight + SLIDE_PADDING - cx1) / dx);
+					t2 = Math.min(t2, (toLeft - SLIDE_PADDING - cx1) / dx);
+				}
+				if (accLeft !== null) {
+					t2 = Math.min(t2, (accLeft - GLISS_GAP - cx1) / dx);
+				}
+				if (t2 <= t1) {
+					// Very tight span (e.g. grace note into main note): keep a short visible line
+					// centered between the available edges.
+					const minX = fromRight + SLIDE_PADDING;
+					const maxX = Math.max(
+						minX + 2,
+						accLeft !== null ? accLeft - SLIDE_PADDING : toLeft - SLIDE_PADDING,
+					);
+					t1 = (minX - cx1) / dx;
+					t2 = (maxX - cx1) / dx;
+				}
+				x1 = cx1 + dx * t1;
+				y1 = startY + rise * t1;
+				x2 = cx1 + dx * t2;
+				y2 = startY + rise * t2;
 			}
-			if (t2 <= t1) {
-				// Very tight span (e.g. grace note into main note): keep a short visible line
-				// centered between the available edges.
-				const minX = fromRight + SLIDE_PADDING;
-				const maxX = Math.max(
-					minX + 2,
-					accLeft !== null ? accLeft - SLIDE_PADDING : toLeft - SLIDE_PADDING,
-				);
-				t1 = (minX - cx1) / dx;
-				t2 = (maxX - cx1) / dx;
-			}
-			x1 = cx1 + dx * t1;
-			y1 = startY + rise * t1;
-			x2 = cx1 + dx * t2;
-			y2 = startY + rise * t2;
 		}
 
 		ctx.save();
-		let lineHalfHeight = GLISS_LINE_WIDTH / 2;
 		if (this.wavy) {
-			lineHalfHeight = drawWavyLine(ctx, x1, y1, x2, y2);
+			drawWavyLine(ctx, x1, y1, x2, y2);
 		} else {
 			ctx.setLineWidth?.(GLISS_LINE_WIDTH);
 			const canvas = (ctx as { context2D?: CanvasRenderingContext2D })
@@ -157,46 +183,121 @@ export class NotationSlide {
 			ctx.lineTo(x2, y2);
 			ctx.stroke();
 		}
-		if (this.text) {
-			this.drawLabel(ctx, x1, y1, x2, y2, lineHalfHeight);
-		}
 		ctx.restore();
 	}
 
-	/** Draw an italic text label (`gliss.`, `text`, etc.) centered and rotated above the line,
-	 * omitting it when the line is too short for the label to fit without colliding with the heads. */
-	private drawLabel(
-		ctx: RenderContext,
-		x1: number,
-		y1: number,
-		x2: number,
-		y2: number,
-		lineHalfHeight: number,
-	): void {
-		const text = this.text;
-		if (!text) {
-			return;
+	/** Endpoints for one half of a glissando/slide split across a system break.
+	 * Models the two halves as one continuous ray across the break so both keep the same slope
+	 * direction and meet at the same staff-relative height at the system edges. */
+	private wrappedEndpoints(p: {
+		segment: NotationSlideSegment;
+		startY: number;
+		endY: number;
+		fromWidth: number;
+		fromRight: number;
+		toLeft: number;
+		toWidth: number;
+		cx1: number;
+		cx2: number;
+		fromTopY: number | undefined;
+		toTopY: number | undefined;
+	}): [number, number, number, number] | null {
+		const {
+			segment,
+			startY,
+			endY,
+			fromWidth,
+			fromRight,
+			toLeft,
+			toWidth,
+			cx1,
+			cx2,
+			fromTopY,
+			toTopY,
+		} = p;
+		const outEdgeX =
+			(segment.side === 'out' ? segment.edgeX : segment.otherEdgeX) -
+			SLIDE_PADDING;
+		const inEdgeX =
+			(segment.side === 'in' ? segment.edgeX : segment.otherEdgeX) +
+			SLIDE_PADDING;
+		const fromLocalY = fromTopY !== undefined ? startY - fromTopY : startY;
+		const toLocalY = toTopY !== undefined ? endY - toTopY : endY;
+		const totalRise = toLocalY - fromLocalY;
+		const outRun = Math.max(0, outEdgeX - cx1);
+		const inRun = Math.max(0, cx2 - inEdgeX);
+		const totalDx = outRun + inRun;
+		if (totalDx <= 1) {
+			return null;
 		}
-		const len = Math.hypot(x2 - x1, y2 - y1);
-		const label = new Element()
-			.setText(text)
-			.setFont(GLISS_TEXT_FONT, `${GLISS_TEXT_SIZE}px`, 'normal', 'italic');
-		const width = label.getWidth();
-		if (width > len) {
-			return;
+		if (Math.abs(totalRise) < 0.5) {
+			const sign = this.direction === 'up' ? -1 : 1;
+			if (segment.side === 'out') {
+				const x1 = fromRight + GLISS_GAP;
+				const x2 = outEdgeX;
+				if (x2 <= x1 + 1) {
+					return null;
+				}
+				const dy = sign * Math.min(SLIDE_MIN_SLANT, x2 - x1);
+				return [x1, startY, x2, startY + dy];
+			}
+			const accLeft = this.accidentalLeftEdge(
+				endY - SLIDE_MIN_SLANT,
+				endY + SLIDE_MIN_SLANT,
+			);
+			const x1 = inEdgeX;
+			const headX2 = toLeft - GLISS_GAP;
+			const x2 =
+				accLeft !== null ? Math.min(headX2, accLeft - GLISS_GAP) : headX2;
+			if (x2 <= x1 + 1) {
+				return null;
+			}
+			const dy = sign * Math.min(SLIDE_MIN_SLANT, x2 - x1);
+			return [x1, endY - dy, x2, endY];
 		}
-		const midX = (x1 + x2) / 2;
-		const midY = (y1 + y2) / 2;
-		const angleDeg = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
-		const descent = label.getTextMetrics().actualBoundingBoxDescent || 0;
-		const baselineY = midY - lineHalfHeight - GLISS_TEXT_GAP - descent;
-		if (typeof ctx.openRotation === 'function') {
-			ctx.openRotation(angleDeg, midX, midY);
-			label.renderText(ctx, midX - width / 2, baselineY);
-			ctx.closeRotation();
-		} else {
-			label.renderText(ctx, midX - width / 2, baselineY);
+
+		const len = Math.hypot(totalDx, totalRise);
+		const ux = totalDx / len;
+		const uy = totalRise / len;
+		const tBreak = outRun / totalDx;
+		if (segment.side === 'out') {
+			const rx1 = Math.max(fromWidth / 2, 1);
+			const r1 = 1 / Math.hypot(ux / rx1, uy / NOTEHEAD_RY);
+			const t1 = Math.max(
+				(r1 + GLISS_GAP) / len,
+				(fromRight + SLIDE_PADDING - cx1) / totalDx,
+			);
+			if (tBreak <= t1) {
+				return null;
+			}
+			return [
+				cx1 + totalDx * t1,
+				startY + totalRise * t1,
+				outEdgeX,
+				startY + totalRise * tBreak,
+			];
 		}
+		const yBreak = endY - totalRise * (1 - tBreak);
+		const accLeft = this.accidentalLeftEdge(yBreak, endY);
+		const cx1Virtual = inEdgeX - outRun;
+		const rx2 = Math.max(toWidth / 2, 1);
+		const r2 = 1 / Math.hypot(ux / rx2, uy / NOTEHEAD_RY);
+		let t2 = Math.min(
+			1 - (r2 + GLISS_GAP) / len,
+			(toLeft - SLIDE_PADDING - cx1Virtual) / totalDx,
+		);
+		if (accLeft !== null) {
+			t2 = Math.min(t2, (accLeft - GLISS_GAP - cx1Virtual) / totalDx);
+		}
+		if (t2 <= tBreak) {
+			return null;
+		}
+		return [
+			inEdgeX,
+			yBreak,
+			cx1Virtual + totalDx * t2,
+			endY - totalRise * (1 - t2),
+		];
 	}
 
 	/** Leftmost x of any accidental on `to` that stands on the target head or in the line's path. */
@@ -242,10 +343,6 @@ const WIGGLE_GLISSANDO = '\uEAAF';
 /** Fallback vector wave period and amplitude (px) when font metrics or rotation are unavailable. */
 const WAVY_FALLBACK_PERIOD = 8;
 const WAVY_FALLBACK_AMPLITUDE = 2.5;
-/** Italic serif styling and clearance (px) for `<glissando>`/`<slide>` text labels. */
-const GLISS_TEXT_FONT = 'Times New Roman, serif';
-const GLISS_TEXT_SIZE = 11;
-const GLISS_TEXT_GAP = 2.5;
 
 /** Draw a wavy glissando/slide line between `(x1, y1)` and `(x2, y2)`, returning its visual half-height. */
 export function drawWavyLine(

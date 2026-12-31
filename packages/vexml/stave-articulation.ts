@@ -43,6 +43,7 @@ export class StaveArticulation extends Articulation {
 	private isBowing = false;
 	private bowingBelowGlyph: string | undefined;
 	private fermataBelowGlyph: string | undefined;
+	private fermataAboveGlyph: string | undefined;
 	private explicitFermataType = false;
 	private lowerVoiceBelow = false;
 	private explicitPlacement = false;
@@ -113,9 +114,22 @@ export class StaveArticulation extends Articulation {
 		if (!this.isFermata || this.explicitFermataType) {
 			return this;
 		}
+		this.fermataAboveGlyph ??= this.getText();
 		this.setPosition(Modifier.Position.BELOW);
 		if (this.fermataBelowGlyph) {
 			this.setText(this.fermataBelowGlyph);
+		}
+		return this;
+	}
+
+	/** Restore an unplaced fermata upright above the stave (e.g. on a merged multi-voice rest). */
+	uprightFermata(): this {
+		if (!this.isFermata || this.explicitFermataType) {
+			return this;
+		}
+		this.setPosition(Modifier.Position.ABOVE);
+		if (this.fermataAboveGlyph) {
+			this.setText(this.fermataAboveGlyph);
 		}
 		return this;
 	}

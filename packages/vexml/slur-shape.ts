@@ -8,6 +8,7 @@ import {
 	SLUR_BOW_MIN,
 	SLUR_END_ZONE,
 	SLUR_FERMATA_GAP,
+	SLUR_FINGERING_GAP,
 	SLUR_FLAG_GAP,
 	SLUR_GHOST_OVERLAP,
 	SLUR_GRACE_CP_Y,
@@ -16,6 +17,7 @@ import {
 	SLUR_MAX_ASPECT,
 	SLUR_MAX_CP_Y,
 	SLUR_MIN_SHOULDER,
+	SLUR_NOTEHEAD_GAP,
 	SLUR_SHOULDER,
 } from './constants';
 import type { SlurBow } from './slur-bow';
@@ -24,7 +26,13 @@ import type { SlurBow } from './slur-bow';
 export type SlurChord = { xL: number; xR: number; yL: number; yR: number };
 
 /* An extra point (such as a sample along a nested inner slur) that the bow must clear. */
-export type SlurObstaclePoint = { x: number; y: number; gap: number };
+export type SlurObstaclePoint = {
+	x: number;
+	y: number;
+	gap: number;
+	/** Bypass the aspect ceiling (`reach`), e.g. for a tuplet numeral near a compact slur's end. */
+	exempt?: boolean;
+};
 
 // How the curve clears every note it passes over, given where its two ends are
 // drawn (its chord). Two independent knobs, and which one does the work
@@ -55,12 +63,9 @@ export type SlurObstaclePoint = { x: number; y: number; gap: number };
 // endpoint anchors (extentsOf collapses to anchorY), never a stem, so it has
 // nothing to exclude.
 //
-// A cross-stave slur bowing over a run beamed below clears nothing at all. Its two
-// ends are a stave apart, so the run it climbs through sits above its chord for
-// most of the span by construction: no bow gets over that, and solving for it
-// domes the arc across the hand it's leaving. The endpoints alone shape it. One
-// bowing under a run beamed above passes below the run's noteheads, which a bow
-// can clear, so it does.
+// A cross-stave slur's two ends are a stave apart, so its chord climbs through the
+// run it covers. It clears that run on either side, out of a budget measured along
+// the slanted chord, and leaves other voices' notes to SlurBuilder's choice of span.
 export class SlurShape {
 	/* How far each control point stands off the chord. */
 	readonly cpY: number;
@@ -83,10 +88,16 @@ export class SlurShape {
 		const width = Math.abs(xR - xL);
 		// A grace bow stays tight: it takes the clearance it needs and no more,
 		// where a full slur also widens with its span.
+		const slanted = Math.min(Math.hypot(width, yR - yL), width * 2);
+		// A steep cross-staff bow takes its depth from its slanted length, or it draws
+		// as a near-straight line; half its width keeps it from looping.
+		const bowSpan =
+			bow.crossStave && !bow.ghost && !bow.outerBeam ? slanted : width;
 		const bowDepth = Math.min(
 			SLUR_BOW_MAX,
-			SLUR_BOW_MIN + SLUR_BOW_GROWTH * Math.max(0, width - SLUR_BOW_FLAT_WIDTH),
-			width * SLUR_BOW_ASPECT,
+			SLUR_BOW_MIN +
+				SLUR_BOW_GROWTH * Math.max(0, bowSpan - SLUR_BOW_FLAT_WIDTH),
+			bowSpan * SLUR_BOW_ASPECT,
 		);
 		const chordScale =
 			bow.outerBeam && width > 0
@@ -94,7 +105,7 @@ export class SlurShape {
 				: 1;
 		const floor = bow.isGrace
 			? SLUR_GRACE_CP_Y
-			: (bowDepth / 0.75) * chordScale;
+			: Math.min((bowDepth / 0.75) * chordScale, width / 2);
 		const margin = bow.isGrace ? SLUR_GRACE_MARGIN : SLUR_MARGIN;
 		// How far above the base chord (the line joining the two lifted ends) each
 		// note the curve passes over reaches, plus its margin. Only the overshoot
@@ -169,7 +180,50 @@ export class SlurShape {
 							needAt(flag.left + f * flagWidth, flag.top, SLUR_FLAG_GAP),
 						);
 					});
-		const exemptClearances = [...fermataClearances, ...flagClearances];
+		// Fingerings pinned under a multi-measure slur stay close to their noteheads;
+		// sample across the digit's width and exempt from the aspect ceiling so the bow
+		// clears them even near the ends of a long phrase slur.
+		const fingeringClearances = bow.isGrace
+			? []
+			: interiorNotes.flatMap((n) => {
+					const fingerings = bow.obstacles.fingeringsOnSide(n, bow.bulgeUp);
+					if (!fingerings) {
+						return [];
+					}
+					const outerY = bow.bulgeUp ? fingerings.top : fingerings.bottom;
+					const cx = n.getAbsoluteX();
+					const minX = Math.min(xL, xR);
+					const maxX = Math.max(xL, xR);
+					return [-1, 0, 1]
+						.map((sign) => cx + sign * fingerings.halfWidth)
+						.filter((x) => x >= minX && x <= maxX)
+						.map((x) => needAt(x, outerY, SLUR_FINGERING_GAP));
+				});
+		// On a narrow same-stave bar, `reach` (`width * SLUR_MAX_ASPECT`) can fall short
+		// of a peaked interior notehead in the run. Guarantee minimum air over every
+		// interior notehead so the arc never cuts through its own notes.
+		const headClearances =
+			bow.isGrace || bow.crossStave || bow.wraps
+				? []
+				: interiorNotes
+						.filter((n) => !n.isRest())
+						.map((n) => {
+							const { yTop, yBottom } = n.getNoteHeadBounds();
+							return needAt(
+								n.getAbsoluteX(),
+								bow.bulgeUp ? yTop : yBottom,
+								SLUR_NOTEHEAD_GAP,
+							);
+						});
+		const exemptClearances = [
+			...extraObstacles
+				.filter((o) => o.exempt)
+				.map((o) => needAt(o.x, o.y, o.gap)),
+			...fermataClearances,
+			...flagClearances,
+			...fingeringClearances,
+			...headClearances,
+		];
 		// A nested outer slur pulls its shoulders closer to the ends so it clears an inner
 		// slur near a shared endpoint without ballooning high across the middle.
 		let baseShoulder = SLUR_SHOULDER;
@@ -200,16 +254,10 @@ export class SlurShape {
 		// got there by inflating or by rising, so it stops trying: a slur can't
 		// clear everything a span might hold (a second voice, the stem of a run
 		// beamed into the other hand) and shouldn't deform itself pretending to.
-		// On a cross-staff beamed slur, measure the budget along the slanted chord
-		// itself so a steep group spanning both staves can still clear its inner heads.
-		const sharedBeam =
-			bow.crossStave &&
-			bow.from.getBeam() !== null &&
-			bow.from.getBeam() !== undefined &&
-			bow.from.getBeam() === bow.to.getBeam();
-		const reachSpan = sharedBeam
-			? Math.min(Math.hypot(width, yR - yL), width * 2)
-			: width;
+		// On a cross-staff slur, measure the budget along the slanted chord itself so a
+		// steep run spanning both staves can still clear its inner heads. One that may
+		// fall back to a ghost end keeps the plain budget, which is what tells it to.
+		const reachSpan = bow.crossStave && !bow.mayGhost ? slanted : width;
 		const reach = reachSpan * SLUR_MAX_ASPECT;
 		const maxCpY = bow.isGrace ? Infinity : SLUR_MAX_CP_Y;
 		const cpY = Math.max(
@@ -265,10 +313,6 @@ export class SlurShape {
 }
 
 function clearanceOf(bow: SlurBow, spanNotes: StaveNote[]): StaveNote[] {
-	const sharedBeam =
-		bow.from.getBeam() !== null &&
-		bow.from.getBeam() !== undefined &&
-		bow.from.getBeam() === bow.to.getBeam();
 	// A simultaneous melody sits outside the arpeggio. Including its stems
 	// here sends the bow through the melody instead of keeping it between parts.
 	const beam = bow.outerBeam;
@@ -276,9 +320,6 @@ function clearanceOf(bow: SlurBow, spanNotes: StaveNote[]): StaveNote[] {
 		return spanNotes.filter(
 			(n) => n !== bow.from && n !== bow.to && n.getBeam() === beam,
 		);
-	}
-	if (bow.crossStave && bow.bulgeUp && !bow.mayGhost && !sharedBeam) {
-		return [];
 	}
 	if (bow.isGrace) {
 		return spanNotes;

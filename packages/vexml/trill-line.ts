@@ -58,6 +58,7 @@ export class TrillLine extends VibratoBracket {
 		readonly startLead?: Note,
 		readonly accidentals: readonly TrillLineAccidental[] = [],
 		private readonly explicitBelow = false,
+		readonly continued = false,
 	) {
 		super({ start: startNote, stop: stopNote });
 	}
@@ -86,6 +87,9 @@ export class TrillLine extends VibratoBracket {
 	}
 
 	get trillSign(): StaveOrnament | undefined {
+		if (this.continued) {
+			return undefined;
+		}
 		return this.startNote
 			.getModifiers()
 			.find(
@@ -186,6 +190,14 @@ export class TrillLine extends VibratoBracket {
 		stave: Stave,
 		space: number,
 	): { startX: number; y: number } {
+		if (this.continued) {
+			return {
+				startX: stave.getNoteStartX(),
+				y: this.below
+					? stave.getYForBottomText(this.line + 1)
+					: stave.getYForTopText(this.line),
+			};
+		}
 		const trill = this.trillSign;
 		if (!trill) {
 			return {

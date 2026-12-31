@@ -27,6 +27,9 @@ export class FormattedText {
 	private readonly inkLeft: number;
 	// The text box with its overlines and underlines, the part an enclosure holds.
 	private readonly innerH: number;
+	private readonly blockHeight: number;
+	private readonly baselineOffset: number;
+	private readonly inkAscent: number;
 	private readonly overlinePad: number;
 	private readonly lines: string[];
 	private readonly lineWidths: number[];
@@ -44,27 +47,64 @@ export class FormattedText {
 		this.lineWidths = this.lines.map((line) => this.measureLine(line));
 		this.textW = Math.max(0, ...this.lineWidths);
 		this.inkLeft = 0;
-		if (style.enclosure && this.lines.length === 1 && this.tracking === 0) {
-			// An enclosure holds the ink, not the advance, or a glyph's overhang pokes through it.
+		let inkAscent = 0;
+		let inkDescent = 0;
+		if (style.enclosure) {
+			// An enclosure holds the real ink bounds, not the pt size treated as px or the advance
+			// width, so large fonts and overhanging glyphs sit centered with even air around them.
 			const { family, size, weight, fontStyle } = style.font;
-			const ink = new Element()
+			const firstInk = new Element()
 				.setFont(family, size, weight, fontStyle)
 				.setText(this.lines[0] ?? text)
 				.getTextMetrics();
-			this.inkLeft = Math.max(ink.actualBoundingBoxLeft, 0);
-			this.textW =
-				Math.max(this.textW, ink.actualBoundingBoxRight) + this.inkLeft;
+			if (this.lines.length === 1 && this.tracking === 0) {
+				this.inkLeft = Math.max(firstInk.actualBoundingBoxLeft, 0);
+				this.textW =
+					Math.max(this.textW, firstInk.actualBoundingBoxRight) + this.inkLeft;
+			}
+			if (!style.hangs) {
+				const lastInk =
+					this.lines.length === 1
+						? firstInk
+						: new Element()
+								.setFont(family, size, weight, fontStyle)
+								.setText(this.lines[this.lines.length - 1] ?? '')
+								.getTextMetrics();
+				inkAscent = Math.max(firstInk.actualBoundingBoxAscent, 0);
+				inkDescent = Math.max(lastInk.actualBoundingBoxDescent, 0);
+			}
 		}
+		const inkH = inkAscent + inkDescent;
+		const hasVerticalInk = inkH > 0;
+		this.inkAscent = inkAscent;
 		const overline = style.overline ?? 0;
 		this.overlinePad =
 			overline > 0 ? UNDERLINE_OFFSET + (overline - 1) * UNDERLINE_GAP : 0;
-		this.lineStep = style.textHeight * (style.lineHeight ?? 1.2);
-		const blockHeight =
+		const lineH = hasVerticalInk
+			? Math.max(style.textHeight, inkH)
+			: style.textHeight;
+		this.lineStep = lineH * (style.lineHeight ?? 1.2);
+		const multiLineInkH =
+			inkAscent +
+			Math.max(0, this.lines.length - 1) * this.lineStep +
+			inkDescent;
+		const nominalBlockH =
 			style.textHeight + Math.max(0, this.lines.length - 1) * this.lineStep;
+		this.blockHeight = hasVerticalInk
+			? Math.max(nominalBlockH, multiLineInkH)
+			: nominalBlockH;
+		if (style.hangs) {
+			this.baselineOffset = 0;
+		} else if (hasVerticalInk) {
+			this.baselineOffset = (this.blockHeight - multiLineInkH) / 2 + inkAscent;
+		} else {
+			this.baselineOffset =
+				style.textHeight * (style.enclosure ? ENCLOSED_BASELINE : 1);
+		}
 		const underline = style.underline ?? 0;
 		this.innerH =
 			this.overlinePad +
-			blockHeight +
+			this.blockHeight +
 			(underline > 0 ? UNDERLINE_OFFSET + (underline - 1) * UNDERLINE_GAP : 0);
 		this.enclosure = style.enclosure
 			? new TextEnclosure(style.enclosure, style.padding ?? 0)
@@ -97,6 +137,21 @@ export class FormattedText {
 			}
 		}
 		return width;
+	}
+
+	/** Distance from the box's left edge to the horizontal center of `core` after `lead`. */
+	centerOffset(lead: string, core: string): number {
+		const coreCenter =
+			this.measureLine(lead + core) - this.measureLine(core) / 2;
+		if (!this.enclosure) {
+			return this.inkLeft + coreCenter;
+		}
+		const inner = this.enclosure.textBox(
+			new Rect(0, 0, this.boxW, this.boxH),
+			this.textW,
+			this.innerH,
+		);
+		return inner.x + this.inkLeft + coreCenter;
 	}
 
 	private drawLineText(line: string, x: number, baseline: number): void {
@@ -142,14 +197,7 @@ export class FormattedText {
 	}
 
 	private baselineIn(inner: Rect): number {
-		if (this.style.hangs) {
-			return inner.y + this.overlinePad;
-		}
-		return (
-			inner.y +
-			this.overlinePad +
-			this.style.textHeight * (this.enclosure ? ENCLOSED_BASELINE : 1)
-		);
+		return inner.y + this.overlinePad + this.baselineOffset;
 	}
 
 	private radians(): number {
@@ -238,9 +286,7 @@ export class FormattedText {
 			? this.enclosure.textBox(placed, this.textW, this.innerH)
 			: new Rect(placed.x, placed.y, this.textW, this.innerH);
 		const { textHeight } = this.style;
-		const blockHeight =
-			textHeight + Math.max(0, this.lines.length - 1) * this.lineStep;
-		const textBottom = inner.y + this.overlinePad + blockHeight;
+		const textBottom = inner.y + this.overlinePad + this.blockHeight;
 		const firstBaseline = this.baselineIn(inner);
 		const underline = this.style.underline ?? 0;
 		const overline = this.style.overline ?? 0;
@@ -251,16 +297,23 @@ export class FormattedText {
 		for (let idx = 0; idx < this.lines.length; idx++) {
 			const line = this.lines[idx] ?? '';
 			const baseline = firstBaseline + idx * this.lineStep;
-			this.drawLineText(line, inner.x + this.inkLeft, baseline);
+			const slack = this.textW - (this.lineWidths[idx] ?? this.textW);
+			const indent =
+				this.lines.length > 1
+					? slack * ALIGN_SHARE[this.style.textAlign ?? 'left']
+					: 0;
+			this.drawLineText(line, inner.x + this.inkLeft + indent, baseline);
 			if (lineThrough > 0) {
 				const lineW = this.lineWidths[idx] ?? this.textW;
-				const midY = baseline - textHeight * 0.35;
+				const midY =
+					baseline -
+					(this.inkAscent > 0 ? this.inkAscent * 0.45 : textHeight * 0.35);
 				const startY = midY - ((lineThrough - 1) * UNDERLINE_GAP) / 2;
 				for (let i = 0; i < lineThrough; i++) {
 					const y = startY + i * UNDERLINE_GAP;
 					this.context.beginPath();
-					this.context.moveTo(inner.x, y);
-					this.context.lineTo(inner.x + lineW, y);
+					this.context.moveTo(inner.x + indent, y);
+					this.context.lineTo(inner.x + indent + lineW, y);
 					this.context.stroke();
 				}
 			}
@@ -302,6 +355,9 @@ function applyTextDir(
 	return line;
 }
 
+/* The share of a short line's slack that goes left of it. */
+const ALIGN_SHARE = { left: 0, center: 0.5, right: 1 } as const;
+
 export type FormattedTextStyle = {
 	/** The face the context is set to, to measure the ink an enclosure holds. */
 	font: { family: string; size: number; weight: string; fontStyle: string };
@@ -319,6 +375,8 @@ export type FormattedTextStyle = {
 	letterSpacing?: number;
 	/** Multi-line spacing multiplier (e.g. 1.5 for 150%). Absent means 1.2. */
 	lineHeight?: number;
+	/** How the lines of a multi-line text sit against each other. Absent means left. */
+	textAlign?: 'left' | 'center' | 'right';
 	/** MusicXML `@dir` text directionality (`ltr`, `rtl`, `lro`, `rlo`). */
 	dir?: 'ltr' | 'rtl' | 'lro' | 'rlo';
 	/** The shape drawn around the text. Absent means none. */

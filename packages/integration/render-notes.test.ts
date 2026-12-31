@@ -14,8 +14,8 @@ import { testing } from './setup';
  * A new case's first `vex test` run WILL pass (the screenshot becomes its own baseline): review
  * the image, then accept it with `vex test <name> --update`.
  *
- * A stave with no <clef> engraves as treble and a part with no <time> opens in 4/4, so many
- * minimal fixtures show both; only <senza-misura> gives a blank meter (time_senza_misura).
+ * A stave with no <clef> engraves as treble, while a part with no <time> prints no time
+ * signature (matching <senza-misura>, as in time_senza_misura).
  */
 
 describe('render notes', () => {
@@ -145,6 +145,22 @@ describe('render notes', () => {
 		expect(
 			await testing.render('print_object_signatures.musicxml'),
 		).toMatchScreenshot('print_object_signatures.png');
+	});
+
+	// Whole-system empty staff with <staff-details print-object="no"/> collapses its slot by default, and reserves a blank cutaway slot when print-spacing="yes" is explicit.
+	it.concurrent('renders print_object_hidden_staves.png', async () => {
+		expect(
+			await testing.render('print_object_hidden_staves.musicxml', {
+				showPartLabels: true,
+			}),
+		).toMatchScreenshot('print_object_hidden_staves.png');
+	});
+
+	// Ghost flams carry their <notehead parentheses="yes"> on the grace note, not the main one.
+	it.concurrent('renders grace_parentheses.png', async () => {
+		expect(
+			await testing.render('grace_parentheses.musicxml'),
+		).toMatchScreenshot('grace_parentheses.png');
 	});
 
 	// Editorial marks on notes: <level> parentheses and bracket, and <footnote> text.

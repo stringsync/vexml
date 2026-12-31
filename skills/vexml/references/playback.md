@@ -26,6 +26,16 @@ for a custom visual. Disposing the score disposes its cursors. In a progressive 
 moving a cursor onto a system not yet drawn draws through it first, so its position and
 `isFullyVisible()` are exact.
 
+Time follows the marks a player would. A `rit.`, `rall.` or `accel.` glides to the end of its
+dashed line, or to the next tempo mark or the end of the score when one is within eight
+measures, and lands on that mark's tempo when it lies the same way; otherwise it reaches 75% (or
+133%) of the tempo it left. With nothing near to end it, it lasts two measures and the tempo
+returns. "a tempo" and "Tempo I" restore the earlier tempo. A `<metronome>` or `<sound tempo>` in
+the same direction wins over the words. A fermata holds its note or rest for 1.25 to 2.5 times
+its written length by shape (1.75 for the plain one), in every part, so steps, cursors, seeking,
+`readTimeline` and pedal times all include the hold; a fermata note's `gate` never repeats it.
+Beats stay as written.
+
 Timing queries on the score: `getDurationMs()`, `getDurationBeats()`,
 `getMeasureIndexAtMs(ms)`, `getSequence()` (steps, `getPedalEvents()`, and `beatsToMs`, for scheduling audio
 yourself), and `getTimeAt({ x, y })`, which maps a score-space point (e.g. a click's
@@ -35,7 +45,8 @@ Each `Note` (and any `Playable` element) exposes `getExpression()` (`NoteExpress
 `attack`, `pitchCurve`, `pitchStepped`, `vibrato`, `letRing`, and `techniques`) covering bends,
 slides, glissandos, scoops/plops/doits/falloffs, hammer-ons, pull-offs, taps, vibrato, palm
 mutes, dead/ghost notes, harmonics, let-ring, standard articulations, dynamics/hairpins,
-arpeggios, and fermatas. The same expressions survive `Score.snapshot()` and appear on every
+arpeggios (one roll across a part's staves unless `number` or `unbroken="no"` separates them),
+and fermatas. The same expressions survive `Score.snapshot()` and appear on every
 `TimelineNote` from `readTimeline`, including tied bend holds and releases on tab-only scores.
 
 ### Shared playback scheduler and bend math (`@stringsync/vexml/playback`)

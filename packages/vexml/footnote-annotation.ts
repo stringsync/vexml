@@ -12,4 +12,14 @@ export class FootnoteAnnotation extends TechnicalAnnotation {
 	override rowHeight(): number {
 		return FINGERING_FONT_SIZE + TECHNICAL_ROW_GAP;
 	}
+
+	override inkVerticalBounds(): { top: number; bottom: number } | null {
+		if (!this.isPinned()) {
+			return null;
+		}
+		return {
+			top: this.baselineY - FINGERING_FONT_SIZE,
+			bottom: this.baselineY,
+		};
+	}
 }

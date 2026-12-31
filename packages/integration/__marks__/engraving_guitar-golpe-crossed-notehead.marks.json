@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_guitar-golpe-crossed-notehead.png",
 	"width": 932,
-	"height": 474,
+	"height": 475,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
 				"x": 206.1,
-				"y": 313
+				"y": 313.5
 			},
 			"to": {
 				"x": 218.1,
-				"y": 323
+				"y": 323.5
 			},
 			"label": "Crossed head",
 			"note": "Crossed head",
@@ -22,11 +22,11 @@
 			"kind": "box",
 			"from": {
 				"x": 240.8,
-				"y": 313
+				"y": 313.5
 			},
 			"to": {
 				"x": 252.8,
-				"y": 323
+				"y": 323.5
 			},
 			"label": "Crossed head",
 			"note": "Crossed head",
@@ -37,11 +37,11 @@
 			"kind": "box",
 			"from": {
 				"x": 275.5,
-				"y": 373
+				"y": 373.5
 			},
 			"to": {
 				"x": 287.5,
-				"y": 383
+				"y": 383.5
 			},
 			"label": "Crossed head",
 			"note": "Crossed head",
@@ -52,11 +52,11 @@
 			"kind": "box",
 			"from": {
 				"x": 310.2,
-				"y": 373
+				"y": 373.5
 			},
 			"to": {
 				"x": 322.2,
-				"y": 383
+				"y": 383.5
 			},
 			"label": "Crossed head",
 			"note": "Crossed head",
@@ -67,11 +67,11 @@
 			"kind": "box",
 			"from": {
 				"x": 272,
-				"y": 113
+				"y": 114
 			},
 			"to": {
 				"x": 274,
-				"y": 154
+				"y": 155
 			},
 			"label": "Golpe",
 			"note": "Golpe",
@@ -82,11 +82,11 @@
 			"kind": "box",
 			"from": {
 				"x": 272,
-				"y": 113
+				"y": 114
 			},
 			"to": {
 				"x": 418,
-				"y": 154
+				"y": 155
 			},
 			"label": "Golpe",
 			"note": "Golpe",
@@ -96,12 +96,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 302,
-				"y": 113
+				"x": 301,
+				"y": 114
 			},
 			"to": {
 				"x": 327,
-				"y": 124
+				"y": 128
 			},
 			"label": "Golpe",
 			"note": "Golpe",
@@ -112,11 +112,11 @@
 			"kind": "box",
 			"from": {
 				"x": 305,
-				"y": 131
+				"y": 132
 			},
 			"to": {
 				"x": 318,
-				"y": 136
+				"y": 137
 			},
 			"label": "Golpe",
 			"note": "Golpe",
@@ -127,11 +127,11 @@
 			"kind": "box",
 			"from": {
 				"x": 207,
-				"y": 273
+				"y": 274
 			},
 			"to": {
 				"x": 246,
-				"y": 290
+				"y": 291
 			},
 			"label": "Golpe",
 			"note": "Golpe",

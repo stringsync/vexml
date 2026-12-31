@@ -39,7 +39,6 @@ export class ProgressiveFakeStage extends FakeHost implements RenderStage {
 	readonly folds: Fold[] = [];
 	readonly engravings: Engraving[] = [];
 	readonly extensions: Array<{ engraving: Engraving; from: number }> = [];
-	readonly pixelRatio = 1;
 
 	constructor(private readonly bottom: number) {
 		super();
@@ -74,8 +73,6 @@ export class ProgressiveFakeStage extends FakeHost implements RenderStage {
 	paperColor(): string {
 		return '#ffffff';
 	}
-
-	paintEngraving(): void {}
 }
 
 export const DATA_DIR = path.resolve(
@@ -140,7 +137,7 @@ export async function render(
 		reader,
 	);
 	const translator = new VoiceTranslator(chords, durations, barlines, reader);
-	const gaps = new Gaps([], new GapInserter(reader));
+	const gaps = new Gaps(config.gaps, new GapInserter(reader));
 	const elements = new ElementFactory();
 	const sequences = new SequenceFactory(reader, gaps);
 	const renderer = new ScoreRenderer(

@@ -1,17 +1,17 @@
 {
 	"screenshot": "engraving_choral-omitted-note-brackets.png",
 	"width": 932,
-	"height": 499,
+	"height": 516,
 	"marks": [
 		{
 			"kind": "box",
 			"from": {
-				"x": 478.9,
-				"y": 150.4
+				"x": 478.6,
+				"y": 150.6
 			},
 			"to": {
-				"x": 490.9,
-				"y": 160.4
+				"x": 490.6,
+				"y": 160.6
 			},
 			"label": "Bracketed full head",
 			"note": "Bracketed full head",
@@ -21,12 +21,12 @@
 		{
 			"kind": "box",
 			"from": {
-				"x": 694.8,
-				"y": 150.4
+				"x": 694.7,
+				"y": 150.6
 			},
 			"to": {
-				"x": 702.8,
-				"y": 160.4
+				"x": 702.7,
+				"y": 160.6
 			},
 			"label": "Bracketed cue head",
 			"note": "Bracketed cue head",

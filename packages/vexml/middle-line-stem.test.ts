@@ -293,6 +293,7 @@ function stemDirs(
 			octaveShiftByNote: new Map(),
 			byLead,
 			byTabLead: new Map(),
+			byTabGhost: new Map(),
 		},
 	);
 	const pending = builder.buildNotes(

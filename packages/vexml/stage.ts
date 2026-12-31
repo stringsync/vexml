@@ -649,7 +649,7 @@ export class Stage implements Viewport, Host, ScrollHost, PagePainter {
 	paintEngraving(
 		ctx: CanvasRenderingContext2D,
 		region: Rect,
-		scale: number,
+		scale = this.pixelRatio,
 	): void {
 		if (this.disposer.disposed) {
 			throw new Error('vexml: the score was disposed');

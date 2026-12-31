@@ -96,12 +96,11 @@ export class SystemDraw {
 	private readonly systemStaveOffsets: Map<number, number[]>;
 	// The document's own stave gaps per system, when the layout follows the document: each
 	// system's planned floor (see SpillResolver.revise).
-	private readonly plannedStaveOffsets:
-		| ReadonlyMap<number, number[]>
-		| undefined;
+	private readonly plannedStaveOffsets: Map<number, number[]>;
 	// The document's gaps a 'strict' layout keeps however far the music reaches.
 	private readonly fixedGaps: Map<number, boolean[]> | undefined;
 	private readonly lyricDrops = new Map<string, number>();
+	private readonly harmonyOffsets = new Map<string, number>();
 	private readonly voltaLifts = new Map<number, number>();
 	private readonly hairpinBands = new Map<number, HairpinBand[]>();
 	private readonly ottavaBands = new Map<number, HairpinBand[]>();
@@ -207,6 +206,7 @@ export class SystemDraw {
 			list: this.list,
 			paint,
 			lyricDrops: this.lyricDrops,
+			harmonyOffsets: this.harmonyOffsets,
 			voltaLifts: this.voltaLifts,
 			hairpinBands: this.hairpinBands,
 			ottavaBands: this.ottavaBands,
@@ -591,6 +591,12 @@ export class SystemDraw {
 	}
 
 	private draw(system: number): void {
+		if (!this.plannedStaveOffsets.has(system)) {
+			const planned = this.layout.systemStaveOffsets.get(system);
+			if (planned) {
+				this.plannedStaveOffsets.set(system, planned);
+			}
+		}
 		this.marks.set(system, this.drawing.mark(system));
 		this.drawing.drawSystem(system);
 	}
@@ -614,6 +620,7 @@ export class SystemDraw {
 				),
 				observedOverflow: new Map([[system, seen.overflow]]),
 				lyricsStepped: seen.lyricsStepped,
+				harmoniesStepped: seen.harmoniesStepped,
 				voltasLifted: seen.voltasLifted,
 				hairpinsStacked: seen.hairpinsStacked,
 				ottavasStacked: seen.ottavasStacked,
@@ -664,6 +671,12 @@ export class SystemDraw {
 				Math.max(this.lyricDrops.get(key) ?? -Infinity, drop),
 			);
 		}
+		for (const [key, offset] of seen.harmonyOffsets) {
+			this.harmonyOffsets.set(
+				key,
+				Math.max(this.harmonyOffsets.get(key) ?? -Infinity, offset),
+			);
+		}
 		if (seen.voltaLift !== undefined) {
 			this.voltaLifts.set(
 				system,
@@ -671,16 +684,30 @@ export class SystemDraw {
 			);
 		}
 		if (seen.hairpinBands) {
-			this.hairpinBands.set(system, seen.hairpinBands);
+			this.hairpinBands.set(
+				system,
+				mergeBands(this.hairpinBands.get(system), seen.hairpinBands),
+			);
 		}
 		if (seen.ottavaBands) {
-			this.ottavaBands.set(system, seen.ottavaBands);
+			this.ottavaBands.set(
+				system,
+				mergeBands(this.ottavaBands.get(system), seen.ottavaBands),
+			);
 		}
 		if (seen.slurBands) {
-			this.slurBands.set(system, seen.slurBands);
+			this.slurBands.set(
+				system,
+				mergeBands(this.slurBands.get(system), seen.slurBands),
+			);
 		}
 		if (seen.trillLifts) {
-			this.trillLifts.set(system, seen.trillLifts);
+			const previous = this.trillLifts.get(system);
+			const merged = new Map(previous);
+			for (const [note, lift] of seen.trillLifts) {
+				merged.set(note, Math.max(merged.get(note) ?? -Infinity, lift));
+			}
+			this.trillLifts.set(system, merged);
 		}
 	}
 
@@ -958,6 +985,28 @@ function mergeStaveOffsets(
 		const prevGap = (previous[i] ?? 0) - (previous[i - 1] ?? 0);
 		const nextGap = (next[i] ?? 0) - (next[i - 1] ?? 0);
 		merged.push((merged.at(-1) ?? 0) + Math.max(prevGap, nextGap));
+	}
+	return merged;
+}
+
+/* Retain bands reserved on an earlier pass when a second re-weigh only reports the
+ * remaining collisions, so already-cleared slurs/hairpins/ottavas are not dropped. */
+function mergeBands(
+	previous: readonly HairpinBand[] | undefined,
+	next: readonly HairpinBand[],
+): HairpinBand[] {
+	if (!previous || previous.length === 0) {
+		return [...next];
+	}
+	const merged = [...previous];
+	for (const band of next) {
+		const duplicate = merged.some(
+			(existing) =>
+				existing.row === band.row && existing.rect.isEqual(band.rect),
+		);
+		if (!duplicate) {
+			merged.push(band);
+		}
 	}
 	return merged;
 }

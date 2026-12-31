@@ -542,7 +542,7 @@ describe('compressed cross-staff slur geometry', () => {
 		expect(up.cp1x).toBeLessThanOrEqual(up.width * 0.75 + 0.01);
 	});
 
-	it('falls back to the bulge-side stem tip with tight beam attachment on steep cross-staff shared-beam slurs in both orientations, while keeping wide slurs on noteheads', () => {
+	it('falls back to the bulge-side stem tip with tight beam attachment on cross-staff shared-beam slurs in both orientations, however wide, while a bow away from the stem keeps the notehead', () => {
 		const buildPair = (formatWidth: number) => {
 			const treble = new Stave(10, 40, Math.max(120, formatWidth + 80)).addClef(
 				'treble',
@@ -586,7 +586,7 @@ describe('compressed cross-staff slur geometry', () => {
 
 		const obstacles = new SlurObstacles();
 		const steep = buildPair(35);
-		// Descending steep cross-staff beam (bulgeUp=false): n1 has down-stem toward bow.
+		// Descending cross-staff beam (bulgeUp=false): n1 has down-stem toward bow.
 		const downBow = new SlurBow(obstacles, {
 			from: steep.n1,
 			to: steep.n3,
@@ -619,7 +619,6 @@ describe('compressed cross-staff slur geometry', () => {
 		expect(upBow.atStemTip(steep.n1)).toBe(false);
 		expect(upBow.endpointY(steep.n3)).toBe(steep.n3.getStemExtents().topY + 6);
 
-		// Control: wide cross-staff shared-beam slur (width >= |dy|) keeps notehead anchors.
 		const wide = buildPair(260);
 		const wideBow = new SlurBow(obstacles, {
 			from: wide.n1,
@@ -632,7 +631,7 @@ describe('compressed cross-staff slur geometry', () => {
 			tiedFrom: false,
 			tiedTo: false,
 		});
-		expect(wideBow.atStemTip(wide.n1)).toBe(false);
+		expect(wideBow.atStemTip(wide.n1)).toBe(true);
 		expect(wideBow.atStemTip(wide.n3)).toBe(false);
 	});
 });

@@ -550,7 +550,166 @@ describe('SystemFormatter', () => {
 		expect(extenderRight).toBeLessThanOrEqual((heldNote?.rect.right ?? 0) + 2);
 		expect(extenderRight).toBeLessThan((graceNote?.rect.x ?? 0) - 5);
 	});
+
+	it.each([
+		{ label: 'without a key signature', fifths: 0 },
+		{ label: 'with a key signature', fifths: 2 },
+	])(
+		'keeps opening grace notes clear of the clef and key signature at a system start $label',
+		async ({ fifths }) => {
+			const plain = await systemStartOpening(
+				fifths,
+				`<note><grace slash="yes"/><pitch><step>G</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+				<note><grace slash="yes"/><chord/><pitch><step>B</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+				<note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type><lyric number="1"><syllabic>single</syllabic><text>Hvem</text></lyric></note>
+				<note><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>`,
+			);
+			const marked = await systemStartOpening(
+				fifths,
+				`<note><grace slash="yes"/><pitch><step>G</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+				<note><grace slash="yes"/><chord/><pitch><step>B</step><octave>4</octave></pitch><voice>1</voice><type>16th</type></note>
+				<note><pitch><step>F</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><dot/><notehead parentheses="yes">normal</notehead></note>
+				<note><pitch><step>E</step><octave>4</octave></pitch><duration>6</duration><voice>1</voice><type>quarter</type><dot/></note>`,
+			);
+			const control = await systemStartOpening(
+				fifths,
+				`<note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>eighth</type></note>
+				<note><pitch><step>E</step><octave>4</octave></pitch><duration>8</duration><voice>1</voice><type>half</type></note>`,
+			);
+
+			expect(plain.graceX).toBeGreaterThan(plain.headerX + 15);
+			expect(plain.graceX).toBeLessThan(plain.mainX);
+			expect(marked.graceX).toBeGreaterThanOrEqual(plain.graceX);
+			expect(marked.graceX).toBeLessThan(marked.mainX);
+			expect(control.mainX).toBeGreaterThan(control.headerX + 20);
+		},
+	);
+
+	it('ignores padding ghost notes when placing breath marks and caesuras on underfull bars', async () => {
+		const engravePause = async (markXml: string, glyph: string) => {
+			const reader = new ScoreReader(new DynamicGlyphs());
+			const gaps = new Gaps([], new GapInserter(reader));
+			const engraver = ScoreEngraver.create(
+				DEFAULT_CONFIG,
+				reader,
+				gaps,
+				new ElementFactory(),
+				new SequenceFactory(reader, gaps),
+			);
+			const document =
+				await new DefaultScoreParser().parse(`<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name>Part</part-name></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><articulations>${markXml}</articulations></notations></note>
+		</measure>
+		<measure number="2">
+			<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><articulations>${markXml}</articulations></notations></note>
+			<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+			<note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type></note>
+			<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>quarter</type><notations><articulations>${markXml}</articulations></notations></note>
+		</measure>
+	</part></score-partwise>`);
+			const { drawn } = engraver.engrave(
+				document,
+				new FakePaintProbe(),
+				new DetachedViewport(),
+				{ color: new InertDecoration(), halo: new InertDecoration() },
+			);
+			const marks = (drawn.engraving?.ops ?? [])
+				.filter((op) => op.call.kind === 'fillText' && op.call.text === glyph)
+				.map((op) => (op.call.kind === 'fillText' ? op.call.x : 0))
+				.sort((a, b) => a - b);
+			const [bar1, bar2] = drawn.geometry.measures;
+			const bar2Note2 = drawn.geometry.notes.filter(
+				(n) => n.measureIndex === 1,
+			)[1];
+			if (!bar1 || !bar2 || !bar2Note2) {
+				throw new Error('missing measure or note geometry');
+			}
+			const bar1Right = bar1.rect.x + bar1.rect.w;
+			const bar2Right = bar2.rect.x + bar2.rect.w;
+			const bar2Note2X = bar2Note2.rect.x;
+			return { marks, bar1Right, bar2Right, bar2Note2X };
+		};
+
+		const breath = await engravePause('<breath-mark/>', '\uE4CE');
+		const [b0, b1, b2] = breath.marks;
+		expect(breath.marks).toHaveLength(3);
+		expect(breath.bar1Right - (b0 ?? 0)).toBeLessThan(25);
+		expect(b1 ?? 0).toBeLessThan(breath.bar2Note2X);
+		expect(breath.bar2Note2X - (b1 ?? 0)).toBeLessThan(25);
+		expect(breath.bar2Right - (b2 ?? 0)).toBeLessThan(35);
+
+		const caesura = await engravePause('<caesura/>', '\uE4D1');
+		const [c0, c1, c2] = caesura.marks;
+		expect(caesura.marks).toHaveLength(3);
+		expect(caesura.bar1Right - (c0 ?? 0)).toBeLessThan(35);
+		expect(c1 ?? 0).toBeLessThan(caesura.bar2Note2X);
+		expect(caesura.bar2Right - (c2 ?? 0)).toBeLessThan(45);
+	});
 });
+
+async function systemStartOpening(fifths: number, bar2Notes: string) {
+	const config = { ...DEFAULT_CONFIG, layout: DEFAULT_STANDARD_LAYOUT };
+	const reader = new ScoreReader(new DynamicGlyphs());
+	const gaps = new Gaps([], new GapInserter(reader));
+	const engraver = ScoreEngraver.create(
+		config,
+		reader,
+		gaps,
+		new ElementFactory(),
+		new SequenceFactory(reader, gaps),
+	);
+	const document =
+		await new DefaultScoreParser().parse(`<score-partwise version="4.0">
+	<part-list><score-part id="P1"><part-name/></score-part></part-list>
+	<part id="P1">
+		<measure number="1">
+			<attributes><divisions>4</divisions><key><fifths>${fifths}</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+			<note><pitch><step>C</step><octave>4</octave></pitch><duration>12</duration><voice>1</voice><type>half</type><dot/></note>
+		</measure>
+		<measure number="2">
+			<print new-system="yes"/>
+			${bar2Notes}
+		</measure>
+	</part></score-partwise>`);
+	const { drawn } = engraver.engrave(
+		document,
+		new FakePaintProbe(),
+		new DetachedViewport(),
+		{ color: new InertDecoration(), halo: new InertDecoration() },
+	);
+	const ops = drawn.engraving?.ops ?? [];
+	const clefs = ops.filter(
+		(op) => op.call.kind === 'fillText' && op.call.text === '\uE050',
+	);
+	const sys2Clef = clefs.at(-1);
+	if (sys2Clef?.call.kind !== 'fillText') {
+		throw new Error('missing system-2 treble clef');
+	}
+	const sys2Y = sys2Clef.call.y;
+	const headerOps = ops.filter(
+		(op) =>
+			op.call.kind === 'fillText' &&
+			(op.call.text === '\uE050' || op.call.text === '\uE262') &&
+			Math.abs(op.call.y - sys2Y) < 50,
+	);
+	const headerX = Math.max(
+		...headerOps.map((op) => (op.call.kind === 'fillText' ? op.call.x : 0)),
+	);
+	const bar2NotesGeom = drawn.geometry.notes.filter(
+		(n) => n.measureIndex === 1,
+	);
+	const graceX = Math.min(
+		...bar2NotesGeom.filter((n) => n.mnote.isGrace).map((n) => n.rect.x),
+	);
+	const mainX = Math.min(
+		...bar2NotesGeom.filter((n) => !n.mnote.isGrace).map((n) => n.rect.x),
+	);
+	return { headerX, graceX, mainX };
+}
 
 async function horizontalGeometry(
 	mode: 'ignore' | 'follow' | 'strict',

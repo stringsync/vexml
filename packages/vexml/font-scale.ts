@@ -25,7 +25,9 @@ export function fontScaleOf(size: string | null, base: string | null): number {
 	if (size === null) {
 		return 1;
 	}
-	const named = CSS_FONT_SCALES[size];
+	const named = Object.hasOwn(CSS_FONT_SCALES, size)
+		? CSS_FONT_SCALES[size]
+		: undefined;
 	if (named !== undefined) {
 		return named;
 	}

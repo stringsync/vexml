@@ -40,7 +40,7 @@ export class ProvisionalGeometry {
 		private readonly layout: Pick<
 			ScoreLayout,
 			'top' | 'floorHeight' | 'systemGap' | 'staveOffsets' | 'width'
-		>,
+		> & { systemStaveOffsets?: ReadonlyMap<number, number[]> },
 	) {
 		this.sounding = new SoundingNotes(reader, staves, score.parts);
 		this.stack = layout.floorHeight - PAGE_MARGIN_BOTTOM - layout.top;
@@ -87,7 +87,10 @@ export class ProvisionalGeometry {
 			for (const p of this.sounding.of(m)) {
 				const x = box.x + (box.width * p.beat) / p.span;
 				const row = this.rows[p.part]?.get(p.staffNumber) ?? 0;
-				const y = top + (this.layout.staveOffsets[row] ?? 0);
+				const offsets =
+					this.layout.systemStaveOffsets?.get(box.systemIndex) ??
+					this.layout.staveOffsets;
+				const y = top + (offsets[row] ?? 0);
 				const rect = p.tab
 					? new Rect(
 							x - FRET_HALF_W,
